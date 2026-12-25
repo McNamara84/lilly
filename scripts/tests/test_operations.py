@@ -641,12 +641,16 @@ class DatabaseRestoreTests(OperationsFixture):
         def image(version, digest="a"):
             return "mariadb:" + version + "@sha256:" + digest * 64
         for source, target in ((image("12.3.3"), image("13.0.2")),
+                               (image("12.3.3"), image("13.1.2")),
+                               (image("13.0.2"), image("13.1.2")),
                                (image("13.0.1"), image("13.0.2")),
                                (image("13.0.2"), image("13.0.2", "b")),
                                ("custom:immutable", "custom:immutable"), ("", image("13.0.2"))):
             with self.subTest(source=source, target=target):
                 ops.check_database_restore(source, target)
         for source, target in ((image("13.0.2"), image("12.3.3")),
+                               (image("13.1.2"), image("13.0.2")),
+                               (image("13.1.2"), image("13.2.1")),
                                (image("13.0.2"), image("13.0.1")),
                                (image("12.2.1"), image("13.0.2")),
                                (image("13.0.2"), image("14.0.1")),

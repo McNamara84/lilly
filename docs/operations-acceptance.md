@@ -48,9 +48,9 @@ NFR-OPS-003 ausgewiesen werden.
 
 Der Runner [operations_acceptance.py](../scripts/operations_acceptance.py) wurde
 mit echten MariaDB-, Backend-, Frontend-, Caddy- und Mailpit-Containern ausgeführt.
-Die lokale Linux-Steuerumgebung verwendet Python 3.14.10 und Compose 5.1.3 auf
+Die lokale Linux-Steuerumgebung verwendet Python 3.15.3 und Compose 5.8.1 auf
 Debian 13 innerhalb von Docker Desktop. Compose ist im Werkzeugimage mit Digest
-festgelegt und entspricht der beim CI-Fehler geprüften Runner-Version.
+festgelegt.
 Die Images sind aus dem Arbeitsstand gebaut; Image-IDs, tatsächlich verwendete
 Compose-Version und UTC-Zeitpunkte stehen im erzeugten JSON-Bericht.
 
@@ -58,7 +58,7 @@ Die sieben Stufen des Durchlaufs sind:
 
 1. Leere persistente Volumes, produktives Backend-Image, erzeugte private
    Konfiguration, unveränderte SMTP-Sonderzeichen im tatsächlichen Container
-   und Prüfung des systemd-Kalenders. Der Ausgangsserver läuft mit MariaDB 12.3.3.
+   und Prüfung des systemd-Kalenders. Der Ausgangsserver läuft mit MariaDB 13.0.2.
    Seine Infrastruktur enthält absichtlich alte Restore-Skripte ohne die neuen
    Python-Helfer; der gepflegte Werkzeugstand wird separat bereitgestellt.
 2. Registrierung, zugestellte Verifikationsmail, Bestätigung, Anmeldung und
@@ -91,12 +91,12 @@ Die sieben Stufen des Durchlaufs sind:
 6. Gestoppte Datenbank: Readiness liefert 503, Liveness weiterhin 200 und der
    fehlgeschlagene Backup-Lauf liefert tatsächlich eine bereinigte E-Mail im
    Test-Mailserver ab. Nach Datenbank-Wiederanlauf folgt wieder Readiness 200.
-7. Tatsächlicher Deployment-Aufruf mit Upgrade von MariaDB 12.3.3 auf 13.0.2
+7. Tatsächlicher Deployment-Aufruf mit Upgrade von MariaDB 13.0.2 auf 13.1.2
    und absichtlich fehlschlagendem Anwendungskandidaten.
    Anwendungsrollback erhält den aktualisierten Datenbankserver und den vorherigen aktiven
    Release-Verweis; Infrastruktur und Backup-Werkzeuge bleiben auf dem versuchten
    Release. Nach Entfernen des im Test injizierten Startfehlers wird der echte
-   Vorabdump von 12.3.3 logisch in den weiterlaufenden 13.0.2-Server importiert.
+   Vorabdump von 13.0.2 logisch in den weiterlaufenden 13.1.2-Server importiert.
    Datensätze, unabhängiger Foto-Hash und Datenbankversion werden geprüft.
    Ein anschließendes echtes Backup mit diesen Werkzeugen besteht.
 
@@ -158,7 +158,7 @@ Unter Linux entspricht die Coverage-Prüfung der CI:
 ```bash
 mkdir -p .tmp
 export COVERAGE_FILE="$PWD/.tmp/.coverage-operations"
-python3 -m pip install coverage==7.14.1
+python3 -m pip install coverage==7.18.0
 python3 -m coverage run --rcfile=deploy/tests/coverage.ini -m unittest discover -s scripts/tests -p 'test_*.py'
 python3 -m coverage run --rcfile=deploy/tests/coverage.ini scripts/operations_acceptance.py --build
 python3 -m coverage combine --rcfile=deploy/tests/coverage.ini

@@ -102,6 +102,21 @@ class IsolationTests(unittest.TestCase):
             run.assert_not_called()
             self.assertTrue(stack.root.exists())
 
+    def test_cleanup_removes_volumes_that_compose_skips(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(acceptance.os.environ, {"LILLY_ACCEPTANCE_STATE": directory}), \
+                patch.object(acceptance, "command") as run:
+            stack = acceptance.Stack("backend", "frontend")
+            stack.release.mkdir(parents=True)
+            volume = stack.project + "_resources_media_data"
+            (stack.release / "docker-compose.production.yml").write_text(json.dumps({"volumes": {"media_data": {"name": volume}}}))
+            stack.model_ready, stack.network_created = True, False
+            stack.cleanup()
+            calls = [call.args[0] for call in run.call_args_list]
+            self.assertIn("--volumes", calls[0])
+            self.assertEqual(calls[1], ["docker", "volume", "rm", "--force", volume])
+            self.assertFalse(stack.root.exists())
+
     def test_failed_startup_is_reported_and_cleanup_failure_cannot_produce_success(self):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "report.json"

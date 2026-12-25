@@ -12,9 +12,9 @@ missing_panics_doc = "allow"
 [dependencies]
 reqwest = { version = "0.13.5", features = ["json"] }
 async-trait = "0.1.92"
-chrono = { version = "0.4.45", features = ["serde"] }
-serde = { version = "1.0.229", features = ["derive"] }
-thiserror = "2.0.21"
-tracing = "0.1.44"
-tokio = { version = "1.54.1", features = ["full"] }
-anyhow = "1.0.104"
+chrono = { version = "0.4.46", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.24"
+tracing = "0.1.45"
+tokio = { version = "1.55.0", features = ["full"] }
+anyhow = "1.0.105"

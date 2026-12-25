@@ -1,4 +1,4 @@
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS dependencies
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS dependencies
 
 WORKDIR /app
 RUN npm install --global npm@12.2.3
@@ -14,7 +14,7 @@ FROM dependencies AS production-dependencies
 
 RUN npm ci --omit=dev --ignore-scripts --offline --no-audit
 
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS production
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS production
 
 # Package managers are only needed during the build; omit their bundled dependencies at runtime.
 RUN rm -rf /usr/local/lib/node_modules/npm /opt/yarn-* && \

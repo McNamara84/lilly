@@ -9,7 +9,7 @@
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4?logo=tailwindcss&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
 ![Axum](https://img.shields.io/badge/Axum-000000?logo=rust&logoColor=white)
-![MariaDB](https://img.shields.io/badge/MariaDB_13.0-003545?logo=mariadb&logoColor=white)
+![MariaDB](https://img.shields.io/badge/MariaDB_13.1-003545?logo=mariadb&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Caddy](https://img.shields.io/badge/Caddy_v2-1F88C0?logo=caddy&logoColor=white)
 
@@ -144,7 +144,7 @@ The following scale is the established standard in the German _Heftroman_ collec
 | **Frontend**         | Svelte 5 / SvelteKit (PWA)                        |
 | **UI**               | Skeleton UI + Tailwind CSS (Glassmorphism design) |
 | **Backend**          | Rust + Axum                                       |
-| **Database**         | MariaDB 13.0 (stable rolling release)              |
+| **Database**         | MariaDB 13.1 (stable rolling release)              |
 | **DB Access**        | SQLx (compile-time verified queries)              |
 | **Auth**             | JWT + argon2id, OAuth2 (Google, GitHub)           |
 | **API**              | REST, documented via OpenAPI 3.1 / Swagger        |
@@ -169,7 +169,7 @@ The following scale is the established standard in the German _Heftroman_ collec
 │       │                                     │                │
 │       │  Static Files          ┌────────────┘─┐              │
 │       └────────────────────────┤   MariaDB    │              │
-│  ┌────────────┐                │   13.0       │              │
+│  ┌────────────┐                │   13.1       │              │
 │  │   /media   │                └──────────────┘              │
 │  │  (Volume)  │                                              │
 │  └────────────┘  ┌────────────────────────┐                  │
@@ -201,7 +201,7 @@ see the [tracked acceptance gap](docs/operations-acceptance.md#offene-abnahme-wi
 Versioned snapshots include database, media, recovery configuration, a separate
 current recovery-tool bundle and the erasure ledger. Fresh-host recovery also
 reinstalls the shared backup/notification entrypoints. The documented logical
-restore policy supports the tested MariaDB 12.3 to 13.0 upgrade without switching
+restore policy supports the tested MariaDB upgrades from 12.3 and 13.0 to 13.1 without switching
 the running server image. Readiness at `/api/v1/health` checks mandatory dependencies,
 including writable photo and staging directories, within two
 seconds; `/api/v1/health/live` checks the HTTP process independently.
@@ -237,9 +237,9 @@ lilly/
 
 ### Frontend
 
-Use Node.js **26.13.1 LTS** (see `.nvmrc`) and npm **12.2.3**.
+Use Node.js **26.15.1 LTS** (see `.nvmrc`) and npm **12.2.3**.
 
-Type checks run with the native **TypeScript 7.0.2** compiler. TypeScript **6.0.3**
+Type checks run with the native **TypeScript 7.1.2** compiler. TypeScript **6.0.3**
 remains installed for the compiler API used by SvelteKit and ESLint. `npm run check`
 checks both Svelte code and the service worker; use `npm run check:watch` for watch mode.
 
@@ -252,7 +252,7 @@ npm run dev          # Start dev server on http://localhost:5173
 ### Backend
 
 Requires [rustup](https://rustup.rs/) and a running MariaDB instance. The repository's
-`rust-toolchain.toml` selects Rust **1.100.0**, including Clippy and rustfmt.
+`rust-toolchain.toml` selects Rust **1.100.1**, including Clippy and rustfmt.
 
 ```bash
 cd backend
@@ -420,9 +420,6 @@ npm run test:coverage    # With coverage report
 
 ### Frontend E2E Tests (Playwright)
 
-Playwright is temporarily pinned to `1.66.0-alpha-2026-11-21` for the corrected
-Firefox build 1578. Stable Playwright 1.65.1 ships a Firefox build that can crash
-during accessibility checks; see the [upstream diagnosis](https://github.com/microsoft/playwright/issues/44135#issuecomment-6918863177).
 Run `npx playwright install` again after updating dependencies to install the
 matching browsers. CI installs them on every run.
 

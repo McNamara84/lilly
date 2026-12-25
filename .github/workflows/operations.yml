@@ -35,7 +35,7 @@ jobs:
           cache-from: type=gha,scope=lilly-operations-frontend
           cache-to: type=gha,scope=lilly-operations-frontend,mode=max
       - name: Install coverage tool
-        run: python3 -m pip install coverage==7.14.1
+        run: python3 -m pip install coverage==7.18.0
       - name: Script tests and real recovery acceptance
         env:
           COVERAGE_FILE: ${{ github.workspace }}/.tmp/.coverage-operations
