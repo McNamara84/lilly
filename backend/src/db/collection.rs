@@ -403,26 +403,37 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
     } else {
         ""
     };
-    // Compute author names once per logical issue instead of once per physical
-    // copy. The grouped relation keeps multi-author issues from duplicating rows.
+    // Rank each distinct author of the user's collection once, then give every
+    // issue the smallest rank among its authors. Names are compared only while
+    // ranking those few people; grouping thousands of issues handles integers.
+    // The join order inside the relation is left to the optimizer: large
+    // collections scan the author relations once, small ones look up only the
+    // issues they need. Grouping keeps multi-author issues from duplicating rows.
     let (sort_field, author_join) = if params.sort.as_deref() == Some("author") {
         (
             "COALESCE(issue_authors.sort_rank, 0)",
             "LEFT JOIN (
-                 SELECT issue_id,
-                        DENSE_RANK() OVER (ORDER BY first_author COLLATE utf8mb4_unicode_ci) - 1 AS sort_rank
+                 SELECT author_links.issue_id, MIN(author_ranks.sort_rank) AS sort_rank
                  FROM (
-                     SELECT collected_issues.issue_id,
-                            MIN(p.name COLLATE utf8mb4_unicode_ci) AS first_author
+                     SELECT person_id,
+                            DENSE_RANK() OVER (ORDER BY name COLLATE utf8mb4_unicode_ci) - 1 AS sort_rank
                      FROM (
-                         SELECT DISTINCT ce_authors.issue_id
-                         FROM collection_entries ce_authors WHERE ce_authors.user_id = ?
-                     ) collected_issues
-                     JOIN issue_persons ip ON ip.issue_id = collected_issues.issue_id AND ip.role = 'author'
-                     JOIN persons p ON p.id = ip.person_id
-                     GROUP BY collected_issues.issue_id
-                     UNION ALL SELECT NULL, ''
-                 ) issue_author_names
+                         SELECT p.id AS person_id, p.name
+                         FROM (
+                             SELECT DISTINCT ip.person_id
+                             FROM (
+                                 SELECT DISTINCT ce_authors.issue_id
+                                 FROM collection_entries ce_authors WHERE ce_authors.user_id = ?
+                             ) collected_issues
+                             JOIN issue_persons ip ON ip.issue_id = collected_issues.issue_id AND ip.role = 'author'
+                         ) collected_authors
+                         JOIN persons p ON p.id = collected_authors.person_id
+                         UNION ALL SELECT NULL, ''
+                     ) author_names
+                 ) author_ranks
+                 JOIN issue_persons author_links ON author_links.person_id = author_ranks.person_id
+                      AND author_links.role = 'author'
+                 GROUP BY author_links.issue_id
              ) issue_authors ON issue_authors.issue_id = i.id",
         )
     } else if params.sort.as_deref() == Some("series") {
@@ -431,8 +442,7 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
         (original_sort_field, "")
     };
     // Collation-equivalent names share an integer rank. Including the empty-name
-    // sentinel preserves COALESCE(name, '') ordering for missing/empty authors,
-    // while sorting/grouping thousands of copies no longer compares wide strings.
+    // sentinel preserves COALESCE(name, '') ordering for missing/empty authors.
 
     // Sort only candidate IDs and their sort key. Materializing complete entries
     // (especially notes and cover URLs) before LIMIT makes large collections costly.
@@ -1345,6 +1355,37 @@ mod tests {
             "DELETE FROM persons WHERE id BETWEEN ? AND ?",
             &[first_unrelated, first_unrelated + 9_999],
         );
+        // A second issue by the same author must not enlarge the ranking either:
+        // it orders people, not issues.
+        let same_author_issue = id(sqlx::query(
+            "INSERT INTO issues (series_id, issue_number, title) VALUES (?, 10, 'Same author')",
+        )
+        .bind(series[0])
+        .execute(&pool)
+        .await
+        .unwrap());
+        sqlx::query(
+            "INSERT INTO issue_persons (issue_id, person_id, role) VALUES (?, ?, 'author')",
+        )
+        .bind(same_author_issue)
+        .bind(people[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+        add_entry(
+            &pool,
+            NewCollectionEntry {
+                user_id: users[1],
+                issue_id: same_author_issue,
+                copy_number: 1,
+                condition_grade: Some("Z1"),
+                status: "owned",
+                notes: None,
+                edition_label: None,
+            },
+        )
+        .await
+        .unwrap();
         params = CollectionQueryParams {
             sort: Some("author".into()),
             page: 1,
@@ -1368,14 +1409,14 @@ mod tests {
         assert_eq!(
             ranked_rows,
             vec![2],
-            "one owned issue plus the empty sentinel"
+            "one collected author plus the empty sentinel"
         );
         assert_eq!(
             find_collection_entries(&pool, users[1], &params)
                 .await
                 .unwrap()
                 .len(),
-            1
+            2
         );
         assert!(
             find_collection_entries(&pool, users[2], &params)
