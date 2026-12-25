@@ -29,11 +29,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "deploy/scripts"))
 import operations as ops
 
-MAILPIT = "axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e"
+MAILPIT = "axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721"
 MEDIA_IMAGE = "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
 SMTP_TEST_PASSWORD = 'literal $HOME ${UNSET_VARIABLE} $$ \\ quote"'
-LEGACY_DATABASE = "mariadb:12.3.3@sha256:d46e102fa8b9b72bfcdeb56f9dd538742092119dc8b11f31fe662605cd234cd9"
-CURRENT_DATABASE = "mariadb:13.0.2@sha256:54f493ea0d60b621a5bff84e5b20100f8b86b6efa6b79158e04756c5194a5e4d"
+LEGACY_DATABASE = "mariadb:13.0.2@sha256:54f493ea0d60b621a5bff84e5b20100f8b86b6efa6b79158e04756c5194a5e4d"
+CURRENT_DATABASE = "mariadb:13.1.2@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c"
 
 
 def command(arguments, *, env=None, input=None, check=True):
@@ -244,9 +244,12 @@ class Stack:
     def cleanup(self):
         if self.model_ready:
             model = json.loads((self.release / "docker-compose.production.yml").read_text())
-            if any(not volume["name"].startswith(self.project + "_") for volume in model["volumes"].values()):
+            volumes = [volume["name"] for volume in model["volumes"].values()]
+            if any(not name.startswith(self.project + "_") for name in volumes):
                 raise RuntimeError("Refusing cleanup of unowned volumes")
             self.compose("down", "--volumes", "--remove-orphans")
+            # Compose 5.8 skips volumes that the recovery tools created through plain `docker run`.
+            command(["docker", "volume", "rm", "--force", *volumes])
         if self.network_created:
             network = json.loads(command(["docker", "network", "inspect", self.network]).stdout)[0]
             if network["Labels"].get("lilly.operations") != self.project:
@@ -385,7 +388,7 @@ def verify_failed_deployment(stack, admin, photo):
             or (stack.shared / "backup-tools").resolve() != candidate / "scripts"):
         raise RuntimeError("Application rollback lost the infrastructure or backup-tool reference")
     upgraded_version = stack.sql("SELECT VERSION();")
-    if not upgraded_version.startswith("13.0.2"):
+    if not upgraded_version.startswith("13.1.2"):
         raise RuntimeError("Application rollback did not preserve the upgraded database server")
     Client(stack.port).request("/api/v1/health")
     snapshot = next(path for path in (stack.root / "backups").glob("*-pre-deploy") if (path / "COMPLETE").exists())

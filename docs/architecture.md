@@ -46,7 +46,7 @@ Ziel ist es, eine klare technische Grundlage für die Implementierung zu schaffe
 | **Frontend**          | Svelte 5 / SvelteKit       | Runes-Reaktivität, SSR + CSR, Manifest und SvelteKit-Service-Worker                       |
 | **UI-Framework**      | Skeleton UI + Tailwind CSS | Svelte-native Komponentenbibliothek, Tailwind für Utility-First-Styling, Dark/Light Mode  |
 | **Backend / API**     | Rust + Axum                | Async HTTP-Framework auf Basis von Tokio, Tower-Middleware, modularer Router              |
-| **Datenbank**         | MariaDB 13.0               | Stabiles Rolling Release; relationale Datenbank, InnoDB-Engine, Volltextsuche, MySQL-Kompatibilität |
+| **Datenbank**         | MariaDB 13.1               | Stabiles Rolling Release; relationale Datenbank, InnoDB-Engine, Volltextsuche, MySQL-Kompatibilität |
 | **DB-Zugriff**        | SQLx                       | Compile-time verified SQL-Queries, async, kein ORM-Overhead, Migrations-System            |
 | **Authentifizierung** | Eigenbau: JWT + argon2id   | Access/Refresh-Token-Paar, argon2id für Passwort-Hashing, OAuth2-Client für Google/GitHub |
 | **API-Spezifikation** | OpenAPI 3.1 / Swagger      | Generiert via utoipa-Crate (Rust), Swagger-UI als Dev-Tool                                |
@@ -95,7 +95,7 @@ Wiki-Importe laufen im Backend als Worker oder über dessen CLI.
 │       │                                     │                │
 │       │  Static Files          ┌────────────┘                │
 │       └────────────────────────┤   MariaDB    │              │
-│  ┌────────────┐                │   13.0       │              │
+│  ┌────────────┐                │   13.1       │              │
 │  │   /media   │                └──────────────┘              │
 │  │  (Volume)  │                                              │
 │  └────────────┘  ┌────────────────────────┐                  │
@@ -113,9 +113,9 @@ Der produktive LILLY-Stack besteht aus vier Docker-Services. Traefik wird außer
 | Container  | Image                                       | Port (intern)    | Aufgabe                                                                           |
 | ---------- | ------------------------------------------- | ---------------- | --------------------------------------------------------------------------------- |
 | `caddy`    | `caddy:2.11.9-alpine`                       | 80 intern; Host 127.0.0.1:8091 | Internes Routing hinter Traefik, statische Referenzcover unter `/media/covers/` |
-| `frontend` | `node:26.13.1-alpine` + Build                | 3000 (intern)    | SvelteKit SSR-Server, liefert PWA-Shell und pre-rendered Pages                    |
-| `backend`  | `rust:1.100.0-slim-trixie` + `debian:trixie-slim` | 8080 (intern)    | REST API (Axum), Authentifizierung, Business-Logik, Bildverarbeitung              |
-| `db`       | `mariadb:13.0.2`                            | 3306 (intern)    | Persistente Datenhaltung, Volltextindex; automatische Aktualisierung der Systemtabellen |
+| `frontend` | `node:26.15.1-alpine` + Build                | 3000 (intern)    | SvelteKit SSR-Server, liefert PWA-Shell und pre-rendered Pages                    |
+| `backend`  | `rust:1.100.1-slim-trixie` + `debian:trixie-slim` | 8080 (intern)    | REST API (Axum), Authentifizierung, Business-Logik, Bildverarbeitung              |
+| `db`       | `mariadb:13.1.2`                            | 3306 (intern)    | Persistente Datenhaltung, Volltextindex; automatische Aktualisierung der Systemtabellen |
 
 ### 3.3 Request-Flow
 
@@ -616,7 +616,7 @@ Medien, Ledger, private Konfiguration und Release-Informationen mit Prüfsummen.
 Aktuelle Recovery-Werkzeuge werden getrennt von der datenbankgebundenen
 Infrastruktur archiviert. Ein Neuaufbau stellt auch die gemeinsamen Backup- und
 Fehlerbenachrichtigungs-Einstiegspunkte mit den Rechten des Deploymentkontos her.
-Logische Vorwärtsrestores unterstützen den geprüften Übergang MariaDB 12.3 → 13.0;
+Logische Vorwärtsrestores unterstützen die geprüften Übergänge von MariaDB 12.3 und 13.0 auf 13.1;
 der exakte Abgleich zwischen konfiguriertem und laufendem Datenbankimage bleibt bestehen.
 
 ### 8.2 Volumes

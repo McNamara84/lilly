@@ -322,6 +322,10 @@ def verify_snapshot(directory: Path) -> dict:
     return manifest
 
 
+# Logical imports between release series, each verified by the operations acceptance.
+TESTED_SERIES_UPGRADES = {((12, 3), (13, 0)), ((12, 3), (13, 1)), ((13, 0), (13, 1))}
+
+
 def check_database_restore(source: str, target: str) -> None:
     """Permit exact images and tested forward logical imports, never a downgrade."""
     if not source or source == target:
@@ -330,7 +334,7 @@ def check_database_restore(source: str, target: str) -> None:
     original, running = re.fullmatch(pattern, source), re.fullmatch(pattern, target)
     if original and running:
         before, after = tuple(map(int, original.groups())), tuple(map(int, running.groups()))
-        if before <= after and (before[:2] == after[:2] or (before[:2], after[:2]) == ((12, 3), (13, 0))):
+        if before <= after and (before[:2] == after[:2] or (before[:2], after[:2]) in TESTED_SERIES_UPGRADES):
             return
     raise OperationsError("Unsupported logical database restore; use an isolated rebuild with the recorded image")
 

@@ -16,8 +16,8 @@ import time
 import unittest
 
 
-OLD_IMAGE = "mariadb:12.3.3@sha256:" + "a" * 64
-NEW_IMAGE = "mariadb:13.0.2@sha256:" + "b" * 64
+OLD_IMAGE = "mariadb:13.0.2@sha256:" + "a" * 64
+NEW_IMAGE = "mariadb:13.1.2@sha256:" + "b" * 64
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "Restore uses Linux Bash")

@@ -1,4 +1,98 @@
-# Abhängigkeits- und Sicherheitsstand vom 21. November 2026
+# Abhängigkeits- und Sicherheitsstand vom 25. Dezember 2026
+
+Stabile Versionen wurden gegen npm, crates.io, PyPI, die GitHub-Releases der
+Hersteller und die Docker-Registry geprüft. Direkte Abhängigkeiten und die
+kompatibel auflösbaren indirekten Abhängigkeiten sind aktualisiert. GitHub Actions
+bleiben mit vollständigen Commit-SHAs, externe Images mit verifizierten
+Multiarch-Digests fixiert. Vorabversionen und npm-Overrides werden nicht mehr benötigt.
+
+## Aktuelle Versionen
+
+| Bereich | Stand |
+| --- | --- |
+| Node.js / npm | 26.15.1 LTS / 12.2.3 |
+| Rust | 1.100.1, lokal, in CI und im Slim-Trixie-Buildimage |
+| Rust-Sicherheitsaudit | cargo-audit 0.23.0, exakt gepinnt und mit `--locked` installiert |
+| Svelte / SvelteKit / Node-Adapter | 5.63.0 / 3.7.0 / 6.0.8 |
+| Tailwind CSS / Skeleton Svelte / Fontsource Inter | 4.3.5 / 5.0.7 / 6.0.0 |
+| Vite / Vitest / Playwright | 8.4.6 / 5.1.2 / 1.66.1 |
+| Jest-DOM / jsdom | 8.0.0 / 31.3.0 |
+| TypeScript: nativer Compiler / JavaScript-Compiler-API | 7.1.2 / 6.0.3 |
+| Lighthouse / Lighthouse CI | 13.9.0 / 0.18.0 |
+| SQLx / jsonwebtoken / jsonschema | 0.9.1 / 12.0.0 / 0.67.0 |
+| Python-Zeitzonendaten / Coverage | tzdata 2026.6, für Windows festgelegt / 7.18.0 |
+| MariaDB | 13.1.2, stabiles Rolling Release, mit verifiziertem Multiarch-Digest |
+| Caddy / Mailpit | 2.11.9 / 1.35.1 |
+| Debian-Laufzeitimage | Trixie Slim mit erneuertem Image-Digest |
+| Werkzeugimage der Betriebsabnahme | Python 3.15.3 / Compose 5.8.1 |
+
+Von den GitHub Actions wurden `actions/setup-node` auf
+[7.2.0](https://github.com/actions/setup-node/releases/tag/v7.2.0),
+`codecov/codecov-action` auf
+[7.2.0](https://github.com/codecov/codecov-action/releases/tag/v7.2.0) und der
+Rust-Toolchain-Installer auf den Commit vom 10. Dezember 2026 aktualisiert. Die
+übrigen Actions entsprechen bereits ihren neuesten stabilen Releases.
+
+## Entscheidungen und Anpassungen
+
+- **Rust 1.100.1 statt 1.101.0:** Rust 1.101.0 erschien am 24. Dezember 2026. Bei der
+  Prüfung gab es dafür noch kein offizielles Docker-Image. Toolchain, CI und Buildimage
+  bleiben deshalb gemeinsam auf 1.100.1.
+- **Playwright 1.66.1:** Die stabile Version ersetzt die Vorabversion, die wegen eines
+  Firefox-Absturzes festgelegt war. Der npm-Override für Axes `playwright-core`-Peer
+  ist damit ebenfalls entfallen. Der Regressionstest für den Absturz bestand mit dem
+  mitgelieferten Firefox 20 von 20 Durchläufen.
+- **TypeScript 7.1.2 und 6.0.3:** `typescript` bleibt auf 6.0.3, weil
+  typescript-eslint 8.77.0 nur Versionen unter 6.1.0 unterstützt.
+- **Svelte-Typprüfung:** svelte-check 4.8 prüft Svelte-Dateien mit TypeScript 7.1 nur
+  noch über das offizielle Paket `@sveltejs/ts-content-mapper`. Es ist als
+  Entwicklungsabhängigkeit ergänzt und in `frontend/tsconfig.json` unter
+  `contentMappers` eingetragen.
+- **MariaDB 13.1.2:** Die
+  [MariaDB-Supportübersicht](https://mariadb.org/about/) nennt für 13.1 ein
+  Community-Supportende im ersten Quartal 2027. Folgeupdates der
+  Rolling-Release-Linie sind entsprechend einzuplanen. Der neue Standard `utf8mb4` für
+  `utf8` betrifft LILLY nicht: Alle Tabellen legen `utf8mb4` ausdrücklich fest.
+- **Restore-Regel:** Logische Restores von 12.3 und 13.0 auf 13.1 sind zusätzlich
+  erlaubt. Ohne diese Ergänzung hätte das Restore-Skript das Vorabbackup eines
+  Upgrades von 13.0 abgelehnt. Downgrades und ungeprüfte Übergänge bleiben gesperrt.
+- **Aufräumen der Betriebsabnahme:** Compose 5.8 überspringt bei `down --volumes`
+  Volumes, die nicht von Compose angelegt wurden. Die Abnahme entfernt die eigenen
+  Volumes deshalb zusätzlich ausdrücklich; ein Regressionstest sichert das ab.
+- **Neue Svelte-Hinweise:** Die Typprüfung meldet 20 Hinweise in elf Dateien zu
+  veralteten Schreibweisen (`use:`, `{@const}`, `class:`). Es sind keine Fehler;
+  die Umstellung ist eine eigene Aufgabe.
+
+## Prüfergebnisse
+
+- `npm ci`, ESLint, Prettier, beide Typprüfungen und der Produktionsbuild erfolgreich.
+- Alle 1.171 Frontend-Tests erfolgreich; Statement-Coverage 98,86 %.
+- Rustfmt, Clippy für alle Ziele mit `-D warnings` und alle 479 Rust-Tests einschließlich
+  der Datenbanktests gegen MariaDB 13.1.2 erfolgreich. Der OpenAPI-Vertrag ist aktuell.
+- Alle 180 Python-/Bash-Tests im Linux-Werkzeugimage erfolgreich. Unter Windows
+  scheitern 16 davon unabhängig von diesem Update, unter anderem an fehlenden
+  POSIX-Modulen; auf dem vorherigen Stand treten dieselben Fehler auf.
+- Backend-, Frontend- und Werkzeugimage gebaut; alle Dienste der Teststacks gesund.
+- Browserprüfungen unter Linux ohne Wiederholung erfolgreich: Chromium 113,
+  Firefox 113 und WebKit 112. Der ZIP-Exporttest lief dabei in einem separaten
+  Durchgang, weil dem lokalen Testimage zunächst Python fehlte.
+- Alle zwölf mobilen Chromium-PWA-Tests und alle neun Update-Prüfungen zwischen zwei
+  Produktionsbuilds erfolgreich.
+- Betriebsabnahme mit allen sieben Stufen für beide Upgradepfade erfolgreich:
+  MariaDB 13.0.2 auf 13.1.2 und 12.3.3 auf 13.1.2, jeweils mit fehlgeschlagenem
+  Anwendungskandidaten, Rollback und logischem Restore. Die CI prüft den Pfad ab 13.0.2.
+- Lighthouse 13.9.0: alle zehn mobilen Messungen und die unveränderten Grenzwerte
+  erfolgreich. Median für den öffentlichen Einstieg: Performance 99/100, FCP 756 ms;
+  für die angemeldete Sammlung: Performance 97/100, FCP 756 ms.
+- Kurzprüfung der Sammlungssuche mit MariaDB 13.1.2: alle zwölf Messreihen unter der
+  Grenze von 500 ms. Am knappsten bleibt `search-sort-author` mit p95 = 496 ms und
+  491 ms in zwei Läufen. Der vorherige Stand erreichte im direkten Vergleich auf
+  demselben Rechner 490 ms; das Update verschlechtert den Wert also nicht, der geringe
+  Abstand zur Grenze bestand bereits vorher. Die vollständige Matrix läuft auf `main`.
+- npm-Audit ohne Befunde. RustSec meldet keine Schwachstellen; die bekannten
+  Wartungshinweise zu `chrono` und `chrono-tz` bleiben bestehen.
+
+## Historischer Stand vom 21. November 2026
 
 Stabile Versionen wurden gegen npm, crates.io, PyPI, die GitHub-Releases der
 Hersteller und die Docker-Registry geprüft. Direkte Abhängigkeiten und die
@@ -7,7 +101,7 @@ bleiben mit vollständigen Commit-SHAs, externe Images mit verifizierten
 Multiarch-Digests fixiert. Die unten beschriebene Playwright-Vorabversion ist eine
 gezielte Ausnahme für einen bestätigten Fehler des mitgelieferten Firefox-Builds.
 
-## Aktuelle Versionen
+### Aktuelle Versionen
 
 | Bereich | Stand |
 | --- | --- |
@@ -32,7 +126,7 @@ der Rust-Toolchain-Installer auf den geprüften Commit vom 15. November 2026.
 Die übrigen verwendeten Actions entsprechen bereits ihren neuesten stabilen
 Releases; ihre Commit-Pins wurden gegen die Release-Tags geprüft.
 
-## Korrektur des Rust-Audit-Workflows
+### Korrektur des Rust-Audit-Workflows
 
 Im [Security-Lauf auf `c55fb6a`](https://github.com/McNamara84/lilly/actions/runs/44933959775)
 fand `cargo-audit` keine Schwachstellen. Erst das anschließende Aktualisieren eines
@@ -52,7 +146,7 @@ keine Schwachstellen. Eine separate Test-Lockdatei mit `regex 1.5.4` wurde wegen
 Die reguläre CI desselben Commits einschließlich aller Browser-Suites ist
 [erfolgreich](https://github.com/McNamara84/lilly/actions/runs/44933959767).
 
-## Korrektur des Firefox-CI-Absturzes
+### Korrektur des Firefox-CI-Absturzes
 
 Der [CI-Lauf auf `6e72bba`](https://github.com/McNamara84/lilly/actions/runs/44897987894)
 scheiterte ausschließlich in der Firefox-Barrierefreiheitsprüfung der Profilseite.
@@ -109,7 +203,7 @@ Nachprüfung mit der endgültigen Lockdatei:
 - Der neue Browser-Regressionstest besteht zusätzlich unter Windows in allen
   drei Browsern mit dem regulären Playwright-Cache.
 
-## Freigegebene Migrationen und Ausnahmen
+### Freigegebene Migrationen und Ausnahmen
 
 Die fünf vorab vorgeschlagenen Versionssprünge wurden ausdrücklich freigegeben:
 Jest-DOM 8, jsdom 31, Lighthouse CI 0.16.1 einschließlich uuid 14,
@@ -204,7 +298,7 @@ prüfen auch den ersten Umstieg von einer alten Installation und den Abbruch vor
 dem Containerstart bei fehlgeschlagenem Pre-Deployment-Backup.
 Alle 39 Linux-Regressionstests und die Bash-Syntaxprüfung sind erfolgreich.
 
-## Nachprüfung mit MariaDB 13 und TypeScript 7
+### Nachprüfung mit MariaDB 13 und TypeScript 7
 
 - `npm ci` und der vollständige installierte npm-Abhängigkeitsbaum sind konsistent;
   npm meldet keine Schwachstellen. Die Plattformpakete des nativen Compilers sind
@@ -238,7 +332,7 @@ Alle 39 Linux-Regressionstests und die Bash-Syntaxprüfung sind erfolgreich.
   wurden wie vorgesehen übersprungen. Die frühere vollständige Browsermatrix und
   PWA-/Lighthouse-Prüfung sind nachfolgend separat dokumentiert.
 
-## Prüfung vor der zusätzlichen MariaDB-/TypeScript-Freigabe
+### Prüfung vor der zusätzlichen MariaDB-/TypeScript-Freigabe
 
 - `npm ci` bestätigt die Konsistenz von Manifest und Lockdatei.
 - ESLint, Prettier, Svelte-Typprüfung und separate Service-Worker-Typprüfung erfolgreich.

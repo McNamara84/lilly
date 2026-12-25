@@ -296,15 +296,15 @@ sudo systemctl start lilly-backup.timer
 
 ### MariaDB 13 upgrades
 
-The database uses MariaDB 13.0.2, a stable rolling release. Its community support
-currently ends in Q4 2026; plan the next server update according to the
+The database uses MariaDB 13.1.2, a stable rolling release. Its community support
+currently ends in Q1 2027; plan the next server update according to the
 [MariaDB support policy](https://mariadb.org/about/).
 
 `MARIADB_AUTO_UPGRADE=1` lets the official image update existing system tables
 before normal startup. The image retains its automatic system-database backup;
 the mandatory pre-deployment backup separately protects the application database,
-media and erasure ledger. The first deployment on an existing 12.3 volume therefore
-performs a database-server upgrade. A fresh volume initializes directly on 13.0.
+media and erasure ledger. The first deployment on an existing 12.3 or 13.0 volume
+therefore performs a database-server upgrade. A fresh volume initializes directly on 13.1.
 
 Manual status checks:
 
@@ -459,11 +459,11 @@ implicitly initialize or switch the database server.
 
 Logical dumps are not physical data-directory backups. The restore policy accepts
 an exact image, forward patch versions in the same pinned official MariaDB series,
-and the tested **12.3 → 13.0** transition. This permits restoring the pre-deployment
+and the tested **12.3 → 13.0**, **12.3 → 13.1** and **13.0 → 13.1** transitions. This permits restoring the pre-deployment
 application dump after a MariaDB upgrade and failed application rollback while
 keeping the upgraded server and volume. Configured and running image references
 must still match exactly. Downgrades, unknown engines, unpinned cross-image changes
-and other major-version transitions fail before services are stopped. For an
+and other release-series transitions fail before services are stopped. For an
 unsupported transition, rebuild an isolated empty volume using the snapshot's
 recorded database image and the current recovery tools; verify the restored data
 before moving traffic. Never start an older image against the upgraded volume.
@@ -471,7 +471,8 @@ before moving traffic. Never start an older image against the upgraded volume.
 This deliberately limited application policy follows MariaDB's description of
 [logical dump portability](https://mariadb.com/docs/server/server-usage/backup-and-restore/backup-and-restore-overview):
 SQL can cross server versions when its statements are compatible. The automated
-acceptance actually upgrades 12.3.3 to 13.0.2 and imports the pre-upgrade dump.
+acceptance actually upgrades 13.0.2 to 13.1.2 and imports the pre-upgrade dump; the
+12.3.3 to 13.1.2 path was verified with the same acceptance on 25 December 2026.
 
 If a deployment failed before the database switched images, the infrastructure
 reference can identify the attempted upgrade while the older database is still
