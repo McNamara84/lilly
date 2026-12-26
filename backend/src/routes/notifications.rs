@@ -50,6 +50,7 @@ async fn list_notifications(
     auth: AuthUser,
     Query(params): Query<NotificationQueryParams>,
 ) -> Result<Json<PaginatedNotificationsResponse>, AppError> {
+    let pagination = params.pagination();
     let total =
         notifications::count_notifications(&state.inner.pool, auth.user_id, params.unread_only)
             .await?;
@@ -60,8 +61,8 @@ async fn list_notifications(
         .collect();
     Ok(Json(PaginatedNotificationsResponse {
         data,
-        page: params.pagination.page(),
-        per_page: params.pagination.per_page(),
+        page: pagination.page(),
+        per_page: pagination.per_page(),
         total,
     }))
 }
@@ -151,4 +152,91 @@ async fn mark_all_read(
 
 fn resource_not_found() -> AppError {
     AppError::NotFound("Resource not found".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::services::transfer_tests::{Fixture, value};
+
+    async fn list(fixture: &Fixture, query: &str) -> (StatusCode, Value) {
+        let uri = format!("/api/v1/me/notifications{query}");
+        let response = fixture
+            .request(Some(fixture.owner), "GET", &uri, Body::empty(), false, None)
+            .await;
+        (response.status(), value(response).await)
+    }
+
+    #[tokio::test]
+    async fn list_accepts_every_combination_of_query_parameters() {
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        // The newest notification comes first; the second and the fourth are read.
+        let mut ids = Vec::new();
+        for (user, read) in [
+            (fixture.owner, false),
+            (fixture.owner, true),
+            (fixture.owner, false),
+            (fixture.owner, true),
+            (fixture.owner, false),
+            (fixture.other, false),
+        ] {
+            let id = sqlx::query(
+                "INSERT INTO notifications (user_id, kind, dedupe_key, payload, read_at)
+                 VALUES (?, 'trade_match', ?, '{}', IF(?, CURRENT_TIMESTAMP, NULL))",
+            )
+            .bind(user)
+            .bind(format!("notification-query-{}", ids.len()))
+            .bind(read)
+            .execute(&fixture.state.inner.pool)
+            .await
+            .unwrap()
+            .last_insert_id();
+            ids.push(id);
+        }
+
+        for (query, page, per_page, total, expected) in [
+            ("", 1, 24, 5, vec![4, 3, 2, 1, 0]),
+            ("?per_page=2", 1, 2, 5, vec![4, 3]),
+            ("?page=2", 2, 24, 5, vec![]),
+            ("?page=2&per_page=2", 2, 2, 5, vec![2, 1]),
+            ("?unread_only=true", 1, 24, 3, vec![4, 2, 0]),
+            ("?unread_only=false&per_page=1", 1, 1, 5, vec![4]),
+            ("?page=2&per_page=2&unread_only=true", 2, 2, 3, vec![0]),
+            ("?page=0&per_page=500", 1, 100, 5, vec![4, 3, 2, 1, 0]),
+        ] {
+            let (status, body) = list(&fixture, query).await;
+            assert_eq!(status, StatusCode::OK, "{query}: {body}");
+            let found: Vec<_> = body["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|notification| notification["id"].as_u64().unwrap())
+                .collect();
+            let expected: Vec<_> = expected
+                .into_iter()
+                .map(|index: usize| ids[index])
+                .collect();
+            assert_eq!(found, expected, "{query}");
+            assert_eq!(
+                json!([body["page"], body["per_page"], body["total"]]),
+                json!([page, per_page, total]),
+                "{query}"
+            );
+        }
+
+        for query in [
+            "?page=abc",
+            "?page=-1",
+            "?per_page=",
+            "?per_page=4294967296",
+            "?unread_only=1",
+        ] {
+            let (status, body) = list(&fixture, query).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {body}");
+        }
+    }
 }

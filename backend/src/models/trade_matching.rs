@@ -16,11 +16,11 @@ pub struct PageParams {
     pub per_page: u32,
 }
 
-const fn default_page() -> u32 {
+pub(super) const fn default_page() -> u32 {
     1
 }
 
-const fn default_per_page() -> u32 {
+pub(super) const fn default_per_page() -> u32 {
     24
 }
 
