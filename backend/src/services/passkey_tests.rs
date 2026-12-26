@@ -18,7 +18,7 @@ use crate::routes::AppState;
 use crate::services::passkeys;
 use crate::services::rate_limit::RequestSecurity;
 use crate::services::transfer_tests::{Fixture, value};
-use crate::services::webauthn_test_support::{SoftAuthenticator, encode};
+use crate::services::webauthn_test_support::{SoftAuthenticator, USER_PRESENT, encode};
 
 const PASSWORD: &str = "Sehr-langes-Heftroman-Passwort-42";
 
@@ -750,6 +750,81 @@ async fn passkeys_of_others_are_invisible() {
     assert_eq!(body["code"], "PASSKEY_REJECTED");
 
     delete_user(&fixture, victim).await;
+    fixture.finish().await;
+}
+
+/// The page explains these cases, so each needs its own code.
+#[tokio::test]
+async fn rejected_passkeys_name_the_reason() {
+    let Some(fixture) = fixture().await else {
+        return;
+    };
+    let (id, _, mut authenticator) = passkey_account(&fixture, "reason").await;
+    let mut browser = Browser::new(&fixture);
+    assert_eq!(browser.login_with(&authenticator).await.0, StatusCode::OK);
+
+    let mut temporary = SoftAuthenticator::new();
+    temporary.discoverable = Some(false);
+    let (status, body) = browser.add(&mut temporary).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "PASSKEY_NOT_DISCOVERABLE");
+
+    let mut unverified = SoftAuthenticator::new();
+    unverified.flags = USER_PRESENT;
+    let (status, body) = browser.add(&mut unverified).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "PASSKEY_USER_NOT_VERIFIED");
+
+    // An authenticator that ignores the list of excluded credentials.
+    let (status, body) = browser.add(&mut authenticator).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "PASSKEY_ALREADY_REGISTERED");
+    assert_eq!(
+        browser.passkeys().await["passkeys"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // A new account cannot claim it either, and is not told whose it is.
+    let email = unique_email("claim");
+    let mut claimant = SoftAuthenticator::new();
+    claimant
+        .credential_id
+        .clone_from(&authenticator.credential_id);
+    let mut visitor = Browser::new(&fixture);
+    let ceremony = visitor.start_registration(&email).await;
+    let (status, body) = visitor
+        .post(
+            "/api/v1/auth/passkeys/register/finish",
+            finish(&ceremony, &claimant.create(&ceremony["public_key"])),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "PASSKEY_REJECTED");
+    assert_eq!(user_id(&fixture, &email).await, None);
+    assert_eq!(browser.login_with(&authenticator).await.0, StatusCode::OK);
+
+    // A recovery may use the same passkey, but only to replace the stored one.
+    let token = issue_recovery(&fixture, id).await;
+    for (remove_existing, expected) in [(false, StatusCode::CONFLICT), (true, StatusCode::OK)] {
+        let (_, ceremony) = visitor
+            .post(
+                "/api/v1/auth/passkeys/recovery/start",
+                json!({"token": token}),
+            )
+            .await;
+        let mut request = finish(&ceremony, &authenticator.create(&ceremony["public_key"]));
+        request["remove_existing"] = json!(remove_existing);
+        let (status, body) = visitor
+            .post("/api/v1/auth/passkeys/recovery/finish", request)
+            .await;
+        assert_eq!(status, expected, "{body}");
+    }
+    assert_eq!(visitor.login_with(&authenticator).await.0, StatusCode::OK);
+
+    delete_user(&fixture, id).await;
     fixture.finish().await;
 }
 

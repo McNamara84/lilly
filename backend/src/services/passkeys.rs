@@ -110,6 +110,14 @@ fn registration_error(kind: CeremonyKind, error: VerificationError) -> AppError 
     }
 }
 
+/// Only for passkeys of the same account. Anyone else must not learn that a passkey exists.
+fn already_registered() -> AppError {
+    AppError::ConflictWithCode {
+        message: "This passkey is already registered for your account".to_string(),
+        code: "PASSKEY_ALREADY_REGISTERED".to_string(),
+    }
+}
+
 fn authentication_failed() -> AppError {
     AppError::Unauthorized("Passkey verification failed".to_string())
 }
@@ -733,6 +741,13 @@ pub async fn finish_addition(
         Consumed::Repeated { .. } => return Err(ceremony_invalid()),
     };
     require_same_session(&ceremony, auth)?;
+    // The library rejects excluded credentials too, but reports a wrong algorithm.
+    if db::find_id_by_credential(&state.pool, auth.user_id, response.credential_id())
+        .await?
+        .is_some()
+    {
+        return Err(already_registered());
+    }
     let verified = relying_party
         .finish_registration(&response, &server_state)
         .map_err(|error| registration_error(KIND, error))?;
@@ -798,10 +813,7 @@ async fn store_credential(
         Err(error) if is_unique_violation(&error) => {
             let owner = db::find_credential_owner(transaction, &verified.credential_id).await?;
             if owner == Some(user_id) {
-                Err(AppError::ConflictWithCode {
-                    message: "This passkey is already registered for your account".to_string(),
-                    code: "PASSKEY_ALREADY_REGISTERED".to_string(),
-                })
+                Err(already_registered())
             } else {
                 Err(registration_error(
                     kind,
