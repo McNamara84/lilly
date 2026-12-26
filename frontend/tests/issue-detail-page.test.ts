@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueDetailPage from '../src/routes/issues/[id]/+page.svelte';
+import type { IssueReadingStatus } from '../src/lib/api/reading';
+import { readingStatus, settle } from './fixtures/reading';
 
 const mockGetAuthState = vi.fn();
 
@@ -11,9 +13,11 @@ vi.mock('#lib/stores/auth.svelte.js', () => ({
 }));
 
 const mockFetchIssue = vi.fn();
+const mockFetchSeries = vi.fn();
 
 vi.mock('#lib/api/series.js', () => ({
-	fetchIssue: (...args: unknown[]) => mockFetchIssue(...args)
+	fetchIssue: (...args: unknown[]) => mockFetchIssue(...args),
+	fetchSeries: () => mockFetchSeries()
 }));
 
 const mockFetchCollectionEntryByIssue = vi.fn();
@@ -39,6 +43,15 @@ vi.mock('$app/state', () => ({
 		return pageState.current;
 	}
 }));
+
+const mockReading = vi.hoisted(() => ({
+	fetchReadIssueIds: vi.fn(),
+	fetchReadingStatus: vi.fn(),
+	fetchReadingProgress: vi.fn(),
+	setReadingStatus: vi.fn()
+}));
+
+vi.mock('#lib/api/reading.js', () => mockReading);
 
 vi.mock('$app/navigation', () => ({
 	goto: vi.fn()
@@ -108,7 +121,10 @@ function unauthState() {
 describe('Issue Detail Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		mockPage.set({ params: { id: '42' } });
 		mockFetchCollectionEntryByIssue.mockResolvedValue(null);
+		mockFetchSeries.mockResolvedValue([{ id: 1, name: 'Maddrax' }]);
+		mockReading.fetchReadingStatus.mockResolvedValue(readingStatus(42, 'unread'));
 	});
 
 	it('shows loading state initially', () => {
@@ -722,5 +738,94 @@ describe('Issue Detail Page', () => {
 			const img = screen.getByTestId('issue-detail-cover') as HTMLImageElement;
 			expect(img.src).toContain('local.jpg');
 		});
+	});
+
+	it('describes the reference cover with series and issue', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		render(IssueDetailPage);
+
+		expect(await screen.findByAltText('Cover von Maddrax #42: Dunkle Zukunft')).toBeInTheDocument();
+		expect(screen.queryByTestId('issue-detail-reading-panel')).not.toBeInTheDocument();
+		expect(mockReading.fetchReadingStatus).not.toHaveBeenCalled();
+	});
+
+	it('keeps all metadata when the cover and the series name are unavailable', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockFetchSeries.mockRejectedValue(new Error('offline'));
+		render(IssueDetailPage);
+
+		await fireEvent.error(await screen.findByAltText('Cover von #42: Dunkle Zukunft'));
+
+		expect(screen.getByRole('img', { name: 'Kein Cover verfügbar' })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { level: 1, name: 'Dunkle Zukunft' })).toBeInTheDocument();
+	});
+
+	it('changes the reading status of an issue outside the collection', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockReading.setReadingStatus.mockResolvedValue(readingStatus(42, 'read'));
+		render(IssueDetailPage);
+
+		const toggle = await screen.findByRole('switch', { name: 'Gelesen' });
+		await waitFor(() => expect(toggle).toHaveAttribute('aria-disabled', 'false'));
+		await fireEvent.click(toggle);
+
+		await waitFor(() => expect(toggle).toBeChecked());
+		expect(mockReading.setReadingStatus).toHaveBeenCalledWith(42, 'read');
+		expect(mockAddToCollection).not.toHaveBeenCalled();
+	});
+
+	it('ignores reading status and series name that arrive after switching issues', async () => {
+		const lateStatus = Promise.withResolvers<IssueReadingStatus>();
+		const lateSeries = Promise.withResolvers<{ id: number; name: string }[]>();
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockImplementation(async (id: number) =>
+			id === 42 ? sampleIssue : { ...sampleIssue, id, series_id: 2, title: 'Anderes Heft' }
+		);
+		mockReading.fetchReadingStatus.mockImplementation((id: number) =>
+			id === 42 ? lateStatus.promise : Promise.resolve(readingStatus(id, 'unread'))
+		);
+		mockFetchSeries.mockReturnValueOnce(lateSeries.promise);
+		mockFetchSeries.mockResolvedValueOnce([{ id: 2, name: 'Perry Rhodan' }]);
+		render(IssueDetailPage);
+		await screen.findByRole('heading', { level: 1, name: 'Dunkle Zukunft' });
+
+		mockPage.set({ params: { id: '43' } });
+		await screen.findByAltText('Cover von Perry Rhodan #42: Anderes Heft');
+		const toggle = screen.getByRole('switch', { name: 'Gelesen' });
+		await waitFor(() => expect(toggle).toHaveAttribute('aria-disabled', 'false'));
+
+		lateStatus.resolve(readingStatus(42, 'read'));
+		lateSeries.resolve([{ id: 1, name: 'Maddrax' }]);
+		await settle();
+
+		expect(toggle).not.toBeChecked();
+		expect(screen.getByAltText('Cover von Perry Rhodan #42: Anderes Heft')).toBeInTheDocument();
+	});
+
+	it('does not apply a late save to the issue opened in the meantime', async () => {
+		const lateSave = Promise.withResolvers<IssueReadingStatus>();
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
+		mockReading.fetchReadingStatus.mockImplementation(async (id: number) =>
+			readingStatus(id, 'unread')
+		);
+		mockReading.setReadingStatus.mockReturnValue(lateSave.promise);
+		render(IssueDetailPage);
+		const first = await screen.findByRole('switch', { name: 'Gelesen' });
+		await waitFor(() => expect(first).toHaveAttribute('aria-disabled', 'false'));
+		await fireEvent.click(first);
+
+		mockPage.set({ params: { id: '43' } });
+		await waitFor(() => expect(mockReading.fetchReadingStatus).toHaveBeenCalledWith(43));
+		const second = await screen.findByRole('switch', { name: 'Gelesen' });
+		await waitFor(() => expect(second).toHaveAttribute('aria-disabled', 'false'));
+
+		lateSave.resolve(readingStatus(42, 'read'));
+		await settle();
+
+		expect(second).not.toBeChecked();
 	});
 });

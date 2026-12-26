@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import DashboardPage from '../src/routes/+page.svelte';
+import { readingProgress } from './fixtures/reading';
 
 const mockGetAuthState = vi.fn();
 const mockPerformLogout = vi.fn();
@@ -20,6 +21,15 @@ vi.mock('#lib/api/collection.js', () => ({
 vi.mock('#lib/api/trades.js', () => ({
 	fetchMatches: (...args: unknown[]) => mockFetchMatches(...args)
 }));
+
+const mockReading = vi.hoisted(() => ({
+	fetchReadIssueIds: vi.fn(),
+	fetchReadingStatus: vi.fn(),
+	fetchReadingProgress: vi.fn(),
+	setReadingStatus: vi.fn()
+}));
+
+vi.mock('#lib/api/reading.js', () => mockReading);
 
 vi.mock('$app/navigation', () => ({
 	goto: vi.fn()
@@ -57,6 +67,7 @@ describe('Dashboard Page', () => {
 			series_stats: []
 		});
 		mockFetchMatches.mockResolvedValue({ data: [], page: 1, per_page: 3, total: 0 });
+		mockReading.fetchReadingProgress.mockResolvedValue([]);
 	});
 
 	it('renders welcome header with user display name', () => {
@@ -496,5 +507,72 @@ describe('Dashboard Page', () => {
 			expect(screen.getByTestId('stats-error')).toBeInTheDocument();
 		});
 		expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument();
+	});
+
+	it('shows reading progress separately for read and collected series only', async () => {
+		mockGetAuthState.mockReturnValue({
+			isAuthenticated: true,
+			user: { id: 1, display_name: 'Collector' },
+			isLoading: false
+		});
+		mockFetchCollectionStats.mockResolvedValue({
+			total_owned: 1,
+			total_duplicate: 0,
+			total_wanted: 0,
+			unique_series: 1,
+			overall_progress_percent: 50,
+			series_stats: [
+				{
+					series_id: 2,
+					series_name: 'Collected',
+					owned_count: 1,
+					total_in_series: 2,
+					progress_percent: 50,
+					duplicate_count: 0
+				}
+			]
+		});
+		mockReading.fetchReadingProgress.mockResolvedValue([
+			readingProgress({ series_id: 1, series_name: 'Borrowed' }),
+			readingProgress({
+				series_id: 2,
+				series_name: 'Collected',
+				read_count: 0,
+				progress_percent: 0
+			}),
+			readingProgress({
+				series_id: 3,
+				series_name: 'Untouched',
+				read_count: 0,
+				progress_percent: 0
+			})
+		]);
+		render(DashboardPage);
+
+		await waitFor(() => expect(screen.getAllByTestId('reading-progress-bar')).toHaveLength(2));
+		expect(screen.getByRole('progressbar', { name: /Lesefortschritt Borrowed/ })).toHaveAttribute(
+			'aria-valuenow',
+			'25'
+		);
+		expect(
+			screen.getByRole('progressbar', { name: /Lesefortschritt Collected: 0 von 4/ })
+		).toBeInTheDocument();
+		expect(screen.getByTestId('series-progress-section')).toHaveTextContent('1 von 2');
+		expect(screen.queryByText('Untouched')).not.toBeInTheDocument();
+	});
+
+	it('keeps collection statistics when the reading progress fails to load', async () => {
+		mockGetAuthState.mockReturnValue({
+			isAuthenticated: true,
+			user: { id: 1, display_name: 'Collector' },
+			isLoading: false
+		});
+		mockReading.fetchReadingProgress.mockRejectedValue(new Error('offline'));
+		render(DashboardPage);
+
+		expect(await screen.findByTestId('reading-progress-section')).toHaveTextContent(
+			'Der Lesefortschritt konnte nicht geladen werden.'
+		);
+		expect(screen.queryByTestId('stats-error')).not.toBeInTheDocument();
 	});
 });

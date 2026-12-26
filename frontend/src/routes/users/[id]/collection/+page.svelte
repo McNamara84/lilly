@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { fetchPublicCollection, type PublicCollectionEntry } from '#lib/api/profile.js';
+	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import CollectionNote from '#lib/components/collection/CollectionNote.svelte';
 
 	let entries = $state<PublicCollectionEntry[]>([]);
@@ -81,20 +82,13 @@
 				{#each entries as entry (`${entry.issue_id}-${entry.copy_number}`)}
 					<article class="glass-elevated rounded-lg p-4" data-testid="public-collection-entry">
 						<div class="flex gap-4">
-							{#if entry.cover_local_path || entry.cover_url}
-								<img
-									src={entry.cover_local_path ?? entry.cover_url}
-									alt="Cover von {entry.series_name} #{entry.issue_number}: {entry.title}"
-									class="h-36 w-24 rounded object-cover"
-								/>
-							{:else}
-								<div
-									class="flex h-36 w-24 items-center justify-center rounded"
-									style="background: var(--glass);"
-								>
-									#{entry.issue_number}
-								</div>
-							{/if}
+							<IssueCover
+								src={entry.cover_local_path ?? entry.cover_url}
+								issue_number={entry.issue_number}
+								title={entry.title}
+								series_name={entry.series_name}
+								class="h-36 w-24 shrink-0 rounded"
+							/>
 							<div class="min-w-0">
 								<p class="text-xs" style="color: var(--text-tertiary);">
 									{entry.series_name} #{entry.issue_number}

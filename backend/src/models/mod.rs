@@ -7,6 +7,7 @@ pub mod messaging;
 pub mod notifications;
 pub mod oauth;
 pub mod profile;
+pub mod reading;
 pub mod serde_datetime;
 pub mod series;
 pub mod trade_matching;

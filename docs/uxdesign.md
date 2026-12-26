@@ -185,6 +185,16 @@ Horizontale Chip-Gruppe für die Zustandsauswahl Z0–Z4. Jeder Chip ist in der 
 
 Animierter Fortschrittsbalken mit Cyan-zu-Blue-Gradient. Zeigt "437 von 620 — 70,5%" im Body-Small-Stil. Lila-Segment am Ende für doppelte Hefte. Spring-Animation beim Einblenden.
 
+#### Lesestatus und Lesefortschritt
+
+Der Lesefortschritt (`ReadingProgressBar`) steht immer unter einer eigenen Überschrift und nennt „12 von 620 gelesen — 1.9%“. Ein gestreifter grüner Balken und das Wort „gelesen“ trennen ihn ohne Farbabhängigkeit vom Sammlungsfortschritt. Ohne erschienene Hefte ersetzt ein erklärender Text den Balken.
+
+Gelesene Hefte tragen ein ✓ im Serienraster und „✓ Gelesen“ auf der CoverCard. Der Schalter „Gelesen“ (`ReadingToggle`) in den Heftdetails speichert sofort und unabhängig vom Sammlungsformular. Offline ist er deaktiviert und nennt den Grund.
+
+#### Referenzcover
+
+`IssueCover` reserviert das Seitenverhältnis und zeigt bei fehlendem oder nicht ladbarem Bild den Platzhalter „#42 Kein Cover“. Metadaten und Aktionen bleiben dabei nutzbar. Eigene Fotos erscheinen ausschließlich im getrennten Fotobereich des Exemplars.
+
 ### 5.5 TradeMatchCard
 
 Glassmorphism-Karte mit Zwei-Spalten-Layout: "Du bietest" (links) und "Du erhältst" (rechts), getrennt durch einen vertikalen Glass-Divider mit ArrowLeftRight-Icon. Kreisförmige Match-Score-Anzeige.

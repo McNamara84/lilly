@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { tick } from 'svelte';
 import AddPage from '../src/routes/collection/add/+page.svelte';
+import { readingProgress, readingStatus, settle } from './fixtures/reading';
 
 const mockGetAuthState = vi.fn();
 
@@ -29,6 +30,15 @@ vi.mock('#lib/api/collection.js', () => ({
 	updateCollectionEntry: (...args: unknown[]) => mockUpdateCollectionEntry(...args),
 	deleteCollectionEntry: (...args: unknown[]) => mockDeleteCollectionEntry(...args)
 }));
+
+const mockReading = vi.hoisted(() => ({
+	fetchReadIssueIds: vi.fn(),
+	fetchReadingStatus: vi.fn(),
+	fetchReadingProgress: vi.fn(),
+	setReadingStatus: vi.fn()
+}));
+
+vi.mock('#lib/api/reading.js', () => mockReading);
 
 vi.mock('$app/navigation', () => ({
 	goto: vi.fn()
@@ -140,6 +150,8 @@ describe('Collection Add Page', () => {
 		mockFetchSeries.mockResolvedValue(mockSeries);
 		mockFetchAllSeriesIssues.mockResolvedValue(mockIssues);
 		mockFetchAllCollectionEntries.mockResolvedValue([]);
+		mockReading.fetchReadIssueIds.mockResolvedValue(new Set());
+		mockReading.fetchReadingProgress.mockResolvedValue([]);
 	});
 
 	it('sets the page title for the series grid', () => {
@@ -482,5 +494,84 @@ describe('Collection Add Page', () => {
 				'Hefte konnten nicht geladen werden.'
 			)
 		);
+	});
+
+	it('marks an issue as read without adding it and updates the progress immediately', async () => {
+		mockReading.fetchReadIssueIds.mockResolvedValue(new Set([101]));
+		mockReading.fetchReadingProgress.mockResolvedValue([
+			readingProgress({ published_count: 2, progress_percent: 50 }),
+			readingProgress({
+				series_id: 2,
+				series_name: 'Perry Rhodan',
+				read_count: 0,
+				published_count: 0,
+				progress_percent: null
+			})
+		]);
+		mockReading.setReadingStatus.mockResolvedValue(
+			readingStatus(100, 'read', { read_count: 2, published_count: 2, progress_percent: 100 })
+		);
+		render(AddPage);
+		const user = userEvent.setup();
+		await waitFor(() => expect(screen.getAllByTestId('series-card-reading')).toHaveLength(2));
+		expect(screen.getAllByTestId('series-card-reading')[0]).toHaveTextContent(
+			'1 von 2 gelesen (50.0%)'
+		);
+		expect(screen.getAllByTestId('series-card-reading')[1]).toHaveTextContent(
+			'Noch keine erschienenen Hefte bekannt'
+		);
+		await selectMaddrax(user);
+
+		expect(mockReading.fetchReadIssueIds).toHaveBeenCalledWith('maddrax');
+		const [first, second] = screen.getAllByTestId('series-status-cell');
+		await waitFor(() => expect(second).toHaveAttribute('data-read', 'true'));
+		expect(first).toHaveAttribute('data-read', 'false');
+
+		await user.click(first);
+		await user.click(screen.getByRole('switch', { name: 'Gelesen' }));
+
+		await waitFor(() => expect(first).toHaveAttribute('data-read', 'true'));
+		expect(screen.getByRole('switch', { name: 'Gelesen' })).toBeChecked();
+		expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+		expect(first).toHaveAttribute('data-status', 'missing');
+		expect(mockAddToCollection).not.toHaveBeenCalled();
+	});
+
+	it('keeps the collection grid usable when reading data cannot be loaded', async () => {
+		mockReading.fetchReadIssueIds.mockRejectedValue(new Error('offline'));
+		mockReading.fetchReadingProgress.mockRejectedValue(new Error('offline'));
+		render(AddPage);
+		const user = userEvent.setup();
+		await selectMaddrax(user);
+
+		expect(screen.queryByTestId('legend-read')).not.toBeInTheDocument();
+		await user.click(screen.getAllByTestId('series-status-cell')[0]);
+		expect(screen.getByRole('switch', { name: 'Gelesen' })).toHaveAttribute(
+			'aria-disabled',
+			'true'
+		);
+		expect(screen.getByTestId('save-button')).toBeEnabled();
+	});
+
+	it('ignores read issues of a series that was left in the meantime', async () => {
+		const lateIds = Promise.withResolvers<Set<number>>();
+		mockReading.fetchReadIssueIds.mockImplementation((slug: string) =>
+			slug === 'maddrax' ? lateIds.promise : Promise.resolve(new Set([100]))
+		);
+		render(AddPage);
+		const user = userEvent.setup();
+		await selectMaddrax(user);
+		await user.click(screen.getByTestId('back-button'));
+		await user.click(screen.getAllByTestId('series-card')[1]);
+		await waitFor(() =>
+			expect(screen.getAllByTestId('series-status-cell')[0]).toHaveAttribute('data-read', 'true')
+		);
+
+		lateIds.resolve(new Set([101]));
+		await settle();
+
+		const [first, second] = screen.getAllByTestId('series-status-cell');
+		expect(first).toHaveAttribute('data-read', 'true');
+		expect(second).toHaveAttribute('data-read', 'false');
 	});
 });

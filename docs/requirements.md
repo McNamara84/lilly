@@ -56,7 +56,7 @@ Das Projekt adressiert eine bestehende Lücke im Markt: Während es generische B
 - **Open Source:** Der gesamte Quellcode wird unter der GNU General Public License v3.0 (GPLv3) veröffentlicht. Community-Beiträge sind erwünscht.
 - **Kein kommerzielles Geschäftsmodell:** LILLY ist ein Community-Projekt. Es wird kein Unternehmen gegründet. Es gibt keinen Verkauf, keine Provisionen, keine Werbung.
 - **Datenschutz:** Konformität mit der DSGVO ist erforderlich, insbesondere hinsichtlich Nutzerdaten, Profil-Öffentlichkeit und Nachrichten.
-- **Urheberrecht:** Für die von Bastei publizierten Serien liegt dem Projekt die Erlaubnis vor, sämtliche Bastei-Cover zu verwenden; deren Einbindung ist daher nicht von Lizenzmetadaten der Fan-Wikis abhängig. Für Cover anderer Rechteinhaber gelten deren jeweilige Nutzungsbedingungen. Nutzer-Uploads unterliegen der Verantwortung der Nutzer.
+- **Urheberrecht:** Für die von Bastei publizierten Serien liegt dem Projekt die Erlaubnis vor, sämtliche Bastei-Cover zu verwenden; deren Einbindung ist daher nicht von Lizenzmetadaten der Fan-Wikis abhängig. Für Cover anderer Rechteinhaber gelten deren jeweilige Nutzungsbedingungen. Diese projektweite Angabe ist die maßgebliche Dokumentation des Erlaubnisumfangs; LILLY zeigt deshalb keine Lizenzangaben je Bild. Nutzer-Uploads unterliegen der Verantwortung der Nutzer.
 
 ---
 
@@ -79,6 +79,8 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | SV-007 | Eine Rasteransicht zeigt alle Hefte einer Serie als Grid mit Kennzeichnung der vier Zustände „Vorhanden“, „Doppelt/Tauschbar“, „Gesucht“ und „Fehlend“. Die Kennzeichnung erfolgt nicht ausschließlich durch Farbe.                                         | SOLL | SV   |
 | SV-008 | Import und Export der Sammlungsdaten im CSV- und JSON-Format.                                                                                                                                                                                               | SOLL | SV   |
 | SV-009 | Nutzer können mehrere Auflagen desselben Heftes getrennt erfassen.                                                                                                                                                                                          | KANN | SV   |
+| SV-010 | Nutzer können jedes Heft einer aktiven Serie als gelesen oder ungelesen markieren. Der Lesestatus ist privat und unabhängig vom Besitz; mehrere Exemplare zählen als ein Heft.                                                                              | SOLL | SV   |
+| SV-011 | Serienübersichten zeigen den Lesefortschritt als gelesene von bisher erschienenen Heften mit Prozentwert und Balken, deutlich getrennt vom Sammlungsfortschritt.                                                                                            | SOLL | SV   |
 
 ### 3.2 Seriendaten und Datenimport
 

@@ -9,9 +9,17 @@
 		type CollectionEntry,
 		type PersistedCollectionStatus
 	} from '#lib/api/collection.js';
+	import {
+		fetchReadingProgress,
+		fetchReadIssueIds,
+		type IssueReadingStatus,
+		type SeriesReadingProgress
+	} from '#lib/api/reading.js';
+	import { applyReadingStatus } from '#lib/collection/reading.js';
 	import { fetchAllSeriesIssues, fetchSeries, type Issue, type Series } from '#lib/api/series.js';
 	import type { ConditionGrade } from '#lib/collection/conditions.js';
 	import IssueDetailSheet from '#lib/components/collection/IssueDetailSheet.svelte';
+	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import SeriesStatusGrid from '#lib/components/collection/SeriesStatusGrid.svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 
@@ -32,6 +40,9 @@
 	let toastTimeoutId: ReturnType<typeof setTimeout> | null = null;
 	let detailTrigger: HTMLButtonElement | null = null;
 	let seriesRequested = false;
+	let readIssueIds = $state.raw<ReadonlySet<number> | null>(null);
+	let readingProgress = $state.raw<SeriesReadingProgress[]>([]);
+	const selectedProgress = $derived(progressOf(selectedSeries));
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) {
@@ -39,6 +50,7 @@
 		} else if (auth.isAuthenticated && !seriesRequested) {
 			seriesRequested = true;
 			void loadSeries();
+			void loadReadingProgress();
 		}
 	});
 
@@ -60,8 +72,38 @@
 		}
 	}
 
+	function progressOf(series: Series | null) {
+		return readingProgress.find((progress) => progress.series_id === series?.id);
+	}
+
+	// Reading data is an addition: its failure never blocks the collection grid.
+	async function loadReadingProgress() {
+		try {
+			readingProgress = await fetchReadingProgress();
+		} catch {
+			readingProgress = [];
+		}
+	}
+
+	async function loadReadIssues(series: Series) {
+		readIssueIds = null;
+		const loaded = await fetchReadIssueIds(series.slug).catch(() => null);
+		if (selectedSeries?.id === series.id) readIssueIds = loaded;
+	}
+
+	function handleReadingSaved(saved: IssueReadingStatus) {
+		readIssueIds = applyReadingStatus(readIssueIds, saved);
+		readingProgress = [
+			...readingProgress.filter(
+				(progress) => progress.series_id !== saved.series_progress.series_id
+			),
+			saved.series_progress
+		];
+	}
+
 	async function selectSeries(series: Series) {
 		selectedSeries = series;
+		void loadReadIssues(series);
 		gridLoading = true;
 		error = null;
 		try {
@@ -198,6 +240,7 @@
 				data-testid="series-selector"
 			>
 				{#each seriesList as series (series.id)}
+					{@const progress = progressOf(series)}
 					<button
 						type="button"
 						class="glass-elevated cursor-pointer rounded-lg p-6 text-left transition-all hover:scale-[1.02]"
@@ -208,6 +251,17 @@
 						{#if series.total_issues}
 							<p class="mt-1 text-sm" style="color: var(--text-secondary);">
 								{series.total_issues} Hefte
+							</p>
+						{/if}
+						{#if progress}
+							<p
+								class="mt-1 text-xs"
+								style="color: var(--text-tertiary);"
+								data-testid="series-card-reading"
+							>
+								{progress.progress_percent === null
+									? 'Noch keine erschienenen Hefte bekannt'
+									: `${progress.read_count} von ${progress.published_count} gelesen (${progress.progress_percent.toFixed(1)}%)`}
 							</p>
 						{/if}
 					</button>
@@ -222,15 +276,34 @@
 		</p>
 	{:else}
 		<p class="mb-4 text-sm" style="color: var(--text-secondary);">
-			Wähle ein Heft, um Status, Zustand und persönliche Notiz zu bearbeiten.
+			Wähle ein Heft, um Lesestatus, Sammlungsstatus, Zustand und persönliche Notiz zu bearbeiten.
 		</p>
 
-		<SeriesStatusGrid {issues} {entries} onselect={openDetails} />
+		{#if selectedProgress}
+			<section
+				class="glass-elevated mb-6 rounded-lg p-4"
+				aria-labelledby="reading-progress-heading"
+			>
+				<h2
+					id="reading-progress-heading"
+					class="mb-2 text-sm font-semibold"
+					style="color: var(--text-primary);"
+				>
+					Lesefortschritt
+				</h2>
+				<ReadingProgressBar {...selectedProgress} />
+			</section>
+		{/if}
+
+		<SeriesStatusGrid {issues} {entries} read_issue_ids={readIssueIds} onselect={openDetails} />
 	{/if}
 </div>
 
 <IssueDetailSheet
 	issue={selectedIssue}
+	series_name={selectedSeries?.name}
+	read={selectedIssue ? (readIssueIds?.has(selectedIssue.id) ?? null) : null}
+	onreadingsaved={handleReadingSaved}
 	collection_entry={selectedEntry}
 	collection_entries={selectedEntries}
 	onselectentry={(entry: CollectionEntry) => (selectedEntry = entry)}

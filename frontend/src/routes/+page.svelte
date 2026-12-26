@@ -3,7 +3,9 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { fetchCollectionStats, type CollectionStats } from '#lib/api/collection.js';
+	import { fetchReadingProgress, type SeriesReadingProgress } from '#lib/api/reading.js';
 	import StatsCard from '#lib/components/stats/StatsCard.svelte';
+	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import SeriesProgressBar from '#lib/components/collection/SeriesProgressBar.svelte';
 	import { fetchMatches, type TradeMatch } from '#lib/api/trades.js';
 
@@ -13,6 +15,8 @@
 	let statsLoading = $state(true);
 	let statsError = $state(false);
 	let tradeMatches = $state<TradeMatch[]>([]);
+	let readingProgress = $state.raw<SeriesReadingProgress[]>([]);
+	let readingError = $state(false);
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) {
@@ -24,6 +28,7 @@
 		if (auth.isAuthenticated) {
 			loadStats();
 			loadTradeMatches();
+			loadReadingProgress();
 		}
 	});
 
@@ -32,6 +37,15 @@
 			tradeMatches = (await fetchMatches({ per_page: 3 })).data;
 		} catch {
 			tradeMatches = [];
+		}
+	}
+
+	async function loadReadingProgress() {
+		readingError = false;
+		try {
+			readingProgress = await fetchReadingProgress();
+		} catch {
+			readingError = true;
 		}
 	}
 
@@ -54,6 +68,14 @@
 
 	const hasCollection = $derived(
 		stats !== null && (stats.total_owned > 0 || stats.total_duplicate > 0 || stats.total_wanted > 0)
+	);
+	// Series without own entries only appear once something has been read in them.
+	const shownReadingProgress = $derived(
+		readingProgress.filter(
+			(progress) =>
+				progress.read_count > 0 ||
+				stats?.series_stats?.some((series) => series.series_id === progress.series_id)
+		)
 	);
 	const showEmptyState = $derived(!hasCollection && !statsLoading && !statsError);
 </script>
@@ -110,6 +132,24 @@
 						duplicate_count={s.duplicate_count}
 					/>
 				{/each}
+			</section>
+		{/if}
+
+		{#if readingError || shownReadingProgress.length > 0}
+			<section class="glass-elevated rounded-lg p-6 mb-8" data-testid="reading-progress-section">
+				<h3 class="text-lg font-semibold" style="color: var(--text-primary);">Lesefortschritt</h3>
+				{#if readingError}
+					<p class="mt-2 text-sm" style="color: var(--text-secondary);">
+						Der Lesefortschritt konnte nicht geladen werden.
+					</p>
+				{:else}
+					<p class="mb-4 mt-1 text-xs" style="color: var(--text-tertiary);">
+						Gelesene von bisher erschienenen Heften, unabhängig von deiner Sammlung.
+					</p>
+					{#each shownReadingProgress as progress (progress.series_id)}
+						<ReadingProgressBar {...progress} />
+					{/each}
+				{/if}
 			</section>
 		{/if}
 

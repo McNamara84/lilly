@@ -45,6 +45,7 @@
 	--color-status-owned: #06b6d4;
 	--color-status-duplicate: #a855f7;
 	--color-status-wanted: #f59e0b;
+	--color-status-read: #10b981;
 }
 
 /* ===== CSS Custom Properties for Theming ===== */
@@ -68,6 +69,7 @@
 	--color-status-owned: #06b6d4;
 	--color-status-duplicate: #a855f7;
 	--color-status-wanted: #f59e0b;
+	--color-status-read: #10b981;
 	color-scheme: light;
 }
 

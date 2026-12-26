@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import StatsCard from '../src/lib/components/stats/StatsCard.svelte';
 import ConditionChips from '../src/lib/components/collection/ConditionChips.svelte';
@@ -309,6 +309,17 @@ describe('CoverCard', () => {
 		expect(within(card).getAllByText('#42').length).toBeGreaterThanOrEqual(1);
 	});
 
+	it('replaces a cover that fails to load and keeps the entry usable', async () => {
+		render(CoverCard, { props: { entry: makeEntry({ cover_local_path: '/local/cover.jpg' }) } });
+		const card = screen.getByTestId('cover-card');
+		expect(card).not.toHaveAccessibleName(/Kein Cover/);
+
+		await fireEvent.error(within(card).getByAltText(/Cover von Maddrax #42/));
+
+		expect(card).toHaveAccessibleName(/^#42 Kein Cover #42 Z2 Dunkle Zukunft .* Maddrax$/);
+		expect(screen.getByText('Dunkle Zukunft')).toBeInTheDocument();
+	});
+
 	it('applies reduced opacity for missing entries', () => {
 		render(CoverCard, { props: { entry: makeEntry({ status: 'missing' }) } });
 
@@ -359,12 +370,13 @@ describe('CoverCard', () => {
 					status: 'duplicate',
 					sync_state: 'pending',
 					edition_label: '1. Auflage'
-				})
+				}),
+				read: true
 			}
 		});
 
 		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(
-			'#42 #42 Z2 Doppelt Ausstehend Dunkle Zukunft 1. Auflage, Exemplar 1 Status: Doppelt'
+			'#42 Kein Cover #42 Gelesen Z2 Doppelt Ausstehend Dunkle Zukunft 1. Auflage, Exemplar 1 Status: Doppelt Maddrax'
 		);
 	});
 

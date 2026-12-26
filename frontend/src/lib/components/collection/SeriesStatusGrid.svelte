@@ -10,10 +10,12 @@
 	interface Props {
 		issues: Issue[];
 		entries: CollectionEntry[];
+		/** Null hides reading information, for example when it could not be loaded. */
+		read_issue_ids?: ReadonlySet<number> | null;
 		onselect: (issue: Issue, entry: CollectionEntry | null, trigger: HTMLButtonElement) => void;
 	}
 
-	let { issues, entries, onselect }: Props = $props();
+	let { issues, entries, read_issue_ids = null, onselect }: Props = $props();
 	const items = $derived(buildSeriesGridItems(issues, entries));
 
 	function cellStyle(status: CollectionStatus): string {
@@ -35,15 +37,17 @@
 	>
 		{#each items as item (item.issue.id)}
 			{@const presentation = COLLECTION_STATUS_PRESENTATION[item.status]}
+			{@const read = read_issue_ids?.has(item.issue.id) ?? false}
 			<button
 				type="button"
 				class="group relative aspect-square min-w-0 rounded-lg font-bold transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2"
 				style={cellStyle(item.status)}
-				aria-label={`Heft #${item.issue.issue_number} ${presentation.abbreviation}: ${item.issue.title}. Status: ${presentation.label}. Details öffnen.`}
-				title={`${item.issue.title} — ${presentation.label}`}
+				aria-label={`Heft #${item.issue.issue_number} ${presentation.abbreviation}: ${item.issue.title}. Status: ${presentation.label}.${read ? ' Gelesen.' : ''} Details öffnen.`}
+				title={`${item.issue.title} — ${presentation.label}${read ? ', gelesen' : ''}`}
 				onclick={(event) => onselect(item.issue, item.entry, event.currentTarget)}
 				data-testid="series-status-cell"
 				data-status={item.status}
+				data-read={read}
 			>
 				<span class="text-sm sm:text-base">{item.issue.issue_number}</span>
 				<span
@@ -52,11 +56,19 @@
 				>
 					{presentation.abbreviation}
 				</span>
+				{#if read}
+					<span
+						class="absolute bottom-0.5 left-0.5 flex h-4 w-4 items-center justify-center rounded bg-black text-[10px] text-white"
+						aria-hidden="true"
+					>
+						✓
+					</span>
+				{/if}
 			</button>
 		{/each}
 	</div>
 
 	<div class="mt-5">
-		<CollectionStatusLegend />
+		<CollectionStatusLegend show_reading={read_issue_ids !== null} />
 	</div>
 </div>

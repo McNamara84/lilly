@@ -6,6 +6,7 @@
 		countCollectionNoteCharacters,
 		limitCollectionNote
 	} from '#lib/collection/notes.js';
+	import type { IssueReadingStatus } from '#lib/api/reading.js';
 	import type { Issue } from '#lib/api/series.js';
 	import {
 		MAX_EDITION_LABEL_LENGTH,
@@ -13,11 +14,17 @@
 		limitEditionLabel
 	} from '#lib/collection/editions.js';
 	import ConditionChips from './ConditionChips.svelte';
+	import IssueCover from './IssueCover.svelte';
+	import ReadingToggle from './ReadingToggle.svelte';
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
 
 	interface Props {
 		issue: Issue | null;
+		series_name?: string | null;
+		/** Null while the reading status is unknown. */
+		read?: boolean | null;
+		onreadingsaved?: (saved: IssueReadingStatus) => void;
 		collection_entry: CollectionEntry | null;
 		collection_entries?: CollectionEntry[];
 		onclose: () => void;
@@ -36,6 +43,9 @@
 
 	let {
 		issue,
+		series_name = null,
+		read = null,
+		onreadingsaved,
 		collection_entry,
 		collection_entries = [],
 		onclose,
@@ -135,20 +145,14 @@
 		<div class="p-5">
 			<!-- Header -->
 			<div class="flex gap-4 mb-6">
-				{#if issue.cover_url || issue.cover_local_path}
-					<img
-						src={issue.cover_local_path ?? issue.cover_url}
-						alt="Cover von #{issue.issue_number}: {issue.title}"
-						class="w-24 h-36 object-cover rounded-lg flex-shrink-0"
-					/>
-				{:else}
-					<div
-						class="w-24 h-36 rounded-lg flex items-center justify-center flex-shrink-0"
-						style="background: var(--glass-border); color: var(--text-tertiary);"
-					>
-						#{issue.issue_number}
-					</div>
-				{/if}
+				<IssueCover
+					src={issue.cover_local_path ?? issue.cover_url}
+					issue_number={issue.issue_number}
+					title={issue.title}
+					{series_name}
+					class="w-24 h-36 rounded-lg flex-shrink-0"
+					priority
+				/>
 				<div>
 					<p class="text-xs" style="color: var(--text-tertiary);">#{issue.issue_number}</p>
 					<h2 class="text-lg font-bold" style="color: var(--text-primary);">{issue.title}</h2>
@@ -164,6 +168,21 @@
 					{/if}
 				</div>
 			</div>
+
+			{#if onreadingsaved}
+				<section class="mb-6" aria-labelledby="sheet-reading-heading">
+					<h3
+						id="sheet-reading-heading"
+						class="mb-2 text-sm font-semibold"
+						style="color: var(--text-primary);"
+					>
+						Lesestatus
+					</h3>
+					{#key issue.id}
+						<ReadingToggle issue_id={issue.id} {read} onsaved={onreadingsaved} />
+					{/key}
+				</section>
+			{/if}
 
 			<!-- Collection actions -->
 			<section class="mb-6">

@@ -238,6 +238,42 @@
       ]
     },
 
+    "IssueCover": {
+      "description": "Shared reference cover with reserved size. Shows a numbered 'Kein Cover' placeholder when the image is missing or fails to load.",
+      "file": "src/lib/components/collection/IssueCover.svelte",
+      "props": {
+        "src": { "type": "string | null", "required": true },
+        "issue_number": { "type": "number", "required": true },
+        "title": { "type": "string", "required": true },
+        "series_name": { "type": "string | null", "default": null },
+        "class": { "type": "string", "required": true, "description": "Must define the size or aspect ratio" },
+        "priority": { "type": "boolean", "default": false }
+      },
+      "accessibility": "Alt text: 'Cover von {series_name} #{issue_number}: {title}'"
+    },
+
+    "ReadingToggle": {
+      "description": "Switch for the private reading status. Saves immediately, never changes the collection and is unavailable offline.",
+      "file": "src/lib/components/collection/ReadingToggle.svelte",
+      "props": {
+        "issue_id": { "type": "number", "required": true },
+        "read": { "type": "boolean | null", "required": true, "description": "null while the status is unknown" },
+        "onsaved": { "type": "(saved: IssueReadingStatus) => void", "required": true }
+      },
+      "accessibility": "role='switch' with aria-checked; the hint explains why the switch is unavailable"
+    },
+
+    "ReadingProgressBar": {
+      "description": "Read issues out of all published issues of a series. Striped and labelled differently from SeriesProgressBar.",
+      "file": "src/lib/components/collection/ReadingProgressBar.svelte",
+      "props": {
+        "series_name": { "type": "string", "required": true },
+        "read_count": { "type": "number", "required": true },
+        "published_count": { "type": "number", "required": true },
+        "progress_percent": { "type": "number | null", "required": true }
+      }
+    },
+
     "SeriesProgressBar": {
       "description": "Visual progress indicator for collection completeness of a series. Shows owned/total with animated bar.",
       "file": "src/lib/components/collection/SeriesProgressBar.svelte",

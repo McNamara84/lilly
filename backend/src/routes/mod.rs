@@ -21,6 +21,7 @@ pub mod messages;
 pub mod notifications;
 pub mod oauth;
 pub mod profiles;
+pub mod reading;
 pub mod series;
 pub mod trades;
 

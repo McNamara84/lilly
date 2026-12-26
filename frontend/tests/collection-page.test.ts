@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import CollectionPage from '../src/routes/collection/+page.svelte';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
+import { readingStatus } from './fixtures/reading';
 import { setCollectionTestURL } from '../test-support/collection-navigation.svelte.js';
 
 vi.mock('$app/state', async () => {
@@ -37,6 +38,15 @@ vi.mock('#lib/api/series.js', () => ({
 	fetchSeries: () => mockFetchSeries(),
 	fetchIssue: (...args: unknown[]) => mockFetchIssue(...args)
 }));
+
+const mockReading = vi.hoisted(() => ({
+	fetchReadIssueIds: vi.fn(),
+	fetchReadingStatus: vi.fn(),
+	fetchReadingProgress: vi.fn(),
+	setReadingStatus: vi.fn()
+}));
+
+vi.mock('#lib/api/reading.js', () => mockReading);
 
 vi.mock('$app/navigation', () => ({
 	goto: vi.fn()
@@ -131,6 +141,7 @@ describe('Collection Page', () => {
 		mockFetchSeries.mockResolvedValue([]);
 		mockFetchCollection.mockResolvedValue({ data: [], page: 1, per_page: 20, total: 0 });
 		mockFetchCollectionEntriesByIssue.mockResolvedValue([sampleEntry]);
+		mockReading.fetchReadIssueIds.mockResolvedValue(new Set());
 	});
 
 	it('sets the page title', () => {
@@ -516,5 +527,50 @@ describe('Collection Page', () => {
 		expect(signal.aborted).toBe(false);
 		unmount();
 		expect(signal.aborted).toBe(true);
+	});
+
+	it('marks every copy of a read issue and removes the marks after a change', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchCollection.mockResolvedValue({
+			data: [sampleEntry, { ...sampleEntry, id: 2, copy_number: 2 }],
+			page: 1,
+			per_page: 20,
+			total: 2
+		});
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockReading.fetchReadIssueIds.mockResolvedValue(new Set([42]));
+		mockReading.setReadingStatus.mockResolvedValue(readingStatus(42, 'unread'));
+		render(CollectionPage);
+
+		expect(await screen.findAllByTestId('read-badge')).toHaveLength(2);
+		await fireEvent.click(screen.getAllByTestId('cover-card')[0]);
+		const toggle = await screen.findByRole('switch', { name: 'Gelesen' });
+		expect(toggle).toBeChecked();
+		await fireEvent.click(toggle);
+
+		await waitFor(() => expect(screen.queryAllByTestId('read-badge')).toHaveLength(0));
+		expect(mockReading.setReadingStatus).toHaveBeenCalledWith(42, 'unread');
+		expect(mockUpdateCollectionEntry).not.toHaveBeenCalled();
+		expect(mockDeleteCollectionEntry).not.toHaveBeenCalled();
+	});
+
+	it('locks only the reading switch when the reading status cannot be loaded', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchCollection.mockResolvedValue({
+			data: [sampleEntry],
+			page: 1,
+			per_page: 20,
+			total: 1
+		});
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockReading.fetchReadIssueIds.mockRejectedValue(new Error('offline'));
+		render(CollectionPage);
+
+		await fireEvent.click(await screen.findByTestId('cover-card'));
+
+		const toggle = await screen.findByRole('switch', { name: 'Gelesen' });
+		expect(toggle).toHaveAttribute('aria-disabled', 'true');
+		expect(toggle).toHaveAccessibleDescription('Der Lesestatus ist gerade nicht verfügbar.');
+		expect(screen.getByTestId('save-button')).toBeEnabled();
 	});
 });

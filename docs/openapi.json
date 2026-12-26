@@ -2424,6 +2424,128 @@
         ],
         "type": "object"
       },
+      "reading.IssueReadingStatusResponse": {
+        "properties": {
+          "issue_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "read_at": {
+            "description": "Time of the first \"read\" mark; null while the issue is unread.",
+            "format": "local-date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "series_progress": {
+            "$ref": "#/components/schemas/reading.SeriesReadingProgress"
+          },
+          "status": {
+            "$ref": "#/components/schemas/reading.ReadingStatus"
+          }
+        },
+        "required": [
+          "issue_id",
+          "status",
+          "series_progress"
+        ],
+        "type": "object"
+      },
+      "reading.ReadIssuesResponse": {
+        "properties": {
+          "read_issue_ids": {
+            "description": "Issues of active series that the caller has marked as read.",
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "read_issue_ids"
+        ],
+        "type": "object"
+      },
+      "reading.ReadingProgressResponse": {
+        "properties": {
+          "series": {
+            "description": "Every active series, including series without any read issue.",
+            "items": {
+              "$ref": "#/components/schemas/reading.SeriesReadingProgress"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "series"
+        ],
+        "type": "object"
+      },
+      "reading.ReadingStatus": {
+        "enum": [
+          "read",
+          "unread"
+        ],
+        "type": "string"
+      },
+      "reading.SeriesReadingProgress": {
+        "properties": {
+          "progress_percent": {
+            "description": "Null when the series has no published issue.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "published_count": {
+            "description": "Catalogue issues published up to today (Europe/Berlin). Issues without a\nknown date count as published because imports skip announced issues.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "read_count": {
+            "description": "Distinct published issues marked as read.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "series_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "series_name": {
+            "type": "string"
+          },
+          "series_slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "series_id",
+          "series_name",
+          "series_slug",
+          "read_count",
+          "published_count"
+        ],
+        "type": "object"
+      },
+      "reading.UpdateReadingStatusRequest": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/reading.ReadingStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "series.ImportJobError": {
         "properties": {
           "code": {
@@ -12191,6 +12313,439 @@
         "summary": "Update own visibility",
         "tags": [
           "profiles"
+        ]
+      }
+    },
+    "/api/v1/me/reading-progress": {
+      "get": {
+        "description": "Reading progress of every active series, separate from collection progress. Never part of public profiles. Requires an active account.",
+        "operationId": "reading_reading_progress",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/reading.ReadingProgressResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Reading progress",
+        "tags": [
+          "reading"
+        ]
+      }
+    },
+    "/api/v1/me/reading-status": {
+      "get": {
+        "description": "List the caller's read issues in active series. Reading status is private and independent of collection entries. Requires an active account.",
+        "operationId": "reading_list_read_issues",
+        "parameters": [
+          {
+            "description": "Limit the result to one active series.",
+            "in": "query",
+            "name": "series_slug",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/reading.ReadIssuesResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "List read issues",
+        "tags": [
+          "reading"
+        ]
+      }
+    },
+    "/api/v1/me/reading-status/{issue_id}": {
+      "get": {
+        "description": "Return the caller's private reading status of one issue in an active series. Requires an active account.",
+        "operationId": "reading_get_reading_status",
+        "parameters": [
+          {
+            "description": "issue id",
+            "in": "path",
+            "name": "issue_id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/reading.IssueReadingStatusResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Get reading status",
+        "tags": [
+          "reading"
+        ]
+      },
+      "put": {
+        "description": "Mark one issue of an active series as read or unread for the caller. Repeating a request is harmless. Collection entries are neither required nor changed. Requires an active account.",
+        "operationId": "reading_update_reading_status",
+        "parameters": [
+          {
+            "description": "issue id",
+            "in": "path",
+            "name": "issue_id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/reading.UpdateReadingStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/reading.IssueReadingStatusResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Update reading status",
+        "tags": [
+          "reading"
         ]
       }
     },
