@@ -8,7 +8,7 @@ Ergebnis und die konkrete Downloadfrist.
 ## Anmeldung und Downloadfrist
 
 Anforderung und Download verlangen ein aktives eigenes Konto und eine höchstens
-zehn Minuten alte Passwort- oder OAuth-Anmeldung. Statusabfragen verlangen die
+zehn Minuten alte Anmeldung mit Passwort, Google, GitHub oder Passkey. Statusabfragen verlangen die
 normale aktive Sitzung. Die bestehenden Reauthentifizierungswege werden verwendet;
 eine OAuth-Bestätigung führt über das feste interne Profilziel zur Auskunft zurück.
 Eine Auftragskennung allein berechtigt nicht zum Zugriff, auch nicht als Admin.
@@ -35,6 +35,8 @@ vor dem Upload vorhandenen, entfernten EXIF-Metadaten können nicht rekonstruier
 | --- | --- |
 | `account` | Eigene Konto-/Profildaten, E-Mail, Rolle, Sichtbarkeit, Verifikation und gespeicherte Zeitstempel. |
 | `consents`, `oauth_identities`, `sessions` | Einwilligungen und Policy-Versionen, eigene verknüpfte Provideridentitäten und Session-Metadaten ohne Zugangsschlüssel. |
+| `passkeys` | Name, Erstellung und letzte Nutzung der eigenen Passkeys. |
+| `security_events` | Sicherheitsrelevante Aktionen der letzten 180 Tage mit Zeitpunkt, zum Beispiel hinzugefügte oder entfernte Passkeys. |
 | `collection`, `collection_metadata`, `copy_keys` | Alle eigenen Exemplare einschließlich Edition, Zustand, Notiz, Status, Zeiten, Revisionen und dauerhaften Kennungen/Löschmarkierungen. Inaktive Serien bleiben enthalten. |
 | `reading_status` | Als gelesen markierte Hefte mit Serie, Nummer, Titel und Zeitpunkt der Markierung, unabhängig von der Sammlung. |
 | `list_shares` | Freigaben der eigenen Wunsch- und Tauschliste mit gewählten Details und Zeitpunkten. Der öffentliche Link steht nicht im Export, weil er selbst den Zugriff eröffnet; er ist unter `/trades/wanted` und `/trades/offers` sichtbar. |
@@ -74,7 +76,8 @@ Sammlungsdaten werden nicht zusätzlich exportiert. Bereits anonymisierte Partne
 bleiben anonymisiert; entfernte Nachrichtentexte werden nicht wiederhergestellt.
 
 Passwort-Hashes, OAuth-Client-Geheimnisse, Zugangstokens und ihre Hashes, Reset- und
-Recovery-Werte, Cookies, Restore-Ledger-Identifier, interne Storage-Schlüssel und
+Recovery-Werte, Credential-IDs, öffentliche Schlüssel, Zähler und User-Handles von Passkeys,
+Adress-Fingerabdrücke der Sicherheitsereignisse, Cookies, Restore-Ledger-Identifier, interne Storage-Schlüssel und
 Hostpfade sind ausgeschlossen. Die Auswahl erfolgt über ausdrückliche Feldlisten,
 nicht durch unkontrolliertes Serialisieren von Datenbankzeilen. Sicherheitszustände,
 technische Caches und abgeleitete Bestände sind im [Dateninventar](privacy-data-inventory.md)

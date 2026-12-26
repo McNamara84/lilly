@@ -10,6 +10,7 @@ use tokio_util::io::ReaderStream;
 
 use super::AppState;
 use crate::auth::middleware::{AuthUser, RecentAuthUser};
+use crate::db::account_erasure::find_auth_methods;
 use crate::db::collection_transfer as db;
 use crate::error::AppError;
 use crate::models::collection_transfer::{JobResponse, TransferQuery};
@@ -37,6 +38,7 @@ pub struct ReauthenticationOptions {
     pub password: bool,
     pub google: bool,
     pub github: bool,
+    pub passkey: bool,
 }
 
 pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
@@ -353,22 +355,24 @@ async fn reauthentication_options(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ReauthenticationOptions>, AppError> {
-    let (password, google, github): (bool, bool, bool) = sqlx::query_as("SELECT password_hash IS NOT NULL, EXISTS(SELECT 1 FROM oauth_identities WHERE user_id = users.id AND provider = 'google'), EXISTS(SELECT 1 FROM oauth_identities WHERE user_id = users.id AND provider = 'github') FROM users WHERE id = ?")
-        .bind(auth.user_id).fetch_one(&state.inner.pool).await?;
+    let methods = find_auth_methods(&state.inner.pool, auth.user_id)
+        .await?
+        .ok_or_else(|| AppError::Unauthorized("Authentication required".to_string()))?;
     let authenticated_at = i64::try_from(auth.auth_time).unwrap_or(i64::MAX);
     let age = Utc::now().timestamp().saturating_sub(authenticated_at);
     Ok(Json(ReauthenticationOptions {
-        password,
-        google: google
+        password: methods.password,
+        google: methods.google
             && state
                 .inner
                 .oauth_service
                 .is_enabled(crate::models::oauth::OAuthProvider::Google),
-        github: github
+        github: methods.github
             && state
                 .inner
                 .oauth_service
                 .is_enabled(crate::models::oauth::OAuthProvider::GitHub),
+        passkey: methods.passkey && state.inner.passkeys.is_some(),
         recent_authentication: authenticated_at > 0
             && (-60..=crate::models::account_erasure::RECENT_AUTH_SECONDS).contains(&age),
     }))

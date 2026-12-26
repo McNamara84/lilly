@@ -114,7 +114,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	cleanup();
-	sessionStorage.removeItem('lilly-data-export-reauth');
+	sessionStorage.removeItem('lilly-reauth-return');
 	vi.restoreAllMocks();
 });
 
@@ -622,7 +622,7 @@ describe('personal data export page', () => {
 		render(PersonalExport);
 		await fireEvent.click(await screen.findByRole('button', { name: 'Mit Google bestätigen' }));
 		await waitFor(() => expect(window.location.hash).toBe('#export-reauth'));
-		expect(sessionStorage.getItem('lilly-data-export-reauth')).toBe('pending');
+		expect(sessionStorage.getItem('lilly-reauth-return')).toBe('account/data-export');
 		expect(mocks.oauth).toHaveBeenCalledWith('google', 'reauth');
 	});
 	it('paginates older jobs and returns to the newest page', async () => {
@@ -742,7 +742,7 @@ describe('personal data export page', () => {
 			unmount();
 			await settle(response, '#late-confirmation', outcome);
 			expect(window.location.hash).toBe('');
-			expect(sessionStorage.getItem('lilly-data-export-reauth')).toBeNull();
+			expect(sessionStorage.getItem('lilly-reauth-return')).toBeNull();
 		}
 	);
 	it('explains failed, cancelled and expired exports without offering old downloads', async () => {

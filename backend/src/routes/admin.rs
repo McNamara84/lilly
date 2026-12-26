@@ -905,6 +905,7 @@ pub(crate) mod tests {
                 transfer_config: crate::services::data_transfer::TransferConfig::for_tests(),
                 request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
                 community_statistics: crate::services::community::StatisticsCache::default(),
+                passkeys: None,
             }),
         }
     }

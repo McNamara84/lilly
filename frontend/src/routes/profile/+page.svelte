@@ -29,15 +29,18 @@
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
 	import { deactivateAccountLocally, getAuthState, setUser } from '#lib/stores/auth.svelte.js';
+	import { passkeysSupported } from '#lib/passkeys/browser.js';
+	import { confirmWithPasskey } from '#lib/passkeys/ceremonies.js';
+	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
+	import { takeReauthReturn } from '#lib/utils/reauth-return.js';
 
 	const auth = getAuthState();
 	onMount(() => {
 		const reauth = new URLSearchParams(window.location.search).get('reauth');
-		if (sessionStorage.getItem('lilly-data-export-reauth') === 'pending') {
-			sessionStorage.removeItem('lilly-data-export-reauth');
-			if (reauth === 'success') void goto(resolve('account/data-export'));
-		}
+		const returnPage = takeReauthReturn();
+		if (returnPage && reauth === 'success') void goto(resolve(returnPage));
+		passkeySupported = passkeysSupported();
 	});
 	const offlineStatus = getOfflineStatus();
 
@@ -67,6 +70,8 @@
 	let deletionError = $state<string | null>(null);
 	let deletionScheduled = $state(false);
 	let oauthReauthLoading = $state<OAuthProvider | null>(null);
+	let passkeySupported = $state(false);
+	let passkeyReauthLoading = $state(false);
 	let deletionOffline = $derived(auth.isOfflineSession || !offlineStatus.online);
 
 	$effect(() => {
@@ -224,6 +229,8 @@
 				return 'Google';
 			case 'github':
 				return 'GitHub';
+			case 'passkey':
+				return 'Passkey';
 			case 'legacy':
 				return 'Bestehendes Konto';
 			default:
@@ -274,6 +281,22 @@
 		}
 	}
 
+	async function reauthenticatePasskey() {
+		passkeyReauthLoading = true;
+		deletionError = null;
+		try {
+			await confirmWithPasskey();
+			await reloadDeletionOptions();
+		} catch (cause) {
+			deletionError =
+				cause instanceof PasskeyCancelled
+					? 'Die Bestätigung wurde abgebrochen. Du kannst es erneut versuchen.'
+					: passkeyErrorMessage(cause);
+		} finally {
+			passkeyReauthLoading = false;
+		}
+	}
+
 	async function deleteAccount(event: SubmitEvent) {
 		event.preventDefault();
 		if (!deletionOptions || deletionOffline) return;
@@ -284,7 +307,7 @@
 				if (!deletionOptions.recent_authentication) {
 					if (!deletionOptions.password) {
 						throw new Error(
-							'Bitte bestätige deine Anmeldung zuerst mit einem verknüpften Anbieter.'
+							'Bitte bestätige deine Anmeldung zuerst mit einem Passkey oder einem verknüpften Anbieter.'
 						);
 					}
 					await reauthenticateWithPassword(deletionPassword);
@@ -317,13 +340,22 @@
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
 	<div class="mx-auto max-w-3xl">
 		<h1 class="mb-6 text-2xl font-bold" style="color: var(--text-primary);">Mein Profil</h1>
-		<a
-			href={resolve('account/data-export')}
-			class="mb-6 inline-block underline"
-			data-testid="personal-data-export-link"
-		>
-			Persönliche Daten exportieren
-		</a>
+		<nav aria-label="Konto" class="mb-6 flex flex-wrap gap-x-6 gap-y-2">
+			<a
+				href={resolve('account/security')}
+				class="inline-block underline"
+				data-testid="account-security-link"
+			>
+				Anmeldung und Sicherheit
+			</a>
+			<a
+				href={resolve('account/data-export')}
+				class="inline-block underline"
+				data-testid="personal-data-export-link"
+			>
+				Persönliche Daten exportieren
+			</a>
+		</nav>
 
 		{#if loading}
 			<p data-testid="profile-loading">Profil wird geladen …</p>
@@ -660,6 +692,17 @@
 						bind:value={deletionPassword}
 						class="w-full rounded-lg border px-3 py-2"
 					/>
+				{/if}
+				{#if deletionOptions.passkey && passkeySupported}
+					<button
+						type="button"
+						class="mt-3 rounded-lg border px-3 py-2 text-sm"
+						disabled={passkeyReauthLoading || oauthReauthLoading !== null}
+						onclick={reauthenticatePasskey}
+						data-testid="deletion-confirm-passkey"
+					>
+						{passkeyReauthLoading ? 'Warte auf Passkey …' : 'Mit Passkey bestätigen'}
+					</button>
 				{/if}
 				{#if availableOAuthMethods(deletionOptions).length > 0}
 					<div class="mt-3 flex flex-wrap gap-2">

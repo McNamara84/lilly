@@ -47,7 +47,8 @@ describe('offline-unavailable states', () => {
 		const { fetchAuthOptions } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: true }
+			oauth: { google: true, github: true },
+			passkeys: false
 		});
 	});
 

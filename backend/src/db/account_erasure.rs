@@ -21,11 +21,14 @@ pub struct RecoveryTargetRow {
     pub user_id: u32,
 }
 
+// Every sign-in method exists independently of the others.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, sqlx::FromRow)]
 pub struct AuthMethodsRow {
     pub password: bool,
     pub google: bool,
     pub github: bool,
+    pub passkey: bool,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -105,7 +108,8 @@ pub async fn find_auth_methods(
                 EXISTS(SELECT 1 FROM oauth_identities oi \
                        WHERE oi.user_id = u.id AND oi.provider = 'google') AS google, \
                 EXISTS(SELECT 1 FROM oauth_identities oi \
-                       WHERE oi.user_id = u.id AND oi.provider = 'github') AS github \
+                       WHERE oi.user_id = u.id AND oi.provider = 'github') AS github, \
+                EXISTS(SELECT 1 FROM passkey_credentials pc WHERE pc.user_id = u.id) AS passkey \
          FROM users u WHERE u.id = ?",
     )
     .bind(user_id)
@@ -179,6 +183,9 @@ pub async fn revoke_credentials(
         .bind(user_id)
         .execute(&mut **transaction)
         .await?;
+    // The passkeys themselves stay: signing in is how the owner cancels a scheduled deletion.
+    crate::db::passkeys::delete_user_ceremonies(transaction, user_id).await?;
+    crate::db::passkeys::delete_recovery_tokens(transaction, user_id).await?;
     sqlx::query("DELETE FROM pending_oauth_links WHERE verified_email = ?")
         .bind(email)
         .execute(&mut **transaction)

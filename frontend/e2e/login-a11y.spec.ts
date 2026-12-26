@@ -35,7 +35,7 @@ test.describe('Login Page Accessibility', () => {
 	});
 
 	test('form inputs have correct autocomplete attributes', async ({ page }) => {
-		await expect(page.getByLabel(/e-mail/i)).toHaveAttribute('autocomplete', 'email');
+		await expect(page.getByLabel(/e-mail/i)).toHaveAttribute('autocomplete', 'username webauthn');
 		await expect(page.getByLabel(/passwort/i)).toHaveAttribute('autocomplete', 'current-password');
 	});
 
@@ -56,7 +56,7 @@ test.describe('Login Page Accessibility', () => {
 	test('error messages are announced via role="alert"', async ({ page }) => {
 		await page.getByLabel(/e-mail/i).fill('wrong@email.com');
 		await page.getByLabel(/passwort/i).fill('wrongpassword');
-		await page.getByRole('button', { name: /anmelden/i }).click();
+		await page.getByRole('button', { name: /^anmelden$/i }).click();
 
 		const alert = page.getByRole('alert');
 		await expect(alert).toBeVisible();
@@ -85,7 +85,7 @@ test.describe('Login Page Accessibility', () => {
 		await expect(passwordInput).toBeFocused();
 
 		await page.keyboard.press('Tab');
-		const submitButton = page.getByRole('button', { name: /anmelden/i });
+		const submitButton = page.getByRole('button', { name: /^anmelden$/i });
 		await expect(submitButton).toBeFocused();
 	});
 

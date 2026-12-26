@@ -4,7 +4,7 @@ Dieses Dokument ist die verbindliche Checkliste für personenbezogene Daten in L
 
 ## Löschablauf
 
-Eine Löschanforderung erfordert die Phrase `KONTO LÖSCHEN` und eine höchstens zehn Minuten alte Passwort- oder OAuth-Authentifizierung. Das Konto wird unmittelbar auf `pending_deletion` gesetzt, aus öffentlichen Ansichten und dem Matching entfernt und von normalen API-Zugriffen ausgeschlossen. Alle Sessions und temporären Zugangsdaten werden widerrufen. Über einen auf die Löschroute begrenzten Recovery-Cookie kann die Anforderung sieben Tage lang widerrufen werden.
+Eine Löschanforderung erfordert die Phrase `KONTO LÖSCHEN` und eine höchstens zehn Minuten alte Authentifizierung mit Passwort, Google, GitHub oder Passkey. Das Konto wird unmittelbar auf `pending_deletion` gesetzt, aus öffentlichen Ansichten und dem Matching entfernt und von normalen API-Zugriffen ausgeschlossen. Alle Sessions und temporären Zugangsdaten werden widerrufen. Über einen auf die Löschroute begrenzten Recovery-Cookie kann die Anforderung sieben Tage lang widerrufen werden.
 
 Nach Ablauf beansprucht ein Worker den Job atomar. Bevor er Daten löscht, schreibt er den zufälligen, nicht aus Kontodaten ableitbaren `erasure_subject` dauerhaft in das append-only Restore-Ledger. Erst danach löscht er eigene Daten, anonymisiert gemeinsam benötigte Historie und reiht Dateien in die persistente Medien-Löschwarteschlange ein. Ein Job gilt erst nach erfolgreicher Dateibereinigung als abgeschlossen. Fehler werden ohne personenbezogene Inhalte gespeichert und mit begrenztem exponentiellem Backoff wiederholt.
 
@@ -15,6 +15,10 @@ Nach Ablauf beansprucht ein Worker den Job atomar. Bevor er Daten löscht, schre
 | `users`                                              | E-Mail, Anzeigename, Ort, Passwort-Hash, Avatar-Key, Sichtbarkeit | Konto deaktivieren, Sichtbarkeit ausschalten, `session_version` erhöhen | Zeile vollständig löschen                                                                        |
 | `privacy_consents`                                   | Nutzer, Policy-Version und Zeitpunkt                              | bis zum möglichen Widerruf behalten                                     | kaskadierend löschen                                                                             |
 | `oauth_identities`                                   | Provider und Provider-Subject                                     | normale Anmeldung sperren                                               | kaskadierend löschen                                                                             |
+| `users.webauthn_user_handle`, `passkey_credentials`  | zufälliger Konto-Wert, Credential-ID, öffentlicher Schlüssel, Zähler, Name und Zeitpunkte; nie private Schlüssel oder biometrische Daten | normale Anmeldung sperren                                               | kaskadierend löschen                                                                             |
+| `passkey_ceremonies`                                 | kurzlebiger Vorgang; bei Registrierung mit Name und E-Mail-Adresse, höchstens zehn Minuten zuzüglich Bereinigungslauf | kontobezogene Vorgänge sofort entfernen                                 | löschen/kaskadieren; reguläre TTL bleibt zusätzliche Grenze                                      |
+| `passkey_recovery_tokens`                            | gehashter Wiederherstellungslink und Nutzer-FK                    | sofort löschen                                                          | kaskadierend löschen                                                                             |
+| `security_events`                                    | Aktion, Zeitpunkt und Fingerabdruck der Client-Adresse; Aktion und Zeitpunkt im Export enthalten | unverändert; nach 180 Tagen löschen                                     | kaskadierend löschen                                                                             |
 | `refresh_tokens`, `password_reset_tokens`            | Session-/Reset-Geheimnisse als Hash                               | sofort widerrufen beziehungsweise löschen                               | kaskadierend löschen                                                                             |
 | `pending_oauth_links`, `oauth_authorization_flows`   | E-Mail beziehungsweise kurzlebiger OAuth-Kontext                  | kontobezogene Vorgänge sofort entfernen                                 | löschen/kaskadieren; reguläre TTL bleibt zusätzliche Grenze                                      |
 | `account_erasure_recovery_tokens`                    | gehashter Recovery-Token und Nutzer-FK                            | nur Status und Widerruf erlauben                                        | beim Widerruf verbrauchen, sonst kaskadierend löschen                                            |
@@ -65,6 +69,7 @@ Datenbankzeilen ungeprüft exportiert.
 | Schreib-Leases im Backend | Nur laufende technische Auftragskennungen, keine Inhalte. | Prozesslokal bis zum Ende des Dateiproduzenten; sie verhindern ein Rennen zwischen Erstellung und Bereinigung. |
 
 Auskunftsprojektionen umfassen auch eigene Einwilligungen, Provideridentitäten,
+Passkey-Namen und -Zeitpunkte, Sicherheitsereignisse,
 Session-Metadaten, bestätigte Offline-Mutationen, Benachrichtigungen, Historie und
 administrative Aktivitäten. Gemeinsame Tausch-/Nachrichteninhalte werden nur aus
 der Teilnehmerperspektive ausgegeben. Bibliografische Importdetailbefunde und
@@ -72,8 +77,9 @@ abgeleitete Katalog-/Match-Fingerprints bleiben technische beziehungsweise
 öffentliche Katalogdaten; eigene Akteursbezüge und fachliche Zeiten sind enthalten.
 
 Das Link-Token aus `list_shares` und geheime Werte aus `refresh_tokens`, `password_reset_tokens`,
-`account_erasure_recovery_tokens`, `oauth_authorization_flows` und
-`pending_oauth_links` werden nicht ausgegeben. Das gilt auch für Passwort-Hashes,
+`account_erasure_recovery_tokens`, `passkey_recovery_tokens`, `passkey_ceremonies`,
+`oauth_authorization_flows` und `pending_oauth_links` werden nicht ausgegeben. Das gilt auch für
+Passwort-Hashes, Credential-IDs, öffentliche Schlüssel und User-Handles von Passkeys,
 Anforderungs-Fingerprints, den zufälligen `erasure_subject`, Ledgerdaten und interne
 Storage-Schlüssel. Ephemere Sicherheitszustände, Logs mit ausschließlich
 technischen Fehlerkategorien und abgeleitete Browser-Caches sind keine zusätzlichen

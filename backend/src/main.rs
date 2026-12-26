@@ -84,6 +84,12 @@ async fn main() {
     }
 
     let config = config::AppConfig::from_env();
+    let passkeys = config
+        .webauthn
+        .as_ref()
+        .map(services::webauthn::RelyingParty::new)
+        .transpose()
+        .expect("Invalid WebAuthn relying party configuration");
     let erasure_ledger =
         services::account_erasure::ErasureLedger::new(&config.account_erasure_ledger_path);
     if let Err(error) = erasure_ledger.require_existing().await {
@@ -191,6 +197,7 @@ async fn main() {
             transfer_config: config.transfer,
             request_security,
             community_statistics: services::community::StatisticsCache::default(),
+            passkeys,
         }),
     };
 
@@ -220,6 +227,7 @@ async fn main() {
     .expect("Invalid import scheduler configuration");
     services::account_erasure::spawn_worker(app_state.inner.clone());
     services::data_transfer::spawn_worker(app_state.inner.clone());
+    services::passkeys::spawn_worker(app_state.inner.clone());
 
     let app = api::application(app_state, config.api_docs_enabled);
 
@@ -349,13 +357,15 @@ const fn promotion_result_exit_code(result: PromotionResult) -> i32 {
     }
 }
 
-fn cors_layer() -> CorsLayer {
+/// Credentialed cross-origin access follows the same allowlist as state-changing requests, so the
+/// local development origins never apply to a production installation.
+fn cors_layer(app_base_url: &str, cookie_secure: bool) -> CorsLayer {
+    let origins = services::browser_security::allowed_origins(app_base_url, cookie_secure)
+        .iter()
+        .filter_map(|origin| origin.parse().ok())
+        .collect::<Vec<http::HeaderValue>>();
     CorsLayer::new()
-        .allow_origin(AllowOrigin::list([
-            "http://localhost".parse().unwrap(),
-            "http://localhost:5173".parse().unwrap(),
-            "http://localhost:80".parse().unwrap(),
-        ]))
+        .allow_origin(AllowOrigin::list(origins))
         .allow_methods(AllowMethods::list([
             http::Method::GET,
             http::Method::POST,

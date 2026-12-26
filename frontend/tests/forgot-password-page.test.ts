@@ -17,7 +17,7 @@ describe('Forgot Password Page', () => {
 
 		expect(screen.getByRole('heading', { name: /Passwort vergessen/i })).toBeInTheDocument();
 		expect(screen.getByLabelText(/E-Mail/i)).toHaveAttribute('autocomplete', 'email');
-		expect(screen.getByRole('button', { name: /Reset-Link anfordern/i })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: /Link anfordern/i })).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: /Zurück zur Anmeldung/i })).toHaveAttribute(
 			'href',
 			'/login'
@@ -29,10 +29,10 @@ describe('Forgot Password Page', () => {
 		render(ForgotPasswordPage);
 		const user = userEvent.setup();
 
-		await user.click(screen.getByRole('button', { name: /Reset-Link anfordern/i }));
+		await user.click(screen.getByRole('button', { name: /Link anfordern/i }));
 		expect(screen.getByText(/E-Mail-Adresse ist erforderlich/i)).toBeInTheDocument();
 		await user.type(screen.getByLabelText(/E-Mail/i), 'invalid');
-		await user.click(screen.getByRole('button', { name: /Reset-Link anfordern/i }));
+		await user.click(screen.getByRole('button', { name: /Link anfordern/i }));
 		expect(screen.getByText(/gültige E-Mail-Adresse/i)).toBeInTheDocument();
 		expect(requestPasswordReset).not.toHaveBeenCalled();
 	});
@@ -44,7 +44,7 @@ describe('Forgot Password Page', () => {
 		const user = userEvent.setup();
 
 		await user.type(screen.getByLabelText(/E-Mail/i), 'unknown@example.com');
-		await user.click(screen.getByRole('button', { name: /Reset-Link anfordern/i }));
+		await user.click(screen.getByRole('button', { name: /Link anfordern/i }));
 
 		expect(requestPasswordReset).toHaveBeenCalledWith('unknown@example.com');
 		expect(await screen.findByRole('status')).toHaveTextContent(/Falls für diese Adresse/i);
@@ -59,7 +59,7 @@ describe('Forgot Password Page', () => {
 		const user = userEvent.setup();
 
 		await user.type(screen.getByLabelText(/E-Mail/i), 'collector@example.com');
-		await user.click(screen.getByRole('button', { name: /Reset-Link anfordern/i }));
+		await user.click(screen.getByRole('button', { name: /Link anfordern/i }));
 
 		const alert = await screen.findByRole('alert');
 		expect(alert).toHaveTextContent(/75 Sekunden/i);
@@ -73,7 +73,7 @@ describe('Forgot Password Page', () => {
 		const user = userEvent.setup();
 
 		await user.type(screen.getByLabelText(/E-Mail/i), 'collector@example.com');
-		await user.click(screen.getByRole('button', { name: /Reset-Link anfordern/i }));
+		await user.click(screen.getByRole('button', { name: /Link anfordern/i }));
 
 		expect(await screen.findByRole('alert')).toHaveTextContent('Dienst nicht verfügbar');
 	});

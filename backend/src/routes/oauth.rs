@@ -71,6 +71,7 @@ async fn options(State(state): State<AppState>) -> Json<AuthOptionsResponse> {
             google: state.inner.oauth_service.is_enabled(OAuthProvider::Google),
             github: state.inner.oauth_service.is_enabled(OAuthProvider::GitHub),
         },
+        passkeys: state.inner.passkeys.is_some(),
     })
 }
 
@@ -777,6 +778,7 @@ mod tests {
                 transfer_config: crate::services::data_transfer::TransferConfig::for_tests(),
                 request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
                 community_statistics: crate::services::community::StatisticsCache::default(),
+                passkeys: None,
             }),
         }
     }

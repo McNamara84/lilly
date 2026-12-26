@@ -93,7 +93,7 @@ pub async fn consume_and_update_password(
     };
 
     let updated = sqlx::query(
-        "UPDATE users SET password_hash = ? WHERE id = ? \
+        "UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ? \
          AND email_verified = TRUE AND password_hash IS NOT NULL",
     )
     .bind(password_hash)
@@ -120,6 +120,7 @@ pub async fn consume_and_update_password(
     .bind(user_id)
     .execute(&mut *transaction)
     .await?;
+    super::passkeys::delete_user_ceremonies(&mut transaction, user_id).await?;
     transaction.commit().await?;
     Ok(ConsumePasswordResetResult::Updated)
 }

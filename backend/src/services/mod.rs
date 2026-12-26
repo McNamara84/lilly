@@ -12,6 +12,9 @@ pub mod issue_reviews;
 pub mod media;
 pub mod messaging;
 pub mod oauth;
+#[cfg(test)]
+mod passkey_tests;
+pub mod passkeys;
 pub mod publication;
 pub mod rate_limit;
 pub mod trade_matching;
@@ -20,3 +23,6 @@ pub mod trades;
 pub(crate) mod transaction_retry;
 #[cfg(test)]
 pub(crate) mod transfer_tests;
+pub mod webauthn;
+#[cfg(test)]
+pub(crate) mod webauthn_test_support;

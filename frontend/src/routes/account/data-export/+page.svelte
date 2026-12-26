@@ -4,8 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
-	import { startOAuth, type OAuthProvider } from '#lib/api/auth.js';
-	import { reauthenticateWithPassword } from '#lib/api/account-erasure.js';
+	import ReauthenticationForm from '#lib/components/auth/ReauthenticationForm.svelte';
 	import {
 		downloadPersonalExport,
 		fetchReauthenticationOptions,
@@ -21,7 +20,6 @@
 	const offline = getOfflineStatus();
 	let options = $state<ReauthenticationOptions | null>(null);
 	let jobs = $state<TransferJob[]>([]);
-	let password = $state('');
 	let busy = $state(false);
 	let loading = $state(true);
 	let initialized = false;
@@ -48,7 +46,6 @@
 	onDestroy(() => {
 		disposed = true;
 		clearTimeout(timer);
-		password = '';
 	});
 
 	async function reload(requestedPage = pageNumber) {
@@ -76,39 +73,9 @@
 			if (!disposed && version === loadVersion) loading = false;
 		}
 	}
-	async function reauthenticate() {
-		busy = true;
-		error = null;
-		notice = null;
-		try {
-			await reauthenticateWithPassword(password);
-			if (!disposed) {
-				await reload();
-				notice = 'Deine Anmeldung ist bestätigt.';
-			}
-		} catch (cause) {
-			if (!disposed)
-				error = cause instanceof Error ? cause.message : 'Die Bestätigung ist fehlgeschlagen.';
-		} finally {
-			password = '';
-			if (!disposed) busy = false;
-		}
-	}
-	async function oauth(provider: OAuthProvider) {
-		busy = true;
-		error = null;
-		try {
-			const url = await startOAuth(provider, 'reauth');
-			if (disposed) return;
-			sessionStorage.setItem('lilly-data-export-reauth', 'pending');
-			window.location.assign(url);
-		} catch (cause) {
-			if (!disposed) {
-				error =
-					cause instanceof Error ? cause.message : 'Die Anmeldung konnte nicht bestätigt werden.';
-				busy = false;
-			}
-		}
+	async function reauthenticated() {
+		await reload();
+		if (!disposed) notice = 'Deine Anmeldung ist bestätigt.';
 	}
 	async function createExport() {
 		busy = true;
@@ -175,62 +142,20 @@
 		</p>{/if}
 	{#if notice}<p role="status" class="glass-elevated rounded-xl p-4">{notice}</p>{/if}
 	{#if options && !options.recent_authentication}
-		<section
-			class="glass-elevated space-y-4 rounded-xl p-6"
-			aria-labelledby="export-reauth-heading"
-			data-testid="export-reauth"
-		>
-			<h2 id="export-reauth-heading" class="text-lg font-semibold">Anmeldung bestätigen</h2>
-			<p>Für Anforderung und Download benötigst du eine höchstens zehn Minuten alte Anmeldung.</p>
-			{#if options.password}
-				<form
-					class="space-y-3"
-					onsubmit={(event) => {
-						event.preventDefault();
-						void reauthenticate();
-					}}
-				>
-					<label for="export-password" class="block">Aktuelles Passwort</label>
-					<input
-						id="export-password"
-						class="input w-full"
-						type="password"
-						autocomplete="current-password"
-						bind:value={password}
-						disabled={busy || unavailable}
-						required
-					/>
-					<button
-						type="submit"
-						class="btn variant-filled"
-						disabled={busy || unavailable || !password}
-						data-testid="export-confirm-password"
-					>
-						Anmeldung bestätigen
-					</button>
-				</form>
-			{/if}
-			{#if options.google || options.github}
-				<div class="flex flex-wrap gap-3">
-					{#if options.google}<button
-							type="button"
-							class="btn variant-soft"
-							disabled={busy || unavailable}
-							onclick={() => oauth('google')}
-						>
-							Mit Google bestätigen
-						</button>{/if}
-					{#if options.github}<button
-							type="button"
-							class="btn variant-soft"
-							disabled={busy || unavailable}
-							onclick={() => oauth('github')}
-						>
-							Mit GitHub bestätigen
-						</button>{/if}
-				</div>
-			{/if}
-		</section>
+		<ReauthenticationForm
+			id="export"
+			description="Für Anforderung und Download benötigst du eine höchstens zehn Minuten alte Anmeldung."
+			methods={options}
+			returnPage="account/data-export"
+			disabled={unavailable}
+			bind:busy
+			onstart={() => {
+				error = null;
+				notice = null;
+			}}
+			onconfirmed={reauthenticated}
+			onerror={(message) => (error = message)}
+		/>
 	{/if}
 	<div class="flex flex-wrap gap-3">
 		<button

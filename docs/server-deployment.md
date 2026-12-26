@@ -160,9 +160,10 @@ Preserve database and original media volumes. Keep the additive migration and it
 key trigger; do not apply a destructive down migration. Verify health and persistent
 data before resuming public access.
 
-The privacy-text revision is `2026-12-28`. New environments use this default.
-Existing production files must update `PRIVACY_POLICY_VERSION=2026-12-28` when
+The privacy-text revision is `2026-12-29`. New environments use this default.
+Existing production files must update `PRIVACY_POLICY_VERSION=2026-12-29` when
 adopting the revised text; historical consent records retain the original version.
+The current revision adds passkeys, security events and security mails.
 See [collection transfer](collection-transfer-format.md) and
 [personal export](personal-data-export.md) for data and access rules.
 
@@ -257,6 +258,45 @@ The backend refuses to start when the two values disagree: an `https://` `APP_BA
 `COOKIE_SECURE=true`, and `COOKIE_SECURE=true` requires an `https://` `APP_BASE_URL`. This keeps
 session cookies `Secure` and every generated link and OAuth redirect URI on HTTPS. `COOKIE_SECURE`
 accepts only `true` or `false`.
+
+### Passkeys
+
+`configure-environment.py` derives these values from `--app-base-url` for new environments. **An
+existing production file is not changed by a deployment. Add the values once, then deploy again:**
+
+```dotenv
+WEBAUTHN_RP_ID=lilly.maddrax-fanclub.de
+WEBAUTHN_RP_NAME=LILLY
+WEBAUTHN_ALLOWED_ORIGINS=https://lilly.maddrax-fanclub.de
+```
+
+Without them the backend starts normally, logs `Passkeys are disabled`, and hides the passkey
+buttons. The other sign-in methods keep working.
+
+- **RP ID:** the domain without scheme, port or path. It must equal the public host or be one of its
+  parent domains. Do not use an IP address. Everyone sees `WEBAUTHN_RP_NAME` in the browser prompt.
+- **Allowed origins:** exact origins separated by commas. They must use HTTPS, belong to the RP ID,
+  and be served by LILLY itself, so they must contain the origin of `APP_BASE_URL`. Wildcards are
+  rejected. Neither value is ever read from `Host` or `X-Forwarded-*` headers.
+- **Invalid values stop the backend** with a message that names the variable.
+- **Moving to another domain:** passkeys are bound to the RP ID. **After a change of the RP ID no
+  registered passkey works any more.** Accounts with a password, Google or GitHub are not locked out;
+  passkey-only accounts must use the recovery mail. Announce the move, keep the old address
+  reachable until people have added another sign-in method, and check that mail delivery works. A new
+  subdomain below an unchanged RP ID keeps the passkeys valid.
+- **Backup and restore:** the database backup contains the public keys and metadata, never a private
+  key. Restored passkeys work again under the same RP ID and origin. A passkey that was removed after
+  the backup is valid again after the restore, and one added later is missing.
+- **Limits:** `RATE_LIMIT_PASSKEY_REGISTER=10/900`, `RATE_LIMIT_PASSKEY_LOGIN=60/900`,
+  `RATE_LIMIT_PASSKEY_MANAGE=30/900` and `RATE_LIMIT_PASSKEY_RECOVERY=10/900` are the defaults.
+- **Local tests:** `http://localhost` needs no settings. This exception does not apply to other hosts.
+- **Rollback:** a release from before passkeys does not start after this migration
+  (`Failed to run migrations`), because it does not know the applied version. Prefer a corrected newer
+  release. Otherwise follow [Rollback](#rollback) with the pre-deployment backup; accounts and passkeys
+  created after it are then missing.
+
+Check after enabling: `curl --silent https://lilly.maddrax-fanclub.de/api/v1/auth/options` contains
+`"passkeys":true`. Then register a test account with a passkey and sign in with it.
 
 ### Legal notice and privacy policy
 
@@ -688,5 +728,9 @@ curl --include http://127.0.0.1:8091/api/v1/health
 | `/api/v1/health` returns 503 with `"database":true` | Media volume or deletion ledger is not writable | Check free disk space, mounts, and file ownership `999:999` |
 | Browser reports an invalid certificate or 404 from Traefik | DNS or the public host name is wrong | Check [DNS and HTTPS](#dns-and-https) and `LILLY_PUBLIC_HOST` |
 | Changes in the browser fail with `CROSS_ORIGIN_REQUEST_REJECTED` | `APP_BASE_URL` differs from the address in the browser | Set the exact public origin and deploy again |
+| Passkey buttons are missing | `WEBAUTHN_RP_ID` and `WEBAUTHN_ALLOWED_ORIGINS` are not set | Follow [Passkeys](#passkeys) and deploy again |
+| Backend stops with `WEBAUTHN_… must …` | Relying-party values contradict each other or `APP_BASE_URL` | Correct the named variable; do not change a working RP ID |
+| Backend logs `Passkey response rejected` | The `reason` names the category, for example a wrong origin or an expired ceremony | A single entry is usually a cancelled or late attempt; for every attempt check the public address and the origins |
+| Backend logs `Passkey signature counter did not increase` | A copied credential or a faulty device | Ask the person to remove this passkey, add a new one and end other sessions |
 | Users receive no mail | SMTP access is wrong | Check the `SMTP_*` values; port 465 needs `tls`, port 587 needs `starttls` |
 | No new backup or a failure mail | Backup service failed | Run `journalctl -u lilly-backup.service`, then see [Backups and restore](#backups-and-restore) |

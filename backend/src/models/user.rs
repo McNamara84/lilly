@@ -18,7 +18,7 @@ pub fn normalize_email(value: &str) -> Result<String, String> {
     Ok(email)
 }
 
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct User {
     pub id: u32,
     pub email: String,

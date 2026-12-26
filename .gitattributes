@@ -14,3 +14,4 @@ backend/migrations/20261226000001_add_issue_reading_status.sql text eol=lf
 backend/migrations/20261226000002_add_list_shares.sql text eol=lf
 backend/migrations/20261226000003_add_trade_ratings.sql text eol=lf
 backend/migrations/20261226000004_add_issue_reviews.sql text eol=lf
+backend/migrations/20261226000005_add_passkeys.sql text eol=lf

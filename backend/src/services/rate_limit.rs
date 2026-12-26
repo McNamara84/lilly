@@ -52,6 +52,10 @@ pub enum RateLimitPolicy {
     ResendVerification,
     PasswordResetRequest,
     PasswordResetConfirm,
+    PasskeyRegister,
+    PasskeyLogin,
+    PasskeyManage,
+    PasskeyRecovery,
     OAuthStart,
     OAuthCallback,
     Refresh,
@@ -70,6 +74,10 @@ impl RateLimitPolicy {
             Self::ResendVerification => "resend_verification",
             Self::PasswordResetRequest => "password_reset_request",
             Self::PasswordResetConfirm => "password_reset_confirm",
+            Self::PasskeyRegister => "passkey_register",
+            Self::PasskeyLogin => "passkey_login",
+            Self::PasskeyManage => "passkey_manage",
+            Self::PasskeyRecovery => "passkey_recovery",
             Self::OAuthStart => "oauth_start",
             Self::OAuthCallback => "oauth_callback",
             Self::Refresh => "refresh",
@@ -178,6 +186,15 @@ impl RateLimiter {
 pub struct ClientIdentity {
     fingerprint: String,
     pub address: Option<IpAddr>,
+}
+
+impl ClientIdentity {
+    /// Keyed hash of the client address. It allows related security events to be linked without
+    /// storing the address itself.
+    #[must_use]
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
 }
 
 #[derive(Clone)]
@@ -296,6 +313,10 @@ impl RequestSecurity {
             RateLimitPolicy::ResendVerification => self.config.resend_verification,
             RateLimitPolicy::PasswordResetRequest => self.config.password_reset_request,
             RateLimitPolicy::PasswordResetConfirm => self.config.password_reset_confirm,
+            RateLimitPolicy::PasskeyRegister => self.config.passkey_register,
+            RateLimitPolicy::PasskeyLogin => self.config.passkey_login,
+            RateLimitPolicy::PasskeyManage => self.config.passkey_manage,
+            RateLimitPolicy::PasskeyRecovery => self.config.passkey_recovery,
             RateLimitPolicy::OAuthStart => self.config.oauth_start,
             RateLimitPolicy::OAuthCallback => self.config.oauth_callback,
             RateLimitPolicy::Refresh => self.config.refresh,

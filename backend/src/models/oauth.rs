@@ -91,6 +91,8 @@ pub struct OAuthStartResponse {
 pub struct AuthOptionsResponse {
     pub privacy_policy: PrivacyPolicyOption,
     pub oauth: OAuthAvailability,
+    /// Whether this server offers passkeys.
+    pub passkeys: bool,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]

@@ -12,7 +12,7 @@ test.describe('Register Page', () => {
 		await expect(page.getByLabel(/^passwort$/i)).toBeVisible();
 		await expect(page.getByLabel(/passwort bestätigen/i)).toBeVisible();
 		await expect(page.getByTestId('privacy-consent-checkbox')).toBeVisible();
-		await expect(page.getByRole('button', { name: /registrieren/i })).toBeVisible();
+		await expect(page.getByRole('button', { name: /^registrieren$/i })).toBeVisible();
 	});
 
 	test('has a descriptive page title', async ({ page }) => {
@@ -24,7 +24,7 @@ test.describe('Register Page', () => {
 		await page.getByLabel(/e-mail/i).click();
 		await page.getByLabel(/^passwort$/i).click();
 		await page.getByLabel(/passwort bestätigen/i).click();
-		await page.getByRole('button', { name: /registrieren/i }).click();
+		await page.getByRole('button', { name: /^registrieren$/i }).click();
 
 		await expect(page.getByText(/Anzeigename ist erforderlich/i)).toBeVisible();
 		await expect(page.getByText(/E-Mail-Adresse ist erforderlich/i)).toBeVisible();

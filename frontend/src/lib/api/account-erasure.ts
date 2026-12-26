@@ -14,6 +14,7 @@ export interface AccountDeletionOptions {
 	password: boolean;
 	google: boolean;
 	github: boolean;
+	passkey: boolean;
 	confirmation_phrase: string;
 	grace_days: number;
 }

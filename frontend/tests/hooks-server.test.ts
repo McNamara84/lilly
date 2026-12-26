@@ -24,6 +24,8 @@ describe('security headers hook', () => {
 		const policy = (await run(new Response('ok'))).headers.get('Permissions-Policy') ?? '';
 
 		expect(policy).toContain('camera=(self)');
+		expect(policy).toContain('publickey-credentials-create=(self)');
+		expect(policy).toContain('publickey-credentials-get=(self)');
 		expect(policy).toContain('microphone=()');
 		expect(policy).toContain('geolocation=()');
 	});

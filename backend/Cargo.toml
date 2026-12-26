@@ -44,6 +44,11 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 time = "0.3.55"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "rustls"] }
 url = "2.5.9"
+# WebAuthn verification. The "danger" features are used only inside services/webauthn.rs: ceremony
+# state is serialised into our database (never to the client), and credential internals are read to
+# drop attestation data before storage.
+webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui", "danger-allow-state-serialisation", "danger-credential-internals"] }
+webauthn-rs-proto = "0.6.3"
 ipnet = "2.12.3"
 lilly-importer-core = { path = "../importer-core" }
 lilly-importer-adapters = { path = "../importer-adapters" }
@@ -55,3 +60,4 @@ utoipa-swagger-ui = { version = "10.0.2", default-features = false, features = [
 tokio = { version = "1.55.0", features = ["test-util"] }
 jsonschema = { version = "0.67.0", default-features = false }
 tower = { version = "0.5.3", features = ["util"] }
+aws-lc-rs = "1.20.0"

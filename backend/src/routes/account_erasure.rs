@@ -108,6 +108,7 @@ async fn deletion_options(
         password: methods.password,
         google: methods.google,
         github: methods.github,
+        passkey: methods.passkey && state.inner.passkeys.is_some(),
         confirmation_phrase: ACCOUNT_DELETION_CONFIRMATION,
         grace_days: ACCOUNT_DELETION_GRACE_DAYS,
     }))
@@ -409,6 +410,7 @@ mod tests {
                 transfer_config: crate::services::data_transfer::TransferConfig::for_tests(),
                 request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
                 community_statistics: crate::services::community::StatisticsCache::default(),
+                passkeys: None,
             }),
         }
     }

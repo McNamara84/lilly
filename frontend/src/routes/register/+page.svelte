@@ -8,17 +8,23 @@
 		type OAuthProvider
 	} from '#lib/api/auth.js';
 	import { checkPasswordStrength, MIN_SCORE } from '#lib/utils/password-strength.js';
+	import PasskeyButton from '#lib/components/auth/PasskeyButton.svelte';
 	import PasswordStrengthMeter from '#lib/components/auth/PasswordStrengthMeter.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
+	import { passkeysSupported } from '#lib/passkeys/browser.js';
+	import { registerWithPasskey } from '#lib/passkeys/ceremonies.js';
+	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
 
 	let displayName = $state('');
 	// Keep server-rendered controls inactive until client event handlers are attached.
 	let ready = $state(false);
+	let passkeySupported = $state(true);
 	onMount(() => {
+		passkeySupported = passkeysSupported();
 		ready = true;
 	});
 
@@ -29,6 +35,8 @@
 	let errorMessage = $state(oauthErrorMessage(page.url.searchParams.get('oauth_error')));
 	let isLoading = $state(false);
 	let oauthLoading = $state<OAuthProvider | null>(null);
+	let passkeyLoading = $state(false);
+	let passkeyNotice = $state('');
 	const offline = getOfflineStatus();
 	let authOptions = $state<AuthOptionsResponse | null>(null);
 	let serverFieldErrors = $state<Record<string, string>>({});
@@ -95,10 +103,11 @@
 	);
 
 	let privacyConsentError = $derived(serverFieldErrors.privacy_consent || '');
+	let isPersonValid = $derived(
+		trimmedDisplayName !== '' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
+	);
 	let isFormValid = $derived(
-		trimmedDisplayName !== '' &&
-			trimmedEmail !== '' &&
-			/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) &&
+		isPersonValid &&
 			password.length >= 8 &&
 			passwordStrength.score >= MIN_SCORE &&
 			passwordConfirmation === password &&
@@ -117,6 +126,7 @@
 
 		isLoading = true;
 		errorMessage = '';
+		passkeyNotice = '';
 		serverFieldErrors = {};
 
 		try {
@@ -144,6 +154,47 @@
 					: 'Ein unerwarteter Fehler ist aufgetreten';
 		} finally {
 			isLoading = false;
+		}
+	}
+
+	/** The password fields are not needed here and stay unchecked. */
+	async function handlePasskey() {
+		displayNameTouched = true;
+		emailTouched = true;
+		errorMessage = '';
+		passkeyNotice = '';
+		serverFieldErrors = privacyConsent
+			? {}
+			: { privacy_consent: 'Bitte stimme der Datenschutzerklärung zu.' };
+		if (!isPersonValid || !privacyConsent) {
+			errorMessage = 'Bitte überprüfe die markierten Felder.';
+			return;
+		}
+		passkeyLoading = true;
+		try {
+			await registerWithPasskey({
+				display_name: trimmedDisplayName,
+				email: trimmedEmail,
+				privacy_consent: true,
+				privacy_policy_version: privacyPolicyVersion
+			});
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- query params appended to resolved route
+			await goto(`${resolve('login')}?registered=true`);
+		} catch (cause) {
+			if (cause instanceof PasskeyCancelled) {
+				passkeyNotice =
+					'Die Registrierung mit Passkey wurde abgebrochen. Es wurde kein Konto angelegt.';
+				return;
+			}
+			const error = cause as Error & { code?: string; fields?: Record<string, string> };
+			if (error.code === 'PRIVACY_POLICY_CHANGED') {
+				privacyConsent = false;
+				await loadAuthOptions();
+			}
+			serverFieldErrors = error.fields ?? {};
+			errorMessage = passkeyErrorMessage(cause);
+		} finally {
+			passkeyLoading = false;
 		}
 	}
 
@@ -217,6 +268,17 @@
 					data-testid="register-error"
 				>
 					{errorMessage}
+				</div>
+			{/if}
+
+			{#if passkeyNotice}
+				<div
+					class="rounded-lg px-4 py-3 text-sm"
+					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-secondary);"
+					role="status"
+					data-testid="passkey-notice"
+				>
+					{passkeyNotice}
 				</div>
 			{/if}
 
@@ -423,6 +485,38 @@
 			<span class="text-xs" style="color: var(--text-tertiary);">oder weiter mit</span>
 			<div class="flex-1 h-px" style="background-color: var(--glass-border);"></div>
 		</div>
+
+		<!-- Passkey -->
+		{#if !authOptions || authOptions.passkeys}
+			<div class="mb-3">
+				<PasskeyButton
+					label="Mit Passkey registrieren"
+					busyLabel="Warte auf Passkey …"
+					busy={passkeyLoading}
+					disabled={!ready ||
+						!offline.online ||
+						!authOptions ||
+						!passkeySupported ||
+						isLoading ||
+						oauthLoading !== null}
+					testid="passkey-register"
+					onclick={handlePasskey}
+				/>
+				<p
+					class="mt-1.5 text-xs"
+					style="color: var(--text-secondary);"
+					data-testid={passkeySupported ? 'passkey-hint' : 'passkey-unsupported'}
+				>
+					{#if passkeySupported}
+						Du brauchst kein Passwort, nur Anzeigename, E-Mail und Zustimmung. Danach bestätigst du
+						dich an deinem Gerät mit Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. LILLY
+						erhält keine biometrischen Daten.
+					{:else}
+						Dieser Browser unterstützt keine Passkeys. Bitte registriere dich anders.
+					{/if}
+				</p>
+			</div>
+		{/if}
 
 		<!-- OAuth Buttons -->
 		<div class="grid grid-cols-2 gap-3">

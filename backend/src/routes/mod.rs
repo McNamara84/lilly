@@ -23,6 +23,7 @@ pub mod media;
 pub mod messages;
 pub mod notifications;
 pub mod oauth;
+pub mod passkeys;
 pub mod profiles;
 pub mod reading;
 pub mod series;
@@ -54,4 +55,6 @@ pub struct AppStateInner {
     pub import_scheduler_config: ImportSchedulerConfig,
     pub request_security: RequestSecurity,
     pub community_statistics: crate::services::community::StatisticsCache,
+    /// `None` if no `WebAuthn` relying party is configured.
+    pub passkeys: Option<crate::services::webauthn::RelyingParty>,
 }

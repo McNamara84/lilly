@@ -48,7 +48,7 @@ Ziel ist es, eine klare technische Grundlage für die Implementierung zu schaffe
 | **Backend / API**     | Rust + Axum                | Async HTTP-Framework auf Basis von Tokio, Tower-Middleware, modularer Router              |
 | **Datenbank**         | MariaDB 13.1               | Stabiles Rolling Release; relationale Datenbank, InnoDB-Engine, Volltextsuche, MySQL-Kompatibilität |
 | **DB-Zugriff**        | SQLx                       | Compile-time verified SQL-Queries, async, kein ORM-Overhead, Migrations-System            |
-| **Authentifizierung** | Eigenbau: JWT + argon2id   | Access/Refresh-Token-Paar, argon2id für Passwort-Hashing, OAuth2-Client für Google/GitHub |
+| **Authentifizierung** | Eigenbau: JWT + argon2id   | Access/Refresh-Token-Paar, argon2id für Passwort-Hashing, OAuth2-Client für Google/GitHub, Passkeys über `webauthn-rs` |
 | **API-Spezifikation** | OpenAPI 3.1 / Swagger      | Generiert via utoipa-Crate (Rust), Swagger-UI als Dev-Tool                                |
 | **Dateispeicher**     | Lokales Dateisystem        | Strukturiertes Verzeichnis, Caddy Static Serving, automatische Bildkompression            |
 | **Reverse Proxy**     | Caddy v2 + Traefik         | Traefik terminiert produktives HTTPS; Caddy verteilt interne Web-/API-Anfragen und öffentliche Referenzcover |
@@ -201,7 +201,7 @@ OAuth-Identitäten und Einwilligungen sind normalisiert:
   Unique-Constraints auf `(provider, provider_subject)` und `(user_id, provider)` verhindern
   Identitätsübernahme und doppelte Verknüpfungen.
 - `privacy_consents`: unveränderliche Policy-Version, Zeitpunkt und Registrierungsweg
-  (`password`, `google`, `github`, `legacy`). Die Fremdschlüssel werden bei Kontolöschung
+  (`password`, `google`, `github`, `passkey`, `legacy`). Die Fremdschlüssel werden bei Kontolöschung
   kaskadiert.
 - `oauth_authorization_flows` und `pending_oauth_links`: ausschließlich kurzlebige, serverseitige
   Zustände. State, Browserbindung und Link-Token werden nur gehasht gespeichert und nach Ablauf
@@ -221,6 +221,26 @@ OAuth-Identitäten und Einwilligungen sind normalisiert:
 Das Ersetzen und Verbrauchen erfolgt transaktional. Beim erfolgreichen Verbrauch werden alle noch
 aktiven Reset-Tokens des Nutzers markiert, sein Passwort aktualisiert und sämtliche Refresh-Tokens
 widerrufen.
+
+#### 4.3.2 Tabellen für Passkeys und Sicherheitsereignisse
+
+LILLY erhält nie den privaten Schlüssel, die Geräte-PIN oder biometrische Daten. Gespeichert
+werden nur öffentliche Prüfdaten und Verwaltungsangaben:
+
+- `users.webauthn_user_handle`: zufälliger Wert mit 16 Byte je Konto, der erst mit dem ersten
+  Passkey entsteht. Er enthält keine Kontodaten und erscheint in keiner fachlichen API-Antwort.
+- `passkey_credentials`: Konto, Credential-ID (höchstens 1023 Byte, über alle Konten eindeutig),
+  geprüfter öffentlicher Schlüssel mit Signaturzähler, Transportwegen und Backup-Kennzeichen in
+  einem versionierten JSON-Umschlag, Name, Erstellung und letzte Nutzung. Attestierungsdaten werden
+  vor dem Speichern entfernt.
+- `passkey_ceremonies`: ein Datensatz je begonnenem Vorgang mit Art, Ablaufzeit, gegebenenfalls
+  Konto oder Wiederherstellungslink sowie den Hashes von Vorgangskennung und Browser-Cookie. Der
+  Zustand mit der Challenge wird beim ersten Einlösen gelöscht.
+- `passkey_recovery_tokens`: SHA-256-Hash, Ablauf und Verbrauch eines Wiederherstellungslinks.
+- `security_events`: Konto, Aktion, Zeitpunkt und ein mit Serverschlüssel gebildeter Fingerabdruck
+  der Client-Adresse. Namen, Adressen, Credentials und Challenges stehen nicht darin.
+
+Alle Fremdschlüssel auf `users` kaskadieren bei der Kontolöschung.
 
 ### 4.4 Tabelle: `collection_entries`
 
@@ -371,6 +391,15 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **POST**            | `/api/v1/auth/password-reset/request`             | Nein         | Generische Reset-Anfrage ohne Offenlegung des Kontostatus                               |
 | **POST**            | `/api/v1/auth/password-reset/confirm`             | Nein         | Einmaligen Reset-Token verbrauchen und neues Passwort setzen                            |
 | **POST**            | `/api/v1/auth/reauth/password`                    | Ja           | Passwort erneut prüfen und `auth_time` für sensible Aktionen erneuern                   |
+| **POST**            | `/api/v1/auth/passkeys/register/start`, `/finish` | Nein         | Konto mit Passkey statt Passwort anlegen                                                |
+| **POST**            | `/api/v1/auth/passkeys/login/start`, `/finish`    | Nein         | Mit Passkey anmelden, ohne vorher eine E-Mail-Adresse anzugeben                         |
+| **POST**            | `/api/v1/auth/passkeys/recovery/start`, `/finish` | Link-Token   | Verlorene Passkeys durch einen neuen ersetzen                                           |
+| **POST**            | `/api/v1/auth/passkeys/recovery/password`         | Link-Token   | Statt eines neuen Passkeys ein Passwort festlegen                                       |
+| **POST**            | `/api/v1/auth/reauth/passkey/start`, `/finish`    | Ja           | Anmeldung mit einem eigenen Passkey bestätigen                                          |
+| **GET**             | `/api/v1/me/passkeys`                             | Ja           | Eigene Passkeys mit Name, Erstellung und letzter Nutzung                                |
+| **POST**            | `/api/v1/me/passkeys/start`, `/finish`            | frische Auth | Weiteren Passkey hinzufügen                                                             |
+| **PATCH/DELETE**    | `/api/v1/me/passkeys/{id}`                        | Ja/frisch    | Passkey umbenennen; Entfernen verlangt eine frische Anmeldung                           |
+| **POST**            | `/api/v1/me/sessions/revoke-others`               | Ja           | Alle anderen Sitzungen beenden                                                          |
 | **GET**             | `/api/v1/me/privacy-consents`                     | Ja           | Private, versionierte Einwilligungshistorie des eigenen Kontos                          |
 | **GET**             | `/api/v1/me/account-deletion/options`             | Ja           | Löschfolgen sowie verfügbare Passwort-/OAuth-Reauth-Methoden                            |
 | **GET**             | `/api/v1/me/account-deletion`                     | Ja/Recovery  | Löschstatus und Ende der siebentägigen Karenzzeit                                       |
@@ -533,14 +562,15 @@ Die Authentifizierung basiert auf einem JWT-Paar:
 
 - **Access Token:** Kurzlebig (15 Minuten), wird als httpOnly-Cookie gespeichert. Enthält user_id, display_name und role als Claims.
 - **Refresh Token:** Langlebig (30 Tage), wird als httpOnly-Cookie gespeichert. Dient ausschließlich zur Erneuerung des Access Tokens. Der Zeitpunkt der letzten echten Credential-Prüfung wird bei einem Refresh nicht erneuert.
-- **Sofortiger Session-Widerruf:** Access-Tokens enthalten `session_version` und `auth_time`. Jede authentifizierte Anfrage gleicht Version und aktiven Kontostatus mit MariaDB ab; eine Löschanforderung sperrt dadurch auch bereits ausgestellte Tokens sofort.
+- **Sofortiger Session-Widerruf:** Access-Tokens enthalten `session_version` und `auth_time`. Jede authentifizierte Anfrage gleicht Version und aktiven Kontostatus mit MariaDB ab; eine Löschanforderung sperrt dadurch auch bereits ausgestellte Tokens sofort. Eine neue Sitzung entsteht nur, wenn die Version seit der Prüfung der Anmeldung unverändert ist.
 - **Rollenwechsel:** Bereits ausgestellte Access Tokens behalten ihre Rolle bis zum Ablauf. Ein Refresh liest die aktuelle Rolle aus MariaDB und stellt danach einen Token mit der neuen Rolle aus.
 - **OAuth2 Flow:** Authorization Code Flow mit PKCE S256, zufälligem State und zusätzlicher
   HttpOnly-Browserbindung für Google und GitHub. Vorgänge sind zehn Minuten gültig und einmalig.
   Nur verifizierte Provider-E-Mails und stabile Subjects werden akzeptiert; Zugriffstoken bleiben
   flüchtig. Ein E-Mail-Treffer verknüpft niemals automatisch, sondern erfordert Login am passenden
   Bestandskonto und einen ausdrücklichen Bestätigungs-POST.
-- **Datenschutz-Einwilligung:** Passwort- und OAuth-Registrierung speichern Policy-Version,
+- **Passkeys:** Siehe [Passkeys](#541-passkeys).
+- **Datenschutz-Einwilligung:** Passwort-, OAuth- und Passkey-Registrierung speichern Policy-Version,
   Zeitpunkt und Registrierungsweg atomar mit dem Konto. Eine zwischen Anzeige und Abschluss
   geänderte Version wird mit `PRIVACY_POLICY_CHANGED` zurückgewiesen.
 - **Passwort-Hashing:** argon2id (Version 0x13) mit explizit konfigurierten Parametern
@@ -553,10 +583,60 @@ Die Authentifizierung basiert auf einem JWT-Paar:
   wiederholt. Klartext-Passwörter werden weder gespeichert noch geloggt.
 - **Passwort-Wiederherstellung:** Ein 256-Bit-Token wird ausschließlich als SHA-256-Hash
   gespeichert und ist standardmäßig 60 Minuten gültig. Nur das jüngste Token eines verifizierten
-  Passwortkontos ist aktiv. Ein erfolgreicher Reset setzt das Passwort und widerruft alle
-  Refresh-Sessions in derselben Transaktion; vorhandene Access-Tokens enden spätestens nach ihrer
-  kurzen TTL von standardmäßig 15 Minuten.
-- **Kontolöschung:** Die Anforderung benötigt eine höchstens zehn Minuten alte Passwort- oder OAuth-Authentifizierung. Das Konto wird sofort deaktiviert, kann sieben Tage über einen eingeschränkten Recovery-Zugang reaktiviert werden und wird danach durch einen retry-fähigen Worker gelöscht beziehungsweise in gemeinsamer Tauschhistorie anonymisiert.
+  Passwortkontos ist aktiv. Ein erfolgreicher Reset setzt das Passwort, widerruft alle
+  Refresh-Sessions, erhöht `session_version` und verwirft offene Passkey-Vorgänge in derselben
+  Transaktion. Damit enden auch bereits ausgestellte Access-Tokens sofort. Passkeys bleiben gültig;
+  die Anmeldeseite weist nach dem Reset darauf hin, sie zu prüfen.
+- **Kontolöschung:** Die Anforderung benötigt eine höchstens zehn Minuten alte Authentifizierung mit Passwort, Google, GitHub oder Passkey. Das Konto wird sofort deaktiviert, kann sieben Tage über einen eingeschränkten Recovery-Zugang reaktiviert werden und wird danach durch einen retry-fähigen Worker gelöscht beziehungsweise in gemeinsamer Tauschhistorie anonymisiert.
+
+#### 5.4.1 Passkeys
+
+`services/webauthn.rs` kapselt die Bibliothek `webauthn-rs`, die Protokoll, CBOR/COSE und
+Signaturen prüft. `services/passkeys.rs` enthält die Abläufe und Regeln von LILLY.
+
+- **Relying Party:** ID, Name und Origins stammen ausschließlich aus `WEBAUTHN_RP_ID`,
+  `WEBAUTHN_RP_NAME` und `WEBAUTHN_ALLOWED_ORIGINS`, nie aus `Host`- oder Forwarding-Headern. Der
+  Start bricht bei widersprüchlichen Werten, Platzhaltern, IP-Adressen und Origins ohne HTTPS ab.
+  Erlaubt sind nur Origins, die LILLY auch ausliefert. Fehlen ID und Origins, sind Passkeys
+  abgeschaltet und alle anderen Anmeldewege bleiben nutzbar. Nur `http://localhost` funktioniert ohne
+  Einstellung.
+- **Vorgänge:** Jeder Vorgang besteht aus `start` und `finish`, gilt zehn Minuten und genau einmal.
+  Er ist an seine Art und über das HttpOnly-Cookie `passkey_ceremony` an den Browser gebunden,
+  beim Hinzufügen und Bestätigen zusätzlich an Konto und `session_version`. `finish` verbraucht ihn
+  atomar vor der Prüfung. Nur `finish` ändert Konten, Passkeys oder Sitzungen. Mehrere Tabs dürfen
+  gleichzeitig eigene Vorgänge haben. Wiederholt ein Browser eine bereits erfolgreiche
+  Registrierung mit demselben Passkey, bleibt das folgenlos.
+- **Prüfung:** Verlangt werden Typ, Challenge, exakter Origin, RP-ID-Hash, Anwesenheit und
+  Nutzerprüfung (PIN, Muster oder Biometrie am Gerät). Neue Passkeys müssen auffindbar sein und ES256
+  oder RS256 verwenden. Binärwerte werden nur als Base64url ohne Auffüllzeichen angenommen; Anfragen
+  sind auf 64 KiB begrenzt, dazu kommen Grenzen je Feld.
+- **Geräte:** Die Attestierung steht auf `none`. LILLY verlangt weder Hersteller noch Modell.
+  Synchronisierte Passkeys, Sicherheitsschlüssel und die Anmeldung über ein zweites Gerät sind
+  gleichwertig.
+- **Registrierung:** Die Antwort ist für neue und vergebene Adressen gleich. Zu einem bestehenden Konto
+  wird nie ein Passkey ergänzt; das geht nur angemeldet unter `/account/security`. Das Konto entsteht erst
+  mit dem geprüften Passkey, zusammen mit der Einwilligung, und muss die E-Mail-Adresse bestätigen.
+- **Anmeldung:** Das Konto ergibt sich aus Credential-ID und User-Handle der geprüften Antwort. Danach
+  gelten dieselben Kontoprüfungen und dieselbe Sitzungsausgabe wie beim Passwort. Unterstützt der Browser
+  es, bietet das E-Mail-Feld Passkeys als Autofill an.
+- **Signaturzähler:** Steigt ein bereits positiver Zähler nicht an, wird diese Anmeldung abgelehnt, als
+  `passkey_counter_anomaly` vermerkt und protokolliert. Konto und Passkey werden nicht gesperrt; andere
+  Anmeldewege bleiben offen. Zähler, die dauerhaft null sind, sind bei synchronisierten Passkeys üblich
+  und kein Fehler.
+- **Verwaltung:** Ein Konto kann 20 Passkeys haben. Hinzufügen und Entfernen verlangen eine höchstens
+  zehn Minuten alte Authentifizierung. Ohne Passwort und OAuth-Verknüpfung bleibt der letzte Passkey
+  erhalten. Entfernte Passkeys sind sofort ungültig, auch für bereits begonnene Vorgänge.
+- **Wiederherstellung:** `/forgot-password` antwortet immer gleich. Konten mit Passwort erhalten den Link
+  zum Zurücksetzen; bestätigte Konten mit Passkey und ohne Passwort einen Link nach `/recover-account`.
+  Dieser Link gilt einmal und so lange wie ein Reset-Link (`PASSWORD_RESET_TTL_SECONDS`). Er meldet nicht
+  an, sondern erlaubt nur einen neuen Passkey oder ein Passwort. Danach enden alle Sitzungen und offenen
+  Vorgänge. Bisherige Passkeys werden auf Wunsch entfernt; das ist vorausgewählt. Die Wiederherstellung
+  ist so sicher wie das E-Mail-Postfach und damit schwächer gegen Phishing geschützt als ein Passkey.
+- **Hinweise und Ereignisse:** Nach Hinzufügen, Entfernen und Wiederherstellen erhält die Person eine
+  E-Mail. `security_events` hält diese Aktionen, beendete Sitzungen, angeforderte Links und
+  Zähler-Auffälligkeiten 180 Tage fest.
+- **Bereinigung:** Ein Hintergrundlauf entfernt alle zehn Minuten abgelaufene Vorgänge, Links und
+  Ereignisse. Protokolle nennen nur die Art des Vorgangs und die Fehlerkategorie.
 
 ---
 
@@ -751,6 +831,7 @@ Sensible Konfigurationswerte werden über eine `.env`-Datei injiziert:
 - `ACCOUNT_ERASURE_LEDGER_PATH` – append-only Restore-Sperrdatei außerhalb der Datenbank (Standard: `/erasure-ledger/account-erasure.log`)
 - `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET`
 - `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET`
+- `WEBAUTHN_RP_ID` / `WEBAUTHN_RP_NAME` / `WEBAUTHN_ALLOWED_ORIGINS` – Domain, Name und erlaubte Origins für Passkeys
 - `LILLY_PUBLIC_HOST` – Öffentliche Domain für den Traefik-Router
 - `APP_BASE_URL` / `COOKIE_SECURE` – Öffentliche HTTPS-URL und sichere Sitzungscookies
 - `RUST_LOG` – Log-Level für das Backend
@@ -833,7 +914,7 @@ lilly/
 - **CORS:** Strikte CORS-Policy – nur die eigene Domain ist als Origin erlaubt.
 - **Rate Limiting:** Ein zentraler Sliding-Window-Limiter schützt die gesamte API. Öffentliche
   Aufrufe sind standardmäßig auf 120/Minute je Client begrenzt, authentifizierte Aufrufe auf
-  600/Minute je Client und Nutzer. Login, Registrierung, OAuth, Refresh, Verifikationsmail und
+  600/Minute je Client und Nutzer. Login, Registrierung, OAuth, Passkeys, Refresh, Verifikationsmail und
   Passwort-Reset besitzen engere, separat konfigurierbare Policies. `429` liefert sowohl
   `Retry-After` als auch `retry_after_seconds`. Der In-Memory-Speicher ist für eine einzelne
   Backend-Instanz vorgesehen; mehrere Instanzen benötigen später einen gemeinsamen Store.
@@ -849,7 +930,7 @@ lilly/
   entspricht (lokale Entwicklungs-Origins nur bei `COOKIE_SECURE=false`) oder die ohne `Origin`
   als `Sec-Fetch-Site: cross-site` gemeldet wird (`403 CROSS_ORIGIN_REQUEST_REJECTED`). Lesende
   Anfragen verändern keinen Zustand. OAuth nutzt zusätzlich einmaligen State, PKCE und eine
-  gebundene Browserkennung.
+  gebundene Browserkennung; Passkey-Vorgänge sind einmalig und ebenfalls an den Browser gebunden.
 - **Sicherheits-Header:** Die API setzt `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer` und eine restriktive CSP (`default-src 'none'`). Das Frontend
   liefert über die `csp`-Option des SvelteKit-Plugins in `vite.config.ts` eine Content-Security-Policy (`default-src 'self'`,
@@ -861,8 +942,8 @@ lilly/
   Servern stehen im [Verzeichnis ausgehender Verbindungen](outbound-connections.md).
 - **Abhängigkeits-Prüfung:** Der Workflow `security.yml` führt bei Änderungen an Lockfiles sowie
   wöchentlich `npm audit --audit-level=high` und `cargo audit` (RustSec) aus.
-- **Passwort-Reset:** Unbekannte, unbestätigte, reine OAuth- und berechtigte Adressen erhalten
-  denselben Status und Body. Rohe Reset-Tokens werden weder gespeichert noch protokolliert,
+- **Passwort-Reset:** Unbekannte, unbestätigte, reine OAuth-, reine Passkey- und berechtigte Adressen
+  erhalten denselben Status und Body. Rohe Reset-Tokens werden weder gespeichert noch protokolliert,
   parallele Bestätigungen werden per Zeilensperre auf genau einen Erfolg begrenzt und alle
   Refresh-Tokens werden atomar widerrufen.
 - **Upload-Sicherheit:** Nur erfolgreich dekodierbare JPEG-, PNG- und WebP-Inhalte sind erlaubt;

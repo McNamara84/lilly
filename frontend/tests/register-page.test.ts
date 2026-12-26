@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import RegisterPage from '../src/routes/register/+page.svelte';
+import { PasskeyCancelled, PasskeyError } from '#lib/passkeys/errors.js';
 
 const pageState = vi.hoisted(() => ({
 	url: new URL('http://localhost/register')
@@ -21,15 +22,21 @@ vi.mock('$app/navigation', () => ({
 
 vi.mock('$app/state', () => ({ page: pageState }));
 
+const passkeys = vi.hoisted(() => ({ supported: vi.fn(), register: vi.fn() }));
+vi.mock('#lib/passkeys/browser.js', () => ({ passkeysSupported: passkeys.supported }));
+vi.mock('#lib/passkeys/ceremonies.js', () => ({ registerWithPasskey: passkeys.register }));
+
 describe('Register Page', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		passkeys.supported.mockReturnValue(true);
 		pageState.url = new URL('http://localhost/register');
 		window.history.replaceState({}, '', '/register');
 		const { fetchAuthOptions } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: true }
+			oauth: { google: true, github: true },
+			passkeys: false
 		});
 	});
 
@@ -42,7 +49,7 @@ describe('Register Page', () => {
 		expect(screen.getByLabelText(/^passwort$/i)).toBeInTheDocument();
 		expect(screen.getByLabelText(/passwort bestätigen/i)).toBeInTheDocument();
 		expect(screen.getByLabelText(/datenschutzerklärung/i)).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: /registrieren/i })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: /^registrieren$/i })).toBeInTheDocument();
 	});
 
 	it('renders OAuth buttons as disabled', () => {
@@ -102,7 +109,8 @@ describe('Register Page', () => {
 		await screen.findByRole('link', { name: /Version test-v1/i });
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v2', url: '/privacy' },
-			oauth: { google: true, github: true }
+			oauth: { google: true, github: true },
+			passkeys: false
 		});
 		const user = userEvent.setup();
 		const consent = screen.getByLabelText(/datenschutzerklärung/i);
@@ -281,7 +289,7 @@ describe('Register Page', () => {
 		await user.type(screen.getByLabelText(/^passwort$/i), 'Kj$9mP!xL2@q');
 		await user.type(screen.getByLabelText(/passwort bestätigen/i), 'Kj$9mP!xL2@q');
 		await user.click(screen.getByLabelText(/datenschutzerklärung/i));
-		await user.click(screen.getByRole('button', { name: /registrieren/i }));
+		await user.click(screen.getByRole('button', { name: /^registrieren$/i }));
 
 		expect(mockRegister).toHaveBeenCalledWith({
 			display_name: 'Max Mustermann',
@@ -308,7 +316,7 @@ describe('Register Page', () => {
 		await user.type(screen.getByLabelText(/^passwort$/i), 'Kj$9mP!xL2@q');
 		await user.type(screen.getByLabelText(/passwort bestätigen/i), 'Kj$9mP!xL2@q');
 		await user.click(screen.getByLabelText(/datenschutzerklärung/i));
-		await user.click(screen.getByRole('button', { name: /registrieren/i }));
+		await user.click(screen.getByRole('button', { name: /^registrieren$/i }));
 
 		const errorAlert = await screen.findByRole('alert');
 		expect(errorAlert).toHaveTextContent(/too weak/i);
@@ -332,7 +340,7 @@ describe('Register Page', () => {
 		await user.type(screen.getByLabelText(/^passwort$/i), 'Kj$9mP!xL2@q');
 		await user.type(screen.getByLabelText(/passwort bestätigen/i), 'Kj$9mP!xL2@q');
 		await user.click(screen.getByLabelText(/datenschutzerklärung/i));
-		await user.click(screen.getByRole('button', { name: /registrieren/i }));
+		await user.click(screen.getByRole('button', { name: /^registrieren$/i }));
 
 		expect(await screen.findByText('Diese E-Mail-Adresse ist ungültig')).toBeInTheDocument();
 		const consentError = screen.getByText('Die Datenschutz-Einwilligung ist erforderlich');
@@ -356,7 +364,7 @@ describe('Register Page', () => {
 		await user.type(screen.getByLabelText(/^passwort$/i), 'Kj$9mP!xL2@q');
 		await user.type(screen.getByLabelText(/passwort bestätigen/i), 'Kj$9mP!xL2@q');
 		await user.click(screen.getByLabelText(/datenschutzerklärung/i));
-		await user.click(screen.getByRole('button', { name: /registrieren/i }));
+		await user.click(screen.getByRole('button', { name: /^registrieren$/i }));
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(
 			'Ein unerwarteter Fehler ist aufgetreten'
@@ -372,7 +380,8 @@ describe('Register Page', () => {
 		await screen.findByRole('link', { name: /Version test-v1/i });
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v2', url: '/privacy' },
-			oauth: { google: true, github: true }
+			oauth: { google: true, github: true },
+			passkeys: false
 		});
 		const user = userEvent.setup();
 
@@ -382,7 +391,7 @@ describe('Register Page', () => {
 		await user.type(screen.getByLabelText(/passwort bestätigen/i), 'Kj$9mP!xL2@q');
 		const consent = screen.getByLabelText(/datenschutzerklärung/i);
 		await user.click(consent);
-		await user.click(screen.getByRole('button', { name: /registrieren/i }));
+		await user.click(screen.getByRole('button', { name: /^registrieren$/i }));
 
 		await vi.waitFor(() => expect(consent).not.toBeChecked());
 		expect(screen.getByRole('link', { name: /Version test-v2/i })).toBeInTheDocument();
@@ -403,11 +412,108 @@ describe('Register Page', () => {
 		await user.type(screen.getByLabelText(/^passwort$/i), 'Kj$9mP!xL2@q');
 		await user.type(screen.getByLabelText(/passwort bestätigen/i), 'Kj$9mP!xL2@q');
 		await user.click(screen.getByLabelText(/datenschutzerklärung/i));
-		await user.click(screen.getByRole('button', { name: /registrieren/i }));
+		await user.click(screen.getByRole('button', { name: /^registrieren$/i }));
 
 		// Wait for the async operation to complete
 		await vi.waitFor(() => {
 			expect(mockGoto).toHaveBeenCalledWith('/login?registered=true');
+		});
+	});
+
+	describe('with a passkey', () => {
+		const options = (version: string) => ({
+			privacy_policy: { version, url: '/privacy' },
+			oauth: { google: true, github: true },
+			passkeys: true
+		});
+
+		async function renderWithPasskeys(consent = true) {
+			const { fetchAuthOptions } = await import('#lib/api/auth.js');
+			vi.mocked(fetchAuthOptions).mockResolvedValue(options('test-v1'));
+			render(RegisterPage);
+			await screen.findByRole('link', { name: /Version test-v1/i });
+			await userEvent.type(screen.getByLabelText(/anzeigename/i), ' Max ');
+			await userEvent.type(screen.getByLabelText(/e-mail/i), 'max@example.test');
+			if (consent) await userEvent.click(screen.getByLabelText(/datenschutzerklärung/i));
+		}
+		const submit = () => userEvent.click(screen.getByTestId('passkey-register'));
+
+		it('hides the button when the server has no passkeys', async () => {
+			render(RegisterPage);
+			await vi.waitFor(() =>
+				expect(screen.queryByTestId('passkey-register')).not.toBeInTheDocument()
+			);
+		});
+
+		it('creates an account without any password', async () => {
+			const { goto } = await import('$app/navigation');
+			await renderWithPasskeys();
+			await submit();
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/login?registered=true'));
+			expect(passkeys.register).toHaveBeenCalledWith({
+				display_name: 'Max',
+				email: 'max@example.test',
+				privacy_consent: true,
+				privacy_policy_version: 'test-v1'
+			});
+			expect(screen.queryByText('Passwort ist erforderlich')).not.toBeInTheDocument();
+		});
+
+		it('needs a name, an address and the consent', async () => {
+			await renderWithPasskeys(false);
+			await submit();
+			expect(screen.getByText('Bitte stimme der Datenschutzerklärung zu.')).toBeInTheDocument();
+			expect(screen.getByLabelText(/datenschutzerklärung/i)).toHaveAccessibleDescription(
+				/stimme der Datenschutzerklärung zu/
+			);
+			await userEvent.click(screen.getByLabelText(/datenschutzerklärung/i));
+			await userEvent.clear(screen.getByLabelText(/e-mail/i));
+			await submit();
+			expect(screen.getByText('E-Mail-Adresse ist erforderlich')).toBeInTheDocument();
+			expect(screen.getByTestId('register-error')).toHaveTextContent(/markierten Felder/);
+			expect(passkeys.register).not.toHaveBeenCalled();
+		});
+
+		it('says that a closed dialog created no account', async () => {
+			passkeys.register.mockRejectedValue(new PasskeyCancelled());
+			await renderWithPasskeys();
+			await submit();
+			expect(await screen.findByTestId('passkey-notice')).toHaveTextContent(/kein Konto angelegt/);
+			expect(screen.queryByTestId('register-error')).not.toBeInTheDocument();
+			expect(screen.getByTestId('passkey-register')).toBeEnabled();
+		});
+
+		it('asks again for consent when the policy has changed', async () => {
+			const { fetchAuthOptions } = await import('#lib/api/auth.js');
+			passkeys.register.mockRejectedValue(
+				new PasskeyError('Erklärung geändert.', 'PRIVACY_POLICY_CHANGED', 409)
+			);
+			await renderWithPasskeys();
+			vi.mocked(fetchAuthOptions).mockResolvedValue(options('test-v2'));
+			await submit();
+			expect(await screen.findByRole('link', { name: /Version test-v2/i })).toBeInTheDocument();
+			expect(screen.getByLabelText(/datenschutzerklärung/i)).not.toBeChecked();
+			expect(screen.getByTestId('register-error')).toHaveTextContent('Erklärung geändert.');
+		});
+
+		it('marks the fields the server rejects', async () => {
+			passkeys.register.mockRejectedValue(
+				new PasskeyError('Bitte überprüfe die markierten Felder.', undefined, 400, {
+					email: 'Adresse ungültig'
+				})
+			);
+			await renderWithPasskeys();
+			await submit();
+			expect(await screen.findByText('Adresse ungültig')).toBeInTheDocument();
+		});
+
+		it('explains missing browser support', async () => {
+			passkeys.supported.mockReturnValue(false);
+			await renderWithPasskeys();
+			expect(screen.getByTestId('passkey-register')).toBeDisabled();
+			expect(screen.getByTestId('passkey-unsupported')).toHaveTextContent(
+				/registriere dich anders/
+			);
 		});
 	});
 });

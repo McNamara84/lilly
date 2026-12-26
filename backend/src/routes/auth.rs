@@ -224,13 +224,13 @@ async fn register(
     ))
 }
 
-fn field_validation_error(field: &str, message: impl Into<String>) -> AppError {
+pub(super) fn field_validation_error(field: &str, message: impl Into<String>) -> AppError {
     AppError::Validation {
         fields: BTreeMap::from([(field.to_string(), message.into())]),
     }
 }
 
-fn register_validation_error(errors: &validator::ValidationErrors) -> AppError {
+pub(super) fn register_validation_error(errors: &validator::ValidationErrors) -> AppError {
     let fields = errors
         .field_errors()
         .iter()
@@ -444,7 +444,7 @@ async fn login(
         .ok_or_else(|| AppError::Unauthorized("Invalid email or password".to_string()))?;
 
     let password_hash = user.password_hash.as_ref().ok_or_else(|| {
-        tracing::warn!("Password login attempted for an OAuth-only account");
+        tracing::warn!("Password login attempted for an account without a password");
         AppError::Unauthorized("Invalid email or password".to_string())
     })?;
 
@@ -459,6 +459,16 @@ async fn login(
 
     upgrade_password_hash(&state, user.id, password_hash, &payload.password).await;
 
+    complete_sign_in(&state, jar, &user).await
+}
+
+/// Finish a sign-in after the credentials were verified. All methods share the same rules for
+/// unverified addresses and accounts that are scheduled for deletion.
+pub(super) async fn complete_sign_in(
+    state: &AppState,
+    jar: CookieJar,
+    user: &crate::models::user::User,
+) -> Result<(CookieJar, Json<LoginResponse>), AppError> {
     // Check email verification
     if !user.email_verified {
         return Err(AppError::Forbidden {
@@ -496,7 +506,7 @@ async fn login(
         ));
     }
 
-    let jar = authenticated_jar(&state, jar, &user).await?;
+    let jar = authenticated_jar(state, jar, user).await?;
 
     Ok((
         jar,
@@ -545,14 +555,20 @@ pub(super) async fn authenticated_jar_at(
     #[allow(clippy::cast_possible_truncation)]
     let refresh_expires_at = Utc::now().naive_utc()
         + chrono::Duration::seconds(state.inner.jwt_refresh_expiry.cast_signed());
-    refresh_tokens::store_refresh_token(
+    let stored = refresh_tokens::store_refresh_token(
         &state.inner.pool,
         user.id,
+        user.session_version,
         &refresh_token_hash,
         refresh_expires_at,
         authenticated_at,
     )
     .await?;
+    if !stored {
+        return Err(AppError::Unauthorized(
+            "All sessions of this account were ended".to_string(),
+        ));
+    }
     Ok(jar
         .add(build_cookie(
             "access_token",
@@ -701,7 +717,7 @@ const PASSWORD_RESET_REQUEST_MESSAGE: &str =
     operation_id = "auth_request_password_reset",
     tag = "auth",
     summary = "Request password reset",
-    description = "Request password reset.",
+    description = "Request a password reset link. Accounts that sign in with passkeys and have no password get a link to restore their access instead. The response is the same for every address.",
     security(),
     request_body = PasswordResetRequest,
     responses(
@@ -745,18 +761,22 @@ async fn request_password_reset(
         tracing::warn!(error = %error, "Failed to clean expired password reset tokens");
     }
     let user = match users::find_user_by_email(&state.inner.pool, &payload.email).await {
-        Ok(Some(user))
-            if user.is_active() && user.email_verified && user.password_hash.is_some() =>
-        {
-            Some(user)
-        }
+        Ok(Some(user)) if user.is_active() && user.email_verified => Some(user),
         Ok(_) => None,
         Err(error) => {
             tracing::error!(error = %error, "Password reset account lookup failed");
             None
         }
     };
-    if let Some(user) = user {
+    if let Some(user) = &user
+        && user.password_hash.is_none()
+    {
+        // In the background, so the response time does not depend on the account.
+        let (state, user, client) = (state.clone(), user.clone(), client);
+        tokio::spawn(async move {
+            send_passkey_recovery(&state, &user, client.fingerprint()).await;
+        });
+    } else if let Some(user) = user {
         let raw_token = random_urlsafe_token();
         let token_hash = hash_secret(&raw_token);
         let expires_at =
@@ -795,6 +815,43 @@ async fn request_password_reset(
     Ok(Json(MessageResponse {
         message: PASSWORD_RESET_REQUEST_MESSAGE.to_string(),
     }))
+}
+
+/// Accounts without a password get a recovery link if they sign in with passkeys. The response of
+/// the endpoint stays the same for every address.
+async fn send_passkey_recovery(
+    state: &AppState,
+    user: &crate::models::user::User,
+    fingerprint: &str,
+) {
+    let token = match crate::services::passkeys::issue_recovery_token(
+        &state.inner,
+        user,
+        fingerprint,
+    )
+    .await
+    {
+        Ok(Some(token)) => token,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::error!(%error, "Failed to persist passkey recovery token");
+            return;
+        }
+    };
+    if let Err(error) = state
+        .inner
+        .email_service
+        .send_passkey_recovery_email(
+            &user.email,
+            &user.display_name,
+            &token,
+            &state.inner.app_base_url,
+            state.inner.password_reset_ttl_seconds,
+        )
+        .await
+    {
+        tracing::error!(%error, "Failed to send passkey recovery email");
+    }
 }
 
 #[utoipa::path(
@@ -1012,6 +1069,7 @@ mod tests {
                 transfer_config: crate::services::data_transfer::TransferConfig::for_tests(),
                 request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
                 community_statistics: crate::services::community::StatisticsCache::default(),
+                passkeys: None,
             }),
         }
     }
@@ -1399,6 +1457,7 @@ mod tests {
         refresh_tokens::store_refresh_token(
             &pool,
             user_id,
+            0,
             &hash_token(&format!("refresh-{suffix}")),
             now + chrono::Duration::hours(1),
             now,
@@ -1562,6 +1621,7 @@ mod tests {
         refresh_tokens::store_refresh_token(
             &pool,
             user_id,
+            0,
             &hash_token(&raw_refresh),
             Utc::now().naive_utc() + chrono::Duration::hours(1),
             original_authenticated_at,
@@ -1618,6 +1678,7 @@ mod tests {
                 transfer_config: crate::services::data_transfer::TransferConfig::for_tests(),
                 request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
                 community_statistics: crate::services::community::StatisticsCache::default(),
+                passkeys: None,
             }),
         };
         let response = Router::new()
