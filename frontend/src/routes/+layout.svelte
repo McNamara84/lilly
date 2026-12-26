@@ -3,12 +3,54 @@
 	import { initAuth, getAuthState, performLogout } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import NavigationLink from '#lib/components/navigation/NavigationLink.svelte';
 	import NotificationBell from '#lib/components/notifications/NotificationBell.svelte';
 	import OfflineStatus from '#lib/components/offline/OfflineStatus.svelte';
 	import { getOfflineStatus, initializeOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { initializePwaLifecycle } from '#lib/offline/pwa.svelte.js';
 
 	let { children } = $props();
+
+	// The main areas: a bar at the bottom of narrow screens, text links in the header from `md` on.
+	const MAIN_LINKS = [
+		{
+			path: '/',
+			label: 'Übersicht',
+			testid: 'dashboard-link',
+			icon: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z',
+			// The wordmark next to the text links already leads here.
+			class: 'md:hidden'
+		},
+		{
+			path: 'collection',
+			label: 'Sammlung',
+			testid: 'collection-link',
+			icon: 'm16 6 4 14M12 6v14M8 8v12M4 4v16'
+		},
+		{
+			path: 'trades',
+			label: 'Tausch',
+			testid: 'trades-link',
+			icon: 'M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4',
+			offline_hint: 'Tauschabgleich benötigt eine Internetverbindung'
+		},
+		{
+			path: 'messages',
+			label: 'Nachrichten',
+			testid: 'messages-link',
+			icon: 'M7.9 20A9 9 0 1 0 4 16.1L2 22Z',
+			offline_hint: 'Nachrichten benötigen eine Internetverbindung'
+		},
+		{
+			path: 'profile',
+			label: 'Profil',
+			testid: 'profile-link',
+			icon: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'
+		}
+	] as const;
+	const SEARCH_ICON = 'm21 21-4.34-4.34M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z';
+	const SHIELD_ICON =
+		'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z';
 
 	let theme = $state<'dark' | 'light'>('dark');
 	const auth = getAuthState();
@@ -27,10 +69,6 @@
 		initializeOfflineStatus();
 		initializePwaLifecycle();
 	});
-
-	function requireConnection(event: MouseEvent) {
-		if (!offline.online) event.preventDefault();
-	}
 
 	function toggleTheme() {
 		theme = theme === 'dark' ? 'light' : 'dark';
@@ -54,12 +92,12 @@
 {/if}
 
 <div
-	class="min-h-screen"
+	class="min-h-screen pb-(--bottom-nav-space)"
 	style="background-color: var(--surface-base); color: var(--text-primary);"
 >
-	<header
-		class="glass-nav fixed top-0 left-0 right-0 z-50 h-14 flex items-center justify-between px-4"
-	>
+	<header class="fixed top-0 left-0 right-0 z-50 h-14 flex items-center justify-between px-4">
+		<!-- A blur on the header itself would tie the fixed bottom bar to the header, not the screen. -->
+		<div class="glass-nav absolute inset-0 -z-10"></div>
 		<a
 			href={resolve('/')}
 			class="text-xl font-bold tracking-tight"
@@ -67,66 +105,28 @@
 		>
 			LILLY
 		</a>
-		<div class="flex items-center gap-3">
-			<a
-				href={resolve('explore')}
-				class="rounded px-2 py-1 text-sm {auth.isAuthenticated ? 'hidden md:inline' : ''}"
-				style="color: var(--text-secondary);"
-				aria-disabled={!offline.online}
-				title={!offline.online ? 'Entdecken benötigt eine Internetverbindung' : undefined}
-				onclick={requireConnection}
-				data-testid="explore-link"
-			>
-				Entdecken
-			</a>
+		<div class="flex items-center gap-1 md:gap-3">
 			{#if auth.isAuthenticated && auth.user}
-				<a
-					href={resolve('collection')}
-					class="text-sm px-2 py-1 rounded"
-					style="color: var(--text-secondary);"
-					data-testid="collection-link"
+				<nav
+					class="bottom-nav flex md:gap-3"
+					aria-label="Hauptnavigation"
+					data-testid="main-navigation"
 				>
-					Sammlung
-				</a>
-				<a
-					href={resolve('profile')}
-					class="text-sm px-2 py-1 rounded"
-					style="color: var(--text-secondary);"
-					data-testid="profile-link"
-				>
-					Profil
-				</a>
-				<a
-					href={resolve('trades')}
-					class="text-sm px-2 py-1 rounded"
-					style="color: var(--text-secondary);"
-					aria-disabled={!offline.online}
-					title={!offline.online ? 'Tauschabgleich benötigt eine Internetverbindung' : undefined}
-					onclick={requireConnection}
-					data-testid="trades-link"
-				>
-					Tausch
-				</a>
-				<a
-					href={resolve('messages')}
-					class="hidden rounded px-2 py-1 text-sm sm:inline"
-					style="color: var(--text-secondary);"
-					aria-disabled={!offline.online}
-					title={!offline.online ? 'Nachrichten benötigen eine Internetverbindung' : undefined}
-					onclick={requireConnection}
-					data-testid="messages-link"
-				>
-					Nachrichten
-				</a>
+					{#each MAIN_LINKS as link (link.path)}
+						<NavigationLink {...link} narrow="tab" />
+					{/each}
+				</nav>
+			{/if}
+			<NavigationLink
+				path="explore"
+				label="Entdecken"
+				testid="explore-link"
+				icon={auth.isAuthenticated ? SEARCH_ICON : undefined}
+				offline_hint="Entdecken benötigt eine Internetverbindung"
+			/>
+			{#if auth.isAuthenticated && auth.user}
 				{#if auth.isAdmin}
-					<a
-						href={resolve('admin')}
-						class="text-sm px-2 py-1 rounded"
-						style="color: var(--text-secondary);"
-						data-testid="admin-link"
-					>
-						Admin
-					</a>
+					<NavigationLink path="admin" label="Admin" testid="admin-link" icon={SHIELD_ICON} />
 				{/if}
 				<span
 					class="text-sm hidden lg:inline"

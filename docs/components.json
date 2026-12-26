@@ -90,8 +90,8 @@
     },
 
     "BottomNav": {
-      "description": "Mobile bottom navigation bar. Shows 5 primary destinations with icons. Visible only below lg breakpoint.",
-      "file": "src/lib/components/layout/BottomNav.svelte",
+      "description": "Mobile bottom navigation bar. Shows 5 primary destinations with icons. Visible only below lg breakpoint; until the Sidebar exists only below md, because the TopBar shows the same links as text from md on.",
+      "file": "src/routes/+layout.svelte (entries: src/lib/components/navigation/NavigationLink.svelte)",
       "style": "glassmorphism.navbar",
       "height": "64px",
       "items": [
@@ -121,6 +121,7 @@
         "left": "Logo (LILLY wordmark, brand primary color)",
         "center": "Search trigger button (opens CommandPalette)",
         "right": [
+          "Entdecken and, for admins, Admin (icons below md, text from md on)",
           "ThemeToggle (sun/moon icon)",
           "NotificationBell (with badge)",
           "UserAvatar (links to profile)"

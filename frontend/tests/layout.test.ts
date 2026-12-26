@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import Layout from '../src/routes/+layout.svelte';
 import { createRawSnippet, settled } from 'svelte';
@@ -39,6 +39,9 @@ vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
 }));
 
+const mockPage = vi.hoisted(() => ({ url: new URL('http://localhost/') }));
+vi.mock('$app/state', () => ({ page: mockPage }));
+
 function renderLayout() {
 	const children = createRawSnippet(() => ({
 		render: () => '<div data-testid="child-content">Child</div>'
@@ -76,6 +79,7 @@ describe('Layout', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		systemTheme = 'dark';
+		mockPage.url = new URL('http://localhost/');
 		// Default: not authenticated
 		mockGetAuthState.mockReturnValue({
 			isAuthenticated: false,
@@ -93,20 +97,69 @@ describe('Layout', () => {
 		expect(link).toHaveAttribute('href', '/');
 	});
 
-	it('links the public community pages for visitors and members', () => {
-		const visitor = renderLayout();
-		expect(screen.getByTestId('explore-link')).toHaveAttribute('href', '/explore');
-		expect(screen.getByTestId('explore-link')).not.toHaveClass('hidden');
-		visitor.unmount();
+	it('shows visitors the public community pages as text and no member navigation', () => {
+		renderLayout();
+		const explore = screen.getByRole('link', { name: 'Entdecken' });
+		expect(explore).toHaveAttribute('href', '/explore');
+		expect(explore.querySelector('svg')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('main-navigation')).not.toBeInTheDocument();
+	});
 
+	it.each([
+		{ role: 'user' as const, areas: ['Entdecken'] },
+		{ role: 'admin' as const, areas: ['Entdecken', 'Admin'] }
+	])('gives a member with the role $role every area exactly once', ({ role, areas }) => {
+		mockGetAuthState.mockReturnValue({
+			isAuthenticated: true,
+			isAdmin: role === 'admin',
+			user: { id: 1, display_name: 'Max Mustermann', role },
+			isLoading: false
+		});
+		renderLayout();
+
+		const navigation = screen.getByRole('navigation', { name: 'Hauptnavigation' });
+		expect(
+			within(navigation)
+				.getAllByRole('link')
+				.map((link) => [link.textContent?.trim(), link.getAttribute('href')])
+		).toEqual([
+			['Übersicht', '/'],
+			['Sammlung', '/collection'],
+			['Tausch', '/trades'],
+			['Nachrichten', '/messages'],
+			['Profil', '/profile']
+		]);
+		const others = within(screen.getByRole('banner'))
+			.getAllByRole('link')
+			.filter((link) => !navigation.contains(link));
+		expect(others.map((link) => link.textContent?.trim())).toEqual(['LILLY', ...areas]);
+		// The header has no room for their text on phones: the icon replaces it, the name stays.
+		for (const area of areas) {
+			const link = screen.getByRole('link', { name: area });
+			expect(link).not.toHaveClass('hidden');
+			expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+		}
+	});
+
+	it.each([
+		{ path: '/', current: { 'dashboard-link': 'page' } },
+		{ path: '/collection', current: { 'collection-link': 'page' } },
+		{ path: '/collection/add', current: { 'collection-link': 'true' } },
+		{ path: '/explore/statistics', current: { 'explore-link': 'true' } },
+		{ path: '/collections-of-others', current: {} }
+	])('marks the area of $path as current', ({ path, current }) => {
+		mockPage.url = new URL(path, 'http://localhost');
 		mockGetAuthState.mockReturnValue({
 			isAuthenticated: true,
 			user: { id: 1, display_name: 'Max Mustermann' },
 			isLoading: false
 		});
 		renderLayout();
-		// Members reach it from the dashboard when the header is too narrow.
-		expect(screen.getByTestId('explore-link')).toHaveClass('hidden', 'md:inline');
+		const marked = screen
+			.getAllByRole('link')
+			.filter((link) => link.hasAttribute('aria-current'))
+			.map((link) => [link.dataset.testid, link.getAttribute('aria-current')]);
+		expect(Object.fromEntries(marked)).toEqual(current);
 	});
 
 	it('links the imprint and privacy policy from the footer for anonymous visitors', () => {
@@ -274,11 +327,34 @@ describe('Layout', () => {
 		});
 		renderLayout();
 
-		const trades = screen.getByTestId('trades-link');
-		const click = new MouseEvent('click', { bubbles: true, cancelable: true });
-		expect(trades.dispatchEvent(click)).toBe(false);
-		expect(trades).toHaveAttribute('aria-disabled', 'true');
-		expect(trades).toHaveAttribute('title', 'Tauschabgleich benötigt eine Internetverbindung');
+		for (const [testid, hint] of [
+			['trades-link', 'Tauschabgleich benötigt eine Internetverbindung'],
+			['messages-link', 'Nachrichten benötigen eine Internetverbindung'],
+			['explore-link', 'Entdecken benötigt eine Internetverbindung']
+		]) {
+			const link = screen.getByTestId(testid);
+			const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+			expect(link.dispatchEvent(click), testid).toBe(false);
+			expect(link).toHaveAttribute('aria-disabled', 'true');
+			expect(link).toHaveAttribute('title', hint);
+		}
+		// These areas also work with the local copy.
+		for (const testid of ['dashboard-link', 'collection-link', 'profile-link']) {
+			const link = screen.getByTestId(testid);
+			// jsdom cannot navigate, so stop the click after the link had its say.
+			let prevented = true;
+			link.parentElement!.addEventListener(
+				'click',
+				(event) => {
+					prevented = event.defaultPrevented;
+					event.preventDefault();
+				},
+				{ once: true }
+			);
+			link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+			expect(prevented, testid).toBe(false);
+			expect(link).not.toHaveAttribute('aria-disabled');
+		}
 		expect(screen.queryByTestId('notification-bell')).not.toBeInTheDocument();
 		online.mockRestore();
 	});

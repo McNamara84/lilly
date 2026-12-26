@@ -46,7 +46,7 @@
 </script>
 
 <aside
-	class="fixed right-4 bottom-4 z-40 flex max-w-sm flex-col items-end gap-2"
+	class="fixed right-4 bottom-[calc(var(--bottom-nav-space)+1rem)] z-40 flex max-w-sm flex-col items-end gap-2"
 	aria-live="polite"
 >
 	{#if pwa.updateAvailable}

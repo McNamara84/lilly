@@ -292,7 +292,7 @@
 
 {#if toast}
 	<div
-		class="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-sm font-medium"
+		class="fixed bottom-[calc(var(--bottom-nav-space)+1.5rem)] left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-sm font-medium"
 		style="background: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
 		role="status"
 		data-testid="toast"
