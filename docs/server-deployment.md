@@ -160,8 +160,8 @@ Preserve database and original media volumes. Keep the additive migration and it
 key trigger; do not apply a destructive down migration. Verify health and persistent
 data before resuming public access.
 
-The privacy-text revision is `2026-12-26`. New environments use this default.
-Existing production files must update `PRIVACY_POLICY_VERSION=2026-12-26` when
+The privacy-text revision is `2026-12-27`. New environments use this default.
+Existing production files must update `PRIVACY_POLICY_VERSION=2026-12-27` when
 adopting the revised text; historical consent records retain the original version.
 See [collection transfer](collection-transfer-format.md) and
 [personal export](personal-data-export.md) for data and access rules.

@@ -6,6 +6,7 @@ import OnlineOnly from '../src/lib/components/offline/OnlineOnly.svelte';
 import TradesLayout from '../src/routes/trades/+layout.svelte';
 import MessagesLayout from '../src/routes/messages/+layout.svelte';
 import SharedListLayout from '../src/routes/shared/+layout.svelte';
+import ExploreLayout from '../src/routes/explore/+layout.svelte';
 import LoginPage from '../src/routes/login/+page.svelte';
 import RegisterPage from '../src/routes/register/+page.svelte';
 
@@ -83,7 +84,8 @@ describe('offline-unavailable states', () => {
 	it.each([
 		['trades', TradesLayout, 'Tauschabgleich'],
 		['messages', MessagesLayout, 'Nachrichten'],
-		['shared list', SharedListLayout, 'Die geteilte Liste']
+		['shared list', SharedListLayout, 'Die geteilte Liste'],
+		['explore', ExploreLayout, 'Entdecken']
 	])('the %s section shows the offline state instead of failing ambiguously', (_, Layout, name) => {
 		render(Layout, { props: { children } });
 

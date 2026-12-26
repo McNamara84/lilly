@@ -5,6 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import ProfilePage from '../src/routes/profile/+page.svelte';
 import { activateWaitingServiceWorker, initializePwaLifecycle } from '#lib/offline/pwa.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
+import { noRatings } from './fixtures/ratings';
 
 const mockGetAuthState = vi.fn();
 const mockFetchOwnProfile = vi.fn();
@@ -76,6 +77,7 @@ const profile = {
 	location: 'Berlin',
 	profile_public: false,
 	collection_public: false,
+	rating_summary: noRatings,
 	created_at: '2026-01-01T00:00:00'
 };
 

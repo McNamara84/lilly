@@ -86,6 +86,10 @@ const DATASETS: &[(&str, &str)] = &[
         "SELECT JSON_OBJECT('trade_id', c.trade_id, 'is_mine', c.user_id = ?, 'confirmed_at', c.confirmed_at) FROM trade_completion_confirmations c JOIN trades t ON t.id = c.trade_id WHERE t.initiator_id = ? OR t.responder_id = ? ORDER BY c.trade_id, c.user_id",
     ),
     (
+        "trade_ratings",
+        "SELECT JSON_OBJECT('trade_id', r.trade_id, 'is_mine', r.rated_user_id <> ?, 'reliability', r.reliability, 'condition_accuracy', r.condition_accuracy, 'created_at', r.created_at, 'updated_at', r.updated_at) FROM trade_ratings r WHERE r.rater_id = ? OR r.rated_user_id = ? ORDER BY r.trade_id, r.rated_user_id",
+    ),
+    (
         "threads",
         "SELECT JSON_OBJECT('id', mt.id, 'trade_id', mt.trade_id, 'created_at', mt.created_at, 'updated_at', mt.updated_at) FROM message_threads mt JOIN trades t ON t.id = mt.trade_id WHERE t.initiator_id = ? OR t.responder_id = ? ORDER BY mt.id",
     ),
@@ -439,7 +443,7 @@ fn write_archive(
         );
         Ok(())
     };
-    add("README.txt", b"LILLY personal data export v1\nJSON files contain explicit personal-data projections. SQL timestamps are UTC; booleans may use 0/1. collection.json and collection.csv use the documented collection transfer format. Photos, avatar and retained import files are included. Messages include received messages visible to you. Hidden partner account data and authentication secrets are excluded. Empty comments/ratings datasets are not yet implemented. This archive is a data disclosure, not an account restore. See manifest.json for counts, snapshot time and SHA-256 checksums.\n")?;
+    add("README.txt", b"LILLY personal data export v1\nJSON files contain explicit personal-data projections. SQL timestamps are UTC; booleans may use 0/1. collection.json and collection.csv use the documented collection transfer format. Photos, avatar and retained import files are included. Messages include received messages visible to you. Hidden partner account data and authentication secrets are excluded. trade_ratings.json lists partner ratings you gave (is_mine) or received. The empty comments/ratings datasets are reserved for issue comments and issue ratings, which are not yet implemented. This archive is a data disclosure, not an account restore. See manifest.json for counts, snapshot time and SHA-256 checksums.\n")?;
     add("collection.csv", csv)?;
     add("collection.json", collection_json)?;
     for (name, value) in datasets {

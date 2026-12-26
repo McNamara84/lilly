@@ -40,12 +40,13 @@ vor dem Upload vorhandenen, entfernten EXIF-Metadaten können nicht rekonstruier
 | `list_shares` | Freigaben der eigenen Wunsch- und Tauschliste mit gewählten Details und Zeitpunkten. Der öffentliche Link steht nicht im Export, weil er selbst den Zugriff eröffnet; er ist unter `/trades/wanted` und `/trades/offers` sichtbar. |
 | `offline_receipts` | Eigene bestätigte Offline-Mutationen und ihre Ergebnisse ohne interne Anforderungs-Fingerprints. Noch nicht synchronisierte lokale Änderungen sind nicht auf dem Server vorhanden. |
 | `matches`, `match_items`, `trades`, `trade_items`, `confirmations` | Eigene Tauschbeziehungen und der für die Teilnahme berechtigte vereinbarte Kontext. |
+| `trade_ratings` | Abgegebene (`is_mine: true`) und erhaltene Tauschbewertungen mit beiden Werten und Zeitpunkten. |
 | `threads`, `messages` | Alle sichtbaren Unterhaltungen in zeitlicher Reihenfolge, einschließlich empfangener Nachrichten, ohne Begrenzung auf eine API-Seite. |
 | `notifications` | Eigene Hinweise und Lesestände. |
 | `photos`, `avatar` | Eigene Dateimetadaten und relative Verweise auf enthaltene Dateien. |
 | `role_changes`, `wiki_import_activity`, `publication_activity` | Eigene administrative beziehungsweise historische Aktionen, soweit gespeichert. |
 | `transfer_jobs`, `import_results`, `account_deletion` | Noch gespeicherte eigene Auftragsdaten und Ergebnisse. Aufbewahrungsgrenzen gelten auch für diese Bestände. |
-| `comments`, `ratings` | Derzeit leere, ausdrücklich als noch nicht implementiert ausgewiesene Bereiche. |
+| `comments`, `ratings` | Derzeit leere, ausdrücklich als noch nicht implementiert ausgewiesene Bereiche für Kommentare und Bewertungen zu Heften. |
 
 Eigene Fotos liegen unter `files/photos/`, der Avatar unter `files/avatar.jpg`.
 Noch aktive gespeicherte Importdateien werden unter `files/imports/` beigelegt.

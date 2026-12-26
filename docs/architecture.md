@@ -321,6 +321,10 @@ Die verbleibenden Tabellen folgen demselben Muster. Hier eine kompakte Übersich
 
 - `trade_id`, `user_id`, `confirmed_at`; der zusammengesetzte Primärschlüssel erlaubt genau eine Abschlussbestätigung je Teilnehmer.
 
+**trade_ratings**
+
+- `trade_id`, `rated_user_id`, `rater_id` (NULL nach Löschung des bewertenden Kontos), `reliability` und `condition_accuracy` TINYINT (1–5), `created_at`, `updated_at`; höchstens eine Bewertung je Tausch und bewerteter Person. Regeln: [Community](community.md#tauschbewertungen).
+
 **messages**
 
 - `id`, `sender_id` (FK users), `recipient_id` (FK users), `trade_id` (FK trades, NULL), `content` TEXT, `is_read` BOOLEAN, `created_at`
@@ -388,6 +392,7 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **POST**            | `/api/v1/me/trades/{trade_id}/accept`             | Ja           | Vorschlag als Empfänger annehmen                                                        |
 | **POST**            | `/api/v1/me/trades/{trade_id}/complete`           | Ja           | Erhalt bestätigen; zweite Bestätigung überträgt die Sammlung atomar                     |
 | **POST**            | `/api/v1/me/trades/{trade_id}/cancel`             | Ja           | Offenen Tausch als Teilnehmer abbrechen                                                 |
+| **PUT/DELETE**      | `/api/v1/me/trades/{trade_id}/rating`             | Ja           | Eigene Bewertung des Tauschpartners speichern oder zurückziehen                         |
 | **GET**             | `/api/v1/me/messages`                             | Ja           | Thread-Inbox mit Vorschau und Ungelesen-Zähler                                          |
 | **GET/POST**        | `/api/v1/me/messages/{thread_id}`                 | Ja           | Nachrichten lesen oder idempotent senden                                                |
 | **PATCH**           | `/api/v1/me/messages/{thread_id}/read`            | Ja           | Empfangene Nachrichten bis zu einer ID gelesen markieren                                |
@@ -409,8 +414,8 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **GET**             | `/api/v1/users/{user_id}/avatar`                  | Optional     | Avatar für Eigentümer oder bei öffentlichem Profil ausliefern                           |
 | **GET**             | `/api/v1/users/{user_id}/collection`              | Nein         | Öffentliche Sammlung einschließlich Notizen (wenn freigegeben)                          |
 | **GET**             | `/api/v1/users/{user_id}/collection/stats`        | Nein         | Profilstatistik, wenn Profil und Sammlung öffentlich sind                               |
-| **GET**             | `/api/v1/users`                                   | Nein         | Öffentliche Sammler-Liste (sortier-/filterbar)                                          |
-| **GET**             | `/api/v1/issues/most-wanted`                      | Nein         | Meistgesuchte Hefte plattformweit                                                       |
+| **GET**             | `/api/v1/users`                                   | Nein         | Mitglieder mit öffentlichem Profil und öffentlicher Sammlung (`q`, `sort`, paginiert)   |
+| **GET**             | `/api/v1/community/statistics`                    | Nein         | Summen, beliebte Serien, gesuchte Hefte und aktive Tauschpartner                        |
 
 #### 5.1.1 Admin-Endpunkte
 

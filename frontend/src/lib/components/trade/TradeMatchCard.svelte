@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { createTradeProposal, type Trade, type TradeMatch } from '#lib/api/trades.js';
+	import RatingSummary from './RatingSummary.svelte';
 
 	let {
 		match,
@@ -61,6 +62,7 @@
 						{match.partner.location}
 					</p>
 				{/if}
+				<RatingSummary summary={match.partner_rating_summary} />
 			</div>
 		</div>
 		<div

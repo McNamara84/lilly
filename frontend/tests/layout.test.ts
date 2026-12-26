@@ -93,6 +93,22 @@ describe('Layout', () => {
 		expect(link).toHaveAttribute('href', '/');
 	});
 
+	it('links the public community pages for visitors and members', () => {
+		const visitor = renderLayout();
+		expect(screen.getByTestId('explore-link')).toHaveAttribute('href', '/explore');
+		expect(screen.getByTestId('explore-link')).not.toHaveClass('hidden');
+		visitor.unmount();
+
+		mockGetAuthState.mockReturnValue({
+			isAuthenticated: true,
+			user: { id: 1, display_name: 'Max Mustermann' },
+			isLoading: false
+		});
+		renderLayout();
+		// Members reach it from the dashboard when the header is too narrow.
+		expect(screen.getByTestId('explore-link')).toHaveClass('hidden', 'md:inline');
+	});
+
 	it('links the imprint and privacy policy from the footer for anonymous visitors', () => {
 		renderLayout();
 		expect(screen.getByTestId('footer-imprint-link')).toHaveAttribute('href', '/imprint');

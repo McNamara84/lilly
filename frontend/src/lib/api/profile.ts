@@ -1,4 +1,5 @@
 import type { CollectionStats, PersistedCollectionStatus } from '#lib/api/collection.js';
+import type { RatingSummary } from '#lib/api/trades.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 
 const API_BASE = '/api/v1';
@@ -11,6 +12,7 @@ export interface OwnProfile {
 	location: string | null;
 	profile_public: boolean;
 	collection_public: boolean;
+	rating_summary: RatingSummary;
 	created_at: string;
 }
 
@@ -24,6 +26,7 @@ export interface PublicProfile {
 	display_name: string;
 	avatar_url: string | null;
 	location: string | null;
+	rating_summary: RatingSummary;
 	created_at: string;
 }
 

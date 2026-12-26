@@ -149,7 +149,7 @@ Die fünf primären Navigationsziele sind in Sidebar und BottomNav identisch:
 | MessageCircle  | Nachrichten | `/messages`   | Internes Nachrichtensystem             |
 | User           | Profil      | `/profile`    | Eigenes Profil und Einstellungen       |
 
-Die Sidebar enthält zusätzlich den sekundären Eintrag **Entdecken** (`/explore`, Icon: Search), der unterhalb der fünf Haupteinträge platziert ist. In der BottomNav ist Entdecken nicht enthalten – der Bereich ist mobil über die globale Suche (Command Palette) erreichbar.
+Die Sidebar enthält zusätzlich den sekundären Eintrag **Entdecken** (`/explore`, Icon: Search), der unterhalb der fünf Haupteinträge platziert ist. In der BottomNav ist Entdecken nicht enthalten – angemeldet ist der Bereich mobil über einen Schnellzugriff auf der Übersicht erreichbar, ohne Anmeldung über die Kopfzeile.
 
 Für Nutzer mit der Rolle `admin` wird unterhalb der sekundären Einträge ein weiterer Abschnitt **Admin** angezeigt (Icon: Shield, Route: `/admin`). Dieser Eintrag ist für normale Nutzer nicht sichtbar. In der BottomNav wird der Admin-Bereich nicht angezeigt — auf Mobilgeräten ist er über die Sidebar oder einen Admin-Link im Profil-Menü erreichbar.
 
@@ -230,7 +230,8 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 /shared/[token]           Geteilte Wunsch- oder Tauschliste (public)
 /messages                 Nachrichtenübersicht (auth)
 /messages/[id]            Nachrichtenthread (auth)
-/explore                  Entdecken: Serien, Stats, Sammler (public)
+/explore                  Entdecken: öffentliche Sammlungen (public)
+/explore/statistics       Community-Statistik mit Ranglisten (public)
 /users/[name]             Öffentliches Sammlerprofil (public)
 /profile                  Eigenes Profil + Settings (auth)
 /admin                    Admin-Bereich Einstieg (admin, redirect zu /admin/series)

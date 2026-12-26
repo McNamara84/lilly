@@ -68,6 +68,17 @@
 			LILLY
 		</a>
 		<div class="flex items-center gap-3">
+			<a
+				href={resolve('explore')}
+				class="rounded px-2 py-1 text-sm {auth.isAuthenticated ? 'hidden md:inline' : ''}"
+				style="color: var(--text-secondary);"
+				aria-disabled={!offline.online}
+				title={!offline.online ? 'Entdecken benötigt eine Internetverbindung' : undefined}
+				onclick={requireConnection}
+				data-testid="explore-link"
+			>
+				Entdecken
+			</a>
 			{#if auth.isAuthenticated && auth.user}
 				<a
 					href={resolve('collection')}
@@ -118,7 +129,7 @@
 					</a>
 				{/if}
 				<span
-					class="text-sm hidden sm:inline"
+					class="text-sm hidden lg:inline"
 					style="color: var(--text-secondary);"
 					data-testid="user-display-name"
 				>

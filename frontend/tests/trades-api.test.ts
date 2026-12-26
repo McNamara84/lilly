@@ -13,7 +13,9 @@ import {
 	fetchTrade,
 	fetchTradeOffers,
 	fetchWantedCandidates,
-	fetchWantedEntries
+	fetchWantedEntries,
+	rateTrade,
+	withdrawTradeRating
 } from '../src/lib/api/trades';
 
 const mockFetch = vi.fn();
@@ -207,5 +209,33 @@ describe('Trades API', () => {
 			status: 409,
 			code: 'trade_items_changed'
 		});
+	});
+
+	it('stores and withdraws the own rating of a trade', async () => {
+		const scores = { reliability: 4, condition_accuracy: 5 };
+		mockFetch.mockResolvedValueOnce(jsonResponse({ id: 8, my_rating: scores }));
+		await expect(rateTrade(8, scores)).resolves.toEqual({ id: 8, my_rating: scores });
+		expect(mockFetch).toHaveBeenLastCalledWith('/api/v1/me/trades/8/rating', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			credentials: 'same-origin',
+			body: JSON.stringify(scores)
+		});
+
+		mockFetch.mockResolvedValueOnce({ ok: true, status: 204 });
+		await expect(withdrawTradeRating(8)).resolves.toBeUndefined();
+		expect(mockFetch).toHaveBeenLastCalledWith('/api/v1/me/trades/8/rating', {
+			method: 'DELETE',
+			credentials: 'same-origin'
+		});
+
+		mockFetch.mockResolvedValue(
+			jsonResponse({ error: 'Only completed trades', code: 'trade_not_completed' }, 409)
+		);
+		await expect(rateTrade(8, scores)).rejects.toMatchObject({
+			status: 409,
+			code: 'trade_not_completed'
+		});
+		await expect(withdrawTradeRating(8)).rejects.toThrow('Only completed trades');
 	});
 });

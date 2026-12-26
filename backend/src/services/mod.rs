@@ -2,6 +2,7 @@ pub mod account_erasure;
 pub mod admin_roles;
 pub mod browser_security;
 pub mod collection_transfer;
+pub mod community;
 pub mod data_export;
 pub mod data_transfer;
 pub mod email;
@@ -13,6 +14,7 @@ pub mod oauth;
 pub mod publication;
 pub mod rate_limit;
 pub mod trade_matching;
+pub mod trade_ratings;
 pub mod trades;
 pub(crate) mod transaction_retry;
 #[cfg(test)]

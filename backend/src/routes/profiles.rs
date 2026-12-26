@@ -8,7 +8,7 @@ use axum::response::Response;
 
 use super::AppState;
 use crate::auth::middleware::{AuthUser, OptionalAuthUser};
-use crate::db::{collection, profiles};
+use crate::db::{collection, profiles, trade_ratings};
 use crate::error::AppError;
 use crate::models::collection::{CollectionQueryParams, CollectionStatsResponse, SeriesStatsEntry};
 use crate::models::profile::{
@@ -104,7 +104,8 @@ async fn get_own_profile(
     let profile = profiles::find_own_profile(&state.inner.pool, auth.user_id)
         .await?
         .ok_or_else(private_resource_not_found)?;
-    Ok(Json(profile.into()))
+    let rating_summary = trade_ratings::find_summary(&state.inner.pool, profile.id).await?;
+    Ok(Json(OwnProfileResponse::new(profile, rating_summary)))
 }
 
 #[utoipa::path(
@@ -176,7 +177,8 @@ async fn get_public_profile(
     let profile = profiles::find_public_profile(&state.inner.pool, user_id)
         .await?
         .ok_or_else(private_resource_not_found)?;
-    Ok(Json(profile.into()))
+    let rating_summary = trade_ratings::find_summary(&state.inner.pool, profile.id).await?;
+    Ok(Json(PublicProfileResponse::new(profile, rating_summary)))
 }
 
 #[utoipa::path(
@@ -923,6 +925,7 @@ mod tests {
                 },
                 transfer_config: crate::services::data_transfer::TransferConfig::for_tests(),
                 request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
+                community_statistics: crate::services::community::StatisticsCache::default(),
             }),
         })
     }

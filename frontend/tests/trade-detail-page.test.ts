@@ -1,8 +1,9 @@
 import { fromStore, writable } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import TradeDetailPage from '../src/routes/trades/[id]/+page.svelte';
+import { noRatings } from './fixtures/ratings';
 
 const mockPage = writable({ params: { id: '8' } });
 const pageState = fromStore(mockPage);
@@ -12,6 +13,8 @@ const mocks = vi.hoisted(() => ({
 	acceptTrade: vi.fn(),
 	cancelTrade: vi.fn(),
 	completeTrade: vi.fn(),
+	rateTrade: vi.fn(),
+	withdrawTradeRating: vi.fn(),
 	fetchMessages: vi.fn(),
 	markThreadRead: vi.fn(),
 	sendMessage: vi.fn(),
@@ -32,7 +35,9 @@ vi.mock('#lib/api/trades.js', () => ({
 	fetchTrade: (...args: unknown[]) => mocks.fetchTrade(...args),
 	acceptTrade: (...args: unknown[]) => mocks.acceptTrade(...args),
 	cancelTrade: (...args: unknown[]) => mocks.cancelTrade(...args),
-	completeTrade: (...args: unknown[]) => mocks.completeTrade(...args)
+	completeTrade: (...args: unknown[]) => mocks.completeTrade(...args),
+	rateTrade: (...args: unknown[]) => mocks.rateTrade(...args),
+	withdrawTradeRating: (...args: unknown[]) => mocks.withdrawTradeRating(...args)
 }));
 vi.mock('#lib/api/messages.js', () => ({
 	fetchMessages: (...args: unknown[]) => mocks.fetchMessages(...args),
@@ -63,6 +68,9 @@ const proposedTrade = {
 	status: 'proposed' as const,
 	role: 'responder' as const,
 	partner: { id: 2, display_name: 'Mira', avatar_path: null, location: null },
+	partner_rating_summary: noRatings,
+	my_rating: null,
+	received_rating: null,
 	my_offers: [item],
 	partner_offers: [{ ...item, entry_id: 11, issue_id: 7, issue_number: 7, title: 'Die Gruft' }],
 	thread_id: 12,
@@ -333,5 +341,132 @@ describe('Trade detail page', () => {
 		expect(screen.queryByRole('button', { name: 'Tausch annehmen' })).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Tausch abbrechen' })).not.toBeInTheDocument();
 		completed.unmount();
+	});
+});
+
+describe('Trade partner rating', () => {
+	const completedTrade = {
+		...acceptedTrade,
+		status: 'completed' as const,
+		completed_at: '2026-08-12T08:00:00Z'
+	};
+	const rating = { reliability: 4, condition_accuracy: 5, updated_at: '2026-08-12T09:00:00Z' };
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockPage.set({ params: { id: '8' } });
+		mocks.getAuthState.mockReturnValue(authState());
+		mocks.fetchTrade.mockResolvedValue(completedTrade);
+		mocks.fetchMessages.mockResolvedValue({ data: [], next_before_id: null });
+		mocks.markThreadRead.mockResolvedValue(undefined);
+		mocks.withdrawTradeRating.mockResolvedValue(undefined);
+	});
+
+	it.each(['proposed', 'accepted', 'cancelled'])(
+		'offers no rating while the trade is %s',
+		async (status) => {
+			mocks.fetchTrade.mockResolvedValue({ ...completedTrade, status });
+			render(TradeDetailPage);
+
+			await screen.findByText('Tausch mit Mira');
+			expect(screen.queryByTestId('trade-rating')).not.toBeInTheDocument();
+		}
+	);
+
+	it('stores both scores, updates the averages and allows a withdrawal', async () => {
+		mocks.rateTrade.mockResolvedValue({
+			...completedTrade,
+			my_rating: rating,
+			partner_rating_summary: { count: 1, reliability_average: 4, condition_accuracy_average: 5 }
+		});
+		render(TradeDetailPage);
+		const user = userEvent.setup();
+
+		expect(await screen.findByTestId('rating-summary')).toHaveTextContent(
+			'Noch keine Tauschbewertungen'
+		);
+		const reliability = screen.getByRole('group', { name: 'Zuverlässigkeit' });
+		await user.click(within(reliability).getByRole('radio', { name: '4 – Gut' }));
+		await user.click(screen.getByTestId('save-rating'));
+		expect(screen.getByRole('alert')).toHaveTextContent('Bitte wähle für beide Fragen einen Wert.');
+		expect(mocks.rateTrade).not.toHaveBeenCalled();
+
+		await user.click(screen.getByTestId('condition_accuracy-5'));
+		await user.click(screen.getByTestId('save-rating'));
+		await waitFor(() =>
+			expect(screen.getByTestId('rating-message')).toHaveTextContent('Bewertung gespeichert.')
+		);
+		expect(mocks.rateTrade).toHaveBeenCalledWith(8, { reliability: 4, condition_accuracy: 5 });
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.getByTestId('rating-summary')).toHaveTextContent(
+			'Zuverlässigkeit 4,0 von 5 · Zustandsangaben 5,0 von 5 (1 Bewertung)'
+		);
+		expect(screen.getByTestId('save-rating')).toHaveTextContent('Bewertung ändern');
+
+		await user.click(screen.getByTestId('withdraw-rating'));
+		await waitFor(() =>
+			expect(screen.getByTestId('rating-message')).toHaveTextContent('Bewertung zurückgezogen.')
+		);
+		expect(mocks.withdrawTradeRating).toHaveBeenCalledWith(8);
+		expect(screen.getByTestId('rating-summary')).toHaveTextContent('Noch keine Tauschbewertungen');
+		expect(screen.getByTestId('reliability-4')).not.toBeChecked();
+		expect(screen.queryByTestId('withdraw-rating')).not.toBeInTheDocument();
+	});
+
+	it('confirms a withdrawal even if the new averages cannot be loaded', async () => {
+		mocks.fetchTrade
+			.mockResolvedValueOnce({ ...completedTrade, my_rating: rating })
+			.mockRejectedValueOnce(new Error('Netzwerkfehler'));
+		render(TradeDetailPage);
+
+		await userEvent.click(await screen.findByTestId('withdraw-rating'));
+		await waitFor(() =>
+			expect(screen.getByTestId('rating-message')).toHaveTextContent('Bewertung zurückgezogen.')
+		);
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('withdraw-rating')).not.toBeInTheDocument();
+	});
+
+	it('shows the received rating and preselects the own one', async () => {
+		mocks.fetchTrade.mockResolvedValue({
+			...completedTrade,
+			my_rating: rating,
+			received_rating: { ...rating, reliability: 2 }
+		});
+		render(TradeDetailPage);
+
+		expect(await screen.findByTestId('received-rating')).toHaveTextContent(
+			'Mira hat dich bewertet: Zuverlässigkeit 2 von 5, Zustandsangaben 5 von 5.'
+		);
+		expect(screen.getByTestId('reliability-4')).toBeChecked();
+		expect(screen.getByTestId('condition_accuracy-5')).toBeChecked();
+	});
+
+	it('explains why a deleted account can no longer be rated', async () => {
+		mocks.fetchTrade.mockResolvedValue({
+			...completedTrade,
+			partner: { ...completedTrade.partner, id: null, display_name: 'Gelöschtes Konto' },
+			received_rating: rating
+		});
+		render(TradeDetailPage);
+
+		expect(await screen.findByTestId('rating-unavailable')).toHaveTextContent('wurde gelöscht');
+		expect(screen.getByTestId('received-rating')).toHaveTextContent('Gelöschtes Konto');
+		expect(screen.queryByTestId('save-rating')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('rating-summary')).not.toBeInTheDocument();
+	});
+
+	it.each([
+		[new Error('Only completed trades can be rated'), 'Only completed trades can be rated'],
+		['untyped failure', 'Bewertung konnte nicht zurückgezogen werden.']
+	])('reports a failed change and keeps the rating (%s)', async (cause, expected) => {
+		mocks.fetchTrade.mockResolvedValue({ ...completedTrade, my_rating: rating });
+		mocks.withdrawTradeRating.mockRejectedValue(cause);
+		render(TradeDetailPage);
+
+		await userEvent.click(await screen.findByTestId('withdraw-rating'));
+		expect(await screen.findByRole('alert')).toHaveTextContent(expected);
+		expect(screen.getByTestId('withdraw-rating')).toBeEnabled();
+		expect(screen.getByTestId('reliability-4')).toBeChecked();
 	});
 });

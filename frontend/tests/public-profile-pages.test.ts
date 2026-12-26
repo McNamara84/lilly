@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
+import { userEvent } from '@testing-library/user-event';
 import PublicProfilePage from '../src/routes/users/[id]/+page.svelte';
 import PublicCollectionPage from '../src/routes/users/[id]/collection/+page.svelte';
+import { noRatings } from './fixtures/ratings';
 
 const mocks = vi.hoisted(() => ({
 	page: { params: { id: '7' } },
@@ -10,7 +12,19 @@ const mocks = vi.hoisted(() => ({
 	fetchPublicCollectionStats: vi.fn()
 }));
 
-vi.mock('$app/state', () => ({ page: mocks.page }));
+vi.mock('$app/state', async () => {
+	const { SvelteMap } = await import('svelte/reactivity');
+	const params = new SvelteMap([['id', '7']]);
+	mocks.page.params = {
+		get id() {
+			return params.get('id')!;
+		},
+		set id(value) {
+			params.set('id', value);
+		}
+	};
+	return { page: mocks.page };
+});
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
 }));
@@ -25,6 +39,7 @@ const publicProfile = {
 	display_name: 'Sammler',
 	avatar_url: null,
 	location: 'Berlin',
+	rating_summary: noRatings,
 	created_at: '2026-01-15T00:00:00'
 };
 
@@ -112,6 +127,18 @@ describe('Public Profile Page', () => {
 		});
 		render(PublicProfilePage);
 		expect(await screen.findByTestId('public-profile-avatar')).toHaveTextContent('MM');
+	});
+
+	it('shows the averages of received trade ratings', async () => {
+		mocks.fetchPublicProfile.mockResolvedValue({
+			...publicProfile,
+			rating_summary: { count: 3, reliability_average: 4.7, condition_accuracy_average: 4 }
+		});
+		render(PublicProfilePage);
+
+		expect(await screen.findByTestId('rating-summary')).toHaveTextContent(
+			'Zuverlässigkeit 4,7 von 5 · Zustandsangaben 4,0 von 5 (3 Bewertungen)'
+		);
 	});
 
 	it('uses singular labels for one physical and one distinct issue', async () => {
@@ -300,35 +327,83 @@ describe('Public Collection Page', () => {
 		expect(screen.getByText('Exemplar 2')).toBeInTheDocument();
 	});
 
-	it('loads every public collection page', async () => {
-		mocks.fetchPublicCollection
-			.mockResolvedValueOnce({
-				data: [collectionEntry()],
-				page: 1,
-				per_page: 100,
-				total: 2
-			})
-			.mockResolvedValueOnce({
-				data: [collectionEntry({ issue_id: 43, issue_number: 43, title: 'Das zweite Heft' })],
-				page: 2,
-				per_page: 100,
-				total: 2
-			});
-
+	it('loads a large collection page by page', async () => {
+		mocks.fetchPublicCollection.mockImplementation(async (_id: number, page: number) => ({
+			data: [collectionEntry({ issue_id: page, issue_number: page, title: `Heft ${page}` })],
+			page,
+			per_page: 60,
+			total: 61
+		}));
 		render(PublicCollectionPage);
+		const user = userEvent.setup();
 
-		await waitFor(() => expect(screen.getAllByTestId('public-collection-entry')).toHaveLength(2));
-		expect(mocks.fetchPublicCollection).toHaveBeenNthCalledWith(1, 7, 1, 100);
-		expect(mocks.fetchPublicCollection).toHaveBeenNthCalledWith(2, 7, 2, 100);
+		expect(await screen.findByText('Heft 1')).toBeInTheDocument();
+		const navigation = screen.getByTestId('public-collection-pagination');
+		expect(navigation).toHaveTextContent('Seite 1 von 2');
+		expect(screen.getByRole('button', { name: 'Zurück' })).toBeDisabled();
+
+		await user.click(screen.getByRole('button', { name: 'Weiter' }));
+		expect(await screen.findByText('Heft 2')).toBeInTheDocument();
+		expect(screen.queryByText('Heft 1')).not.toBeInTheDocument();
+		expect(navigation).toHaveTextContent('Seite 2 von 2');
+		expect(screen.getByRole('button', { name: 'Weiter' })).toBeDisabled();
+		expect(mocks.fetchPublicCollection.mock.calls).toEqual([
+			[7, 1, 60],
+			[7, 2, 60]
+		]);
 	});
 
-	it('stops pagination when the backend returns an empty partial page', async () => {
-		mocks.fetchPublicCollection.mockResolvedValue({ data: [], page: 1, per_page: 100, total: 5 });
-
+	it('returns to the previous page when the last one became empty', async () => {
+		mocks.fetchPublicCollection
+			.mockResolvedValueOnce({ data: [collectionEntry()], page: 1, per_page: 60, total: 61 })
+			.mockResolvedValueOnce({ data: [], page: 2, per_page: 60, total: 1 })
+			.mockResolvedValueOnce({ data: [collectionEntry()], page: 1, per_page: 60, total: 1 });
 		render(PublicCollectionPage);
 
-		await waitFor(() => expect(screen.getByTestId('public-collection-empty')).toBeInTheDocument());
-		expect(mocks.fetchPublicCollection).toHaveBeenCalledOnce();
+		await userEvent.click(await screen.findByRole('button', { name: 'Weiter' }));
+		await waitFor(() => expect(mocks.fetchPublicCollection).toHaveBeenCalledTimes(3));
+		expect(await screen.findByText('Dunkle Zukunft')).toBeInTheDocument();
+		await waitFor(() =>
+			expect(screen.queryByTestId('public-collection-pagination')).not.toBeInTheDocument()
+		);
+	});
+
+	it('hides the entries when the collection becomes private while browsing', async () => {
+		mocks.fetchPublicCollection
+			.mockResolvedValueOnce({ data: [collectionEntry()], page: 1, per_page: 60, total: 61 })
+			.mockRejectedValueOnce(Object.assign(new Error('Resource not found'), { status: 404 }));
+		render(PublicCollectionPage);
+
+		await userEvent.click(await screen.findByRole('button', { name: 'Weiter' }));
+		expect(await screen.findByTestId('private-collection')).toBeInTheDocument();
+		expect(screen.queryByText('Dunkle Zukunft')).not.toBeInTheDocument();
+	});
+
+	it('ignores late answers after switching to the collection of another member', async () => {
+		let answerFirst: (value: unknown) => void = () => {};
+		let failSecond: (cause: Error) => void = () => {};
+		mocks.fetchPublicCollection
+			.mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)))
+			.mockImplementationOnce(() => new Promise((_, reject) => (failSecond = reject)))
+			.mockResolvedValueOnce({
+				data: [collectionEntry({ title: 'Heft von Mitglied 9' })],
+				page: 1,
+				per_page: 60,
+				total: 1
+			});
+		render(PublicCollectionPage);
+		await waitFor(() => expect(mocks.fetchPublicCollection).toHaveBeenCalledTimes(1));
+		mocks.page.params.id = '8';
+		await waitFor(() => expect(mocks.fetchPublicCollection).toHaveBeenCalledTimes(2));
+		mocks.page.params.id = '9';
+		expect(await screen.findByText('Heft von Mitglied 9')).toBeInTheDocument();
+
+		answerFirst({ data: [collectionEntry()], page: 1, per_page: 60, total: 1 });
+		failSecond(Object.assign(new Error('Resource not found'), { status: 404 }));
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(screen.getByText('Heft von Mitglied 9')).toBeInTheDocument();
+		expect(screen.queryByText('Dunkle Zukunft')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('private-collection')).not.toBeInTheDocument();
 	});
 
 	it('shows local covers only and renders placeholders for remote and missing covers', async () => {

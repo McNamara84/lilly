@@ -8,6 +8,8 @@
 	} from '#lib/api/profile.js';
 	import type { CollectionStats } from '#lib/api/collection.js';
 	import SeriesProgressBar from '#lib/components/collection/SeriesProgressBar.svelte';
+	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
+	import { initials } from '#lib/community/initials.js';
 
 	let profile = $state<PublicProfile | null>(null);
 	let stats = $state<CollectionStats | null>(null);
@@ -58,15 +60,6 @@
 			loading = false;
 		}
 	}
-
-	function initials(name: string): string {
-		return name
-			.trim()
-			.split(/\s+/u)
-			.slice(0, 2)
-			.map((part) => part[0]?.toUpperCase() ?? '')
-			.join('');
-	}
 </script>
 
 <svelte:head>
@@ -113,6 +106,7 @@
 					<p class="mt-1 text-sm" style="color: var(--text-tertiary);">
 						Mitglied seit {new Date(profile.created_at).toLocaleDateString('de-DE')}
 					</p>
+					<div class="mt-1"><RatingSummary summary={profile.rating_summary} /></div>
 				</div>
 			</header>
 

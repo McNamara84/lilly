@@ -12,6 +12,8 @@
 		type TradeItem
 	} from '#lib/api/trades.js';
 	import MessageThread from '#lib/components/messages/MessageThread.svelte';
+	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
+	import TradeRating from '#lib/components/trade/TradeRating.svelte';
 
 	const auth = getAuthState();
 	const tradeId = $derived(Number(page.params.id));
@@ -107,6 +109,9 @@
 				<p class="mt-1 text-sm" style="color: var(--text-secondary);">
 					Vorgeschlagen am {new Date(trade.proposed_at).toLocaleString('de-DE')}
 				</p>
+				{#if trade.partner.id !== null}
+					<div class="mt-1"><RatingSummary summary={trade.partner_rating_summary} /></div>
+				{/if}
 			</div>
 			<span class="rounded-full px-4 py-2 text-sm font-semibold" style="background: var(--glass);">
 				{statusLabel(trade.status)}
@@ -178,6 +183,12 @@
 					</p>
 				{/if}
 			</section>
+		{/if}
+
+		{#if trade.status === 'completed'}
+			{#key trade.id}
+				<TradeRating {trade} onchange={(changed) => (trade = changed)} />
+			{/key}
 		{/if}
 
 		{#if error}<p class="mt-4" role="alert" style="color: var(--color-error);">{error}</p>{/if}

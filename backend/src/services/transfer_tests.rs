@@ -16,7 +16,7 @@ pub(crate) struct Fixture {
     pub(crate) state: AppState,
     pub(crate) owner: u32,
     pub(crate) other: u32,
-    admin: u32,
+    pub(crate) admin: u32,
     pub(crate) series: u32,
     pub(crate) issues: Vec<u32>,
     pub(crate) slug: String,
@@ -102,6 +102,7 @@ impl Fixture {
                     adapters: vec![],
                 },
                 request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
+                community_statistics: crate::services::community::StatisticsCache::default(),
                 transfer_config: config,
             }),
         };
@@ -421,6 +422,40 @@ async fn export_contains_the_own_list_shares_without_their_links() {
     assert_eq!(shares[0]["enabled"], 1);
     assert_eq!(shares[0]["show_condition"], 0);
     assert!(!shares.to_string().contains(&tokens[0]));
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn export_covers_given_and_received_trade_ratings() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let pool = &fixture.state.inner.pool;
+    let rated: u64 = sqlx::query("INSERT INTO trades (initiator_id, responder_id, status, completed_at) VALUES (?, ?, 'completed', CURRENT_TIMESTAMP)")
+        .bind(fixture.owner).bind(fixture.other).execute(pool).await.unwrap().last_insert_id();
+    let foreign: u64 = sqlx::query("INSERT INTO trades (initiator_id, responder_id, status, completed_at) VALUES (?, ?, 'completed', CURRENT_TIMESTAMP)")
+        .bind(fixture.other).bind(fixture.admin).execute(pool).await.unwrap().last_insert_id();
+    for (trade, rated_user, rater, score) in [
+        (rated, fixture.other, fixture.owner, 5),
+        (rated, fixture.owner, fixture.other, 2),
+        (foreign, fixture.admin, fixture.other, 1),
+    ] {
+        sqlx::query("INSERT INTO trade_ratings (trade_id, rated_user_id, rater_id, reliability, condition_accuracy) VALUES (?, ?, ?, ?, 4)")
+            .bind(trade).bind(rated_user).bind(rater).bind(score).execute(pool).await.unwrap();
+    }
+    let job = fixture.export().await;
+    let ratings = archive_json(&fixture, &job.id, "data/trade_ratings.json");
+    let mut ratings = ratings
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|rating| {
+            assert_eq!(rating["trade_id"], rated);
+            assert_eq!(rating["condition_accuracy"], 4);
+            (rating["is_mine"].as_bool(), rating["reliability"].as_i64())
+        })
+        .collect::<Vec<_>>();
+    ratings.sort_unstable();
+    assert_eq!(ratings, [(Some(false), Some(2)), (Some(true), Some(5))]);
     fixture.finish().await;
 }
 

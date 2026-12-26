@@ -188,6 +188,14 @@
 			>
 				Hefte hinzufügen
 			</a>
+			<a
+				href={resolve('explore')}
+				class="rounded-lg px-4 py-2.5 text-sm font-semibold"
+				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+				data-testid="explore-quick-link"
+			>
+				Sammlungen entdecken
+			</a>
 		</div>
 
 		<section class="glass-elevated mb-6 rounded-lg p-6" data-testid="trade-suggestions">

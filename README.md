@@ -89,8 +89,14 @@ While generic book managers and general-purpose collector software exist, there 
 - Select items, propose or accept a trade, and coordinate it in a private message thread
 - Confirm receipt from both sides to transfer the agreed copies atomically between collections
 - Review completed and cancelled trades without losing their private message threads
+- Rate the reliability and stated condition of a trade partner after completion, optionally and only once per trade
 - See deduplicated match, proposal, acceptance, completion, cancellation, and message notifications
 - Deliberately **no** buy/sell system – LILLY is a pure trading platform
+
+### Community
+
+- Browse the collections of members who made both their profile and collection public
+- See popular series, frequently wanted issues, and active traders with a [documented rule](docs/community.md) for each ranking
 
 ### Shared application API
 
@@ -339,7 +345,7 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 GITHUB_OAUTH_CLIENT_ID=
 GITHUB_OAUTH_CLIENT_SECRET=
-PRIVACY_POLICY_VERSION=2026-12-26
+PRIVACY_POLICY_VERSION=2026-12-27
 ```
 
 Google uses `openid email profile`; GitHub uses `read:user user:email`. LILLY accepts only a
@@ -617,6 +623,7 @@ Detailed planning documents are located in the [`docs/`](docs/) folder:
 | [components.json](docs/components.json)                     | Machine-readable component specifications                                              |
 | [screens.json](docs/screens.json)                           | Machine-readable page structure and routing                                            |
 | [trading.md](docs/trading.md)                               | Reciprocal matching, trade workflow, privacy, notifications, and message retention     |
+| [community.md](docs/community.md)                           | Public collections, community statistics, and trade ratings: rules and visibility      |
 | [outbound-connections.md](docs/outbound-connections.md)     | Every connection to other servers, the data it transmits, and all public views         |
 | [privacy-data-inventory.md](docs/privacy-data-inventory.md) | Personal-data inventory, erasure/anonymisation rules, backups, and verification        |
 | [dependency-updates.md](docs/dependency-updates.md) | Updated versions, compatibility decisions, security checks, and remaining upstream findings |
