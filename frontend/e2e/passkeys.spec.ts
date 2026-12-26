@@ -41,6 +41,16 @@ async function registerWithPasskey(
 	return email;
 }
 
+/**
+ * The login page also offers passkeys as autofill suggestions. A simulated authenticator accepts
+ * them at once, before a test could click the button.
+ */
+async function withoutAutofill(page: Page) {
+	await page.addInitScript(() => {
+		window.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+	});
+}
+
 async function signInWithPasskey(page: Page) {
 	await page.goto('/login');
 	await page.getByTestId('passkey-login').click();
@@ -80,6 +90,7 @@ test.describe('with a simulated authenticator', () => {
 		anonymousRequest,
 		mailpit
 	}) => {
+		await withoutAutofill(page);
 		const client = await VirtualAuthenticator.connect(page);
 		const laptop = await VirtualAuthenticator.add(client);
 		const email = await registerWithPasskey(page, anonymousRequest, mailpit, 'Passkey Sammler');
@@ -132,6 +143,21 @@ test.describe('with a simulated authenticator', () => {
 		await expect(page.getByTestId('login-error')).toContainText('gehört zu keinem LILLY-Konto');
 	});
 
+	test('signs in through a suggestion of the browser without a click', async ({
+		page,
+		anonymousRequest,
+		mailpit
+	}) => {
+		const client = await VirtualAuthenticator.connect(page);
+		await VirtualAuthenticator.add(client);
+		const email = await registerWithPasskey(page, anonymousRequest, mailpit, 'Autofill');
+		await page.goto('/login');
+		await expect(page).toHaveURL('/');
+		const me = await page.request.get('/api/v1/auth/me');
+		await assertApiResponse(me);
+		expect(await me.json()).toMatchObject({ email });
+	});
+
 	test('creates no account when the device does not confirm the person', async ({ page }) => {
 		const client = await VirtualAuthenticator.connect(page);
 		const authenticator = await VirtualAuthenticator.add(client);
@@ -151,6 +177,7 @@ test.describe('with a simulated authenticator', () => {
 		anonymousRequest,
 		mailpit
 	}) => {
+		await withoutAutofill(page);
 		const client = await VirtualAuthenticator.connect(page);
 		const lost = await VirtualAuthenticator.add(client);
 		const email = await registerWithPasskey(page, anonymousRequest, mailpit, 'Pechvogel');
