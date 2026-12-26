@@ -146,6 +146,11 @@ pub async fn seed_demo_data(
         .bind(partner_user_id)
         .execute(&mut *transaction)
         .await?;
+        sqlx::query("DELETE FROM list_shares WHERE user_id IN (?, ?)")
+            .bind(e2e_user_id)
+            .bind(partner_user_id)
+            .execute(&mut *transaction)
+            .await?;
         sqlx::query("DELETE FROM collection_entries WHERE user_id IN (?, ?)")
             .bind(e2e_user_id)
             .bind(partner_user_id)

@@ -2,6 +2,8 @@
 
 Dieses Dokument beschreibt den mit Issues #18, #32, #33 und #34 umgesetzten Tauschablauf – von der editionsbewussten Match-Ermittlung bis zur atomaren Übertragung nach beidseitiger Bestätigung.
 
+LILLY ist eine reine Tauschplattform. Angebote, Wünsche, Matches und Tausche enthalten keine Preise, Gebote oder Zahlungen. Wie die API mit solchen Angaben umgeht, steht unter [Nur Tausch, keine Preise](api.md#nur-tausch-keine-preise).
+
 ## Matching-Regel
 
 Ein Match zwischen zwei Konten entsteht nur, wenn beide Richtungen gleichzeitig erfüllt sind:
@@ -61,8 +63,9 @@ Threads und Nachrichten bleiben nach Annahme, Abschluss oder Abbruch erhalten. F
 ## Oberflächen
 
 - `/trades`: Vorschläge, aktive Tausche und abgeschlossene/abgebrochene Historie;
-- `/trades/offers`: eigene tauschbare Exemplare;
-- `/trades/wanted`: eigene Wunschliste;
+- `/trades/offers`: eigene tauschbare Exemplare und Freigabe der Tauschliste;
+- `/trades/wanted`: eigene Wunschliste und ihre Freigabe;
+- `/shared/[token]`: öffentliche Ansicht einer geteilten Liste ohne Anmeldung;
 - `/trades/[id]`: Tausch-Snapshot, Aktionen und Thread;
 - `/messages`: zentrale Inbox;
 - `/messages/[id]`: einzelner Thread;

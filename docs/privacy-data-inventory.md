@@ -21,6 +21,7 @@ Nach Ablauf beansprucht ein Worker den Job atomar. Bevor er Daten löscht, schre
 | `account_erasure_jobs`                               | technische Nutzerreferenz während der Ausführung                  | Termin und frühere Sichtbarkeit speichern                               | Nutzerreferenz und Restore-Identifier entfernen; nur technischer Status bleibt                   |
 | `collection_entries`, `collection_mutation_receipts` | Sammlung, Zustand, Edition, Notiz                                 | privat halten und aus Matching entfernen                                | kaskadierend löschen                                                                             |
 | `issue_reading_status`                               | gelesene Hefte und Zeitpunkt; im Export enthalten                 | privat; nie Teil öffentlicher Profile                                   | kaskadierend löschen                                                                             |
+| `list_shares`                                        | Freigabe von Wunsch-/Tauschliste, Detailwahl und Link-Token; im Export ohne Token | Links sofort wie unbekannte Links behandeln                             | kaskadierend löschen                                                                             |
 | `collection_photos`, Nutzeravatar                    | Storage-Key und private Bilddatei                                 | nicht mehr öffentlich ausliefern                                        | DB-Zeile löschen; Datei über `media_deletion_jobs` retry-fähig entfernen                         |
 | Referenzcover                                        | öffentliches Werk-/Ausgabenbild                                   | unverändert                                                             | behalten; kein nutzereigenes Datum                                                               |
 | `trade_matches`, `trade_match_items`                 | aktuelle Beziehung zweier Nutzer                                  | Matches des Kontos entfernen                                            | kaskadierend löschen                                                                             |
@@ -65,7 +66,7 @@ der Teilnehmerperspektive ausgegeben. Bibliografische Importdetailbefunde und
 abgeleitete Katalog-/Match-Fingerprints bleiben technische beziehungsweise
 öffentliche Katalogdaten; eigene Akteursbezüge und fachliche Zeiten sind enthalten.
 
-Geheime Werte aus `refresh_tokens`, `password_reset_tokens`,
+Das Link-Token aus `list_shares` und geheime Werte aus `refresh_tokens`, `password_reset_tokens`,
 `account_erasure_recovery_tokens`, `oauth_authorization_flows` und
 `pending_oauth_links` werden nicht ausgegeben. Das gilt auch für Passwort-Hashes,
 Anforderungs-Fingerprints, den zufälligen `erasure_subject`, Ledgerdaten und interne

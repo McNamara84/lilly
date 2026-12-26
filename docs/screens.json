@@ -266,7 +266,8 @@
       "description": "Private projection of collection entries with duplicate status.",
       "data_source": "GET /api/v1/me/trade-offers?page={n}",
       "interactions": {
-        "deactivate": "PATCH /api/v1/me/collection/{entry_id} changes the entry to owned."
+        "deactivate": "PATCH /api/v1/me/collection/{entry_id} changes the entry to owned.",
+        "share": "PUT /api/v1/me/list-shares/trade enables or disables the public link and selects edition and condition."
       }
     },
 
@@ -282,7 +283,8 @@
         "route": "/trades/wanted/add"
       },
       "interactions": {
-        "remove": "DELETE /api/v1/me/wanted/{entry_id} removes only the authenticated user's entry."
+        "remove": "DELETE /api/v1/me/wanted/{entry_id} removes only the authenticated user's entry.",
+        "share": "PUT /api/v1/me/list-shares/wanted enables or disables the public link and selects the edition."
       }
     },
 
@@ -432,21 +434,6 @@
           "description": "Physical issue total and distinct collection progress for each series. Public statistics require both profile_public and collection_public."
         },
         {
-          "id": "public_lists",
-          "component": null,
-          "tabs": [
-            {
-              "label": "Tauschbar",
-              "description": "Public list of duplicate items available for trade"
-            },
-            {
-              "label": "Wunschliste",
-              "description": "Public list of wanted items"
-            }
-          ],
-          "description": "Tabbed view of public trade/want lists. Each tab shows a CoverGrid. Shareable via direct link."
-        },
-        {
           "id": "settings",
           "component": null,
           "description": "Profile settings section (only on own profile). Glass card container.",
@@ -494,7 +481,7 @@
       "title": "Sammler-Profil",
       "auth_required": false,
       "description": "Public view of a collector's profile when profile_public is true. Collection statistics require both profile_public and collection_public; the direct public collection remains independently available with collection_public alone. A private profile uses the same 404-style state as an absent profile.",
-      "reuses": "profile (sections: profile_header, profile_stats, public_lists)"
+      "reuses": "profile (sections: profile_header, profile_stats)"
     },
 
     "public_collection": {
@@ -503,6 +490,15 @@
       "title": "Öffentliche Sammlung",
       "auth_required": false,
       "description": "Direct public collection view, independently available when collection_public is true even if the profile is private. Shows status, Z0–Z4 condition and escaped personal notes with preserved line breaks. Private and absent collections share the same 404-style state."
+    },
+
+    "shared_list": {
+      "route": "/shared/[token]",
+      "file": "src/routes/shared/[token]/+page.svelte",
+      "title": "Geteilte Liste",
+      "auth_required": false,
+      "description": "Public view of one wanted or trade list behind an unguessable link. Shows issue metadata; edition and condition only when the owner publishes them, the owner's name only when the profile is public. Unknown and disabled links share the same 404-style state. Excluded from search engines.",
+      "data_source": "GET /api/v1/shared-lists/{token}?page={n}"
     },
 
     "auth_login": {

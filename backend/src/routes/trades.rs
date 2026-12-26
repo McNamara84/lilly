@@ -556,6 +556,7 @@ mod tests {
     use crate::routes::AppStateInner;
     use crate::services::email::EmailService;
     use crate::services::import_scheduler::ImportSchedulerConfig;
+    use crate::services::transfer_tests::{Fixture, value};
 
     const TEST_JWT_SECRET: &str = "trade-route-test-secret";
 
@@ -708,6 +709,72 @@ mod tests {
             response_json(zero_delete).await,
             json!({ "error": "Wanted entry not found" })
         );
+    }
+
+    /// LILLY is trade-only (TA-006): unknown fields such as prices are accepted for
+    /// compatibility, but they are neither stored nor returned.
+    #[tokio::test]
+    async fn monetary_fields_are_ignored_along_the_whole_trade_workflow() {
+        const MARKER: &str = "MONETARY-MARKER";
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let call = async |user: u32, method: &str, uri: &str, body: Option<Value>| {
+            let content_type = body.as_ref().map(|_| "application/json");
+            let body = body.map_or_else(Body::empty, |mut body| {
+                for field in ["price", "currency", "payment_method", "minimum_bid"] {
+                    body[field] = json!(MARKER);
+                }
+                Body::from(body.to_string())
+            });
+            let response = fixture
+                .request(Some(user), method, uri, body, false, content_type)
+                .await;
+            let status = response.status();
+            let answer = value(response).await;
+            assert!(status.is_success(), "{method} {uri}: {status} {answer}");
+            for unwanted in [MARKER, "price", "currency", "payment", "bid"] {
+                assert!(!answer.to_string().contains(unwanted), "{method} {uri}");
+            }
+            answer
+        };
+        let (owner, other) = (fixture.owner, fixture.other);
+        let collection = "/api/v1/me/collection";
+        for (user, issue) in [(owner, 0), (other, 1)] {
+            let offer = json!({
+                "issue_id": fixture.issues[issue], "status": "duplicate", "condition_grade": "Z1"
+            });
+            let entry = call(user, "POST", collection, Some(offer)).await;
+            let uri = format!("{collection}/{}", entry["id"]);
+            call(user, "PATCH", &uri, Some(json!({ "notes": "Notiz" }))).await;
+            let wish = json!({ "issue_ids": [fixture.issues[1 - issue]] });
+            call(user, "POST", "/api/v1/me/wanted/bulk", Some(wish)).await;
+        }
+
+        let matches = call(owner, "GET", "/api/v1/me/matches", None).await;
+        let found = &matches["data"][0];
+        let proposal = json!({
+            "offered_entry_ids": [found["my_offers"][0]["entry_id"]],
+            "requested_entry_ids": [found["partner_offers"][0]["entry_id"]]
+        });
+        let uri = format!("/api/v1/me/matches/{}/proposals", found["id"]);
+        let trade = call(owner, "POST", &uri, Some(proposal)).await;
+        let thread = format!("/api/v1/me/messages/{}", trade["thread_id"]);
+        let message = json!({
+            "client_message_id": "00000000-0000-4000-8000-000000000001", "content": "Hallo"
+        });
+        call(owner, "POST", &thread, Some(message)).await;
+
+        let trade = format!("/api/v1/me/trades/{}", trade["id"]);
+        for uri in [
+            collection,
+            "/api/v1/me/trade-offers",
+            "/api/v1/me/wanted",
+            &trade,
+            &thread,
+        ] {
+            call(owner, "GET", uri, None).await;
+        }
+        fixture.finish().await;
     }
 
     #[tokio::test]

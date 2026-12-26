@@ -827,6 +827,17 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        for user_id in [erased_user_id, remaining_user_id] {
+            sqlx::query(
+                "INSERT INTO list_shares (user_id, list_type, share_token, enabled) \
+                 VALUES (?, 'wanted', ?, TRUE)",
+            )
+            .bind(user_id)
+            .bind(crate::auth::oauth::random_urlsafe_token())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
         sqlx::query(
             "INSERT INTO oauth_identities (user_id, provider, provider_subject) \
              VALUES (?, 'github', ?)",
@@ -1031,6 +1042,17 @@ mod tests {
                 "SELECT user_id FROM issue_reading_status WHERE issue_id = ?",
             )
             .bind(issue_id)
+            .fetch_all(&pool)
+            .await
+            .unwrap(),
+            vec![remaining_user_id]
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, u32>(
+                "SELECT user_id FROM list_shares WHERE user_id IN (?, ?)",
+            )
+            .bind(erased_user_id)
+            .bind(remaining_user_id)
             .fetch_all(&pool)
             .await
             .unwrap(),

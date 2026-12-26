@@ -1674,6 +1674,207 @@
         ],
         "type": "object"
       },
+      "list_shares.ListShareResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "show_condition": {
+            "type": "boolean"
+          },
+          "show_edition": {
+            "type": "boolean"
+          },
+          "token": {
+            "description": "Secret part of the public link `/shared/{token}`; null while sharing is disabled.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "show_edition",
+          "show_condition"
+        ],
+        "type": "object"
+      },
+      "list_shares.ListSharesResponse": {
+        "properties": {
+          "trade": {
+            "$ref": "#/components/schemas/list_shares.ListShareResponse"
+          },
+          "wanted": {
+            "$ref": "#/components/schemas/list_shares.ListShareResponse"
+          }
+        },
+        "required": [
+          "wanted",
+          "trade"
+        ],
+        "type": "object"
+      },
+      "list_shares.ListType": {
+        "description": "Lists that can be shared. Both are projections of the owner's collection entries.",
+        "enum": [
+          "wanted",
+          "trade"
+        ],
+        "type": "string"
+      },
+      "list_shares.SharedListEntryResponse": {
+        "properties": {
+          "condition_grade": {
+            "description": "Null when the owner does not publish conditions.",
+            "pattern": "^Z[0-4]$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "copies": {
+            "description": "Entries that look the same with the published details.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cover_local_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edition_label": {
+            "description": "Null when the entry has no label or the owner does not publish editions.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issue_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_number": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "series_name": {
+            "type": "string"
+          },
+          "series_slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue_id",
+          "issue_number",
+          "title",
+          "series_name",
+          "series_slug",
+          "copies"
+        ],
+        "type": "object"
+      },
+      "list_shares.SharedListOwner": {
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "list_shares.SharedListResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/list_shares.SharedListEntryResponse"
+            },
+            "type": "array"
+          },
+          "list_type": {
+            "$ref": "#/components/schemas/list_shares.ListType"
+          },
+          "owner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/list_shares.SharedListOwner",
+                "description": "Null while the owner's profile is private."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "per_page": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "show_condition": {
+            "type": "boolean"
+          },
+          "show_edition": {
+            "type": "boolean"
+          },
+          "total": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list_type",
+          "show_edition",
+          "show_condition",
+          "data",
+          "page",
+          "per_page",
+          "total"
+        ],
+        "type": "object"
+      },
+      "list_shares.UpdateListShareRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "show_condition": {
+            "description": "Publish the condition grade of every entry. Only the trade list supports it.",
+            "type": "boolean"
+          },
+          "show_edition": {
+            "description": "Publish the edition label of every entry.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "show_edition",
+          "show_condition"
+        ],
+        "type": "object"
+      },
       "media.CollectionPhotoResponse": {
         "properties": {
           "byte_size": {
@@ -10420,6 +10621,221 @@
         ]
       }
     },
+    "/api/v1/me/list-shares": {
+      "get": {
+        "description": "Return the caller's sharing settings for the wanted list and the trade list. Lists that were never shared are reported as disabled. Requires an active account.",
+        "operationId": "list_shares_get_list_shares",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/list_shares.ListSharesResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Get list shares",
+        "tags": [
+          "list-shares"
+        ]
+      }
+    },
+    "/api/v1/me/list-shares/{list_type}": {
+      "put": {
+        "description": "Enable or disable the public link of one list and choose the published details. The link stays the same when sharing is disabled and enabled again. The list itself is not changed. Repeating a request is harmless. Requires an active account.",
+        "operationId": "list_shares_update_list_share",
+        "parameters": [
+          {
+            "description": "list to share",
+            "in": "path",
+            "name": "list_type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/list_shares.ListType"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/list_shares.UpdateListShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/list_shares.ListShareResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Update list share",
+        "tags": [
+          "list-shares"
+        ]
+      }
+    },
     "/api/v1/me/matches": {
       "get": {
         "description": "List matches. Requires an active account; resource ownership and visibility are checked by the backend.",
@@ -14255,6 +14671,110 @@
         "summary": "List series issues",
         "tags": [
           "series"
+        ]
+      }
+    },
+    "/api/v1/shared-lists/{token}": {
+      "get": {
+        "description": "Browse a list through its public link without signing in. Only wanted or tradeable entries of active series are returned; entries reserved by an accepted trade are left out. Notes, photos, email addresses, copy numbers and internal entry ids are never included. Unknown, disabled and malformed links and links of inactive accounts return the same 404 response.",
+        "operationId": "list_shares_get_shared_list",
+        "parameters": [
+          {
+            "description": "secret part of the public link",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/list_shares.SharedListResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [],
+        "summary": "Get shared list",
+        "tags": [
+          "list-shares"
         ]
       }
     },

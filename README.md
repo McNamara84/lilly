@@ -84,6 +84,7 @@ While generic book managers and general-purpose collector software exist, there 
 - Offer duplicate issues for trade
 - Maintain a private wishlist from missing issues, including idempotent bulk selection
 - Keep offers and wishes synchronized automatically with collection status changes
+- Share the wanted list and the trade list independently through a public link, with optional edition and condition
 - Receive reciprocal matches when both collectors can fulfil each other's wishes
 - Select items, propose or accept a trade, and coordinate it in a private message thread
 - Confirm receipt from both sides to transfer the agreed copies atomically between collections
@@ -110,7 +111,7 @@ Publication dates may be unknown and are backfilled by later imports. Invalid su
 
 - Editable collector profiles with privacy-aware avatars, locations, and per-series statistics
 - Upload your own photos per issue (condition documentation, special features)
-- Planned: public links for wishlists and trade lists, comments and ratings on individual issues
+- Planned: comments and ratings on individual issues
 
 ### User Management
 
@@ -338,7 +339,7 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 GITHUB_OAUTH_CLIENT_ID=
 GITHUB_OAUTH_CLIENT_SECRET=
-PRIVACY_POLICY_VERSION=2026-11-22
+PRIVACY_POLICY_VERSION=2026-12-26
 ```
 
 Google uses `openid email profile`; GitHub uses `read:user user:email`. LILLY accepts only a
@@ -613,6 +614,7 @@ Detailed planning documents are located in the [`docs/`](docs/) folder:
 | [components.json](docs/components.json)                     | Machine-readable component specifications                                              |
 | [screens.json](docs/screens.json)                           | Machine-readable page structure and routing                                            |
 | [trading.md](docs/trading.md)                               | Reciprocal matching, trade workflow, privacy, notifications, and message retention     |
+| [outbound-connections.md](docs/outbound-connections.md)     | Every connection to other servers, the data it transmits, and all public views         |
 | [privacy-data-inventory.md](docs/privacy-data-inventory.md) | Personal-data inventory, erasure/anonymisation rules, backups, and verification        |
 | [dependency-updates.md](docs/dependency-updates.md) | Updated versions, compatibility decisions, security checks, and remaining upstream findings |
 

@@ -1,11 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import {
-		createTradeProposal,
-		type MatchIssue,
-		type Trade,
-		type TradeMatch
-	} from '#lib/api/trades.js';
+	import { createTradeProposal, type Trade, type TradeMatch } from '#lib/api/trades.js';
 
 	let {
 		match,
@@ -27,10 +22,6 @@
 
 	function toggle(values: number[], entryId: number): number[] {
 		return values.includes(entryId) ? values.filter((id) => id !== entryId) : [...values, entryId];
-	}
-
-	function cover(item: MatchIssue): string | null {
-		return item.cover_local_path ?? item.cover_url;
 	}
 
 	async function propose() {
@@ -95,8 +86,8 @@
 							checked={offered.includes(item.entry_id)}
 							onchange={() => (offered = toggle(offered, item.entry_id))}
 						/>
-						{#if cover(item)}
-							<img src={cover(item) ?? ''} alt="" class="h-12 w-8 rounded object-cover" />
+						{#if item.cover_local_path}
+							<img src={item.cover_local_path} alt="" class="h-12 w-8 rounded object-cover" />
 						{/if}
 						<span class="min-w-0 text-sm">
 							<span class="block truncate">{item.series_name} #{item.issue_number}</span>
@@ -124,8 +115,8 @@
 							checked={requested.includes(item.entry_id)}
 							onchange={() => (requested = toggle(requested, item.entry_id))}
 						/>
-						{#if cover(item)}
-							<img src={cover(item) ?? ''} alt="" class="h-12 w-8 rounded object-cover" />
+						{#if item.cover_local_path}
+							<img src={item.cover_local_path} alt="" class="h-12 w-8 rounded object-cover" />
 						{/if}
 						<span class="min-w-0 text-sm">
 							<span class="block truncate">{item.series_name} #{item.issue_number}</span>

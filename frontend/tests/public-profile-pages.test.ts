@@ -331,7 +331,7 @@ describe('Public Collection Page', () => {
 		expect(mocks.fetchPublicCollection).toHaveBeenCalledOnce();
 	});
 
-	it('prefers local covers, falls back to remote covers and renders missing-cover placeholders', async () => {
+	it('shows local covers only and renders placeholders for remote and missing covers', async () => {
 		mocks.fetchPublicCollection.mockResolvedValue({
 			data: [
 				collectionEntry({ cover_url: 'https://example.com/remote.jpg' }),
@@ -352,10 +352,7 @@ describe('Public Collection Page', () => {
 		render(PublicCollectionPage);
 
 		await waitFor(() => expect(screen.getAllByTestId('public-collection-entry')).toHaveLength(3));
-		expect(screen.getByAltText(/Dunkle Zukunft/)).toHaveAttribute(
-			'src',
-			'https://example.com/remote.jpg'
-		);
+		expect(screen.queryByAltText(/Dunkle Zukunft/)).not.toBeInTheDocument();
 		expect(screen.getByAltText(/Lokales Cover/)).toHaveAttribute('src', '/covers/local.jpg');
 		expect(screen.getByText('#44')).toBeInTheDocument();
 	});

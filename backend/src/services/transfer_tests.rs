@@ -402,6 +402,29 @@ async fn export_contains_only_the_own_reading_status() {
 }
 
 #[tokio::test]
+async fn export_contains_the_own_list_shares_without_their_links() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let tokens = [fixture.owner, fixture.other].map(|user| format!("{user:0>43}"));
+    sqlx::query("INSERT INTO list_shares (user_id, list_type, share_token, enabled, show_edition) VALUES (?, 'trade', ?, TRUE, TRUE), (?, 'wanted', ?, TRUE, FALSE)")
+        .bind(fixture.owner)
+        .bind(&tokens[0])
+        .bind(fixture.other)
+        .bind(&tokens[1])
+        .execute(&fixture.state.inner.pool)
+        .await
+        .unwrap();
+    let job = fixture.export().await;
+    let shares = archive_json(&fixture, &job.id, "data/list_shares.json");
+    assert_eq!(shares.as_array().unwrap().len(), 1);
+    assert_eq!(shares[0]["list_type"], "trade");
+    assert_eq!(shares[0]["enabled"], 1);
+    assert_eq!(shares[0]["show_condition"], 0);
+    assert!(!shares.to_string().contains(&tokens[0]));
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let fixture = Fixture::new().await;

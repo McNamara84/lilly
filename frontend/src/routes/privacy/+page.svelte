@@ -97,6 +97,13 @@
 				persönlichen Heftnotizen öffentlich angezeigt. Die Freigabe kann jederzeit in den
 				Profileinstellungen zurückgenommen werden.
 			</p>
+			<p class="mt-2">
+				Wunschliste und Tauschliste können einzeln über einen zufälligen Link geteilt werden. Wer
+				den Link kennt, sieht ohne Anmeldung die Hefte der Liste sowie Edition und Zustand, soweit
+				Sie diese Angaben freigeben. Ihr Anzeigename erscheint nur bei öffentlichem Profil. Notizen,
+				Fotos, E-Mail-Adresse und übrige Sammlung werden nicht angezeigt. Nach dem Abschalten ist
+				der Link sofort nicht mehr erreichbar.
+			</p>
 		</section>
 
 		<section>
@@ -162,7 +169,37 @@
 		</section>
 
 		<section>
-			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">10. Kontakt</h2>
+			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
+				10. Empfänger und externe Dienste
+			</h2>
+			<p>
+				LILLY verkauft keine personenbezogenen Daten, gibt sie nicht an Werbenetzwerke weiter und
+				bindet keine externen Analyse-, Werbe- oder Tracking-Dienste ein. Alle Seiten, Schriften und
+				Cover werden vom LILLY-Server geladen. Beim Ansehen einer Seite erfährt daher kein Dritter
+				Ihre IP-Adresse. Daten verlassen den Server nur in diesen Fällen:
+			</p>
+			<ul class="list-disc list-inside mt-2 space-y-1">
+				<li>
+					E-Mail-Versand: Der vom Betreiber gewählte Maildienst erhält E-Mail-Adresse, Anzeigename
+					und Inhalt von Verifizierungs- und Passwort-E-Mails.
+				</li>
+				<li>
+					Anmeldung über Google oder GitHub: Erst wenn Sie den Anbieter auswählen, leitet LILLY Sie
+					zu ihm weiter und ruft dort die in Abschnitt 4 genannten Angaben ab.
+				</li>
+				<li>
+					Katalogimport: Der Server ruft Heftdaten und Cover bei den Quell-Wikis ab. Dabei werden
+					keine Nutzerdaten übertragen.
+				</li>
+			</ul>
+			<p class="mt-2">
+				Links zu den Quell-Wikis öffnen deren Seiten erst, wenn Sie sie anklicken. Dann gelten die
+				Datenschutzhinweise des jeweiligen Anbieters.
+			</p>
+		</section>
+
+		<section>
+			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">11. Kontakt</h2>
 			<p>
 				Bei Fragen zum Datenschutz wenden Sie sich bitte an den Betreiber über die auf der Plattform
 				bereitgestellten Kontaktmöglichkeiten.

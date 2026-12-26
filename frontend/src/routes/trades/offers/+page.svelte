@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { updateCollectionEntry } from '#lib/api/collection.js';
+	import ListSharePanel from '#lib/components/trade/ListSharePanel.svelte';
 	import { fetchTradeOffers, type TradeOffer } from '#lib/api/trades.js';
 
 	const auth = getAuthState();
@@ -46,7 +47,8 @@
 		<a href={resolve('trades')} class="text-sm underline">← Zurück zum Tausch</a>
 		<h1 class="mt-3 text-2xl font-bold">Tauschbare Hefte</h1>
 	</header>
-	{#if error}<p role="alert" style="color: var(--color-error);">{error}</p>{/if}
+	{#if auth.isAuthenticated}<ListSharePanel list="trade" />{/if}
+	{#if error}<p role="alert" style="color: var(--color-error-foreground);">{error}</p>{/if}
 	{#if loading}
 		<p>Wird geladen …</p>
 	{:else if offers.length === 0}
@@ -67,7 +69,7 @@
 						type="button"
 						onclick={() => deactivate(offer)}
 						class="mt-3 cursor-pointer text-sm underline"
-						style="color: var(--color-error);"
+						style="color: var(--color-error-foreground);"
 					>
 						Nicht mehr tauschbar
 					</button>
