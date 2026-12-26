@@ -426,6 +426,41 @@ async fn export_contains_the_own_list_shares_without_their_links() {
 }
 
 #[tokio::test]
+async fn export_contains_the_own_issue_ratings_and_comments() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let pool = &fixture.state.inner.pool;
+    for (user, text) in [
+        (fixture.owner, "Eigener Text"),
+        (fixture.other, "Fremder Text"),
+    ] {
+        sqlx::query("INSERT INTO issue_ratings (issue_id, user_id, score) VALUES (?, ?, 4)")
+            .bind(fixture.issues[1])
+            .bind(user)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO issue_comments (issue_id, user_id, client_comment_id, content) VALUES (?, ?, '00000000-0000-4000-8000-000000000001', ?)")
+            .bind(fixture.issues[1]).bind(user).bind(text).execute(pool).await.unwrap();
+    }
+    let job = fixture.export().await;
+    let ratings = archive_json(&fixture, &job.id, "data/ratings.json");
+    assert_eq!(ratings.as_array().unwrap().len(), 1);
+    assert_eq!(ratings[0]["score"], 4);
+    assert_eq!(ratings[0]["series_slug"], fixture.slug);
+    assert_eq!(ratings[0]["issue_number"], 2);
+    let comments = archive_json(&fixture, &job.id, "data/comments.json");
+    assert_eq!(comments.as_array().unwrap().len(), 1);
+    assert_eq!(comments[0]["content"], "Eigener Text");
+    assert_eq!(comments[0]["issue_id"], fixture.issues[1]);
+    assert_eq!(comments[0]["edited_at"], Value::Null);
+    let manifest = archive_json(&fixture, &job.id, "manifest.json");
+    assert_eq!(manifest["counts"]["comments"], 1);
+    assert_eq!(manifest["counts"]["ratings"], 1);
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn export_covers_given_and_received_trade_ratings() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let fixture = Fixture::new().await;
@@ -536,10 +571,7 @@ async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
     let manifest = archive_json(&fixture, &job.id, "manifest.json");
     assert_eq!(manifest["counts"]["matches"], 1);
     assert_eq!(manifest["counts"]["match_items"], 2);
-    assert_eq!(
-        manifest["not_implemented"],
-        serde_json::json!(["comments", "ratings"])
-    );
+    assert_eq!(manifest["not_implemented"], serde_json::json!([]));
     // The configured providers are disabled even when an identity remains linked.
     sqlx::query("INSERT INTO oauth_identities (user_id, provider, provider_subject) VALUES (?, 'github', 'disabled-provider-test')")
         .bind(fixture.owner).execute(pool).await.unwrap();

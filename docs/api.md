@@ -51,11 +51,15 @@ erlaubt (`400`). Solange eine Liste nicht geteilt wird, ist `token` leer.
 `GET /shared-lists/{token}` ist ohne Anmeldung erreichbar und paginiert. Die Regeln für
 sichtbare Felder stehen im [Architekturdokument](architecture.md#531-öffentliche-links).
 
-## Community und Tauschbewertungen
+## Community, Kommentare und Bewertungen
 
 Ohne Anmeldung liefert `GET /users` Mitglieder mit öffentlichem Profil und öffentlicher Sammlung
 und `GET /community/statistics` die Community-Statistik. `PUT` und `DELETE` auf
 `/me/trades/{trade_id}/rating` verwalten die eigene Bewertung nach einem abgeschlossenen Tausch.
+
+`GET /issues/{id}/rating` und `GET /issues/{id}/comments` sind ohne Anmeldung lesbar. Angemeldet
+nennen sie zusätzlich die eigene Bewertung (`my_score`) und die eigenen Kommentare (`is_mine`).
+Kommentare sind reiner Text: Clients dürfen `content` nicht als HTML oder Markdown ausgeben.
 Berechnung, Sichtbarkeit und Fehlercodes stehen unter [Community](community.md).
 
 ## Nur Tausch, keine Preise

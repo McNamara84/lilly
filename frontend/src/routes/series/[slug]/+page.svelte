@@ -6,6 +6,7 @@
 		fetchReadIssueIds,
 		type SeriesReadingProgress
 	} from '#lib/api/reading.js';
+	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
@@ -126,6 +127,9 @@
 				{#if series.frequency}
 					<span>Erscheinungsweise: {series.frequency}</span>
 				{/if}
+				<span data-testid="series-status">
+					Status: {seriesStatusLabel(series.status) ?? 'unbekannt'}
+				</span>
 				{#if series.total_issues}
 					<span>{series.total_issues} Hefte</span>
 				{/if}

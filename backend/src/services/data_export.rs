@@ -53,6 +53,14 @@ const DATASETS: &[(&str, &str)] = &[
         "SELECT JSON_OBJECT('issue_id', rs.issue_id, 'series_slug', s.slug, 'issue_number', i.issue_number, 'title', i.title, 'read_at', rs.read_at) FROM issue_reading_status rs JOIN issues i ON i.id = rs.issue_id JOIN series s ON s.id = i.series_id WHERE rs.user_id = ? ORDER BY rs.issue_id",
     ),
     (
+        "ratings",
+        "SELECT JSON_OBJECT('issue_id', r.issue_id, 'series_slug', s.slug, 'issue_number', i.issue_number, 'title', i.title, 'score', r.score, 'created_at', r.created_at, 'updated_at', r.updated_at) FROM issue_ratings r JOIN issues i ON i.id = r.issue_id JOIN series s ON s.id = i.series_id WHERE r.user_id = ? ORDER BY r.issue_id",
+    ),
+    (
+        "comments",
+        "SELECT JSON_OBJECT('id', c.id, 'issue_id', c.issue_id, 'series_slug', s.slug, 'issue_number', i.issue_number, 'title', i.title, 'content', c.content, 'created_at', c.created_at, 'edited_at', c.edited_at) FROM issue_comments c JOIN issues i ON i.id = c.issue_id JOIN series s ON s.id = i.series_id WHERE c.user_id = ? ORDER BY c.id",
+    ),
+    (
         "list_shares",
         "SELECT JSON_OBJECT('list_type', list_type, 'enabled', enabled, 'show_edition', show_edition, 'show_condition', show_condition, 'created_at', created_at, 'updated_at', updated_at) FROM list_shares WHERE user_id = ? ORDER BY list_type",
     ),
@@ -237,8 +245,6 @@ async fn build_export_once(state: &AppStateInner, job: &TransferJob) -> Result<(
         "collection".to_string(),
         serde_json::to_value(&entries).map_err(|e| AppError::InternalError(e.into()))?,
     );
-    datasets.insert("comments".to_string(), json!([]));
-    datasets.insert("ratings".to_string(), json!([]));
     let photos: Vec<(u32, String)> = sqlx::query_as("SELECT p.id, p.storage_key FROM collection_photos p JOIN collection_entries ce ON ce.id = p.entry_id WHERE ce.user_id = ? ORDER BY p.id")
         .bind(user_id).fetch_all(&mut *tx).await?;
     let avatar: Option<String> = sqlx::query_scalar(
@@ -443,7 +449,7 @@ fn write_archive(
         );
         Ok(())
     };
-    add("README.txt", b"LILLY personal data export v1\nJSON files contain explicit personal-data projections. SQL timestamps are UTC; booleans may use 0/1. collection.json and collection.csv use the documented collection transfer format. Photos, avatar and retained import files are included. Messages include received messages visible to you. Hidden partner account data and authentication secrets are excluded. trade_ratings.json lists partner ratings you gave (is_mine) or received. The empty comments/ratings datasets are reserved for issue comments and issue ratings, which are not yet implemented. This archive is a data disclosure, not an account restore. See manifest.json for counts, snapshot time and SHA-256 checksums.\n")?;
+    add("README.txt", b"LILLY personal data export v1\nJSON files contain explicit personal-data projections. SQL timestamps are UTC; booleans may use 0/1. collection.json and collection.csv use the documented collection transfer format. Photos, avatar and retained import files are included. Messages include received messages visible to you. Hidden partner account data and authentication secrets are excluded. trade_ratings.json lists partner ratings you gave (is_mine) or received. comments.json and ratings.json contain your own comments on and ratings of single issues. This archive is a data disclosure, not an account restore. See manifest.json for counts, snapshot time and SHA-256 checksums.\n")?;
     add("collection.csv", csv)?;
     add("collection.json", collection_json)?;
     for (name, value) in datasets {
@@ -481,7 +487,7 @@ fn write_archive(
         .collect();
     let manifest = json!({"format": "lilly.personal-data", "format_version": 1, "snapshot_at": timestamp,
         "created_at": Utc::now().to_rfc3339(), "counts": counts, "files": checksums,
-        "not_implemented": ["comments", "ratings"]});
+        "not_implemented": []});
     archive.start_file("manifest.json", options)?;
     archive.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
     archive.finish()?.file.sync_all()?;

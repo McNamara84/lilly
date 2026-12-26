@@ -55,7 +55,7 @@ impl SendMessageRequest {
     }
 }
 
-fn is_uuid_shape(value: &str) -> bool {
+pub fn is_uuid_shape(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 36
         && [8, 13, 18, 23].iter().all(|index| bytes[*index] == b'-')

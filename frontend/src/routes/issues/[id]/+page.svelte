@@ -19,6 +19,8 @@
 		limitCollectionNote
 	} from '#lib/collection/notes.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
+	import IssueComments from '#lib/components/community/IssueComments.svelte';
+	import IssueRating from '#lib/components/community/IssueRating.svelte';
 	import ReadingToggle from '#lib/components/collection/ReadingToggle.svelte';
 	import ConditionChips from '#lib/components/collection/ConditionChips.svelte';
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
@@ -447,6 +449,11 @@
 				</section>
 			{/if}
 
+			{#key issue.id}
+				<IssueRating issue_id={issue.id} />
+				<IssueComments issue_id={issue.id} />
+			{/key}
+
 			<!-- Trade availability placeholder -->
 			<section class="glass-elevated rounded-lg p-6 mb-6">
 				<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
@@ -465,7 +472,7 @@
 					target="_blank"
 					rel="noopener noreferrer"
 					class="inline-block text-sm underline"
-					style="color: var(--color-brand-500);"
+					style="color: var(--text-primary);"
 					data-testid="issue-detail-wiki-link"
 				>
 					Im Wiki ansehen ↗

@@ -213,9 +213,15 @@
           "style": "Two StatsCards side by side: 'Verfügbar zum Tausch: N' and 'Gesucht von: N'"
         },
         {
+          "id": "issue_rating",
+          "component": "IssueRating",
+          "description": "Average with one decimal place and the number of ratings. Signed-in members choose 1 to 5 stars and can remove their rating."
+        },
+        {
           "id": "comments_section",
-          "component": null,
-          "description": "Community comments and ratings. Star rating display + comment list + add comment form."
+          "component": "IssueComments",
+          "includes": ["MemberAvatar", "PageNavigation"],
+          "description": "Comments as plain text, newest first, 20 per page. Signed-in members write, edit, and delete their own; admins can remove others. Visitors see a login hint, authors with a private profile appear without a name."
         },
         {
           "id": "wiki_link",

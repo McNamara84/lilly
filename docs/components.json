@@ -348,11 +348,11 @@
         {
           "name": "community",
           "content": [
-            "Average community rating (stars)",
+            "Average community rating with the number of ratings",
             "Comments list",
             "Add comment form"
           ],
-          "description": "Visible to all, writable for authenticated users"
+          "description": "Only on the issue page (/issues/[id]), not in this sheet. Visible to all, writable for authenticated users"
         },
         {
           "name": "trade_info",

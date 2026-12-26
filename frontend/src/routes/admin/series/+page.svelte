@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import { fetchAllSeries, deactivateSeries, type SeriesAdmin } from '#lib/api/admin.js';
 
 	let seriesList = $state<SeriesAdmin[]>([]);
@@ -82,7 +83,7 @@
 								class="inline-block px-2 py-0.5 rounded text-xs font-medium"
 								style="background-color: var(--color-brand-100); color: var(--color-brand-700);"
 							>
-								{series.status}
+								{seriesStatusLabel(series.status) ?? series.status}
 							</span>
 						</td>
 						<td class="py-3 px-2 text-center" style="color: var(--text-secondary);">

@@ -34,13 +34,15 @@ Nach Ablauf beansprucht ein Worker den Job atomar. Bevor er Daten löscht, schre
 | `trade_completion_confirmations`                     | Teilnehmerbestätigung                                             | bei terminalem Tausch ohne weitere Wirkung                              | kaskadierend löschen                                                                             |
 | erhaltene `trade_ratings`                            | Bewertung des Kontos durch Tauschpartner; im Export enthalten     | nicht mehr anzeigen                                                     | kaskadierend löschen                                                                             |
 | abgegebene `trade_ratings`                           | Bewertung eines anderen Kontos; im Export enthalten               | weiter im Durchschnitt des bewerteten Kontos                            | `rater_id` auf `NULL`; Werte bleiben ohne Bezug zum gelöschten Konto                             |
+| `issue_comments`                                     | öffentlicher Freitext zu einem Heft; im Export enthalten          | nicht mehr anzeigen; Name schon bei privatem Profil ausgeblendet        | kaskadierend löschen                                                                             |
+| `issue_ratings`                                      | Sterne zu einem Heft; im Export enthalten, nie namentlich sichtbar | nicht mehr im Durchschnitt                                              | kaskadierend löschen                                                                             |
 | Zwischenspeicher der Community-Statistik             | Konto-IDs aktiver Tauschpartner und Zähler                        | Name und Verweis sofort ausblenden                                      | nach höchstens 15 Minuten neu berechnet; keine dauerhafte Ablage                                 |
 | `import_jobs.started_by` und `cancel_requested_by`   | Admin-Akteur                                                      | unverändert                                                             | Nutzer-FK auf `NULL`, technischen Lauf behalten                                                  |
 | `series_publication_events`, `role_change_events`    | Audit-Akteur beziehungsweise Ziel                                 | unverändert                                                             | Nutzer-FK auf `NULL`, technische Auditentscheidung behalten                                      |
 | Backend-Arbeitsspeicher                              | Rate-Limit-Fingerprints, kurzlebiger Zustand                      | normale Zugriffe werden über Kontostatus abgewiesen                     | keine dauerhafte Ablage; Prozessneustart leert den Speicher                                      |
 | Browser IndexedDB                                    | Katalog, private Sammlung, Mutationswarteschlange, Konflikte      | auf dem anfordernden Client sofort löschen                              | auf weiteren Clients beim nächsten bestätigten Fehler zum deaktivierten Konto löschen            |
 | Service Worker / CacheStorage                        | App-Shell und öffentliche Referenzcover                           | alle `lilly-*`-Caches vorsorglich löschen                               | private API-Antworten werden grundsätzlich nicht gecacht                                         |
-| Anwendungslogs                                       | technische IDs und Fehlerkategorien                               | keine neuen Inhalte protokollieren                                      | bestehende Betriebsrotation; keine E-Mail, Tokens, Storage-Keys oder Nachrichtentexte hinzufügen |
+| Anwendungslogs                                       | technische IDs und Fehlerkategorien                               | keine neuen Inhalte protokollieren                                      | bestehende Betriebsrotation; keine E-Mail, Tokens, Storage-Keys, Nachrichten- oder Kommentartexte hinzufügen |
 | Datenbank-/Medienbackups                             | historischer Snapshot                                             | reguläre Aufbewahrung maximal 14 Tage                                   | nicht nachträglich verändern; Restore-Ledger vor Freigabe zwingend abspielen                     |
 | Restore-Ledger                                       | zufälliger 256-Bit-`erasure_subject`                              | append-only Eintrag unmittelbar vor finaler Löschung                    | getrennt persistent erhalten; niemals durch älteren Snapshot ersetzen; aktuelles Betriebsmodell ausschließlich lokal |
 
@@ -75,8 +77,8 @@ Das Link-Token aus `list_shares` und geheime Werte aus `refresh_tokens`, `passwo
 Anforderungs-Fingerprints, den zufälligen `erasure_subject`, Ledgerdaten und interne
 Storage-Schlüssel. Ephemere Sicherheitszustände, Logs mit ausschließlich
 technischen Fehlerkategorien und abgeleitete Browser-Caches sind keine zusätzlichen
-unverändert kopierten Exportdatensätze. Kommentare und Bewertungen zu Heften sind als noch nicht
-implementierte Bereiche ausdrücklich gekennzeichnet; Tauschbewertungen sind enthalten.
+unverändert kopierten Exportdatensätze. Kommentare und Bewertungen zu Heften sowie
+Tauschbewertungen sind enthalten.
 
 Das serverseitige Archiv enthält den bestätigten Serverstand. Noch nicht
 synchronisierte lokale Browseränderungen sind darin nicht enthalten; beim

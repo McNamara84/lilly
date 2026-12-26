@@ -107,6 +107,7 @@ All implemented business routes share an OpenAPI 3.1 contract generated from the
 - Initial series: **Maddrax – Die dunkle Zukunft der Erde** and **Geisterjäger John Sinclair**
 - Master data (issue number, title, author, source identity, optional validated publication date) imported from fan wikis ([Maddraxikon](https://de.maddraxikon.com), [Gruselroman-Wiki](https://gruselroman-wiki.de))
 - Complete, idempotent synchronization via the timezone-aware backend scheduler to capture new issues and improved wiki metadata
+- Series metadata (publisher, genre, frequency, status, total) refreshed by each synchronization; an unknown total stays unknown
 - Persistent progress with created/updated/unchanged/skipped/failed counters, cancellation and linked recovery runs
 - Modular import system – additional series can be added with new adapters
 - Reference covers only for series covered by a [documented publisher permission](docs/media-permissions.md)
@@ -117,7 +118,7 @@ Publication dates may be unknown and are backfilled by later imports. Invalid su
 
 - Editable collector profiles with privacy-aware avatars, locations, and per-series statistics
 - Upload your own photos per issue (condition documentation, special features)
-- Planned: comments and ratings on individual issues
+- Rate issues with one to five stars and comment on them; names appear only with a public profile, and admins can remove comments
 
 ### User Management
 
@@ -345,7 +346,7 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 GITHUB_OAUTH_CLIENT_ID=
 GITHUB_OAUTH_CLIENT_SECRET=
-PRIVACY_POLICY_VERSION=2026-12-27
+PRIVACY_POLICY_VERSION=2026-12-28
 ```
 
 Google uses `openid email profile`; GitHub uses `read:user user:email`. LILLY accepts only a

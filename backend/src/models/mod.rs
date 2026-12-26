@@ -3,6 +3,7 @@ pub mod collection;
 pub mod collection_transfer;
 pub mod community;
 pub mod import_review;
+pub mod issue_reviews;
 pub mod list_shares;
 pub mod media;
 pub mod messaging;

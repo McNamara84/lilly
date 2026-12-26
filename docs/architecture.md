@@ -143,14 +143,20 @@ Das folgende Schema definiert die Kernentitäten und ihre Beziehungen. Alle Tabe
 | `publisher`        | VARCHAR(255) | NULL                    | Verlag                                                                                                                                         |
 | `genre`            | VARCHAR(100) | NULL                    | Genre (Science-Fiction, Horror, Western etc.)                                                                                                  |
 | `frequency`        | VARCHAR(50)  | NULL                    | Erscheinungsrhythmus (wöchentlich, 14-tägig etc.)                                                                                              |
-| `total_issues`     | INT UNSIGNED | NULL                    | Aktuelle Gesamtzahl Hefte (NULL bei laufenden Serien)                                                                                          |
-| `status`           | ENUM         | NOT NULL                | 'running' \| 'completed' \| 'cancelled'                                                                                                        |
+| `total_issues`     | INT UNSIGNED | NULL                    | Bekannte Gesamtzahl Hefte, NULL solange unbekannt                                                                                              |
+| `status`           | ENUM         | NOT NULL                | 'running' (laufend), 'completed' (abgeschlossen) oder 'cancelled' (eingestellt)                                                                |
 | `active`           | BOOLEAN      | NOT NULL, DEF 0         | Ob die Serie für normale Nutzer sichtbar ist. Importierte Serien starten als inaktiv und müssen von einem Admin nach Prüfung aktiviert werden. |
 | `source_key`       | VARCHAR(64)  | NULL, UQ mit Quell-ID   | Stabile Quellenart, z. B. `maddraxikon`                                                                                                        |
 | `source_record_id` | VARCHAR(255) | NULL, UQ mit Quellenart | Stabile ID des Serienrecords in der Quelle                                                                                                     |
 | `source_url`       | VARCHAR(500) | NULL                    | URL der Datenquelle (Wiki)                                                                                                                     |
 | `created_at`       | TIMESTAMP    | NOT NULL                | Erstellungszeitpunkt                                                                                                                           |
 | `updated_at`       | TIMESTAMP    | NOT NULL                | Letzter Sync-Zeitpunkt                                                                                                                         |
+
+Ein Vollimport aktualisiert Name, Verlag, Genre, Erscheinungsrhythmus, Status und Quell-URL, ohne
+die ID, den Slug, die Freigabe oder vorhandene Hefte und Sammlungseinträge zu ändern. Nennt die
+Quelle keine Gesamtzahl, gilt nach einem erfolgreichen Lauf die Zahl der gelisteten beziehungsweise
+gespeicherten Hefte, je nachdem, welche größer ist. Ein fehlgeschlagener Lauf behält die zuletzt
+bekannte Zahl. Eine unbekannte Gesamtzahl bleibt `null` und wird in der Oberfläche weggelassen.
 
 ### 4.2 Tabelle: `issues`
 
@@ -305,7 +311,7 @@ Rollenbeförderungen werden separat in `role_change_events` gespeichert. Das Aud
 vorherige und neue Rolle, Methode (`admin_email_bootstrap` oder `cli`) und Zeitpunkt. Es
 entsteht nur bei einer echten Rollenänderung und bleibt nach einer Accountlöschung erhalten.
 
-### 4.7 Tabellen: trades, messages, comments
+### 4.7 Tabellen: trades, messages, issue_ratings, issue_comments
 
 Die verbleibenden Tabellen folgen demselben Muster. Hier eine kompakte Übersicht der Kernfelder:
 
@@ -329,9 +335,15 @@ Die verbleibenden Tabellen folgen demselben Muster. Hier eine kompakte Übersich
 
 - `id`, `sender_id` (FK users), `recipient_id` (FK users), `trade_id` (FK trades, NULL), `content` TEXT, `is_read` BOOLEAN, `created_at`
 
-**comments**
+**issue_ratings**
 
-- `id`, `user_id` (FK users), `issue_id` (FK issues), `text` TEXT, `rating` TINYINT (1–5), `created_at`, `updated_at`
+- `issue_id` (FK issues), `user_id` (FK users), `score` TINYINT (1–5), `created_at`, `updated_at`; der zusammengesetzte Primärschlüssel erlaubt genau eine Bewertung je Mitglied und Heft.
+
+**issue_comments**
+
+- `id`, `issue_id` (FK issues), `user_id` (FK users), `client_comment_id` (eindeutig je Mitglied), `content` TEXT, `created_at`, `edited_at` (NULL ohne Änderung)
+
+Beide Tabellen werden mit Konto oder Heft gelöscht. Regeln: [Community](community.md#kommentare-und-bewertungen-zu-heften).
 
 ---
 
@@ -366,7 +378,12 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **DELETE**          | `/api/v1/me/account-deletion`                     | Recovery     | Löschanforderung innerhalb der Karenzzeit widerrufen                                    |
 | **GET**             | `/api/v1/series`                                  | Nein         | Alle **aktiven** Serien auflisten                                                       |
 | **GET**             | `/api/v1/series/{slug}/issues`                    | Nein         | Alle Hefte einer aktiven Serie (paginiert)                                              |
-| **GET**             | `/api/v1/issues/{id}`                             | Nein         | Heft-Details + Community-Kommentare                                                     |
+| **GET**             | `/api/v1/issues/{id}`                             | Nein         | Heft-Details                                                                            |
+| **GET**             | `/api/v1/issues/{id}/rating`                      | Optional     | Anzahl und Durchschnitt der Sterne, angemeldet mit eigener Bewertung                    |
+| **PUT/DELETE**      | `/api/v1/me/issue-ratings/{id}`                   | Ja           | Eigene Sterne zu einem Heft speichern oder entfernen                                    |
+| **GET**             | `/api/v1/issues/{id}/comments`                    | Optional     | Kommentare eines Hefts, neueste zuerst (paginiert)                                      |
+| **POST**            | `/api/v1/issues/{id}/comments`                    | Ja           | Kommentar idempotent anlegen                                                            |
+| **PUT/DELETE**      | `/api/v1/me/issue-comments/{id}`                  | Ja           | Eigenen Kommentar ändern oder löschen                                                   |
 | **GET**             | `/api/v1/me/collection`                           | Ja           | Eigene Sammlung (Filter, Paginierung)                                                   |
 | **POST**            | `/api/v1/me/collection`                           | Ja           | Heft zur Sammlung hinzufügen                                                            |
 | **PATCH**           | `/api/v1/me/collection/{id}`                      | Ja           | Eintrag ändern (Zustand, Status, Edition, Notizen)                                      |
@@ -438,6 +455,7 @@ Alle Admin-Endpunkte erfordern einen authentifizierten Nutzer mit der Rolle `adm
 | **GET**  | `/api/v1/admin/import/{id}/series-issues`  | Admin | Aktuellen Serienbestand paginiert lesen (Legacy-/Diagnoseendpunkt, nicht freigaberelevant)      |
 | **GET**  | `/api/v1/admin/import/history`             | Admin | Import-Historie aller Jobs                                                                      |
 | **GET**  | `/api/v1/admin/account-erasure-jobs`       | Admin | Nur technische Stati offener oder fehlgeschlagener Kontolöschjobs                               |
+| **DELETE** | `/api/v1/admin/issue-comments/{id}`      | Admin | Fremden Kommentar endgültig entfernen                                                           |
 
 Veröffentlichungsereignisse bleiben als append-only Historie erhalten: Serien mit vorhandenen Auditereignissen können nicht gelöscht werden. Wird ein Benutzerkonto gelöscht, wird lediglich der Akteursbezug des Ereignisses entfernt; die historische Freigabeentscheidung selbst bleibt bestehen.
 

@@ -105,6 +105,26 @@ describe('Series Page', () => {
 		});
 	});
 
+	it('names status and total of every series without inventing an unknown total', async () => {
+		vi.mocked(fetchSeries).mockResolvedValue([
+			mockSeries[0],
+			{ ...mockSeries[1], status: 'completed', frequency: null, total_issues: null },
+			{ ...mockSeries[1], id: 3, slug: 'neu', status: 'unlisted' }
+		]);
+		render(SeriesPage);
+
+		const cards = await screen.findAllByTestId('series-card');
+		expect(screen.getAllByTestId('series-status').map((node) => node.textContent?.trim())).toEqual([
+			'Laufend',
+			'Abgeschlossen',
+			'Status unbekannt'
+		]);
+		expect(cards[0]).toHaveTextContent('Erscheint biweekly');
+		expect(cards[0]).toHaveTextContent('620 Hefte');
+		expect(cards[1]).not.toHaveTextContent('Erscheint');
+		expect(cards[1]).not.toHaveTextContent('Hefte');
+	});
+
 	it('has page title', () => {
 		vi.mocked(fetchSeries).mockReturnValue(new Promise(() => {}));
 		render(SeriesPage);

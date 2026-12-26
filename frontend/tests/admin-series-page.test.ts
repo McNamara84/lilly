@@ -64,6 +64,8 @@ describe('Admin Series Page', () => {
 
 		expect(screen.getByText('Maddrax')).toBeInTheDocument();
 		expect(screen.getByText('Dorian Hunter')).toBeInTheDocument();
+		expect(screen.getByText('Laufend')).toBeInTheDocument();
+		expect(screen.getByText('Abgeschlossen')).toBeInTheDocument();
 	});
 
 	it('shows empty state when no series exist', async () => {
@@ -82,6 +84,17 @@ describe('Admin Series Page', () => {
 		await waitFor(() => {
 			expect(screen.getByTestId('error-message')).toHaveTextContent('Connection refused');
 		});
+	});
+
+	it('keeps an unknown status and total recognizable', async () => {
+		vi.mocked(fetchAllSeries).mockResolvedValue([
+			{ ...mockSeries[0], status: 'paused', total_issues: null }
+		]);
+		render(AdminSeriesPage);
+
+		const table = await screen.findByTestId('series-table');
+		expect(table).toHaveTextContent('paused');
+		expect(table).toHaveTextContent('–');
 	});
 
 	it('displays active/inactive status indicators', async () => {

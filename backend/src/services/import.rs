@@ -688,6 +688,7 @@ async fn execute_import(
     let mut error_messages = Vec::new();
     let reference_records = adapter.reference_records();
 
+    let listed_count = source_numbers.len();
     for issue_number in source_numbers {
         if cancel_if_requested(&state, job_id).await? {
             return Ok(());
@@ -893,8 +894,13 @@ async fn execute_import(
         import_jobs::update_import_progress(&state.pool, job_id, progress).await?;
     }
 
-    let actual_count = issues::count_issues_by_series(&state.pool, series_id).await?;
-    series::update_series_total_issues(&state.pool, series_id, actual_count).await?;
+    let stored_count = issues::count_issues_by_series(&state.pool, series_id).await?;
+    series::update_series_total_issues(
+        &state.pool,
+        series_id,
+        known_total(metadata.total_issues, listed_count, stored_count),
+    )
+    .await?;
     if cancel_if_requested(&state, job_id).await? {
         return Ok(());
     }
@@ -1032,6 +1038,15 @@ async fn record_review_result(
         },
     )
     .await
+}
+
+/// Issues of a series that are known to exist. A failed issue is missing in the catalogue but
+/// still listed by the source, and an issue removed from the source list stays stored.
+fn known_total(declared: Option<u32>, listed: usize, stored: u32) -> u32 {
+    declared
+        .unwrap_or_default()
+        .max(u32::try_from(listed).unwrap_or(u32::MAX))
+        .max(stored)
 }
 
 fn normalize_source_numbers(numbers: &[u32]) -> Result<Vec<u32>, anyhow::Error> {
@@ -1765,6 +1780,7 @@ mod tests {
 
     #[derive(Clone)]
     struct SyncScenario {
+        declared_total: Option<u32>,
         issue_list_error: Option<String>,
         issues: BTreeMap<u32, Result<IssueData, String>>,
         covers: BTreeMap<u32, SyncCover>,
@@ -1809,7 +1825,11 @@ mod tests {
                 publisher: Some("Test Publisher".to_string()),
                 genre: Some("Test Genre".to_string()),
                 frequency: Some("weekly".to_string()),
-                total_issues: Some(3),
+                total_issues: self
+                    .scenario
+                    .read()
+                    .expect("sync scenario lock poisoned")
+                    .declared_total,
                 status: SeriesStatus::Running,
                 source: SourceReference {
                     source_key: SYNC_DESCRIPTOR.source_key.to_string(),
@@ -2229,6 +2249,14 @@ mod tests {
             ImportTrigger::Scheduled { scheduled_for }.database_values(),
             (None, "scheduled", Some(scheduled_for.naive_utc()))
         );
+    }
+
+    #[test]
+    fn series_total_never_falls_below_the_known_issues() {
+        assert_eq!(known_total(None, 3, 2), 3);
+        assert_eq!(known_total(None, 3, 4), 4);
+        assert_eq!(known_total(Some(5), 3, 4), 5);
+        assert_eq!(known_total(Some(1), 3, 2), 3);
     }
 
     #[tokio::test(start_paused = true)]
@@ -2787,6 +2815,7 @@ mod tests {
         source_issues.insert(2, Ok(sync_issue(2, "Future Title", Vec::new(), future)));
         source_issues.insert(3, Ok(sync_issue(3, "Invalid Title", Vec::new(), past)));
         let scenario = Arc::new(RwLock::new(SyncScenario {
+            declared_total: Some(5),
             issue_list_error: None,
             issues: source_issues,
             covers: BTreeMap::new(),
@@ -2848,6 +2877,32 @@ mod tests {
         assert_eq!(first_review.created, 1);
         assert_eq!(first_review.skipped, 1);
         assert_eq!(first_review.failed, 1);
+        let stored_series = async || {
+            series::find_series_by_slug(&pool, SYNC_DESCRIPTOR.series_slug)
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        // The source names more issues than it lists and more than could be stored.
+        let imported_series = stored_series().await;
+        assert_eq!(imported_series.total_issues, Some(5));
+        assert_eq!(imported_series.status, "running");
+        assert_eq!(
+            (
+                imported_series.name.as_str(),
+                imported_series.publisher.as_deref(),
+                imported_series.genre.as_deref(),
+                imported_series.frequency.as_deref(),
+                imported_series.source_url.as_deref(),
+            ),
+            (
+                SYNC_DESCRIPTOR.series_name,
+                Some("Test Publisher"),
+                Some("Test Genre"),
+                Some("weekly"),
+                Some(SYNC_DESCRIPTOR.series_url),
+            )
+        );
 
         let original_issue_id: u32 =
             sqlx::query_scalar("SELECT id FROM issues WHERE series_id = ? AND issue_number = 1")
@@ -3304,10 +3359,11 @@ mod tests {
                 .unwrap();
         assert_eq!(stored_title.0, "Changed Old Title");
 
-        scenario
-            .write()
-            .expect("sync scenario lock poisoned")
-            .issue_list_error = Some("source unavailable".to_string());
+        {
+            let mut scenario = scenario.write().expect("sync scenario lock poisoned");
+            scenario.issue_list_error = Some("source unavailable".to_string());
+            scenario.declared_total = None;
+        }
         let failed = start_import(
             state.clone(),
             "sync-test",
@@ -3317,6 +3373,10 @@ mod tests {
         .expect("fatal synchronization must start");
         let failed = wait_for_terminal_job(&pool, failed.id).await;
         assert_eq!(failed.status, "failed");
+        // A failed run without a named total does not erase the known one.
+        let kept_series = stored_series().await;
+        assert_eq!(kept_series.id, imported_series.id);
+        assert_eq!(kept_series.total_issues, Some(5));
         assert_eq!(
             issues::count_issues_by_series(&pool, failed.series_id)
                 .await
@@ -3340,6 +3400,8 @@ mod tests {
         let retry = wait_for_terminal_job(&pool, retry.id).await;
         assert_eq!(retry.retry_of_job_id, Some(failed.id));
         assert_eq!(retry.status, "completed_with_errors");
+        // Without a named total, the listed issues count, including the ones not stored.
+        assert_eq!(stored_series().await.total_issues, Some(3));
         assert_eq!(
             issues::count_issues_by_series(&pool, retry.series_id)
                 .await

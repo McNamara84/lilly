@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { SeriesReadingProgress } from '#lib/api/reading.js';
 	import type { Series } from '#lib/api/series.js';
+	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import SeriesLogo from './SeriesLogo.svelte';
 
 	interface Props {
@@ -11,12 +12,7 @@
 
 	let { series, progress, onselect }: Props = $props();
 
-	const STATUS_LABELS: Record<string, string | undefined> = {
-		running: 'Laufend',
-		completed: 'Abgeschlossen',
-		cancelled: 'Eingestellt'
-	};
-	const statusLabel = $derived(STATUS_LABELS[series.status]);
+	const statusLabel = $derived(seriesStatusLabel(series.status));
 </script>
 
 <button

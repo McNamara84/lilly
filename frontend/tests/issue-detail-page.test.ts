@@ -5,6 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import IssueDetailPage from '../src/routes/issues/[id]/+page.svelte';
 import type { IssueReadingStatus } from '../src/lib/api/reading';
 import { readingStatus, settle } from './fixtures/reading';
+import { commentPage, issueComment, issueRating } from './fixtures/reviews';
 
 const mockGetAuthState = vi.fn();
 
@@ -52,6 +53,13 @@ const mockReading = vi.hoisted(() => ({
 }));
 
 vi.mock('#lib/api/reading.js', () => mockReading);
+
+const mockReviews = vi.hoisted(() => ({
+	fetchIssueRating: vi.fn(),
+	fetchIssueComments: vi.fn()
+}));
+
+vi.mock('#lib/api/issue-reviews.js', () => mockReviews);
 
 vi.mock('$app/navigation', () => ({
 	goto: vi.fn()
@@ -125,6 +133,27 @@ describe('Issue Detail Page', () => {
 		mockFetchCollectionEntryByIssue.mockResolvedValue(null);
 		mockFetchSeries.mockResolvedValue([{ id: 1, name: 'Maddrax' }]);
 		mockReading.fetchReadingStatus.mockResolvedValue(readingStatus(42, 'unread'));
+		mockReviews.fetchIssueRating.mockResolvedValue(issueRating());
+		mockReviews.fetchIssueComments.mockResolvedValue(commentPage());
+	});
+
+	it('shows the rating and comments of the issue that is open', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
+		mockReviews.fetchIssueRating.mockImplementation(async (id: number) =>
+			issueRating({ issue_id: id, count: id, average: 4 })
+		);
+		mockReviews.fetchIssueComments.mockImplementation(async (id: number) =>
+			commentPage([issueComment({ issue_id: id, content: `Kommentar zu ${id}` })])
+		);
+		render(IssueDetailPage);
+		expect(await screen.findByText('Kommentar zu 42')).toBeInTheDocument();
+		expect(await screen.findByTestId('issue-rating-summary')).toHaveTextContent('42 Bewertungen');
+
+		mockPage.set({ params: { id: '43' } });
+		expect(await screen.findByText('Kommentar zu 43')).toBeInTheDocument();
+		expect(await screen.findByTestId('issue-rating-summary')).toHaveTextContent('43 Bewertungen');
+		expect(screen.queryByText('Kommentar zu 42')).not.toBeInTheDocument();
 	});
 
 	it('shows loading state initially', () => {
