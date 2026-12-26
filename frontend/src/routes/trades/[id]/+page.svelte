@@ -14,6 +14,7 @@
 	import MessageThread from '#lib/components/messages/MessageThread.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import TradeRating from '#lib/components/trade/TradeRating.svelte';
+	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	const auth = getAuthState();
 	const tradeId = $derived(Number(page.params.id));
@@ -107,7 +108,7 @@
 			<div>
 				<h1 class="text-2xl font-bold">Tausch mit {trade.partner.display_name}</h1>
 				<p class="mt-1 text-sm" style="color: var(--text-secondary);">
-					Vorgeschlagen am {new Date(trade.proposed_at).toLocaleString('de-DE')}
+					Vorgeschlagen am {parseApiTimestamp(trade.proposed_at).toLocaleString('de-DE')}
 				</p>
 				{#if trade.partner.id !== null}
 					<div class="mt-1"><RatingSummary summary={trade.partner_rating_summary} /></div>
@@ -152,13 +153,13 @@
 					<li>
 						Deine Bestätigung:
 						{trade.my_completion_confirmed_at
-							? new Date(trade.my_completion_confirmed_at).toLocaleString('de-DE')
+							? parseApiTimestamp(trade.my_completion_confirmed_at).toLocaleString('de-DE')
 							: 'ausstehend'}
 					</li>
 					<li>
 						Bestätigung von {trade.partner.display_name}:
 						{trade.partner_completion_confirmed_at
-							? new Date(trade.partner_completion_confirmed_at).toLocaleString('de-DE')
+							? parseApiTimestamp(trade.partner_completion_confirmed_at).toLocaleString('de-DE')
 							: 'ausstehend'}
 					</li>
 				</ul>
@@ -179,7 +180,7 @@
 					</p>
 				{:else if trade.completed_at}
 					<p class="mt-3 text-sm" data-testid="completion-finished">
-						Abgeschlossen am {new Date(trade.completed_at).toLocaleString('de-DE')}.
+						Abgeschlossen am {parseApiTimestamp(trade.completed_at).toLocaleString('de-DE')}.
 					</p>
 				{/if}
 			</section>

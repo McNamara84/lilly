@@ -5,6 +5,7 @@
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import MemberAvatar from '#lib/components/community/MemberAvatar.svelte';
 	import StatsCard from '#lib/components/stats/StatsCard.svelte';
+	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let statistics = $state.raw<CommunityStatistics | null>(null);
 	let error = $state<string | null>(null);
@@ -27,7 +28,7 @@
 	}
 
 	function calculatedAt(generatedAt: string): string {
-		return new Date(`${generatedAt}Z`).toLocaleString('de-DE', {
+		return parseApiTimestamp(generatedAt).toLocaleString('de-DE', {
 			dateStyle: 'medium',
 			timeStyle: 'short'
 		});

@@ -29,6 +29,7 @@
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
 	import { deactivateAccountLocally, getAuthState, setUser } from '#lib/stores/auth.svelte.js';
+	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	const auth = getAuthState();
 	onMount(() => {
@@ -491,7 +492,7 @@
 							<li class="rounded-lg p-3" style="background: var(--surface-raised);">
 								<strong>Version {consent.policy_version}</strong>
 								<span class="block text-sm" style="color: var(--text-secondary);">
-									{new Date(consent.consented_at).toLocaleString('de-DE')} ·
+									{parseApiTimestamp(consent.consented_at).toLocaleString('de-DE')} ·
 									{registrationMethodLabel(consent.registration_method)}
 								</span>
 							</li>

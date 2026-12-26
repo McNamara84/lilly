@@ -75,7 +75,7 @@ const proposedTrade = {
 	partner_offers: [{ ...item, entry_id: 11, issue_id: 7, issue_number: 7, title: 'Die Gruft' }],
 	thread_id: 12,
 	cancellation_reason: null,
-	proposed_at: '2026-08-10T08:00:00Z',
+	proposed_at: '2026-08-10T08:00:00',
 	accepted_at: null,
 	cancelled_at: null,
 	completed_at: null,
@@ -134,6 +134,7 @@ describe('Trade detail page', () => {
 		expect(screen.getByText('Maddrax #42: Dunkle Zukunft · Z2 · 1. Auflage')).toBeInTheDocument();
 		expect(screen.getByText('Maddrax #7: Die Gruft · Z2')).toBeInTheDocument();
 		expect(screen.getByTestId('message-thread')).toBeInTheDocument();
+		expect(screen.getByText('Vorgeschlagen am 10.8.2026, 10:00:00')).toBeInTheDocument();
 		view.unmount();
 	});
 
@@ -162,9 +163,9 @@ describe('Trade detail page', () => {
 		mocks.completeTrade.mockResolvedValueOnce({
 			...acceptedTrade,
 			status: 'completed',
-			completed_at: '2026-08-11T09:00:00Z',
-			my_completion_confirmed_at: '2026-08-11T09:00:00Z',
-			partner_completion_confirmed_at: '2026-08-11T08:00:00Z'
+			completed_at: '2026-12-26T11:38:00',
+			my_completion_confirmed_at: '2026-12-26T11:38:00',
+			partner_completion_confirmed_at: '2026-12-25T23:15:00'
 		});
 		const completed = render(TradeDetailPage);
 		const user = userEvent.setup();
@@ -173,7 +174,11 @@ describe('Trade detail page', () => {
 
 		expect(await screen.findByText('Abgeschlossen')).toBeInTheDocument();
 		expect(mocks.completeTrade).toHaveBeenCalledWith(8);
-		expect(screen.getByTestId('completion-finished')).toHaveTextContent('Abgeschlossen am');
+		expect(screen.getByTestId('completion-finished')).toHaveTextContent(
+			'Abgeschlossen am 26.12.2026, 12:38:00.'
+		);
+		expect(screen.getByText('Deine Bestätigung: 26.12.2026, 12:38:00')).toBeInTheDocument();
+		expect(screen.getByText('Bestätigung von Mira: 26.12.2026, 00:15:00')).toBeInTheDocument();
 		completed.unmount();
 	});
 

@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchMessageThreads, type MessageThreadSummary } from '#lib/api/messages.js';
+	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	const auth = getAuthState();
 	let threads = $state<MessageThreadSummary[]>([]);
@@ -64,7 +65,9 @@
 						</p>
 					</div>
 					<span class="text-xs" style="color: var(--text-tertiary);">
-						{new Date(thread.last_message_at ?? thread.updated_at).toLocaleDateString('de-DE')}
+						{parseApiTimestamp(thread.last_message_at ?? thread.updated_at).toLocaleDateString(
+							'de-DE'
+						)}
 					</span>
 				</a>
 			{/each}

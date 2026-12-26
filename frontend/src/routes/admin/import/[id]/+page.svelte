@@ -18,6 +18,7 @@
 		type ReviewOutcome,
 		type ReviewSeverity
 	} from '#lib/api/admin.js';
+	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let job = $state<ImportJob | null>(null);
 	let reviewSummary = $state<ImportReviewSummary | null>(null);
@@ -52,7 +53,7 @@
 	}
 
 	function formatDate(date: string | undefined | null): string {
-		return date ? new Date(date).toLocaleString('de-DE') : '–';
+		return date ? parseApiTimestamp(date).toLocaleString('de-DE') : '–';
 	}
 
 	function cancellationAuditText(currentJob: ImportJob): string {

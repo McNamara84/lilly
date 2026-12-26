@@ -149,6 +149,15 @@ describe('local collection ordering', () => {
 		).toEqual([5, 3, 1]);
 	});
 
+	it('orders server times without an offset and local times on one time line', () => {
+		const entries: CollectionEntry[] = [
+			{ ...entry, id: 1, created_at: '2026-08-15T12:00:00' },
+			{ ...entry, id: -2, created_at: '2026-08-15T11:30:00.000Z' },
+			{ ...entry, id: 3, created_at: '2026-08-15T11:00:00' }
+		];
+		expect(ids(filterLocalCollection(entries, { sort: 'added' }).data)).toEqual([3, -2, 1]);
+	});
+
 	it('uses issue IDs as the final ascending tie-breaker for virtual missing entries', () => {
 		const missing = [22, 12, 32].map((issue_id) => ({
 			...entry,

@@ -32,7 +32,7 @@ const messageNotification = {
 	message_id: 13,
 	payload: { thread_id: 7 },
 	read_at: null,
-	created_at: '2026-08-10T08:00:00Z'
+	created_at: '2026-08-10T08:00:00'
 };
 
 describe('NotificationBell', () => {
@@ -58,6 +58,7 @@ describe('NotificationBell', () => {
 		await user.click(screen.getByRole('button', { name: 'Benachrichtigungen, 1 ungelesen' }));
 		await waitFor(() => expect(screen.getByText('Neue Nachricht')).toBeInTheDocument());
 		expect(mocks.fetchNotifications).toHaveBeenCalledWith({ per_page: 10 });
+		expect(screen.getByText('10.8.2026, 10:00:00')).toBeInTheDocument();
 		await user.click(screen.getByRole('button', { name: /Neue Nachricht/ }));
 
 		await waitFor(() => expect(mocks.markNotificationRead).toHaveBeenCalledWith(4));

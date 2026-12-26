@@ -10,6 +10,7 @@
 	} from '#lib/api/admin.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let adapters = $state<Adapter[]>([]);
 	let history = $state<ImportJob[]>([]);
@@ -64,7 +65,7 @@
 
 	function formatDate(dateStr: string | null, timeZone = 'Europe/Berlin'): string {
 		if (!dateStr) return '–';
-		return new Date(dateStr).toLocaleString('de-DE', { timeZone });
+		return parseApiTimestamp(dateStr).toLocaleString('de-DE', { timeZone });
 	}
 
 	$effect(() => {

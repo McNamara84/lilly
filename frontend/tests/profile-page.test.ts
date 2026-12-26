@@ -615,7 +615,9 @@ describe('Profile Page', () => {
 		expect(screen.getByTestId('profile-public-toggle')).not.toBeChecked();
 		expect(screen.getByTestId('collection-public-toggle')).not.toBeChecked();
 		expect(mockFetchOwnProfile).toHaveBeenCalledOnce();
-		expect(screen.getByTestId('privacy-consents-list')).toHaveTextContent('Version test-v1');
+		expect(screen.getByTestId('privacy-consents-list')).toHaveTextContent(
+			'Version test-v1 1.1.2026, 01:00:00'
+		);
 	});
 
 	it('labels every supported registration method in consent history', async () => {

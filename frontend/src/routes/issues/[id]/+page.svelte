@@ -229,7 +229,7 @@
 					{/if}
 					{#if issue.published_at}
 						<p class="text-sm" style="color: var(--text-tertiary);">
-							{new Date(issue.published_at).toLocaleDateString('de-DE')}
+							{new Date(issue.published_at).toLocaleDateString('de-DE', { timeZone: 'UTC' })}
 						</p>
 					{/if}
 					{#if issue.cycle}

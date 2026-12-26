@@ -5,6 +5,7 @@
 		sendMessage,
 		type TradeMessage
 	} from '#lib/api/messages.js';
+	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let { threadId }: { threadId: number } = $props();
 
@@ -142,7 +143,7 @@
 						{message.content}
 					</div>
 					<p class="mt-1 text-xs" style="color: var(--text-tertiary);">
-						{new Date(message.created_at).toLocaleString('de-DE')}
+						{parseApiTimestamp(message.created_at).toLocaleString('de-DE')}
 						{#if message.is_mine}
 							· {message.read_at ? 'Gelesen' : 'Gesendet'}{/if}
 					</p>
