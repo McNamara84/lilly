@@ -1,0 +1,15 @@
+[
+	{
+		"version": "1.0.0a",
+		"title": "Initiale Alpha-Version",
+		"date": "2027-02-08",
+		"summary": "Die erste Version von LILLY: Sammlung verwalten, Lesestand festhalten und Hefte tauschen.",
+		"notes": [
+			"Startserien Maddrax und Geisterjäger John Sinclair",
+			"Exemplare mit Zustand, Auflage, Notizen und Fotos erfassen",
+			"Sammlung auch ohne Internetverbindung nutzen",
+			"Passende Tauschpartner finden und Tausche gemeinsam abschließen",
+			"Such- und Tauschliste per Link teilen"
+		]
+	}
+]

@@ -4,7 +4,6 @@ pub mod browser_security;
 pub mod collection_transfer;
 pub mod data_export;
 pub mod data_transfer;
-pub mod e2e_import;
 pub mod email;
 pub mod import;
 pub mod import_scheduler;

@@ -149,10 +149,6 @@ async fn offline_snapshot(
     auth: AuthUser,
 ) -> Result<Json<OfflineCollectionSnapshotResponse>, AppError> {
     let catalog_series = series::find_all_series(&state.inner.pool, true).await?;
-    let catalog_series = catalog_series
-        .into_iter()
-        .filter(|item| matches!(item.slug.as_str(), "maddrax" | "john-sinclair"))
-        .collect::<Vec<_>>();
 
     let mut catalog_issues = Vec::new();
     for item in &catalog_series {
@@ -1603,6 +1599,14 @@ mod tests {
             .expect("offline snapshot must load");
         assert_eq!(snapshot.user_id, user_id);
         assert_eq!(snapshot.schema_version, 1);
+        // Every active series is available offline, whichever import module added it.
+        assert!(snapshot.series.iter().any(|item| item.id == series_id));
+        assert!(
+            snapshot
+                .issues
+                .iter()
+                .any(|issue| issue.id == sync_issue_id)
+        );
         assert!(
             snapshot
                 .collection_entries

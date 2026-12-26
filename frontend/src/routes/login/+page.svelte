@@ -12,6 +12,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import ReleaseNotes from '#lib/components/changelog/ReleaseNotes.svelte';
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 
@@ -164,7 +165,9 @@
 	<title>Anmelden – LILLY</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] flex items-center justify-center px-4 py-8 login-background">
+<div
+	class="min-h-[calc(100vh-3.5rem)] flex flex-col items-center justify-center gap-4 px-4 py-8 login-background"
+>
 	<div class="glass-elevated w-full max-w-[420px] p-8">
 		<!-- Logo & Tagline -->
 		<div class="text-center mb-8">
@@ -419,6 +422,7 @@
 			</p>
 		</div>
 	</div>
+	<div class="w-full max-w-[420px]"><ReleaseNotes /></div>
 </div>
 
 <style>

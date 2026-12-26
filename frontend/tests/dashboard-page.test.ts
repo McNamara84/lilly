@@ -89,6 +89,22 @@ describe('Dashboard Page', () => {
 		expect(screen.getByText(/Willkommen zurück, Max Mustermann/i)).toBeInTheDocument();
 	});
 
+	it('shows the release notes after the collection actions', () => {
+		mockGetAuthState.mockReturnValue({
+			isAuthenticated: true,
+			user: { id: 1, display_name: 'Collector' },
+			isLoading: false
+		});
+		render(DashboardPage);
+
+		const notes = screen.getByTestId('release-notes');
+		expect(notes).toHaveTextContent('Initiale Alpha-Version');
+		expect(
+			screen.getByTestId('quick-links').compareDocumentPosition(notes) &
+				Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+	});
+
 	it('renders stats cards with zero values', () => {
 		mockGetAuthState.mockReturnValue({
 			isAuthenticated: true,

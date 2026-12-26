@@ -244,7 +244,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 ### 6.2 Schlüssel-Screens im Detail
 
-**Dashboard (`/`):** Vier StatsCards als Übersichts-KPIs, Fortschrittsbalken pro Serie, Top-3-Tauschvorschläge, Aktivitäts-Timeline. Zwei-Spalten-Layout auf Desktop.
+**Dashboard (`/`):** Vier StatsCards als Übersichts-KPIs, Fortschrittsbalken pro Serie, Top-3-Tauschvorschläge, Aktivitäts-Timeline. Zwei-Spalten-Layout auf Desktop. Am Seitenende steht zurückhaltend das Modul „Neuigkeiten“ mit der neuesten Version; weitere Einzelheiten und ältere Versionen sind eingeklappt.
 
 **Sammlung (`/collection`):** FilterBar (sticky) + CoverGrid mit Infinite Scroll. Floating Action Button zum Hinzufügen. Long-Press für Multi-Select und Batch-Operationen.
 
@@ -256,7 +256,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Nachrichten (`/messages`):** Responsive Inbox aller tauschbezogenen Threads. Ein Eintrag öffnet `/messages/[id]`; derselbe Thread bleibt zusätzlich in `/trades/[id]` erreichbar. Neue Nachrichten werden während eines geöffneten Threads regelmäßig nachgeladen.
 
-**Anmelden (`/login`):** Zentrierte Glassmorphism-Karte auf animiertem Gradient-Mesh-Hintergrund. E-Mail/Passwort-Formular + OAuth-Buttons (Google, GitHub).
+**Anmelden (`/login`):** Zentrierte Glassmorphism-Karte auf animiertem Gradient-Mesh-Hintergrund. E-Mail/Passwort-Formular + OAuth-Buttons (Google, GitHub). Darunter folgt dasselbe Modul „Neuigkeiten“ wie auf dem Dashboard.
 
 **Serien-Übersicht (`/series`):** Cards pro aktive Serie mit Cover des ersten Hefts, Name, Genre, Heftanzahl und Status-Badge. Öffentlich zugänglich, keine Auth nötig.
 

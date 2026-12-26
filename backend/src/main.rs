@@ -155,14 +155,19 @@ async fn main() {
         &config.jwt_secret,
     );
 
-    let adapter_registry = build_adapter_registry(config.e2e.fixture_adapter_enabled);
+    let adapter_registry = if config.e2e.fixture_adapter_enabled {
+        lilly_importer_adapters::registry_with_example()
+    } else {
+        lilly_importer_adapters::builtin_registry()
+    };
 
     let import_scheduler_config = services::import_scheduler::ImportSchedulerConfig {
         enabled: config.import_scheduler_enabled,
         schedule: config.import_schedule.clone(),
         timezone: config.import_timezone.clone(),
         adapters: config.import_scheduled_adapters.clone(),
-    };
+    }
+    .for_registry(&adapter_registry);
 
     let app_state = routes::AppState {
         inner: std::sync::Arc::new(routes::AppStateInner {
@@ -247,17 +252,6 @@ async fn prepare_media_storage(
         Err(error) => tracing::error!(error = %error, "User photo storage reconciliation failed"),
     }
     storage
-}
-
-fn build_adapter_registry(fixture_adapter_enabled: bool) -> lilly_importer_core::AdapterRegistry {
-    let mut registry = lilly_importer_adapters::builtin_registry()
-        .expect("Failed to create built-in import adapters");
-    if fixture_adapter_enabled {
-        registry
-            .register(Box::new(services::e2e_import::E2eFixtureAdapter))
-            .expect("E2E fixture adapter name must be unique");
-    }
-    registry
 }
 
 async fn bootstrap_admin(pool: &sqlx::MySqlPool, admin_email: &str) {

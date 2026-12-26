@@ -106,7 +106,10 @@ simuliert; Docker-Start, Backup, Fehler und Rollback laufen tatsächlich. Die
 Unit-Migrationsfehler und systemd-Invokationskennung werden zusätzlich separat
 getestet. Produktiver DNS-/TLS-Ingress, echte Betriebsadressen und ein echter
 VPS-Neustart gehören zur nachfolgenden Inbetriebnahme durch den Betreiber und
-werden durch diesen Containerlauf nicht als bestanden ausgegeben.
+werden durch diesen Containerlauf nicht als bestanden ausgegeben. Der Neustart
+des Referenzservers wurde am 26. Dezember 2026 nachgeholt; Ergebnis und offene
+Punkte stehen in der
+[Abnahme der Alpha-Version](alpha-release-acceptance.md#neustart-und-datenerhalt).
 
 ## Automatische Tests und Coverage
 

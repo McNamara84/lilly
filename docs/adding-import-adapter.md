@@ -31,7 +31,9 @@ verwenden und exakt zu `allowed_host` gehören.
 ## 2. Trait implementieren
 
 Die Implementierung kommt in `importer-adapters/src/adapters/<name>.rs` und erfüllt
-`WikiAdapter` vollständig:
+`WikiAdapter` vollständig. Eine lauffähige Vorlage ist das
+[Beispielmodul](../importer-adapters/src/adapters/example.rs): Es kommt ohne Netzwerk aus und
+durchläuft in der CI Vertragsprüfung, Importdienst, Datenbank und Adminoberfläche.
 
 ```rust
 use async_trait::async_trait;
@@ -133,9 +135,11 @@ von 1.000 Datensätzen.
 ## 4. Registrieren und prüfen
 
 Das Modul wird in `importer-adapters/src/adapters/mod.rs` exportiert und genau einmal in
-`importer-adapters/src/lib.rs::builtin_registry()` registriert. Doppelte Namen werden vom
-`AdapterRegistry` abgelehnt; die Admin-Liste ist deterministisch sortiert. Änderungen am
-Backend sind für einen weiteren eingebauten Adapter nicht nötig.
+`importer-adapters/src/lib.rs::builtin_registry()` mit `add_module` registriert. Doppelte Namen
+werden vom `AdapterRegistry` abgelehnt; die Admin-Liste ist deterministisch sortiert. Änderungen
+am Backend sind für einen weiteren eingebauten Adapter nicht nötig. Welche Abhängigkeiten
+erlaubt sind und wann `version()` steigt, steht unter
+[Modulgrenzen und Versionierung](architecture.md#64-modulgrenzen-und-versionierung).
 
 Vor dem Merge:
 
@@ -147,4 +151,13 @@ cargo test --workspace
 
 Für Datenbanktests muss `DATABASE_URL` auf eine eigene Testdatenbank zeigen. Danach wird der
 neue Adapter bei deaktiviertem Scheduler manuell importiert, fachlich geprüft, ein zweites Mal
-unverändert ausgeführt und erst anschließend für geplante Läufe freigeschaltet.
+unverändert ausgeführt und erst anschließend über `IMPORT_SCHEDULED_ADAPTERS` für geplante
+Läufe freigeschaltet. Ist die Variable leer, laufen alle registrierten Adapter nach Zeitplan.
+
+## 5. Adapter entfernen oder abschalten
+
+- **Nur den Zeitplan abschalten:** den Namen aus `IMPORT_SCHEDULED_ADAPTERS` streichen. Manuelle
+  Importe bleiben möglich.
+- **Modul entfernen:** Registrierung und Modul löschen. Die Serie und alle Sammlungen bleiben
+  erhalten, nur neue Importe dieser Serie sind nicht mehr möglich. Ein noch eingeplanter Name
+  wird protokolliert und übersprungen.

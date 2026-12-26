@@ -528,6 +528,21 @@
       ]
     },
 
+    "ReleaseNotes": {
+      "description": "Quiet changelog module on the dashboard and the login page. Shows the latest release; its notes and older releases stay collapsed. A release is marked as planned until its release date. Renders nothing without usable data.",
+      "file": "src/lib/components/changelog/ReleaseNotes.svelte",
+      "data_source": "src/lib/changelog.json, validated and sorted by src/lib/changelog.ts",
+      "style": "glassmorphism.card",
+      "props": {
+        "level": {
+          "type": "2 | 3",
+          "required": false,
+          "description": "Heading level that fits the surrounding page; default 2"
+        }
+      },
+      "accessibility": "Labelled region, <time> for the release date, native <details> without animation"
+    },
+
     "StatsCard": {
       "description": "Dashboard statistic card showing a single KPI with label, value, and optional trend. Used on Dashboard and Profile pages.",
       "file": "src/lib/components/stats/StatsCard.svelte",

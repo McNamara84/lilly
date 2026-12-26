@@ -15,6 +15,7 @@ what a change needs before it can be merged. For running LILLY, start with the
 - [Import adapters](#import-adapters)
 - [Security and privacy](#security-and-privacy)
 - [CI/CD](#cicd)
+- [Release changelog](#release-changelog)
 - [Contribution workflow](#contribution-workflow)
 - [Definition of done](#definition-of-done)
 
@@ -198,7 +199,9 @@ compatibility rules under `/api/v1`.
 
 A new source is a module in `importer-adapters/` that implements the `WikiAdapter` trait.
 The [adapter guide](docs/adding-import-adapter.md) describes the steps, the required
-fixtures, and the shared contract test. Covers need a
+fixtures, and the shared contract test, and `importer-adapters/src/adapters/example.rs` is a
+working template. Backend, `importer-core`, and frontend must not name a supported series;
+`scripts/tests/test_import_modules.py` checks this. Covers need a
 [documented publisher permission](docs/media-permissions.md) first.
 
 The MVP contains only Maddrax and John Sinclair. Please open an issue before you start on
@@ -232,6 +235,14 @@ publishes nor deploys.
 Test results, coverage reports, and browser diagnostics are kept as workflow artifacts for a
 limited time. The [server runbook](docs/server-deployment.md#routine-deployment) describes
 the deployment order, permissions, and rollback.
+
+## Release changelog
+
+The login page and the dashboard show the releases from `frontend/src/lib/changelog.json`, the
+only place that holds them. Add an entry with `version`, `title`, `date` (`YYYY-MM-DD`), and
+`summary` for every release, and optionally `notes` for details that stay collapsed. Write for
+users and in German. Entries are sorted by date, unusable ones are ignored, and a release counts
+as planned until its date. If a release is postponed, correct the date.
 
 ## Contribution workflow
 

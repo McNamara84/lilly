@@ -569,6 +569,7 @@ importer-adapters/         # Konkrete Quellen und lokale Fixtures
 │   ├── lib.rs             # builtin_registry()
 │   ├── series_media.rs    # Verlagsname und Verzeichnis der Serienlogos
 │   └── adapters/
+│       ├── example.rs     # Netzwerkfreies Beispielmodul für Tests und als Vorlage
 │       ├── maddrax.rs
 │       └── john_sinclair.rs
 └── tests/fixtures/
@@ -598,8 +599,37 @@ Um eine neue Serie (z. B. Perry Rhodan via Perrypedia) zu integrieren, sind folg
 - Admin startet den Import über die WebUI und aktiviert die Serie nach Prüfung.
 
 Es sind keine Änderungen am Frontend, an der Datenbank oder an der Backend-Kern-Logik notwendig.
+Für automatische Läufe wird der Adapter nach der Prüfung in `IMPORT_SCHEDULED_ADAPTERS`
+ergänzt; ein leerer Wert wählt alle registrierten Adapter.
 Eine vollständige Anleitung einschließlich Minimalbeispiel und Testmatrix steht in
 [Neuen Import-Adapter hinzufügen](adding-import-adapter.md).
+
+### 6.4 Modulgrenzen und Versionierung
+
+| Modul | Aufgabe | Darf abhängen von |
+| --- | --- | --- |
+| `importer-core` | Vertrag, Datentypen, Normalisierung, Vertragsprüfung | keinem anderen LILLY-Crate |
+| `importer-adapters` | Quellen, Feldzuordnung, URLs, Serienlogos, Registrierung | `importer-core` |
+| `backend` | Jobs, Persistenz, Prüfung, Freigabe, Zeitplan, API | `importer-core` sowie Registry und Logoverzeichnis aus `importer-adapters` |
+| `frontend` | Oberfläche | nur der API |
+
+Backend, `importer-core` und Frontend nennen keine unterstützte Serie und keinen konkreten
+Adapter. Ausgenommen sind Testdaten und die Beispielzeile der Importvorlage. Der Test
+`scripts/tests/test_import_modules.py` prüft diese Regeln in der CI.
+
+**Ausfall eines Moduls:** Jedes Modul wird einzeln registriert. Lässt sich eines nicht
+erzeugen oder wurde es entfernt, protokolliert das Backend den Fehler und startet mit den
+übrigen. Auch der Zeitplan überspringt nur diesen Adapter. Bereits importierte Serien bleiben
+nutzbar, weil Katalog, Sammlungen und Tausch nur auf die Datenbank zugreifen.
+
+**Versionierung:**
+
+- `name`, `source_key`, `series_slug` und `series_record_id` sind gespeicherte Identitäten.
+  Sie ändern sich nur zusammen mit einer Datenmigration.
+- `version()` hat die Form `MAJOR.MINOR`. MINOR steigt bei jeder Änderung der Feldzuordnung,
+  MAJOR bei einem Wechsel der Quelle oder ihrer Identitäten. Danach folgt ein Vollimport.
+- Der Vertrag in `importer-core` ist eine interne Schnittstelle. Eine Änderung am Trait passt
+  alle Adapter im selben Pull Request an; ältere Vertragsversionen werden nicht unterstützt.
 
 ---
 
@@ -642,9 +672,10 @@ Der separate Befehl `npm run test:pwa:update` prüft zwei Produktionsbuilds unte
 ### 8.1 Docker Compose-Struktur
 
 Die Entwicklungsumgebung verwendet `docker-compose.yml`, die Produktion den
-gesonderten Stack unter `deploy/`. Planungsrichtwert für den VPS: 2 vCPU,
-4 GB RAM und 40 GB SSD; tatsächlicher Speicherbedarf schließt die gewählte
-lokale Aufbewahrung ein und wird bei der Inbetriebnahme überprüft.
+gesonderten Stack unter `deploy/`. Mindestens nötig sind 2 CPU-Kerne, 4 GB RAM
+und 40 GB Speicherplatz. Empfohlene Werte, Betriebssystem, Dienste und bewusst
+externe Abhängigkeiten stehen in den
+[Host-Anforderungen](server-deployment.md#host-requirements).
 
 Produktive Releases verwenden `deploy/docker-compose.production.yml`. Der Verweis
 `/opt/lilly/current` kennzeichnet die aktive Anwendung. Vor dem Containerstart hält
@@ -679,6 +710,7 @@ der exakte Abgleich zwischen konfiguriertem und laufendem Datenbankimage bleibt 
 
 - **`db_data`:** Persistenter MariaDB-Speicher.
 - **`media_data`:** Referenzcover und Nutzer-Uploads. Caddy liefert ausschließlich öffentliche Referenzcover aus; private Fotos laufen über die Backend-Autorisierung.
+- **`transfer_data`:** Private, zeitlich begrenzte Import- und Exportarchive; nicht Teil der Backups.
 - **`caddy_data`:** Persistenter Caddy-Zustand; produktives TLS wird von Traefik terminiert.
 - **Live-Ledger:** Separater Host-Bind-Mount außerhalb der Backup-Rotation. Der neueste erhaltene Stand wird vor Freigabe wiederhergestellter Daten abgespielt.
 

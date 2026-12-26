@@ -52,6 +52,17 @@ describe('Login Page', () => {
 		expect(screen.getByRole('button', { name: /anmelden/i })).toBeInTheDocument();
 	});
 
+	it('shows the release notes below the login form', () => {
+		render(LoginPage);
+
+		const notes = screen.getByTestId('release-notes');
+		expect(notes).toHaveTextContent('Initiale Alpha-Version');
+		expect(
+			screen.getByTestId('login-form').compareDocumentPosition(notes) &
+				Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+	});
+
 	it('renders OAuth buttons as disabled', () => {
 		render(LoginPage);
 

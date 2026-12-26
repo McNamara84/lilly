@@ -81,6 +81,11 @@
           "component": null,
           "description": "Timeline of recent actions: issues added, trades completed, messages received. Max 10 items.",
           "data_source": "GET /api/v1/me/activity?limit=10"
+        },
+        {
+          "id": "release_notes",
+          "component": "ReleaseNotes",
+          "description": "Quiet module 'Neuigkeiten' at the end of the page. The same module appears below the login card."
         }
       ]
     },
@@ -518,7 +523,8 @@
         "Login button (primary)",
         "Divider: 'oder weiter mit'",
         "OAuth buttons: Google, GitHub (outlined style with provider icons)",
-        "Links: 'Passwort vergessen?', 'Noch kein Konto? Registrieren'"
+        "Links: 'Passwort vergessen?', 'Noch kein Konto? Registrieren'",
+        "ReleaseNotes module below the card"
       ]
     },
 
