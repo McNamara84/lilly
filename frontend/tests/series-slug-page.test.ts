@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SeriesSlugPage from '../src/routes/series/[slug]/+page.svelte';
+import { readingProgress } from './fixtures/reading';
 
 const mockPage = writable({ params: { slug: 'maddrax' } });
 const pageState = fromStore(mockPage);
@@ -12,6 +13,19 @@ vi.mock('$app/state', () => ({
 		return pageState.current;
 	}
 }));
+
+const mockAuth = vi.hoisted(() => ({ isAuthenticated: false }));
+
+vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: () => mockAuth }));
+
+const mockReading = vi.hoisted(() => ({
+	fetchReadIssueIds: vi.fn(),
+	fetchReadingStatus: vi.fn(),
+	fetchReadingProgress: vi.fn(),
+	setReadingStatus: vi.fn()
+}));
+
+vi.mock('#lib/api/reading.js', () => mockReading);
 
 vi.mock('#lib/api/series.js', () => ({
 	fetchSeries: vi.fn(),
@@ -76,6 +90,7 @@ describe('Series Slug Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mockPage.set({ params: { slug: 'maddrax' } });
+		mockAuth.isAuthenticated = false;
 	});
 
 	it('shows loading state initially', () => {
@@ -143,7 +158,7 @@ describe('Series Slug Page', () => {
 			expect(screen.getByTestId('issues-grid')).toBeInTheDocument();
 		});
 
-		const img = screen.getByAltText('Cover von Der Gläserne Sarg');
+		const img = screen.getByAltText('Cover von Maddrax #1: Der Gläserne Sarg');
 		expect(img).toHaveAttribute('src', '/media/maddrax/001.jpg');
 	});
 
@@ -307,5 +322,49 @@ describe('Series Slug Page', () => {
 
 		expect(screen.queryByText(/Verlag:/)).not.toBeInTheDocument();
 		expect(screen.queryByText(/Genre:/)).not.toBeInTheDocument();
+	});
+
+	it('adds reading progress and marks for signed-in users only', async () => {
+		vi.mocked(fetchSeries).mockResolvedValue(mockSeriesList);
+		vi.mocked(fetchSeriesIssues).mockResolvedValue({
+			data: mockIssues,
+			page: 1,
+			per_page: 50,
+			total: 2
+		});
+		mockReading.fetchReadIssueIds.mockResolvedValue(new Set([mockIssues[0].id]));
+		mockReading.fetchReadingProgress.mockResolvedValue([
+			readingProgress({ series_id: 2, series_slug: 'other', series_name: 'Other' }),
+			readingProgress({ published_count: 2, progress_percent: 50 })
+		]);
+
+		const anonymous = render(SeriesSlugPage);
+		await waitFor(() => expect(screen.getByTestId('issues-grid')).toBeInTheDocument());
+		expect(mockReading.fetchReadIssueIds).not.toHaveBeenCalled();
+		expect(screen.queryByTestId('issue-read')).not.toBeInTheDocument();
+		anonymous.unmount();
+
+		mockAuth.isAuthenticated = true;
+		render(SeriesSlugPage);
+		expect(await screen.findByTestId('series-reading-progress')).toHaveTextContent('1 von 2');
+		expect(screen.getAllByTestId('issue-read')).toHaveLength(1);
+	});
+
+	it('shows the series without reading data when that request fails', async () => {
+		vi.mocked(fetchSeries).mockResolvedValue(mockSeriesList);
+		vi.mocked(fetchSeriesIssues).mockResolvedValue({
+			data: mockIssues,
+			page: 1,
+			per_page: 50,
+			total: 2
+		});
+		mockAuth.isAuthenticated = true;
+		mockReading.fetchReadIssueIds.mockResolvedValue(new Set([mockIssues[0].id]));
+		mockReading.fetchReadingProgress.mockRejectedValue(new Error('offline'));
+		render(SeriesSlugPage);
+
+		await waitFor(() => expect(screen.getByTestId('issues-grid')).toBeInTheDocument());
+		expect(screen.queryByTestId('series-reading-progress')).not.toBeInTheDocument();
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 });

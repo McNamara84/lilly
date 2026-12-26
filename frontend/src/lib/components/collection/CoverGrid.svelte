@@ -6,6 +6,7 @@
 		items: CollectionEntry[];
 		loading?: boolean;
 		empty_message?: string;
+		read_issue_ids?: ReadonlySet<number> | null;
 		onselect?: (entry: CollectionEntry) => void;
 	}
 
@@ -13,6 +14,7 @@
 		items,
 		loading = false,
 		empty_message = 'Keine Hefte gefunden.',
+		read_issue_ids = null,
 		onselect
 	}: Props = $props();
 </script>
@@ -41,7 +43,12 @@
 		data-testid="cover-grid"
 	>
 		{#each items as entry, index (entry.id || `missing-${entry.issue_id}`)}
-			<CoverCard {entry} priority={index === 0} onclick={() => onselect?.(entry)} />
+			<CoverCard
+				{entry}
+				priority={index === 0}
+				read={read_issue_ids?.has(entry.issue_id) ?? false}
+				onclick={() => onselect?.(entry)}
+			/>
 		{/each}
 	</div>
 {/if}

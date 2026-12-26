@@ -36,6 +36,7 @@ vor dem Upload vorhandenen, entfernten EXIF-Metadaten können nicht rekonstruier
 | `account` | Eigene Konto-/Profildaten, E-Mail, Rolle, Sichtbarkeit, Verifikation und gespeicherte Zeitstempel. |
 | `consents`, `oauth_identities`, `sessions` | Einwilligungen und Policy-Versionen, eigene verknüpfte Provideridentitäten und Session-Metadaten ohne Zugangsschlüssel. |
 | `collection`, `collection_metadata`, `copy_keys` | Alle eigenen Exemplare einschließlich Edition, Zustand, Notiz, Status, Zeiten, Revisionen und dauerhaften Kennungen/Löschmarkierungen. Inaktive Serien bleiben enthalten. |
+| `reading_status` | Als gelesen markierte Hefte mit Serie, Nummer, Titel und Zeitpunkt der Markierung, unabhängig von der Sammlung. |
 | `offline_receipts` | Eigene bestätigte Offline-Mutationen und ihre Ergebnisse ohne interne Anforderungs-Fingerprints. Noch nicht synchronisierte lokale Änderungen sind nicht auf dem Server vorhanden. |
 | `matches`, `match_items`, `trades`, `trade_items`, `confirmations` | Eigene Tauschbeziehungen und der für die Teilnahme berechtigte vereinbarte Kontext. |
 | `threads`, `messages` | Alle sichtbaren Unterhaltungen in zeitlicher Reihenfolge, einschließlich empfangener Nachrichten, ohne Begrenzung auf eine API-Seite. |

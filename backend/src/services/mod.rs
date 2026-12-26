@@ -17,4 +17,4 @@ pub mod trade_matching;
 pub mod trades;
 pub(crate) mod transaction_retry;
 #[cfg(test)]
-mod transfer_tests;
+pub(crate) mod transfer_tests;

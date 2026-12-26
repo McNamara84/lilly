@@ -1,0 +1,144 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { userEvent } from '@testing-library/user-event';
+import IssueCover from '../src/lib/components/collection/IssueCover.svelte';
+import ReadingProgressBar from '../src/lib/components/collection/ReadingProgressBar.svelte';
+import ReadingToggle from '../src/lib/components/collection/ReadingToggle.svelte';
+import { readingProgress, readingStatus } from './fixtures/reading';
+
+const mocks = vi.hoisted(() => ({ online: true, setReadingStatus: vi.fn() }));
+
+vi.mock('#lib/api/reading.js', () => ({ setReadingStatus: mocks.setReadingStatus }));
+vi.mock('#lib/offline/status.svelte.js', () => ({
+	getOfflineStatus: () => ({ online: mocks.online })
+}));
+
+describe('ReadingToggle', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mocks.online = true;
+	});
+
+	it.each([
+		[false, 'read'],
+		[true, 'unread']
+	] as const)('switches a status of %s to %s', async (read, next) => {
+		const saved = readingStatus(42, next);
+		mocks.setReadingStatus.mockResolvedValue(saved);
+		const onsaved = vi.fn();
+		render(ReadingToggle, { props: { issue_id: 42, read, onsaved } });
+
+		const toggle = screen.getByRole('switch', { name: 'Gelesen' });
+		expect(toggle).toHaveAttribute('aria-checked', String(read));
+		await userEvent.click(toggle);
+
+		expect(mocks.setReadingStatus).toHaveBeenCalledExactlyOnceWith(42, next);
+		expect(onsaved).toHaveBeenCalledExactlyOnceWith(saved);
+	});
+
+	it('sends one request while a change is being saved and keeps focus', async () => {
+		const pending = Promise.withResolvers<ReturnType<typeof readingStatus>>();
+		mocks.setReadingStatus.mockReturnValue(pending.promise);
+		const onsaved = vi.fn();
+		render(ReadingToggle, { props: { issue_id: 42, read: false, onsaved } });
+		const toggle = screen.getByTestId('reading-toggle');
+
+		await userEvent.click(toggle);
+		await userEvent.click(toggle);
+		expect(toggle).toHaveAttribute('aria-disabled', 'true');
+		expect(toggle).toHaveFocus();
+		pending.resolve(readingStatus(42, 'read'));
+
+		await vi.waitFor(() => expect(onsaved).toHaveBeenCalledOnce());
+		expect(mocks.setReadingStatus).toHaveBeenCalledOnce();
+		expect(toggle).toHaveAttribute('aria-disabled', 'false');
+	});
+
+	it.each([
+		[new Error('Issue 42 not found'), 'Issue 42 not found'],
+		[new TypeError('Failed to fetch'), 'Der Lesestatus konnte nicht gespeichert werden.'],
+		['untyped', 'Der Lesestatus konnte nicht gespeichert werden.']
+	])('reports a failed change without changing the status', async (cause, message) => {
+		mocks.setReadingStatus.mockRejectedValue(cause);
+		const onsaved = vi.fn();
+		render(ReadingToggle, { props: { issue_id: 42, read: false, onsaved } });
+
+		await userEvent.click(screen.getByTestId('reading-toggle'));
+
+		expect(await screen.findByRole('alert')).toHaveTextContent(message);
+		expect(screen.getByTestId('reading-toggle')).toHaveAttribute('aria-checked', 'false');
+		expect(onsaved).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[false, true, 'Der Lesestatus benötigt eine Internetverbindung.'],
+		[true, null, 'Der Lesestatus ist gerade nicht verfügbar.']
+	])('explains why it is unavailable (online: %s)', async (online, read, hint) => {
+		mocks.online = online;
+		render(ReadingToggle, { props: { issue_id: 42, read, onsaved: vi.fn() } });
+
+		const toggle = screen.getByTestId('reading-toggle');
+		expect(toggle).toHaveAccessibleDescription(hint);
+		await userEvent.click(toggle);
+		expect(mocks.setReadingStatus).not.toHaveBeenCalled();
+	});
+});
+
+describe('ReadingProgressBar', () => {
+	it('shows counts, percentage and an accessible progress bar', () => {
+		render(ReadingProgressBar, { props: readingProgress({ read_count: 0, progress_percent: 0 }) });
+
+		expect(screen.getByText('0 von 4 gelesen — 0.0%')).toBeInTheDocument();
+		const bar = screen.getByRole('progressbar', {
+			name: 'Lesefortschritt Maddrax: 0 von 4 erschienenen Heften, 0.0% gelesen'
+		});
+		expect(bar).toHaveAttribute('aria-valuenow', '0');
+	});
+
+	it('explains a series without published issues instead of calculating a percentage', () => {
+		render(ReadingProgressBar, {
+			props: readingProgress({ read_count: 0, published_count: 0, progress_percent: null })
+		});
+
+		expect(screen.getByText('Noch keine erschienenen Hefte bekannt')).toBeInTheDocument();
+		expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+	});
+});
+
+describe('IssueCover', () => {
+	const props = {
+		src: '/media/1.jpg',
+		issue_number: 42,
+		title: 'Dunkle Zukunft',
+		series_name: 'Maddrax',
+		class: 'h-36 w-24',
+		testid: 'cover'
+	};
+
+	it('identifies series and issue in the image description', () => {
+		render(IssueCover, { props });
+
+		expect(screen.getByAltText('Cover von Maddrax #42: Dunkle Zukunft')).toHaveClass(
+			'h-36',
+			'w-24'
+		);
+	});
+
+	it.each([null, undefined, ''])('shows a placeholder of the same size without a cover', (src) => {
+		render(IssueCover, { props: { ...props, src } });
+
+		const placeholder = screen.getByRole('img', { name: 'Kein Cover verfügbar' });
+		expect(placeholder).toHaveClass('h-36', 'w-24');
+		expect(placeholder).toHaveTextContent('#42 Kein Cover');
+	});
+
+	it('replaces a broken image and tries a new source again', async () => {
+		const view = render(IssueCover, { props });
+
+		await fireEvent.error(screen.getByTestId('cover'));
+		expect(screen.getByRole('img', { name: 'Kein Cover verfügbar' })).toBeInTheDocument();
+
+		await view.rerender({ ...props, src: '/media/2.jpg' });
+		expect(screen.getByTestId('cover')).toHaveAttribute('src', '/media/2.jpg');
+	});
+});

@@ -63,6 +63,13 @@
           "data_source": "GET /api/v1/me/collection/stats (grouped by series)"
         },
         {
+          "id": "reading_progress",
+          "component": "ReadingProgressBar",
+          "repeat": { "kind": "dynamic", "per": "series" },
+          "description": "Separate section with reading progress of every series that is collected or has a read issue.",
+          "data_source": "GET /api/v1/me/reading-progress"
+        },
+        {
           "id": "trade_suggestions",
           "component": "TradeMatchCard",
           "repeat": { "kind": "fixed", "count": 3 },
@@ -162,8 +169,8 @@
         },
         {
           "id": "series_stats",
-          "component": "SeriesProgressBar",
-          "description": "User's personal progress for this series. Only shown when logged in.",
+          "component": "ReadingProgressBar",
+          "description": "User's personal reading progress for this series. Only shown when logged in.",
           "auth_required": true
         },
         {

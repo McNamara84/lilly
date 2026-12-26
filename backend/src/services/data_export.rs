@@ -49,6 +49,10 @@ const DATASETS: &[(&str, &str)] = &[
         "SELECT JSON_OBJECT('mutation_id', mutation_id, 'operation', operation, 'result', JSON_EXTRACT(result_json, '$'), 'created_at', created_at) FROM collection_mutation_receipts WHERE user_id = ? ORDER BY created_at, mutation_id",
     ),
     (
+        "reading_status",
+        "SELECT JSON_OBJECT('issue_id', rs.issue_id, 'series_slug', s.slug, 'issue_number', i.issue_number, 'title', i.title, 'read_at', rs.read_at) FROM issue_reading_status rs JOIN issues i ON i.id = rs.issue_id JOIN series s ON s.id = i.series_id WHERE rs.user_id = ? ORDER BY rs.issue_id",
+    ),
+    (
         "photos",
         "SELECT JSON_OBJECT('id', p.id, 'entry_id', p.entry_id, 'media_type', p.media_type, 'byte_size', p.byte_size, 'width', p.width, 'height', p.height, 'sort_order', p.sort_order, 'created_at', p.created_at, 'archive_path', CONCAT('files/photos/', p.id, '.jpg')) FROM collection_photos p JOIN collection_entries ce ON ce.id = p.entry_id WHERE ce.user_id = ? ORDER BY p.id",
     ),

@@ -2,7 +2,8 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
-	import { fetchIssue, type Issue } from '#lib/api/series.js';
+	import { fetchIssue, fetchSeries, type Issue } from '#lib/api/series.js';
+	import { fetchReadingStatus } from '#lib/api/reading.js';
 	import {
 		fetchCollectionEntriesByIssue,
 		addToCollection,
@@ -17,6 +18,8 @@
 		countCollectionNoteCharacters,
 		limitCollectionNote
 	} from '#lib/collection/notes.js';
+	import IssueCover from '#lib/components/collection/IssueCover.svelte';
+	import ReadingToggle from '#lib/components/collection/ReadingToggle.svelte';
 	import ConditionChips from '#lib/components/collection/ConditionChips.svelte';
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
 	import {
@@ -33,6 +36,8 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let saving = $state(false);
+	let read = $state<boolean | null>(null);
+	let seriesName = $state<string | null>(null);
 
 	// Editable fields
 	let conditionGrade = $state<ConditionGrade>('Z2');
@@ -65,6 +70,20 @@
 		});
 	});
 
+	async function loadReadingStatus(currentIssueId: number) {
+		read = null;
+		const loaded = await fetchReadingStatus(currentIssueId).catch(() => null);
+		if (loaded && issueId === currentIssueId) read = loaded.status === 'read';
+	}
+
+	// The name only completes the cover description, so a failure is not reported.
+	async function loadSeriesName(loadedIssue: Issue) {
+		const allSeries = await fetchSeries().catch(() => []);
+		if (issue?.id === loadedIssue.id) {
+			seriesName = allSeries.find((series) => series.id === loadedIssue.series_id)?.name ?? null;
+		}
+	}
+
 	async function loadIssue(currentIssueId: number, authenticated: boolean) {
 		if (!currentIssueId || isNaN(currentIssueId)) {
 			issue = null;
@@ -83,8 +102,11 @@
 		status = 'owned';
 		notes = '';
 		editionLabel = '';
+		seriesName = null;
 		try {
 			issue = await fetchIssue(currentIssueId);
+			void loadSeriesName(issue);
+			if (authenticated) void loadReadingStatus(currentIssueId);
 
 			// Try to load collection entry for this issue (if authenticated)
 			if (authenticated) {
@@ -183,22 +205,15 @@
 		<div class="max-w-4xl mx-auto">
 			<!-- Header -->
 			<header class="flex flex-col sm:flex-row gap-6 mb-8" data-testid="issue-detail-header">
-				{#if issue.cover_url || issue.cover_local_path}
-					<img
-						src={issue.cover_local_path ?? issue.cover_url}
-						alt="Cover von #{issue.issue_number}: {issue.title}"
-						class="w-48 h-72 object-cover rounded-lg flex-shrink-0"
-						data-testid="issue-detail-cover"
-					/>
-				{:else}
-					<div
-						class="w-48 h-72 rounded-lg flex items-center justify-center flex-shrink-0"
-						style="background: var(--glass-border); color: var(--text-tertiary);"
-						data-testid="issue-detail-cover"
-					>
-						#{issue.issue_number}
-					</div>
-				{/if}
+				<IssueCover
+					src={issue.cover_local_path ?? issue.cover_url}
+					issue_number={issue.issue_number}
+					title={issue.title}
+					series_name={seriesName}
+					class="w-48 h-72 rounded-lg flex-shrink-0"
+					priority
+					testid="issue-detail-cover"
+				/>
 
 				<div>
 					<p class="text-sm" style="color: var(--text-tertiary);">
@@ -239,6 +254,28 @@
 
 			<!-- Collection panel (only when authenticated) -->
 			{#if auth.isAuthenticated}
+				<section
+					class="glass-elevated rounded-lg p-6 mb-6"
+					aria-labelledby="reading-heading"
+					data-testid="issue-detail-reading-panel"
+				>
+					<h2
+						id="reading-heading"
+						class="text-lg font-semibold mb-3"
+						style="color: var(--text-primary);"
+					>
+						Lesestatus
+					</h2>
+					{#key issue.id}
+						<ReadingToggle
+							issue_id={issue.id}
+							{read}
+							onsaved={(saved) => {
+								if (saved.issue_id === issue?.id) read = saved.status === 'read';
+							}}
+						/>
+					{/key}
+				</section>
 				<section
 					class="glass-elevated rounded-lg p-6 mb-6"
 					data-testid="issue-detail-collection-panel"

@@ -107,6 +107,23 @@ describe('SeriesStatusGrid', () => {
 		await user.keyboard(' ');
 		expect(onselect).toHaveBeenCalledTimes(2);
 	});
+
+	it('marks read issues with a symbol, an accessible name and a legend entry', () => {
+		const props = { issues: [issue(1, 1), issue(2, 2)], entries: [], onselect: vi.fn() };
+		const view = render(SeriesStatusGrid, { props });
+		expect(screen.queryByTestId('legend-read')).not.toBeInTheDocument();
+		view.unmount();
+
+		render(SeriesStatusGrid, { props: { ...props, read_issue_ids: new Set([1]) } });
+
+		const [read, unread] = screen.getAllByTestId('series-status-cell');
+		expect(read).toHaveAccessibleName(
+			'Heft #1 F: Heft 1. Status: Fehlend. Gelesen. Details öffnen.'
+		);
+		expect(read).toHaveTextContent('✓');
+		expect(unread).toHaveAccessibleName('Heft #2 F: Heft 2. Status: Fehlend. Details öffnen.');
+		expect(screen.getByTestId('legend-read')).toHaveTextContent('Gelesen');
+	});
 });
 
 describe('CollectionNote', () => {

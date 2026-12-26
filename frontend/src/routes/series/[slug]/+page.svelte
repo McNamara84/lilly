@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
+	import {
+		fetchReadingProgress,
+		fetchReadIssueIds,
+		type SeriesReadingProgress
+	} from '#lib/api/reading.js';
+	import IssueCover from '#lib/components/collection/IssueCover.svelte';
+	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
+	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchSeriesIssues, fetchSeries, type Series, type Issue } from '#lib/api/series.js';
 
 	let series = $state<Series | null>(null);
@@ -10,7 +18,24 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
+	const auth = getAuthState();
+	let readIssueIds = $state.raw<ReadonlySet<number>>(new Set());
+	let readingProgress = $state.raw<SeriesReadingProgress | null>(null);
+
 	const slug = $derived(page.params.slug ?? '');
+
+	// The page is public; personal reading data is added for signed-in users only.
+	async function loadReading(currentSlug: string) {
+		readIssueIds = new Set();
+		readingProgress = null;
+		const [issueIds, progress] = await Promise.all([
+			fetchReadIssueIds(currentSlug),
+			fetchReadingProgress()
+		]).catch(() => [new Set<number>(), []] as const);
+		if (slug !== currentSlug) return;
+		readIssueIds = issueIds;
+		readingProgress = progress.find((entry) => entry.series_slug === currentSlug) ?? null;
+	}
 
 	async function loadData() {
 		if (!slug) {
@@ -61,6 +86,12 @@
 			loadData();
 		});
 	});
+
+	$effect(() => {
+		const currentSlug = slug;
+		if (!currentSlug || !auth.isAuthenticated) return;
+		untrack(() => void loadReading(currentSlug));
+	});
 </script>
 
 <svelte:head>
@@ -99,6 +130,14 @@
 					<span>{series.total_issues} Hefte</span>
 				{/if}
 			</div>
+			{#if readingProgress}
+				<div class="glass-elevated mt-4 rounded-lg p-4" data-testid="series-reading-progress">
+					<h2 class="mb-2 text-sm font-semibold" style="color: var(--text-primary);">
+						Lesefortschritt
+					</h2>
+					<ReadingProgressBar {...readingProgress} />
+				</div>
+			{/if}
 		</header>
 
 		<!-- Issue Grid -->
@@ -113,36 +152,28 @@
 			>
 				{#each issues as issue (issue.id)}
 					<div class="glass-elevated rounded-lg p-3 text-center" data-testid="issue-card">
-						{#if issue.cover_local_path}
-							<div
-								class="aspect-[3/4] mb-2 rounded overflow-hidden"
-								style="background-color: var(--surface-base);"
-							>
-								<img
-									src={issue.cover_local_path}
-									alt="Cover von {issue.title}"
-									class="w-full h-full object-cover"
-									loading="lazy"
-								/>
-							</div>
-						{:else}
-							<div
-								class="aspect-[3/4] mb-2 rounded flex items-center justify-center"
-								style="background-color: var(--surface-base);"
-								role="img"
-								aria-label="Kein Cover verfügbar"
-							>
-								<span class="text-2xl font-bold" style="color: var(--text-tertiary);">
-									{issue.issue_number}
-								</span>
-							</div>
-						{/if}
+						<IssueCover
+							src={issue.cover_local_path}
+							issue_number={issue.issue_number}
+							title={issue.title}
+							series_name={series.name}
+							class="mb-2 aspect-[3/4] w-full rounded"
+						/>
 						<p class="text-xs font-medium truncate" style="color: var(--text-primary);">
 							Nr. {issue.issue_number}
 						</p>
 						<p class="text-xs truncate" style="color: var(--text-secondary);">
 							{issue.title}
 						</p>
+						{#if readIssueIds.has(issue.id)}
+							<p
+								class="text-xs font-medium"
+								style="color: var(--text-primary);"
+								data-testid="issue-read"
+							>
+								<span aria-hidden="true">✓</span> Gelesen
+							</p>
+						{/if}
 					</div>
 				{/each}
 			</div>

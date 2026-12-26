@@ -1,21 +1,29 @@
 <script lang="ts">
 	import type { CollectionEntry } from '#lib/api/collection.js';
+	import IssueCover from './IssueCover.svelte';
 
 	interface Props {
 		entry: CollectionEntry;
 		size?: 'sm' | 'md' | 'lg';
 		interactive?: boolean;
 		priority?: boolean;
+		/** The signed-in user has read this issue, independently of the shown copy. */
+		read?: boolean;
 		onclick?: () => void;
 	}
 
-	let { entry, size = 'md', interactive = true, priority = false, onclick }: Props = $props();
+	let {
+		entry,
+		size = 'md',
+		interactive = true,
+		priority = false,
+		read = false,
+		onclick
+	}: Props = $props();
 
 	const sizeClasses = $derived(size === 'sm' ? 'w-24' : size === 'lg' ? 'w-48' : 'w-36');
 
-	const coverAlt = $derived(
-		`Cover von ${entry.series_name} #${entry.issue_number}: ${entry.title}`
-	);
+	let coverMissing = $state(false);
 
 	const isMissing = $derived(entry.status === 'missing');
 	const statusLabel = $derived(
@@ -30,8 +38,9 @@
 	// Keep visible labels in DOM order so voice control can match the complete card text.
 	const accessibleName = $derived(
 		[
-			!entry.cover_url && !entry.cover_local_path ? `#${entry.issue_number}` : null,
+			coverMissing ? `#${entry.issue_number} Kein Cover` : null,
 			`#${entry.issue_number}`,
+			read ? 'Gelesen' : null,
 			!isMissing ? entry.condition_grade : null,
 			entry.status === 'duplicate' ? 'Doppelt' : null,
 			entry.sync_state === 'pending'
@@ -42,7 +51,8 @@
 			entry.title,
 			entry.edition_label ? `${entry.edition_label}, Exemplar ${entry.copy_number ?? '–'}` : null,
 			`Status: ${statusLabel}`,
-			!entry.edition_label ? `Exemplar ${entry.copy_number ?? '–'}` : null
+			!entry.edition_label ? `Exemplar ${entry.copy_number ?? '–'}` : null,
+			entry.series_name
 		]
 			.filter(Boolean)
 			.join(' ')
@@ -72,19 +82,15 @@
 >
 	<!-- Cover image -->
 	<div class="aspect-[2/3] bg-gray-800 rounded-lg overflow-hidden">
-		{#if entry.cover_url || entry.cover_local_path}
-			<img
-				src={entry.cover_local_path ?? entry.cover_url}
-				alt={coverAlt}
-				class="w-full h-full object-cover"
-				loading={priority ? 'eager' : 'lazy'}
-				fetchpriority={priority ? 'high' : undefined}
-			/>
-		{:else}
-			<div class="w-full h-full flex items-center justify-center text-sm" style="color: #cbd5e1;">
-				#{entry.issue_number}
-			</div>
-		{/if}
+		<IssueCover
+			src={entry.cover_local_path ?? entry.cover_url}
+			issue_number={entry.issue_number}
+			title={entry.title}
+			series_name={entry.series_name}
+			class="w-full h-full"
+			{priority}
+			bind:showing_placeholder={coverMissing}
+		/>
 	</div>
 
 	<!-- Issue number pill (top-left) -->
@@ -94,6 +100,16 @@
 	>
 		#{entry.issue_number}
 	</span>
+
+	{#if read}
+		<span
+			class="absolute top-7 left-1 rounded px-1 py-0.5 text-[10px] font-bold"
+			style="background-color: var(--color-status-read); color: #000;"
+			data-testid="read-badge"
+		>
+			<span aria-hidden="true">✓</span> Gelesen
+		</span>
+	{/if}
 
 	<!-- Condition badge (top-right) -->
 	{#if entry.condition_grade && !isMissing}

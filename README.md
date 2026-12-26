@@ -73,6 +73,7 @@ While generic book managers and general-purpose collector software exist, there 
 - Mark issues as _Owned_, _Duplicate/Tradeable_, or _Wanted_
 - Track multiple physical copies and optional edition labels for the same issue independently
 - Collection progress per series as progress bar and percentage
+- Private reading status per issue, independent of ownership, with reading progress per series
 - Grid view of all issues in a series with color-coded ownership status
 - Filter and sort by series, issue number, condition, title, and author
 - Import/export collection data (CSV, JSON)

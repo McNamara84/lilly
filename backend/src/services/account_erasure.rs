@@ -819,6 +819,14 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::query("INSERT INTO issue_reading_status (user_id, issue_id) VALUES (?, ?), (?, ?)")
+            .bind(erased_user_id)
+            .bind(issue_id)
+            .bind(remaining_user_id)
+            .bind(issue_id)
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO oauth_identities (user_id, provider, provider_subject) \
              VALUES (?, 'github', ?)",
@@ -1017,6 +1025,16 @@ mod tests {
             .await
             .unwrap(),
             0
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, u32>(
+                "SELECT user_id FROM issue_reading_status WHERE issue_id = ?",
+            )
+            .bind(issue_id)
+            .fetch_all(&pool)
+            .await
+            .unwrap(),
+            vec![remaining_user_id]
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>(

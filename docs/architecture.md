@@ -233,6 +233,16 @@ widerrufen.
 
 _Unique Index: `(user_id, issue_id, copy_number)` – ein Nutzer kann dasselbe Heft mehrfach erfassen, aber jedes physische Exemplar ist unabhängig von seiner optionalen Editionsbezeichnung eindeutig identifiziert. Der zusätzliche Index `(status, issue_id, user_id)` beschleunigt Angebots-, Wunsch- und Matching-Abfragen._
 
+#### 4.4.1 Tabelle: `issue_reading_status`
+
+| Spalte     | Typ          | Constraint   | Beschreibung                                                      |
+| ---------- | ------------ | ------------ | ----------------------------------------------------------------- |
+| `user_id`  | INT UNSIGNED | PK, FK       | Fremdschlüssel auf users.id (ON DELETE CASCADE)                   |
+| `issue_id` | INT UNSIGNED | PK, FK, IDX  | Fremdschlüssel auf issues.id (ON DELETE CASCADE)                  |
+| `read_at`  | DATETIME     | NOT NULL     | Zeitpunkt der ersten Markierung; Wiederholungen ändern ihn nicht  |
+
+_Eine Zeile bedeutet „gelesen“, eine fehlende Zeile „ungelesen“. Die Tabelle verweist bewusst nicht auf `collection_entries`: Geliehene Hefte können gelesen sein, und das Entfernen eines Exemplars löscht den Lesestatus nicht._
+
 ### 4.5 Tabelle: `collection_photos`
 
 | Spalte        | Typ          | Constraint       | Beschreibung                                                           |
@@ -368,6 +378,9 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **PATCH**           | `/api/v1/me/notifications/{notification_id}/read` | Ja           | Einzelne Benachrichtigung gelesen markieren                                             |
 | **POST**            | `/api/v1/me/notifications/read-all`               | Ja           | Alle eigenen Benachrichtigungen gelesen markieren                                       |
 | **GET**             | `/api/v1/me/collection/stats`                     | Ja           | Sammlungsstatistiken (Gesamt, pro Serie, Doppelte, Gesuchte)                            |
+| **GET**             | `/api/v1/me/reading-status`                       | Ja           | IDs der eigenen gelesenen Hefte, optional je Serie (`series_slug`)                      |
+| **GET/PUT**         | `/api/v1/me/reading-status/{issue_id}`            | Ja           | Eigenen Lesestatus eines Hefts lesen oder setzen (`read`/`unread`)                      |
+| **GET**             | `/api/v1/me/reading-progress`                     | Ja           | Lesefortschritt aller aktiven Serien                                                    |
 | **GET**             | `/api/v1/me/activity`                             | Ja           | Letzte Aktivitäten des Nutzers (Timeline)                                               |
 | **GET**             | `/api/v1/me/profile`                              | Ja           | Eigenes Profil + Sichtbarkeitseinstellungen                                             |
 | **PATCH**           | `/api/v1/me/profile`                              | Ja           | Eigenen Anzeigenamen und optionalen Standort ändern                                     |
@@ -439,6 +452,20 @@ Sammlungsfotos. API-Antworten enthalten nur die kontrollierte URL
 `/api/v1/users/{user_id}/avatar`; der Storage Key bleibt intern. Beim Ersetzen oder Löschen wird
 der alte Key über `media_deletion_jobs` wiederholbar bereinigt. Die Storage-Reconciliation
 berücksichtigt sowohl Sammlungsfotos als auch aktive Avatare.
+
+#### 5.2.2 Zählregeln für den Lesefortschritt
+
+- `read_count` zählt unterschiedliche als gelesen markierte Hefte. Besitz, Doppelexemplare und
+  Wunschliste haben keinen Einfluss.
+- `published_count` zählt die Hefte der Serie, deren Erscheinungsdatum heute (Europe/Berlin) oder
+  früher liegt. Angekündigte Hefte zählen ab ihrem Erscheinungstag. Hefte ohne bekanntes Datum
+  gelten als erschienen, weil die Importe angekündigte Hefte bereits ausschließen.
+- Zähler und Nenner verwenden dieselbe Heftmenge. Ohne erschienene Hefte ist `progress_percent`
+  `null`; die Oberfläche erklärt den Zustand.
+- Nur aktive Serien erscheinen. Wird eine Serie ausgeblendet, bleibt der gespeicherte Lesestatus
+  erhalten.
+- Der Lesestatus ist privat: Öffentliche Profile und deren Statistiken enthalten ihn nicht. Er
+  benötigt eine Verbindung und ist nicht Teil des Offline-Snapshots.
 
 ### 5.3 Abgeleitete Tausch- und Wunschlisten
 

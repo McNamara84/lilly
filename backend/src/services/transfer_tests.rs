@@ -12,19 +12,19 @@ use crate::models::collection_transfer::TransferEntry;
 use crate::routes::{AppState, AppStateInner};
 use crate::services::{collection_transfer as format, data_transfer as transfer};
 
-struct Fixture {
-    state: AppState,
-    owner: u32,
-    other: u32,
+pub(crate) struct Fixture {
+    pub(crate) state: AppState,
+    pub(crate) owner: u32,
+    pub(crate) other: u32,
     admin: u32,
-    series: u32,
-    issues: Vec<u32>,
-    slug: String,
+    pub(crate) series: u32,
+    pub(crate) issues: Vec<u32>,
+    pub(crate) slug: String,
     root: PathBuf,
 }
 
 impl Fixture {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let url = std::env::var("DATABASE_URL")
             .expect("Transfer integration tests require an isolated DATABASE_URL");
         let pool = sqlx::mysql::MySqlPoolOptions::new()
@@ -171,7 +171,7 @@ impl Fixture {
             .unwrap()
     }
 
-    async fn request(
+    pub(crate) async fn request(
         &self,
         user: Option<u32>,
         method: &str,
@@ -247,7 +247,7 @@ impl Fixture {
         job
     }
 
-    async fn finish(self) {
+    pub(crate) async fn finish(self) {
         sqlx::query(
             "DELETE FROM trades WHERE initiator_id IN (?, ?, ?) OR responder_id IN (?, ?, ?)",
         )
@@ -376,6 +376,28 @@ async fn all_visible_messages_and_audit_data_export_without_other_accounts_priva
             "{name}"
         );
     }
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn export_contains_only_the_own_reading_status() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    sqlx::query("INSERT INTO issue_reading_status (user_id, issue_id) VALUES (?, ?), (?, ?)")
+        .bind(fixture.owner)
+        .bind(fixture.issues[3])
+        .bind(fixture.other)
+        .bind(fixture.issues[2])
+        .execute(&fixture.state.inner.pool)
+        .await
+        .unwrap();
+    let job = fixture.export().await;
+    let reading_status = archive_json(&fixture, &job.id, "data/reading_status.json");
+    assert_eq!(reading_status.as_array().unwrap().len(), 1);
+    assert_eq!(reading_status[0]["issue_id"], fixture.issues[3]);
+    assert_eq!(reading_status[0]["series_slug"], fixture.slug);
+    assert_eq!(reading_status[0]["issue_number"], 4);
+    assert!(reading_status[0]["read_at"].is_string());
     fixture.finish().await;
 }
 
@@ -1253,7 +1275,7 @@ async fn editions_keep_photos_status_notes_and_progress_independent() {
     fixture.finish().await;
 }
 
-async fn value(response: axum::response::Response) -> Value {
+pub(crate) async fn value(response: axum::response::Response) -> Value {
     serde_json::from_slice(
         &to_bytes(response.into_body(), 20 * 1024 * 1024)
             .await
