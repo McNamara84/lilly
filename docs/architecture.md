@@ -522,6 +522,7 @@ Admin-WebUI als asynchrone Tokio-Background-Tasks.
 Das Kernkonzept ist ein Adapter-Pattern mit Trait-basierter Architektur:
 
 - **Trait `WikiAdapter`:** Definiert `source_descriptor()`, `fetch_series_metadata()`, `fetch_issue_list()`, `fetch_issue_details(number)` und `fetch_cover(number, known_source_sha1)`. Der statische Descriptor identifiziert Quelle und Zielserie bereits vor dem ersten Netzwerkzugriff.
+- **Bildfreigaben:** `covers_permitted()` ist standardmäßig `false`; ohne dokumentierte Freigabe lädt der Import keine Cover. `series_media.rs` enthält das Verzeichnis der Serienlogos, die die Serien-API als `logo` ausliefert. Umfang und Pflege stehen in [`docs/media-permissions.md`](media-permissions.md).
 - **`AdapterRegistry`:** Zentrale Registrierung aller verfügbaren Adapter. Doppelte Namen werden abgelehnt, die Ausgabe ist deterministisch sortiert. Das Backend erhält die produktive Registry ausschließlich von `importer-adapters::builtin_registry()` und stellt sie via `AppState` bereit.
 - **`ProgressReporter`-Trait:** Entkoppelt die Fortschrittsmeldung von der Persistenz. Das Backend implementiert dieses Trait mit DB-Writes in die `import_jobs`-Tabelle, das CLI könnte es mit stdout-Output implementieren.
 - **`MaddraxAdapter` (v1.0):** Adapter für de.maddraxikon.com. Nutzt strukturierte MediaWiki-API-Antworten für Metadaten und die exakte, heftnummernbezogene Coverauswahl.
@@ -539,6 +540,7 @@ importer-core/             # Quellenunabhängiger Vertrag
 importer-adapters/         # Konkrete Quellen und lokale Fixtures
 ├── src/
 │   ├── lib.rs             # builtin_registry()
+│   ├── series_media.rs    # Verlagsname und Verzeichnis der Serienlogos
 │   └── adapters/
 │       ├── maddrax.rs
 │       └── john_sinclair.rs
@@ -552,7 +554,7 @@ importer-adapters/         # Konkrete Quellen und lokale Fixtures
 3. **Quellenprüfung:** Serien- und Heftdaten werden normalisiert und gegen `source_key`, Quell-ID, HTTPS-Host und Pflichtfelder validiert.
 4. **Vollscan:** Jeder Lauf liest die aktuelle Heftliste vollständig. Jedes gemeldete Heft erhält genau ein Ergebnis: `created`, `updated`, `unchanged`, `skipped` oder `failed`.
 5. **Idempotenter Vergleich:** Vorhandene Metadaten und Relationen werden gebündelt geladen. Nur neue oder geänderte Datensätze werden atomar geschrieben; unveränderte Relationen bleiben unberührt.
-6. **Cover:** Die technische MediaWiki-Dateiidentität wird bei jedem Vollscan verglichen. Nur fehlende oder geänderte Bildrevisionen werden geladen; ein Coverfehler zerstört keine validen bibliografischen Daten.
+6. **Cover:** Nur freigegebene Serien erhalten Cover. Die technische MediaWiki-Dateiidentität wird bei jedem Vollscan verglichen. Nur fehlende oder geänderte Bildrevisionen werden geladen; ein Coverfehler zerstört keine validen bibliografischen Daten.
 7. **Recovery:** Abbruchwünsche werden vor Abruf und Persistenz geprüft. Neustart-Waisen enden als `interrupted`; ein zulässiger Retry erzeugt einen neuen verknüpften Vollscan.
 8. **Polling und Prüfung:** Die Adminseite pollt den Job alle drei Sekunden, zeigt Detailzähler und Fehlerkontext und stoppt bei jedem terminalen Status.
 9. **Aktivierung:** Importierte Serien bleiben inaktiv, bis ein Admin die Stichprobe geprüft und die Serie explizit aktiviert hat.
@@ -580,7 +582,7 @@ Eine vollständige Anleitung einschließlich Minimalbeispiel und Testmatrix steh
 
 SvelteKit baut `frontend/src/service-worker/index.ts` zusammen mit dem versionierten Web-App-Manifest. Der Service Worker implementiert folgende Caching-Strategien:
 
-- **App Shell:** Statische Manifest-/Icon-Assets und alle versionierten Buildartefakte werden bei der Installation gespeichert; JavaScript/CSS wird Cache First ausgeliefert; Navigationsantworten für `/`, `/login`, `/collection` und `/collection/add` verwenden Network First mit Shell-Fallback.
+- **App Shell:** Statische Manifest-/Icon-Assets, Serienlogos und alle versionierten Buildartefakte werden bei der Installation gespeichert; JavaScript/CSS und Serienlogos werden Cache First ausgeliefert; Navigationsantworten für `/`, `/login`, `/collection` und `/collection/add` verwenden Network First mit Shell-Fallback.
 - **API-Daten:** `/api/**` wird niemals im Service-Worker-Cache gespeichert. Sammlungs- und Katalogdaten werden online bevorzugt geladen und benutzergebunden in IndexedDB geschrieben.
 - **Bilder:** Öffentliche Referenzcover können „Stale While Revalidate“ verwenden. Persönliche Fotos werden mit `private, no-store` ausgeliefert und nicht in einen gemeinsamen Service-Worker-Cache aufgenommen.
 - **Updates:** Eine wartende Version wird angezeigt und nach ausdrücklicher Nutzeraktion aktiviert. Ungespeicherte Formulare erfordern eine zusätzliche Bestätigung. Alte Build-Caches bleiben bestehen, solange ein offener Tab seine neue Versionskennung noch nicht bestätigt hat; fehlende alte Chunks werden aus dem vorherigen Cache bedient. Die Queue bleibt in IndexedDB erhalten. Ein fehlgeschlagener Download lässt die aktive Version nutzbar; eine ausgebliebene Aktivierung erhält einen Fehlerhinweis statt einer Reload-Schleife.

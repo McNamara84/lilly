@@ -195,6 +195,10 @@ Gelesene Hefte tragen ein ✓ im Serienraster und „✓ Gelesen“ auf der Cove
 
 `IssueCover` reserviert das Seitenverhältnis und zeigt bei fehlendem oder nicht ladbarem Bild den Platzhalter „#42 Kein Cover“. Metadaten und Aktionen bleiben dabei nutzbar. Eigene Fotos erscheinen ausschließlich im getrennten Fotobereich des Exemplars.
 
+#### Serienkarten
+
+Die Serienauswahl zeigt je Serie eine `SeriesCard`. Oben steht das Logo auf einer Fläche fester Höhe: vollständig, unverzerrt und in beiden Themes auf dem Hintergrund, der für das Logo hinterlegt ist. Darunter stehen Name, Heftzahl, Status und Lesefortschritt als Text. Bis das Logo geladen ist und wenn es fehlt, erscheint dort ein Monogramm; die Karte ändert ihre Größe nicht. Karten sind höchstens 24 rem breit und werden zentriert, auch wenn es nur eine oder zwei gibt.
+
 ### 5.5 TradeMatchCard
 
 Glassmorphism-Karte mit Zwei-Spalten-Layout: "Du bietest" (links) und "Du erhältst" (rechts), getrennt durch einen vertikalen Glass-Divider mit ArrowLeftRight-Icon. Kreisförmige Match-Score-Anzeige.

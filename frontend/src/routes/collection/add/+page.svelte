@@ -20,6 +20,7 @@
 	import type { ConditionGrade } from '#lib/collection/conditions.js';
 	import IssueDetailSheet from '#lib/components/collection/IssueDetailSheet.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
+	import SeriesCard from '#lib/components/collection/SeriesCard.svelte';
 	import SeriesStatusGrid from '#lib/components/collection/SeriesStatusGrid.svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 
@@ -204,7 +205,7 @@
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
-	<div class="mb-6 flex items-center gap-4">
+	<div class={['mb-6 flex items-center gap-4', !selectedSeries && 'justify-center']}>
 		{#if selectedSeries}
 			<button
 				type="button"
@@ -235,38 +236,13 @@
 				Noch keine Serien verfügbar.
 			</p>
 		{:else}
-			<div
-				class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
-				data-testid="series-selector"
-			>
+			<ul class="series-grid" data-testid="series-selector">
 				{#each seriesList as series (series.id)}
-					{@const progress = progressOf(series)}
-					<button
-						type="button"
-						class="glass-elevated cursor-pointer rounded-lg p-6 text-left transition-all hover:scale-[1.02]"
-						onclick={() => selectSeries(series)}
-						data-testid="series-card"
-					>
-						<h2 class="text-lg font-semibold" style="color: var(--text-primary);">{series.name}</h2>
-						{#if series.total_issues}
-							<p class="mt-1 text-sm" style="color: var(--text-secondary);">
-								{series.total_issues} Hefte
-							</p>
-						{/if}
-						{#if progress}
-							<p
-								class="mt-1 text-xs"
-								style="color: var(--text-tertiary);"
-								data-testid="series-card-reading"
-							>
-								{progress.progress_percent === null
-									? 'Noch keine erschienenen Hefte bekannt'
-									: `${progress.read_count} von ${progress.published_count} gelesen (${progress.progress_percent.toFixed(1)}%)`}
-							</p>
-						{/if}
-					</button>
+					<li class="flex">
+						<SeriesCard {series} progress={progressOf(series)} onselect={selectSeries} />
+					</li>
 				{/each}
-			</div>
+			</ul>
 		{/if}
 	{:else if gridLoading}
 		<p data-testid="loading-indicator">Lade Hefte …</p>
@@ -324,3 +300,21 @@
 		{toast}
 	</div>
 {/if}
+
+<style>
+	/* Fixed maximum tracks keep one or two cards compact and centred on wide screens. */
+	.series-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 24rem);
+		gap: 1.25rem;
+		justify-content: center;
+		max-width: 84rem;
+		margin-inline: auto;
+	}
+
+	@media (min-width: 40rem) {
+		.series-grid {
+			grid-template-columns: repeat(auto-fit, minmax(16rem, 20rem));
+		}
+	}
+</style>

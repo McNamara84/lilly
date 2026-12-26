@@ -47,6 +47,8 @@ impl WikiAdapter for ExampleAdapter {
     fn display_name(&self) -> &str { "Example Series" }
     fn version(&self) -> &str { "1.0" }
     fn source_descriptor(&self) -> SourceDescriptor { DESCRIPTOR }
+    // Only after docs/media-permissions.md lists the publisher and the series.
+    fn covers_permitted(&self) -> bool { true }
 
     async fn fetch_series_metadata(&self) -> Result<SeriesData, AdapterError> {
         todo!()
@@ -69,6 +71,11 @@ impl WikiAdapter for ExampleAdapter {
     }
 }
 ```
+
+Ohne `covers_permitted()` gilt eine Serie als nicht freigegeben: Die Metadaten werden
+importiert, Cover nicht. Freigaben und das Vorgehen für ein Serienlogo stehen in
+[media-permissions.md](media-permissions.md). Für Bastei-Serien liefert
+`series_media::BASTEI_LUEBBE` den einheitlichen Verlagsnamen.
 
 Der Cover-Abruf löst zuerst die technische Dateiidentität auf. Nur eine erfolgreiche,
 eindeutige Quellantwort ohne kanonischen Kandidaten liefert `CoverFetchResult::Missing`; bei
