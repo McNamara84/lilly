@@ -8,6 +8,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   frontend-lint:
     name: Frontend Lint & Format
@@ -43,7 +46,19 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm install --global npm@12.2.3
       - run: npm ci
-      - run: npm run test:coverage
+      # Fails below the coverage floor defined in frontend/vitest.config.ts.
+      - run: npm run test:coverage -- --reporter=default --reporter=github-actions --reporter=junit --outputFile.junit=coverage/junit.xml
+      - name: Retain frontend test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-test-reports
+          path: |
+            frontend/coverage/junit.xml
+            frontend/coverage/lcov.info
+            frontend/coverage/coverage-summary.json
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: frontend/coverage/lcov.info
@@ -107,16 +122,51 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.100.1
+          components: llvm-tools-preview
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Check generated OpenAPI contract
         run: python3 scripts/openapi.py --check
       - name: Test acceptance verifier
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
-      - run: cargo test --locked --workspace
+      - name: Install coverage tool
+        run: cargo install cargo-llvm-cov --version 0.9.1 --locked
+      # Runs all workspace tests and fails below the coverage floor defined in .cargo/config.toml.
+      - name: Backend tests with coverage
+        shell: bash
+        run: |
+          mkdir -p target
+          rm -f target/backend.lcov # A cached report must not pass for a new one.
+          cargo coverage 2>&1 | tee target/backend-tests.log
         env:
           DATABASE_URL: mysql://lilly_test:lilly_test@127.0.0.1:3306/lilly_test
           JWT_SECRET: test-jwt-secret
           SQLX_OFFLINE: "true"
+      - name: Summarize backend coverage
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f target/backend.lcov ]]; then
+            cargo llvm-cov report --summary-only | tee target/backend-summary.txt
+            { echo '### Backend coverage'; echo '```'; tail -n 1 target/backend-summary.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Retain backend test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-test-reports
+          path: |
+            target/backend-tests.log
+            target/backend-summary.txt
+            target/backend.lcov
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          files: target/backend.lcov
+          flags: backend
+          fail_ci_if_error: false
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   collection-performance:
     name: Collection Performance
@@ -137,3 +187,25 @@ jobs:
     uses: ./.github/workflows/playwright-e2e.yml
     with:
       browser: ${{ matrix.browser }}
+
+  # Single status check for the branch ruleset. A skipped, cancelled or failed job fails it.
+  ci-result:
+    name: CI Result
+    if: always()
+    needs:
+      - frontend-lint
+      - frontend-test
+      - frontend-build
+      - backend-lint
+      - backend-test
+      - collection-performance
+      - operations
+      - e2e
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS" >/dev/null

@@ -354,13 +354,16 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
+    use axum::body::Body;
     use lilly_importer_core::AdapterRegistry;
+    use serde_json::json;
     use sqlx::mysql::MySqlPoolOptions;
 
     use super::*;
     use crate::routes::AppStateInner;
     use crate::services::email::EmailService;
     use crate::services::import_scheduler::ImportSchedulerConfig;
+    use crate::services::transfer_tests::{Fixture, value};
 
     async fn database_pool() -> Option<sqlx::MySqlPool> {
         let database_url = std::env::var("DATABASE_URL").ok()?;
@@ -425,6 +428,141 @@ mod tests {
             panic!("expected forbidden error");
         };
         assert_eq!(code.as_deref(), Some("ACCOUNT_DELETION_RECOVERY_REQUIRED"));
+    }
+
+    async fn account_state(fixture: &Fixture, user_id: u32) -> String {
+        sqlx::query_scalar("SELECT account_state FROM users WHERE id = ?")
+            .bind(user_id)
+            .fetch_one(&fixture.state.inner.pool)
+            .await
+            .unwrap()
+    }
+
+    async fn post(
+        fixture: &Fixture,
+        user: Option<u32>,
+        uri: &str,
+        body: serde_json::Value,
+        stale: bool,
+    ) -> axum::response::Response {
+        let body = Body::from(body.to_string());
+        fixture
+            .request(user, "POST", uri, body, stale, Some("application/json"))
+            .await
+    }
+
+    #[tokio::test]
+    async fn deletion_needs_recent_authentication_and_the_phrase_and_ends_the_session() {
+        const DELETION: &str = "/api/v1/me/account-deletion";
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let owner = fixture.owner;
+        let confirmed = json!({ "confirmation": ACCOUNT_DELETION_CONFIRMATION });
+
+        for (user, body, stale, status, code) in [
+            (None, &confirmed, false, StatusCode::UNAUTHORIZED, None),
+            (
+                Some(owner),
+                &confirmed,
+                true,
+                StatusCode::FORBIDDEN,
+                Some("RECENT_AUTH_REQUIRED"),
+            ),
+            (
+                Some(owner),
+                &json!({ "confirmation": ACCOUNT_DELETION_CONFIRMATION.to_lowercase() }),
+                false,
+                StatusCode::BAD_REQUEST,
+                Some("ACCOUNT_DELETION_CONFIRMATION_INVALID"),
+            ),
+        ] {
+            let response = post(&fixture, user, DELETION, body.clone(), stale).await;
+            assert_eq!(response.status(), status);
+            if let Some(code) = code {
+                assert_eq!(value(response).await["code"], code);
+            }
+            assert_eq!(account_state(&fixture, owner).await, "active");
+        }
+
+        let response = post(&fixture, Some(owner), DELETION, confirmed, false).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let cookies = CookieJar::from_headers(&HeaderMap::from_iter(
+            response
+                .headers()
+                .get_all("set-cookie")
+                .iter()
+                .map(|cookie| (axum::http::header::COOKIE, cookie.clone())),
+        ));
+        assert_eq!(cookies.get("access_token").unwrap().value(), "");
+        assert_eq!(cookies.get("refresh_token").unwrap().value(), "");
+        let recovery = cookies.get(RECOVERY_COOKIE).unwrap().value().to_string();
+        assert_eq!(account_state(&fixture, owner).await, "pending_deletion");
+        assert_eq!(account_state(&fixture, fixture.other).await, "active");
+
+        // Ordinary access has ended; only the recovery cookie still reveals the status.
+        let response = fixture
+            .request(
+                Some(owner),
+                "GET",
+                "/api/v1/me/collection",
+                Body::empty(),
+                false,
+                None,
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(value(response).await["code"], "ACCOUNT_DELETION_PENDING");
+        let recovery_status = |token: String| {
+            status(
+                State(fixture.state.clone()),
+                OptionalAuthUser(None),
+                CookieJar::new().add(crate::services::account_erasure::recovery_cookie(
+                    token, 600, false,
+                )),
+            )
+        };
+        let Json(pending) = recovery_status(recovery).await.unwrap();
+        assert!(pending.can_cancel);
+        assert_eq!(
+            pending.scheduled_for - pending.requested_at,
+            chrono::Duration::days(ACCOUNT_DELETION_GRACE_DAYS)
+        );
+        assert!(recovery_status("unknown".to_string()).await.is_err());
+        fixture.finish().await;
+    }
+
+    #[tokio::test]
+    async fn password_reauthentication_only_accepts_the_accounts_own_password() {
+        const REAUTHENTICATION: &str = "/api/v1/auth/reauth/password";
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+            .bind(password::hash_password("correct-test-password").unwrap())
+            .bind(fixture.owner)
+            .execute(&fixture.state.inner.pool)
+            .await
+            .unwrap();
+
+        for (user, password, status) in [
+            (
+                fixture.owner,
+                "wrong-test-password",
+                StatusCode::UNAUTHORIZED,
+            ),
+            (fixture.owner, "", StatusCode::UNAUTHORIZED),
+            // The other account signs in through OAuth and has no password.
+            (fixture.other, "correct-test-password", StatusCode::CONFLICT),
+            (fixture.owner, "correct-test-password", StatusCode::OK),
+        ] {
+            let body = json!({ "password": password });
+            let response = post(&fixture, Some(user), REAUTHENTICATION, body, true).await;
+            assert_eq!(response.status(), status, "{password}");
+            assert_eq!(
+                response.headers().contains_key("set-cookie"),
+                status == StatusCode::OK
+            );
+        }
+        fixture.finish().await;
     }
 
     #[tokio::test]

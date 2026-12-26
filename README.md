@@ -109,9 +109,8 @@ Publication dates may be unknown and are backfilled by later imports. Invalid su
 ### Community
 
 - Editable collector profiles with privacy-aware avatars, locations, and per-series statistics
-- Wishlists and trade lists can be shared publicly
 - Upload your own photos per issue (condition documentation, special features)
-- Comments and ratings on individual issues
+- Planned: public links for wishlists and trade lists, comments and ratings on individual issues
 
 ### User Management
 
@@ -147,13 +146,13 @@ The following scale is the established standard in the German _Heftroman_ collec
 | **UI**               | Skeleton UI + Tailwind CSS (Glassmorphism design) |
 | **Backend**          | Rust + Axum                                       |
 | **Database**         | MariaDB 13.1 (stable rolling release)              |
-| **DB Access**        | SQLx (compile-time verified queries)              |
+| **DB Access**        | SQLx (parameterized queries, tested on MariaDB)   |
 | **Auth**             | JWT + argon2id, OAuth2 (Google, GitHub)           |
 | **API**              | REST, documented via OpenAPI 3.1 / Swagger        |
 | **Reverse Proxy**    | Caddy v2 + Traefik (production HTTPS)              |
-| **Wiki Importer**    | Rust CLI (reqwest + scraper)                      |
+| **Wiki Importer**    | Rust adapters run by the backend scheduler        |
 | **Containerization** | Docker + Docker Compose                           |
-| **i18n**             | Paraglide.js                                      |
+| **i18n**             | German UI; Paraglide.js planned for English       |
 
 ---
 
@@ -227,15 +226,21 @@ lilly/
 ├── importer-core/         # Source-independent adapter contract and validation
 ├── importer-adapters/     # Built-in source parsers and deterministic fixtures
 ├── importer/              # Wiki data importer CLI (placeholder)
-├── docs/                  # Planning documents (German)
+├── deploy/                # Production stack, deployment, backup and restore scripts
+├── scripts/               # OpenAPI export, acceptance runners and their tests
+├── docs/                  # Requirements, architecture and guides (mostly German)
 ├── docker-compose.yml     # Full stack orchestration
 ├── Caddyfile              # Reverse proxy configuration
+├── CONTRIBUTING.md        # Developer handbook
 └── .env.example           # Environment template
 ```
 
 ---
 
 ## Development
+
+The [developer handbook](CONTRIBUTING.md) covers the test database, conventions, coverage
+policy, migrations, and the contribution workflow.
 
 ### Frontend
 
@@ -434,7 +439,7 @@ retried during storage reconciliation after a backend restart.
 cd frontend
 npm run test             # Run once
 npm run test:watch       # Watch mode
-npm run test:coverage    # With coverage report
+npm run test:coverage    # With coverage report; fails below 70 %
 ```
 
 ### Frontend E2E Tests (Playwright)
@@ -480,9 +485,23 @@ Set `PLAYWRIGHT_BASE_URL`, `LIGHTHOUSE_BASE_URL`, and `MAILPIT_API_URL` for a st
 ### Backend Tests (Rust)
 
 ```bash
-cd backend
-cargo test               # Run all tests
+cargo test --locked --workspace   # Run all tests
+cargo coverage                    # Same tests; fails below 70 % line coverage
 ```
+
+Database tests need an isolated MariaDB database in `DATABASE_URL`; most of them skip
+themselves without it. See the handbook for the
+[test database](CONTRIBUTING.md#development-environment) and the
+[coverage tool](CONTRIBUTING.md#coverage-policy).
+
+### Repository and Documentation Tests (Python)
+
+```bash
+python -m unittest discover -s scripts/tests -p "test_*.py"
+```
+
+These include checks for broken links and outdated commands in the documentation. The
+deployment and restore tests require Linux.
 
 ---
 
@@ -514,13 +533,21 @@ cargo clippy -- -D warnings  # Clippy lint
 GitHub Actions workflows run automatically:
 
 - **On Pull Requests** (`.github/workflows/ci.yml`):
-  - Frontend: lint, format check, type check, unit tests with coverage, build
-  - Backend: rustfmt, clippy, unit tests (with MariaDB service)
+  - Frontend: lint, format check, type check, unit tests with coverage floor, build
+  - Backend: rustfmt, clippy, OpenAPI contract, tests with coverage floor (with MariaDB service)
+  - Performance smoke test and operations acceptance (installation, backup and restore)
   - E2E: full Docker stack + Chromium, Firefox, and WebKit Playwright tests; mobile Chromium PWA emulation; real A/B production update tests; independent five-run cold Lighthouse gates
 
 - **On Push to Main** (`.github/workflows/main.yml`):
-  - All PR checks + parallel Chromium, Firefox, and WebKit E2E jobs
-  - Docker image build validation
+  - All PR checks, with the full performance profile
+  - Publication of backend and frontend images tagged with the commit SHA
+  - Automatic production deployment with backup, health checks, and application rollback
+
+- **Weekly and on dependency changes** (`.github/workflows/security.yml`):
+  - `npm audit` and `cargo audit`
+
+A failed check prevents publication and deployment. Deployment order, permissions, and
+recovery are described in the [server runbook](docs/server-deployment.md#routine-deployment).
 
 ---
 
@@ -568,13 +595,19 @@ Detailed planning documents are located in the [`docs/`](docs/) folder:
 
 | Document                                                    | Contents                                                                               |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                          | Developer handbook: environment, conventions, tests, coverage, CI/CD, and contribution workflow |
+| [server-deployment.md](docs/server-deployment.md)           | Server runbook: installation, configuration, deployment, backup, restore, monitoring, and troubleshooting |
 | [requirements.md](docs/requirements.md)                     | Requirements catalog with all functional and non-functional requirements               |
 | [architecture.md](docs/architecture.md)                     | Architecture and design document (tech stack, database schema, API design, deployment) |
 | [api.md](docs/api.md)                                       | Shared REST API, generated OpenAPI contract, authentication, and compatibility rules |
+| [import-sources.md](docs/import-sources.md)                 | Wiki sources, field mapping, synchronisation, and recovery                             |
+| [adding-import-adapter.md](docs/adding-import-adapter.md)   | How to add an import adapter with fixtures and contract tests                          |
 | [media-permissions.md](docs/media-permissions.md)           | Permitted reference covers and series logos, and how to add a logo                     |
 | [mvp-import-acceptance.md](docs/mvp-import-acceptance.md)     | Reproducible live import acceptance in an isolated local Docker environment |
 | [mvp-acceptance.md](docs/mvp-acceptance.md)                   | Implementation evidence, test coverage, and live acceptance results for issues #44, #19, and #74 |
 | [pwa-performance-acceptance.md](docs/pwa-performance-acceptance.md) | PWA resilience, browser coverage, cold performance gates, and deferred device checks for #111, #56, and #58 |
+| [operations-acceptance.md](docs/operations-acceptance.md)   | Verified installation, backup, and restore, and open operational points                |
+| [quality-acceptance.md](docs/quality-acceptance.md)         | Evidence for test coverage, CI/CD, and documentation (#75, #76, #77)                   |
 | [uxdesign.md](docs/uxdesign.md)                             | UI/UX concept (design philosophy, components, screens, responsive strategy)            |
 | [design-tokens.json](docs/design-tokens.json)               | Machine-readable design tokens (colors, typography, spacing, animations)               |
 | [components.json](docs/components.json)                     | Machine-readable component specifications                                              |

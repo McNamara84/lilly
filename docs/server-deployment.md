@@ -148,6 +148,28 @@ The deploy job connects with `StrictHostKeyChecking=yes`. After reinstalling the
 
 After the first workflow image build, ensure both `lilly-backend` and `lilly-frontend` packages are linked to this repository and publicly readable in GHCR. The deploy job uses its ephemeral repository token for the first pull and logs out immediately afterward, so no long-lived package credential is stored on the server. Do not place application, MariaDB, JWT, SMTP, or OAuth secrets in GitHub.
 
+### Deployment permissions and approval
+
+| Decision | Rule |
+| --- | --- |
+| Who may deploy | Maintainers who may merge into `main`, because every merge deploys. Contributors without write access can only open pull requests. |
+| Approval | The merge of the reviewed pull request is the approval. There is deliberately no second approval in the `production` environment. |
+| Which revision | Only `main`. The workflow skips publication and deployment on every other branch, including manual runs. |
+| Who can read the deployment secrets | Only jobs that use the `production` environment. |
+
+Configure GitHub to enforce these rules:
+
+- In **Settings → Environments → production**, limit *Deployment branches and tags* to
+  `main`. Without this limit, a changed workflow on another branch could use the
+  environment and its secrets.
+- In the branch ruleset for `main`, require a pull request and the status check
+  **CI Result**. It succeeds only if all jobs of the pull request workflow succeeded.
+  Do not require the jobs of `security.yml`; that workflow runs only for dependency changes,
+  and a required check that never starts blocks the merge.
+
+To add a manual approval later, configure required reviewers for the `production`
+environment. The workflow needs no change.
+
 ## One-time server provisioning
 
 Generate a dedicated Ed25519 key, transfer only its public part with the existing administrative account, and run:
@@ -248,6 +270,21 @@ and recovery scripts even if the application rolls back to an older release.
 `current` identifies the healthy application release; the infrastructure reference
 is retained after partial failures and is recorded in the recovery information.
 Do not delete any release referenced by these links or `shared/backup-tools`.
+
+Every release goes through the same steps, in this order:
+
+1. GitHub Actions runs all checks, builds both images and tags them with the commit SHA.
+2. `deploy.sh` takes the deployment lock and validates the configuration, the network and
+   the installed backup service. Nothing has changed up to this point.
+3. It creates the pre-deployment backup and pulls the images.
+4. It starts the containers. MariaDB must be healthy before the backend starts.
+5. The backend applies pending migrations before it accepts requests. Frontend and Caddy
+   wait until the backend is healthy.
+6. The script checks the API and the start page over HTTP. Only then does
+   `/opt/lilly/current` point to the new release.
+
+A failure in steps 1 to 3 leaves the running application untouched. A failure from step 4
+on triggers the [application rollback](#rollback) and marks the workflow run as failed.
 
 ### One-time migration of an existing backup service
 
@@ -574,3 +611,36 @@ server-version rollback requires a fresh volume for the earlier server and the
 pre-upgrade logical backup; the upgraded volume must not be reused for a downgrade.
 
 Database migrations run at backend startup. If an old image is not compatible with the migrated schema, stop and use the pre-deployment backup rather than repeatedly restarting versions. A data restore requires explicit administrative approval and must never target another Compose project's volumes.
+
+## Troubleshooting
+
+Start with the state and the recent logs. Do not post logs publicly without checking them
+for hostnames and other private details.
+
+```bash
+docker compose --project-name lilly \
+  --env-file /opt/lilly/shared/.env.production \
+  --env-file /opt/lilly/shared/.deployment.env \
+  --file /opt/lilly/infrastructure/docker-compose.production.yml \
+  ps
+docker compose --project-name lilly \
+  --env-file /opt/lilly/shared/.env.production \
+  --env-file /opt/lilly/shared/.deployment.env \
+  --file /opt/lilly/infrastructure/docker-compose.production.yml \
+  logs --tail=100 backend frontend caddy
+curl --include http://127.0.0.1:8091/api/v1/health
+```
+
+| Symptom | Likely cause | Action |
+| --- | --- | --- |
+| Deployment stops with `The external Docker network 'proxy' does not exist` | Traefik is not running | Start the Traefik stack, then repeat the workflow run |
+| `Another LILLY deployment did not finish within 15 minutes` | A deployment or restore holds the lock | Wait for it or check why it hangs; do not delete the lock file |
+| `Update lilly-backup.service …` | The installed backup unit is outdated | Follow the [migration steps](#one-time-migration-of-an-existing-backup-service) |
+| Backend restarts and logs `… must be …` | Invalid value in `.env.production` | Correct the named variable and deploy the same revision again |
+| Backend logs `Failed to run migrations` | A migration failed or its checksum differs | Keep the database unchanged, read the full error, and use the [rollback](#rollback) |
+| `/api/v1/health` returns 503 with `"database":false` | MariaDB is unavailable | Check the `db` container and free disk space |
+| `/api/v1/health` returns 503 with `"database":true` | Media volume or deletion ledger is not writable | Check free disk space, mounts, and file ownership `999:999` |
+| Browser reports an invalid certificate or 404 from Traefik | DNS or the public host name is wrong | Check [DNS and HTTPS](#dns-and-https) and `LILLY_PUBLIC_HOST` |
+| Changes in the browser fail with `CROSS_ORIGIN_REQUEST_REJECTED` | `APP_BASE_URL` differs from the address in the browser | Set the exact public origin and deploy again |
+| Users receive no mail | SMTP access is wrong | Check the `SMTP_*` values; port 465 needs `tls`, port 587 needs `starttls` |
+| No new backup or a failure mail | Backup service failed | Run `journalctl -u lilly-backup.service`, then see [Backups and restore](#backups-and-restore) |

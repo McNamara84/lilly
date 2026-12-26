@@ -1,0 +1,4 @@
+[alias]
+# Quality policy for the Rust workspace: runs all tests and fails below 70 % line coverage.
+# CI and local runs share this definition; see CONTRIBUTING.md#coverage-policy.
+coverage = "llvm-cov --locked --workspace --fail-under-lines 70 --lcov --output-path target/backend.lcov"

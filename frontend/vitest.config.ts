@@ -14,9 +14,12 @@ export default mergeConfig(
 			setupFiles: ['./vitest-setup.ts'],
 			coverage: {
 				provider: 'v8',
-				reporter: ['text', 'lcov', 'html'],
+				reporter: ['text', 'lcov', 'html', 'json-summary'],
 				include: ['src/**/*.{ts,svelte}', 'test-support/**/*.ts'],
-				exclude: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'src/app.html']
+				exclude: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'src/app.html'],
+				// Quality policy: `npm run test:coverage` fails below these values, locally and in CI.
+				// See CONTRIBUTING.md#coverage-policy before changing them.
+				thresholds: { statements: 70, branches: 70, functions: 70, lines: 70 }
 			}
 		}
 	})
