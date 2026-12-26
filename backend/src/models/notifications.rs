@@ -2,36 +2,29 @@ use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::trade_matching::PageParams;
+use super::trade_matching::{PageParams, default_page, default_per_page};
 
-#[derive(Debug, Deserialize, Default, utoipa::ToSchema)]
+// `page` and `per_page` are repeated here because a flattened `PageParams` rejects every number
+// in a query string: serde buffers flattened values as strings and does not parse them again.
+#[derive(Debug, Deserialize, utoipa::ToSchema, utoipa::IntoParams)]
 #[schema(as = notifications::NotificationQueryParams)]
+#[into_params(parameter_in = Query)]
 pub struct NotificationQueryParams {
-    #[serde(flatten)]
-    pub pagination: PageParams,
+    #[serde(default = "default_page")]
+    pub page: u32,
+    #[serde(default = "default_per_page")]
+    pub per_page: u32,
+    /// Only unread notifications; defaults to false
     #[serde(default)]
     pub unread_only: bool,
 }
 
-// IntoParams does not expand serde-flattened query structs. Describe the actual
-// flat query string instead of inventing a nested `pagination` parameter.
-impl utoipa::IntoParams for NotificationQueryParams {
-    fn into_params(
-        parameter_in_provider: impl Fn() -> Option<utoipa::openapi::path::ParameterIn>,
-    ) -> Vec<utoipa::openapi::path::Parameter> {
-        use utoipa::PartialSchema;
-        use utoipa::openapi::path::{ParameterBuilder, ParameterIn};
-        let mut parameters = PageParams::into_params(parameter_in_provider);
-        parameters.push(
-            ParameterBuilder::new()
-                .name("unread_only")
-                .parameter_in(ParameterIn::Query)
-                .required(utoipa::openapi::Required::False)
-                .schema(Some(bool::schema()))
-                .description(Some("Only unread notifications; defaults to false"))
-                .build(),
-        );
-        parameters
+impl NotificationQueryParams {
+    pub fn pagination(&self) -> PageParams {
+        PageParams {
+            page: self.page,
+            per_page: self.per_page,
+        }
     }
 }
 

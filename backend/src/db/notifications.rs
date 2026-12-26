@@ -39,6 +39,7 @@ pub async fn find_notifications(
     user_id: u32,
     params: &NotificationQueryParams,
 ) -> Result<Vec<NotificationRow>, sqlx::Error> {
+    let pagination = params.pagination();
     sqlx::query_as::<_, NotificationRow>(
         "SELECT id, kind, actor_user_id, match_id, trade_id, message_id,
                 payload, read_at, created_at
@@ -49,8 +50,8 @@ pub async fn find_notifications(
     )
     .bind(user_id)
     .bind(params.unread_only)
-    .bind(params.pagination.per_page())
-    .bind(params.pagination.offset())
+    .bind(pagination.per_page())
+    .bind(pagination.offset())
     .fetch_all(pool)
     .await
 }
