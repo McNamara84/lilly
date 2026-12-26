@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
+	import ListSharePanel from '#lib/components/trade/ListSharePanel.svelte';
 	import { deleteWantedEntry, fetchWantedEntries, type WantedEntry } from '#lib/api/trades.js';
 
 	const auth = getAuthState();
@@ -53,7 +54,8 @@
 			Wünsche hinzufügen
 		</a>
 	</header>
-	{#if error}<p role="alert" style="color: var(--color-error);">{error}</p>{/if}
+	{#if auth.isAuthenticated}<ListSharePanel list="wanted" />{/if}
+	{#if error}<p role="alert" style="color: var(--color-error-foreground);">{error}</p>{/if}
 	{#if loading}
 		<p>Wird geladen …</p>
 	{:else if entries.length === 0}
@@ -75,7 +77,7 @@
 						type="button"
 						onclick={() => remove(entry)}
 						class="mt-3 cursor-pointer text-sm underline"
-						style="color: var(--color-error);"
+						style="color: var(--color-error-foreground);"
 					>
 						Entfernen
 					</button>

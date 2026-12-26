@@ -57,7 +57,25 @@ describe('Privacy Page', () => {
 		expect(screen.getByText(/7\. Speicherdauer/)).toBeInTheDocument();
 		expect(screen.getByText(/8\. Ihre Rechte/)).toBeInTheDocument();
 		expect(screen.getByText(/9\. Cookies/)).toBeInTheDocument();
-		expect(screen.getByText(/10\. Kontakt/)).toBeInTheDocument();
+		expect(screen.getByText(/10\. Empfänger und externe Dienste/)).toBeInTheDocument();
+		expect(screen.getByText(/11\. Kontakt/)).toBeInTheDocument();
+	});
+
+	it('names every recipient of personal data and rules out tracking', () => {
+		render(PrivacyPage);
+
+		expect(screen.getByText(/keine externen Analyse-, Werbe- oder Tracking-Dienste/)).toBeVisible();
+		expect(screen.getByText(/E-Mail-Versand:/)).toHaveTextContent('Maildienst');
+		expect(screen.getByText(/Erst wenn Sie den Anbieter auswählen/)).toBeVisible();
+		expect(screen.getByText(/Katalogimport:/)).toHaveTextContent('keine Nutzerdaten');
+	});
+
+	it('explains what a shared list link reveals', () => {
+		render(PrivacyPage);
+
+		expect(screen.getByText(/über einen zufälligen Link geteilt/)).toHaveTextContent(
+			'Notizen, Fotos, E-Mail-Adresse und übrige Sammlung werden nicht angezeigt.'
+		);
 	});
 
 	it('explains that public collections also publish personal issue notes', () => {

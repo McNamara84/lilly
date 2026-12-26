@@ -227,6 +227,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 /trades/wanted            Wunschliste verwalten (auth)
 /trades/wanted/add        Wünsche gesammelt hinzufügen (auth)
 /trades/[id]              Einzelner Tausch (auth)
+/shared/[token]           Geteilte Wunsch- oder Tauschliste (public)
 /messages                 Nachrichtenübersicht (auth)
 /messages/[id]            Nachrichtenthread (auth)
 /explore                  Entdecken: Serien, Stats, Sammler (public)
@@ -249,7 +250,9 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Hefte verwalten (`/collection/add`):** Serienauswahl, dann responsives Nummern-Grid mit den vier farblich und textlich gekennzeichneten Zuständen „Vorhanden“, „Doppelt/Tauschbar“, „Gesucht“ und „Fehlend“. Ein Tap beziehungsweise Tastendruck öffnet die Heftdetails; Status, Zustand und persönliche Notiz werden dort bewusst gespeichert. Ein Rasterklick fügt nichts unmittelbar hinzu und löscht nichts unmittelbar.
 
-**Tausch (`/trades`):** Drei-Tab-Ansicht mit "Vorschläge" (TradeMatchCards), "Aktive Tausche" und "Historie" für abgeschlossene beziehungsweise abgebrochene Tausche. Semi-automatisches Matching wird visuell durch Match-Score-Ringe dargestellt. Die privaten Projektionen der tauschbaren Hefte und Wünsche werden über `/trades/offers` und `/trades/wanted` separat verwaltet.
+**Tausch (`/trades`):** Drei-Tab-Ansicht mit "Vorschläge" (TradeMatchCards), "Aktive Tausche" und "Historie" für abgeschlossene beziehungsweise abgebrochene Tausche. Semi-automatisches Matching wird visuell durch Match-Score-Ringe dargestellt. Die privaten Projektionen der tauschbaren Hefte und Wünsche werden über `/trades/offers` und `/trades/wanted` separat verwaltet. Beide Seiten enthalten ein aufklappbares Feld „per Link teilen“ mit Schalter, Auswahl der sichtbaren Details, Link und Kopierknopf.
+
+**Geteilte Liste (`/shared/[token]`):** Öffentliche Kartenansicht mit Cover, Serie, Nummer und Titel, dazu Edition und Zustand nur nach Freigabe. Eigene Zustände für Laden, leere Liste, Fehler und ungültigen oder abgeschalteten Link. Die Seite ist von Suchmaschinen ausgenommen.
 
 **Nachrichten (`/messages`):** Responsive Inbox aller tauschbezogenen Threads. Ein Eintrag öffnet `/messages/[id]`; derselbe Thread bleibt zusätzlich in `/trades/[id]` erreichbar. Neue Nachrichten werden während eines geöffneten Threads regelmäßig nachgeladen.
 

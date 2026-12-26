@@ -146,7 +146,7 @@
 			<!-- Header -->
 			<div class="flex gap-4 mb-6">
 				<IssueCover
-					src={issue.cover_local_path ?? issue.cover_url}
+					src={issue.cover_local_path}
 					issue_number={issue.issue_number}
 					title={issue.title}
 					{series_name}

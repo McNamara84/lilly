@@ -16,6 +16,7 @@ pub mod auth;
 pub mod collection;
 pub mod collection_transfer;
 pub mod health;
+pub mod list_shares;
 pub mod media;
 pub mod messages;
 pub mod notifications;

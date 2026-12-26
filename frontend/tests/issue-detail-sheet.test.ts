@@ -12,8 +12,8 @@ const sampleIssue: Issue = {
 	series_id: 1,
 	issue_number: 42,
 	title: 'Dunkle Zukunft',
-	cover_url: 'https://example.com/cover.jpg',
-	cover_local_path: null,
+	cover_url: 'https://example.com/remote.jpg',
+	cover_local_path: '/covers/cover.jpg',
 	source_wiki_url: 'https://wiki.example.com/42',
 	authors: ['Jo Zybell'],
 	cycle: 'Kreuzfahrt',
@@ -470,10 +470,10 @@ describe('IssueDetailSheet', () => {
 		expect(img.getAttribute('src')).toContain('cover.jpg');
 	});
 
-	it('shows placeholder when no cover', () => {
+	it('shows the placeholder instead of a remote cover', () => {
 		render(IssueDetailSheet, {
 			props: {
-				issue: { ...sampleIssue, cover_url: null, cover_local_path: null },
+				issue: { ...sampleIssue, cover_local_path: null },
 				collection_entry: null,
 				onclose,
 				onsave
@@ -589,24 +589,6 @@ describe('IssueDetailSheet', () => {
 		await fireEvent.input(textarea, { target: { value: '📚'.repeat(10_001) } });
 		expect(Array.from(textarea.value)).toHaveLength(10_000);
 		expect(screen.getByText(/10000\/10000/)).toBeInTheDocument();
-	});
-
-	it('prefers cover_local_path over cover_url', () => {
-		render(IssueDetailSheet, {
-			props: {
-				issue: {
-					...sampleIssue,
-					cover_local_path: '/covers/local.jpg',
-					cover_url: 'https://example.com/remote.jpg'
-				},
-				collection_entry: null,
-				onclose,
-				onsave
-			}
-		});
-
-		const img = screen.getByAltText('Cover von #42: Dunkle Zukunft') as HTMLImageElement;
-		expect(img.src).toContain('local.jpg');
 	});
 
 	it('hides authors section when empty', () => {

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 	fetchWantedEntries: vi.fn(),
 	deleteWantedEntry: vi.fn(),
 	updateCollectionEntry: vi.fn(),
+	fetchListShares: vi.fn(),
 	goto: vi.fn()
 }));
 
@@ -36,6 +37,11 @@ vi.mock('#lib/api/trades.js', () => ({
 
 vi.mock('#lib/api/collection.js', () => ({
 	updateCollectionEntry: (...args: unknown[]) => mocks.updateCollectionEntry(...args)
+}));
+
+vi.mock('#lib/api/list-shares.js', () => ({
+	fetchListShares: () => mocks.fetchListShares(),
+	updateListShare: vi.fn()
 }));
 
 vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => mocks.goto(...args) }));
@@ -408,7 +414,7 @@ describe('Trade cards', () => {
 		mocks.createTradeProposal.mockResolvedValue(trade);
 	});
 
-	it('renders avatar and both cover sources and proposes without a callback', async () => {
+	it('renders avatar and local covers only and proposes without a callback', async () => {
 		const richMatch = {
 			...match,
 			partner: { ...partner, avatar_path: '/avatars/partner.jpg', location: null },
@@ -424,12 +430,27 @@ describe('Trade cards', () => {
 
 		expect(document.querySelector('img[src="/avatars/partner.jpg"]')).toBeInTheDocument();
 		expect(document.querySelector('img[src="/covers/local.jpg"]')).toBeInTheDocument();
-		expect(document.querySelector('img[src="https://img.example/remote.jpg"]')).toBeInTheDocument();
+		expect(document.querySelectorAll('img')).toHaveLength(2);
 		expect(screen.queryByText('Berlin')).not.toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: 'Tausch vorschlagen' }));
 		await waitFor(() => expect(mocks.createTradeProposal).toHaveBeenCalledWith(5, [10], [20]));
 		view.unmount();
+	});
+
+	it('shows local covers of the partner and never remote ones of the own offers', () => {
+		render(TradeMatchCard, {
+			match: {
+				...match,
+				my_offers: [
+					{ ...myOffer, cover_local_path: null, cover_url: 'https://img.example/remote.jpg' }
+				],
+				partner_offers: [{ ...partnerOffer, cover_local_path: '/covers/partner.jpg' }]
+			}
+		});
+
+		const sources = [...document.querySelectorAll('img')].map((image) => image.getAttribute('src'));
+		expect(sources).toEqual(['/covers/partner.jpg']);
 	});
 
 	it('shows the fallback proposal error', async () => {
@@ -518,6 +539,28 @@ describe('Trade list management pages', () => {
 		mocks.fetchWantedEntries.mockResolvedValue(page([wanted]));
 		mocks.updateCollectionEntry.mockResolvedValue({});
 		mocks.deleteWantedEntry.mockResolvedValue(undefined);
+		const share = { enabled: false, show_edition: false, show_condition: false, token: null };
+		mocks.fetchListShares.mockResolvedValue({
+			wanted: share,
+			trade: { ...share, enabled: true, token: 'secret' }
+		});
+	});
+
+	it('offers the share settings of the matching list', async () => {
+		const offersView = render(OffersPage);
+		await waitFor(() =>
+			expect(screen.getByTestId('list-share-summary')).toHaveTextContent(
+				'Tauschliste per Link teilen – aktiv'
+			)
+		);
+		offersView.unmount();
+
+		render(WantedPage);
+		await waitFor(() =>
+			expect(screen.getByTestId('list-share-summary')).toHaveTextContent(
+				'Wunschliste per Link teilen – aus'
+			)
+		);
 	});
 
 	it('lists and deactivates an offered duplicate', async () => {

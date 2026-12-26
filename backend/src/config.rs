@@ -170,7 +170,7 @@ impl AppConfig {
         let google_oauth = oauth_credentials(&get, "GOOGLE");
         let github_oauth = oauth_credentials(&get, "GITHUB");
         let privacy_policy_version = get("PRIVACY_POLICY_VERSION")
-            .unwrap_or_else(|| "2026-11-22".to_string())
+            .unwrap_or_else(|| "2026-12-26".to_string())
             .trim()
             .to_string();
         assert!(
@@ -476,7 +476,7 @@ mod tests {
         assert!(!config.cookie_secure);
         assert!(config.google_oauth.is_none());
         assert!(config.github_oauth.is_none());
-        assert_eq!(config.privacy_policy_version, "2026-11-22");
+        assert_eq!(config.privacy_policy_version, "2026-12-26");
         assert!(config.admin_email.is_none());
         assert_eq!(config.media_path, "/media");
         assert_eq!(config.media_url_prefix, "/media");

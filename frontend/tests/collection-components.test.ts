@@ -276,18 +276,18 @@ describe('CoverCard', () => {
 		expect(screen.getByTestId('sync-state')).toHaveTextContent(label);
 	});
 
-	it('renders cover image when cover_url is provided', () => {
+	it('never loads a cover from another server', () => {
 		render(CoverCard, {
 			props: {
 				entry: makeEntry({ cover_url: 'https://example.com/cover.jpg' })
 			}
 		});
 
-		const img = screen.getByAltText(/Cover von Maddrax #42/);
-		expect(img).toHaveAttribute('src', 'https://example.com/cover.jpg');
+		expect(screen.queryByAltText(/Cover von Maddrax #42/)).not.toBeInTheDocument();
+		expect(screen.getByRole('img', { name: 'Kein Cover verfügbar' })).toBeInTheDocument();
 	});
 
-	it('prefers cover_local_path over cover_url', () => {
+	it('shows the locally stored cover', () => {
 		render(CoverCard, {
 			props: {
 				entry: makeEntry({

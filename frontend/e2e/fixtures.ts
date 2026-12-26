@@ -3,10 +3,12 @@ import path from 'node:path';
 import { test as base, expect, type APIRequestContext } from '@playwright/test';
 import type { PlaywrightWorkerArgs } from '@playwright/test';
 import { validateApiPayload } from './api-contract';
+import { watchOwnOrigin } from './own-origin';
 
 type TestFixtures = {
 	anonymousRequest: APIRequestContext;
 	apiContract: void;
+	ownOrigin: void;
 };
 
 type WorkerFixtures = {
@@ -115,6 +117,14 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 			});
 			await use();
 			expect(errors, 'All completed browser API responses must match OpenAPI').toEqual([]);
+		},
+		{ auto: true }
+	],
+	ownOrigin: [
+		async ({ context, baseURL }, use) => {
+			const violations = await watchOwnOrigin(context, projectBaseURL(baseURL));
+			await use();
+			expect(violations, 'Pages must not contact other servers or violate the CSP').toEqual([]);
 		},
 		{ auto: true }
 	],

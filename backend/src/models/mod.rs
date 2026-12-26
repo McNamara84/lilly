@@ -2,6 +2,7 @@ pub mod account_erasure;
 pub mod collection;
 pub mod collection_transfer;
 pub mod import_review;
+pub mod list_shares;
 pub mod media;
 pub mod messaging;
 pub mod notifications;

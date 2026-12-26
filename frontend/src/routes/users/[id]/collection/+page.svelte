@@ -83,7 +83,7 @@
 					<article class="glass-elevated rounded-lg p-4" data-testid="public-collection-entry">
 						<div class="flex gap-4">
 							<IssueCover
-								src={entry.cover_local_path ?? entry.cover_url}
+								src={entry.cover_local_path}
 								issue_number={entry.issue_number}
 								title={entry.title}
 								series_name={entry.series_name}

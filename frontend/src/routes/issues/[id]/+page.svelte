@@ -206,7 +206,7 @@
 			<!-- Header -->
 			<header class="flex flex-col sm:flex-row gap-6 mb-8" data-testid="issue-detail-header">
 				<IssueCover
-					src={issue.cover_local_path ?? issue.cover_url}
+					src={issue.cover_local_path}
 					issue_number={issue.issue_number}
 					title={issue.title}
 					series_name={seriesName}

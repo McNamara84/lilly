@@ -243,6 +243,21 @@ _Unique Index: `(user_id, issue_id, copy_number)` – ein Nutzer kann dasselbe H
 
 _Eine Zeile bedeutet „gelesen“, eine fehlende Zeile „ungelesen“. Die Tabelle verweist bewusst nicht auf `collection_entries`: Geliehene Hefte können gelesen sein, und das Entfernen eines Exemplars löscht den Lesestatus nicht._
 
+#### 4.4.2 Tabelle: `list_shares`
+
+| Spalte           | Typ          | Constraint       | Beschreibung                                                                 |
+| ---------------- | ------------ | ---------------- | ---------------------------------------------------------------------------- |
+| `user_id`        | INT UNSIGNED | PK, FK           | Fremdschlüssel auf users.id (ON DELETE CASCADE)                              |
+| `list_type`      | ENUM         | PK               | 'wanted' \| 'trade'                                                          |
+| `share_token`    | CHAR(43)     | UNIQUE, NOT NULL | Zufälliger geheimer Teil des Links (32 Bytes, Base64url)                     |
+| `enabled`        | BOOLEAN      | NOT NULL, DEF 0  | Link ist erreichbar                                                          |
+| `show_edition`   | BOOLEAN      | NOT NULL, DEF 0  | Edition öffentlich zeigen                                                    |
+| `show_condition` | BOOLEAN      | NOT NULL, DEF 0  | Zustand öffentlich zeigen; nur für die Tauschliste                           |
+| `created_at`     | DATETIME     | NOT NULL         | Erste Speicherung                                                            |
+| `updated_at`     | DATETIME     | NOT NULL         | Letzte Änderung                                                              |
+
+_Die Tabelle speichert nur die Freigabe, keine Listeneinträge. Eine fehlende Zeile bedeutet „nie geteilt“. Beim Abschalten bleibt die Zeile erhalten, damit derselbe Link später wieder gilt._
+
 ### 4.5 Tabelle: `collection_photos`
 
 | Spalte        | Typ          | Constraint       | Beschreibung                                                           |
@@ -362,6 +377,9 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **GET**             | `/api/v1/me/wanted/candidates`                    | Ja           | Nicht vorhandene Hefte einer aktiven Serie samt Wunschstatus                            |
 | **POST**            | `/api/v1/me/wanted/bulk`                          | Ja           | Bis zu 100 Hefte idempotent zur Wunschliste hinzufügen                                  |
 | **DELETE**          | `/api/v1/me/wanted/{entry_id}`                    | Ja           | Eigenen Wunschlisteneintrag entfernen                                                   |
+| **GET**             | `/api/v1/me/list-shares`                          | Ja           | Eigene Freigaben von Wunsch- und Tauschliste                                            |
+| **PUT**             | `/api/v1/me/list-shares/{list_type}`              | Ja           | Link einer Liste (`wanted`/`trade`) schalten und sichtbare Details wählen               |
+| **GET**             | `/api/v1/shared-lists/{token}`                    | Nein         | Geteilte Liste über ihren Link ansehen (paginiert)                                      |
 | **GET**             | `/api/v1/me/matches`                              | Ja           | Aktive wechselseitige Matches (paginiert)                                               |
 | **GET**             | `/api/v1/me/matches/{match_id}`                   | Ja           | Eigenes Match mit datenschutzsicherer Partner- und Itemprojektion                       |
 | **POST**            | `/api/v1/me/matches/{match_id}/proposals`         | Ja           | Aus ausgewählten Match-Items einen Tausch und Thread erzeugen                           |
@@ -473,7 +491,16 @@ Tauschangebote und Wünsche verwenden `collection_entries` als einzige Datenquel
 
 Neue Wünsche werden ohne Zustandsbewertung gespeichert, weil noch kein physisches Exemplar vorliegt. Beim Wechsel eines solchen Eintrags auf `owned` oder `duplicate` muss die Anfrage einen gültigen Zustand Z0–Z4 enthalten. Ein vorhandener Zustand sowie Notizen und Fotos bleiben bei Statuswechseln erhalten. Ein Wunsch ohne Edition ist ein Platzhalter für jede Edition; mit `edition_label` wird nur eine gleich bezeichnete angebotene Edition berücksichtigt.
 
-Die Kandidatenabfrage verlangt `series_slug`, berücksichtigt nur aktive Serien und schließt eigene `owned`- und `duplicate`-Einträge aus. Bereits gesuchte Hefte bleiben mit `is_wanted = true` sichtbar. Die Bulk-Anlage dedupliziert höchstens 100 positive Heft-IDs, sperrt Hefte in stabiler Reihenfolge und meldet pro ID `created`, `unchanged` oder `rejected`. Alle neuen Listenendpunkte sind privat; öffentliche Freigaben sind eine separate Ausbaustufe.
+Die Kandidatenabfrage verlangt `series_slug`, berücksichtigt nur aktive Serien und schließt eigene `owned`- und `duplicate`-Einträge aus. Bereits gesuchte Hefte bleiben mit `is_wanted = true` sichtbar. Die Bulk-Anlage dedupliziert höchstens 100 positive Heft-IDs, sperrt Hefte in stabiler Reihenfolge und meldet pro ID `created`, `unchanged` oder `rejected`. Diese Listenendpunkte sind privat.
+
+#### 5.3.1 Öffentliche Links
+
+Wunschliste und Tauschliste lassen sich unabhängig voneinander über `/shared/{token}` teilen. Beide Freigaben sind standardmäßig aus.
+
+- Der Link enthält ein zufälliges Token und keine Konto-ID. Unbekannte, abgeschaltete und fehlerhafte Links sowie Links deaktivierter Konten liefern dieselbe `404`-Antwort. Aus einem Link lässt sich keine andere Ressource ableiten.
+- Die Liste wird bei jedem Aufruf live aus `collection_entries` gelesen und mit `Cache-Control: no-store` ausgeliefert. Statuswechsel, Löschungen und ausgeblendete Serien wirken dadurch sofort. Durch einen angenommenen Tausch reservierte Einträge erscheinen nicht.
+- Öffentlich sind Serie, Nummer, Titel, Cover und Anzahl gleicher Einträge. Edition und Zustand erscheinen nur nach ausdrücklicher Wahl. Die Wunschliste zeigt nie einen Zustand, weil er wie eine Anforderung wirken würde.
+- Der Anzeigename mit Profillink erscheint nur bei öffentlichem Profil. Notizen, Fotos, E-Mail-Adresse, Exemplarnummern und interne Eintrags-IDs sind nie enthalten.
 
 Ein angenommener Tausch wird erst nach Bestätigung beider Teilnehmer abgeschlossen. Die zweite Bestätigung validiert die reservierten Sammlungseinträge gegen die unveränderlichen Item-Snapshots und überträgt beide Richtungen innerhalb derselben Transaktion. Empfangene Exemplare werden `owned`; persönliche Absendernotizen und -fotos wechseln nicht den Besitzer. Abgeschlossene und abgebrochene Tausche sind über `scope=closed` weiterhin mit ihrem Nachrichten-Thread abrufbar.
 
@@ -775,7 +802,8 @@ lilly/
   `form-action 'self'`; `style-src` erlaubt Inline-Style-Attribute, da die Oberfläche sie
   verwendet) sowie über `hooks.server.ts` `X-Content-Type-Options`, `X-Frame-Options`,
   `Referrer-Policy`, `Permissions-Policy` und `Cross-Origin-Opener-Policy`. HSTS setzt Traefik.
-  Fremde Ressourcen (Fonts, Skripte, Analytics) werden nicht geladen.
+  Fremde Ressourcen (Fonts, Skripte, Analytics) werden nicht geladen. Alle Verbindungen zu anderen
+  Servern stehen im [Verzeichnis ausgehender Verbindungen](outbound-connections.md).
 - **Abhängigkeits-Prüfung:** Der Workflow `security.yml` führt bei Änderungen an Lockfiles sowie
   wöchentlich `npm audit --audit-level=high` und `cargo audit` (RustSec) aus.
 - **Passwort-Reset:** Unbekannte, unbestätigte, reine OAuth- und berechtigte Adressen erhalten

@@ -161,6 +161,9 @@ Changes to them always need tests, and these existing ones must stay:
 | Private photos and visibility | `photo_routes_enforce_ownership_privacy_limits_and_cleanup` in `backend/src/routes/media.rs`, `profile_avatar_and_public_statistics_work_end_to_end` in `backend/src/routes/profiles.rs` |
 | Account deletion | `backend/src/services/account_erasure.rs`, `backend/src/routes/account_erasure.rs` |
 | Personal data export | `backend/src/services/transfer_tests.rs`, `frontend/e2e/data-export.spec.ts` |
+| Public list links | `backend/src/routes/list_shares.rs`, `frontend/e2e/shared-lists.spec.ts` |
+| Own origin only, no tracking | `scripts/tests/test_outbound_connections.py`, `frontend/e2e/own-origin.spec.ts` |
+| No prices or payments | `scripts/tests/test_trade_only.py`, `monetary_fields_are_ignored_along_the_whole_trade_workflow` in `backend/src/routes/trades.rs` |
 | Trade completion | `matching_trade_and_messaging_lifecycle_works_against_mariadb` in `backend/src/db/trade_matching.rs`, `frontend/e2e/trades.spec.ts` |
 | Backup, restore, and rollback | `scripts/tests/test_restore.py`, `scripts/tests/test_deploy_rollback.py`, `scripts/operations_acceptance.py` |
 

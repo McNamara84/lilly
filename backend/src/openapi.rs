@@ -369,9 +369,14 @@ mod tests {
         )
         .unwrap();
         for (path, item) in spec["paths"].as_object().unwrap() {
+            // List types are the only path parameter that is not a number or free text.
             let uri = path
                 .split('/')
-                .map(|part| if part.starts_with('{') { "1" } else { part })
+                .map(|part| match part {
+                    "{list_type}" => "wanted",
+                    part if part.starts_with('{') => "1",
+                    part => part,
+                })
                 .collect::<Vec<_>>()
                 .join("/");
             for (method, operation) in item.as_object().unwrap() {

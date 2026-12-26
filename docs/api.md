@@ -40,6 +40,32 @@ Typische Konfliktcodes sind `preview_expired`, `transfer_active`,
 beziehungsweise vor Verarbeitung wird `new` verwendet. Die vollständigen
 Statuscodes und Response-Schemas werden aus den Handlern generiert.
 
+## Listen per Link teilen
+
+`GET /me/list-shares` liefert die Freigaben der eigenen Wunsch- und Tauschliste.
+`PUT /me/list-shares/{list_type}` speichert mit `enabled`, `show_edition` und
+`show_condition` alle Einstellungen einer Liste (`wanted` oder `trade`). Wiederholungen sind
+unschädlich, das Token bleibt gleich. `show_condition: true` ist bei der Wunschliste nicht
+erlaubt (`400`). Solange eine Liste nicht geteilt wird, ist `token` leer.
+
+`GET /shared-lists/{token}` ist ohne Anmeldung erreichbar und paginiert. Die Regeln für
+sichtbare Felder stehen im [Architekturdokument](architecture.md#531-öffentliche-links).
+
+## Nur Tausch, keine Preise
+
+LILLY ist nicht kommerziell. Die API kennt keine Preise, Währungen, Gebote, Käufe oder
+Zahlungen, weder als Feld noch als Endpunkt. Für unbekannte Felder gilt:
+
+- JSON-Anfragen ignorieren unbekannte Felder wie `price` oder `currency`. Sie werden weder
+  gespeichert noch in Antworten zurückgegeben.
+- Importdateien der Sammlung lehnen unbekannte Felder und Spalten ab, siehe
+  [Übertragungsvertrag](collection-transfer-format.md).
+
+Notizen und Nachrichten sind freier Text, den LILLY nicht auswertet. Der Test
+`scripts/tests/test_trade_only.py` prüft Vertrag, Datenbank, Abhängigkeiten und Oberfläche.
+`monetary_fields_are_ignored_along_the_whole_trade_workflow` in `backend/src/routes/trades.rs`
+prüft das Verhalten der Endpunkte.
+
 ## Erzeugen und prüfen
 
 Router und Dokumentation entstehen gemeinsam aus den Handler-Annotationen in

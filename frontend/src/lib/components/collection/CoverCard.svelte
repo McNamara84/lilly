@@ -83,7 +83,7 @@
 	<!-- Cover image -->
 	<div class="aspect-[2/3] bg-gray-800 rounded-lg overflow-hidden">
 		<IssueCover
-			src={entry.cover_local_path ?? entry.cover_url}
+			src={entry.cover_local_path}
 			issue_number={entry.issue_number}
 			title={entry.title}
 			series_name={entry.series_name}

@@ -66,8 +66,8 @@ const sampleIssue = {
 	series_id: 1,
 	issue_number: 42,
 	title: 'Dunkle Zukunft',
-	cover_url: 'https://example.com/cover.jpg',
-	cover_local_path: null,
+	cover_url: 'https://example.com/remote.jpg',
+	cover_local_path: '/covers/cover.jpg',
 	source_wiki_url: 'https://wiki.example.com/42',
 	authors: ['Jo Zybell'],
 	cycle: 'Kreuzfahrt',
@@ -171,9 +171,9 @@ describe('Issue Detail Page', () => {
 		expect(img.src).toContain('cover.jpg');
 	});
 
-	it('shows placeholder when no cover', async () => {
+	it('shows the placeholder instead of a remote cover', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
-		mockFetchIssue.mockResolvedValue({ ...sampleIssue, cover_url: null });
+		mockFetchIssue.mockResolvedValue({ ...sampleIssue, cover_local_path: null });
 		render(IssueDetailPage);
 
 		await waitFor(() => {
@@ -722,21 +722,6 @@ describe('Issue Detail Page', () => {
 		await waitFor(() => {
 			// After delete, heading should switch back to "Zur Sammlung hinzufügen"
 			expect(screen.getByRole('heading', { name: 'Zur Sammlung hinzufügen' })).toBeInTheDocument();
-		});
-	});
-
-	it('prefers cover_local_path over cover_url', async () => {
-		mockGetAuthState.mockReturnValue(authedState());
-		mockFetchIssue.mockResolvedValue({
-			...sampleIssue,
-			cover_local_path: '/covers/local.jpg',
-			cover_url: 'https://example.com/remote.jpg'
-		});
-		render(IssueDetailPage);
-
-		await waitFor(() => {
-			const img = screen.getByTestId('issue-detail-cover') as HTMLImageElement;
-			expect(img.src).toContain('local.jpg');
 		});
 	});
 
