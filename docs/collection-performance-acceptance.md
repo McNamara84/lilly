@@ -74,11 +74,14 @@ Der Performance-Runner prüft deshalb in beiden Datenphasen zusätzlich, dass di
 Die Kandidatensuche innerhalb der materialisierten Seite und der gesonderte
 Anti-Join für fehlende Hefte bleiben davon ausgenommen.
 
-Für die Autorensortierung wird der kleinste Autorenname unter der vereinbarten
-Kollation einmal je eigenem logischen Heft ermittelt. Nur diese Namen und der
-leere Sentinel gehen in die Rangberechnung ein. Personen ohne Bezug zur eigenen
-Sammlung vergrößern das Sortierfenster daher nicht. Ein numerischer Rang ersetzt
-wiederholte Vergleiche breiter Namen.
+Für die Autorensortierung erhält jede Person, die an einem eigenen Heft als Autor
+beteiligt ist, einmal je Abfrage einen numerischen Rang unter der vereinbarten
+Kollation. Nur diese Personen und der leere Sentinel gehen in die Rangberechnung
+ein. Personen ohne Bezug zur eigenen Sammlung vergrößern das Sortierfenster daher
+nicht. Jedes Heft erhält anschließend den kleinsten Rang seiner Autoren. Dadurch
+werden nur wenige Namen miteinander verglichen; die Gruppierung über Tausende
+Hefte arbeitet ausschließlich mit Zahlen. Die Messwerte dieser Fassung stehen im
+Abschnitt [Mehr Abstand bei der Autorensortierung](#mehr-abstand-bei-der-autorensortierung-vom-25-dezember-2026).
 `DENSE_RANK` mit `utf8mb4_unicode_ci` erhält die Gleichbehandlung von Groß-/Klein-
 schreibung und Akzenten. Ein leerer Sentinel erhält die bisherige Sortierung von
 fehlenden beziehungsweise leeren Autorennamen. Der neue Index
@@ -447,3 +450,158 @@ Die letzte Autorenseite erreicht mit fünf Workern **484,391 ms** ohne und
 die zusätzliche Begrenzung der äußeren Seitenzugriffe. Rohwerte und Pläne liegen
 unter `.tmp/ci-performance-20261122/fixed-full/`. Dies ist ein lokaler HTTP-Nachweis;
 der nächste CI-Lauf einschließlich Browserprüfung erfolgt nach Commit und Push.
+
+## Mehr Abstand bei der Autorensortierung vom 25. Dezember 2026
+
+Die breite Suche mit Autorensortierung (`search-sort-author`) lag mit fünf Workern
+zuletzt nur knapp unter der Grenze: p95 zwischen 490 und 497 ms auf dem lokalen
+Referenzrechner. Weil der vollständige Lauf auf `main` vor dem Deployment verpflichtend
+ist, konnte schon eine etwas langsamere Umgebung eine Auslieferung blockieren.
+
+### Ursache im Abfrageplan
+
+Jede Anfrage führt eine Zähl- und eine Trefferabfrage aus. Im ausgeführten Plan der
+Trefferabfrage entfiel rund die Hälfte der Zeit auf die Ermittlung der Autorenränge
+(in ungestörten Läufen 21 bis 24 von 40 bis 47 ms): Für jedes der 5.000 eigenen Hefte wurde zuerst der
+kleinste Autorenname als Text gruppiert und zwischengespeichert. Anschließend
+sortierte `DENSE_RANK` diese 5.001 Namen einschließlich Sentinel, obwohl darin nur
+vier verschiedene Personen vorkommen.
+
+Die Datenbank darf nur eine CPU verwenden. Bei fünf gleichzeitigen Anfragen summiert
+sich deshalb die Rechenzeit aller Anfragen, und Docker teilt sie in Abschnitten von
+100 ms zu. Die Messwerte häufen sich daher in Stufen von rund 100 ms; eine moderate
+Einsparung je Anfrage kann eine ganze Stufe ausmachen.
+
+### Änderung
+
+Der Rang wird jetzt je Person statt je Heft vergeben. Die Rangberechnung sortiert im
+Referenzbestand 5 statt 5.001 Namen, und jedes Heft übernimmt den kleinsten Rang seiner
+Autoren. Der Teilplan benötigt noch 13 bis 15 ms, die gesamte Trefferabfrage 29 bis
+35 ms. Die Zahl der gelesenen eigenen Sammlungszeilen bleibt gleich (10.050 für `ce`,
+10.000 für `ce_authors`). Zählabfrage, Indizes, API-Vertrag, Stichproben und Grenzwerte
+sind unverändert. `.sqlx` ist nicht betroffen, weil die Abfrage zur Laufzeit entsteht.
+
+144 Abfragepaare aus drei Konten, acht Filtern, drei Seiten und beiden Richtungen
+liefern mit alter und neuer Fassung identische Zeilen. Der bestehende Datenbanktest
+prüft zusätzlich, dass ein zweites Heft derselben Person die Rangberechnung nicht
+vergrößert.
+
+Folgende Varianten wurden gemessen und verworfen:
+
+| Variante | Grund |
+| --- | --- |
+| Feste Join-Reihenfolge ab den Autoren | Gleich schnell bei 10.000 Einträgen, aber 3,0 statt 0,4 ms bei einem einzelnen Eintrag |
+| Zählabfrage je Heft statt je Exemplar | Rund 3 ms schneller bei der breiten Suche, aber 36 statt 5 ms beim Autorenfilter |
+| Filter je Heft und Exemplare erst für die Seite laden | Höchstens rund 4 ms weniger CPU-Zeit bei deutlich aufwendigerem SQL; die einfachere Form ist auf der letzten Seite langsamer als die gewählte Fassung |
+
+Bei Sammlungen mit 1.000 Einträgen benötigt die neue Trefferabfrage rund 0,7 ms mehr
+als bisher (6,5 statt 5,8 ms), weil sie alle Hefte der beteiligten Autoren gruppiert.
+Bei einem einzelnen Eintrag besteht kein messbarer Unterschied.
+
+### Messergebnisse
+
+Verglichen wurden `f1a4e80` (alt) und derselbe Stand mit der Änderung (neu), jeweils
+mit MariaDB 13.1.2 und Rust 1.100.1 auf dem AMD Ryzen 7 3800X. Auf dem Rechner lief
+währenddessen eine andere Entwicklungsumgebung mit; die mittlere Gesamtauslastung lag
+je Lauf zwischen 34 und 63 %.
+
+Im direkten Vergleich bearbeiteten beide Backends abwechselnd kurze Blöcke gegen
+dieselbe Datenbank. Schwankungen des Rechners treffen so beide Fassungen:
+
+| Szenario, fünf Worker | p95 alt | p95 neu | Datenbank-CPU je Anfrage alt | neu |
+| --- | ---: | ---: | ---: | ---: |
+| `search-sort-author` | 490 ms | 395 ms | 74,8 ms | 61,3 ms |
+| `sort-author-asc` | 391 ms | 291 ms | 59,3 ms | 44,8 ms |
+
+Die Kurzprüfung `smoke` lief dreimal abwechselnd mit alter und neuer Fassung. Angegeben
+sind p50 / p95 in Millisekunden:
+
+| Szenario | Alt 1 | Neu 1 | Alt 2 | Neu 2 | Alt 3 | Neu 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `all` | 114 / 198 | 215 / 304 | 181 / 200 | 110 / 197 | 111 / 197 | 113 / 197 |
+| `full-page` | 113 / 195 | 279 / 309 | 172 / 200 | 113 / 198 | 110 / 197 | 111 / 194 |
+| `status-owned` | 295 / 392 | 304 / 399 | 301 / 398 | 296 / 390 | 300 / 395 | 297 / 393 |
+| `condition-range` | 298 / 395 | 300 / 399 | 390 / 500 | 299 / 394 | 306 / 401 | 299 / 392 |
+| `q-0` | 201 / 291 | 203 / 292 | 267 / 382 | 202 / 295 | 208 / 298 | 201 / 294 |
+| `sort-title-asc` | 283 / 319 | 311 / 488 | 297 / 414 | 211 / 303 | 286 / 393 | 209 / 308 |
+| `sort-title-desc` | 289 / 397 | 305 / 404 | 299 / 399 | 214 / 381 | 286 / 386 | 209 / 305 |
+| `sort-author-asc` | 305 / 407 | 408 / 585 | 306 / 401 | 205 / 299 | 298 / 396 | 209 / 298 |
+| `sort-author-desc` | 304 / 403 | – | 307 / 406 | 207 / 299 | 301 / 398 | 205 / 299 |
+| `search-sort-author` | 390 / 493 | – | 402 / 497 | 300 / 393 | 391 / 494 | 299 / 395 |
+| `author-last-page` | 301 / 401 | – | 313 / 481 | 209 / 301 | 303 / 402 | 211 / 300 |
+| `missing-sort-author-asc` | 116 / 199 | – | 190 / 205 | 182 / 200 | 187 / 202 | 184 / 200 |
+
+Der erste Lauf der neuen Fassung (`08c78b12144d4b599d46bd024e721f01`) ist **nicht
+bestanden**: `sort-author-asc` erreichte p95 585 ms, danach brach der Runner ab. In
+diesem Lauf waren bereits die davor gemessenen, unveränderten Szenarien `all` und
+`full-page` etwa doppelt so langsam wie in den übrigen Läufen. Das spricht für eine
+vorübergehend langsamere Umgebung; die genaue Ursache ist nicht belegt. Der Lauf zählt
+nicht als Nachweis der Verbesserung. Er zeigt, dass eine deutlich langsamere Umgebung
+die Grenze weiterhin überschreiten kann.
+
+Auch der zweite Lauf der alten Fassung war gestört (mittlere Gesamtauslastung 63 %);
+sein p95 bei `condition-range` lag gerundet bei 500 ms, aber noch unter der Grenze.
+
+In den beiden bestandenen Läufen der neuen Fassung erreicht `search-sort-author` p95
+393 und 395 ms statt 493 bis 497 ms. Die übrigen Autorensortierungen der eigenen
+Sammlung sinken von rund 400 auf rund 300 ms. Kein Szenario liegt dort über dem Bereich
+der alten Läufe. Auch die Titelsortierung war dort schneller, obwohl ihr SQL unverändert ist; dieser Unterschied
+wird nicht der Änderung zugerechnet.
+
+Zusätzlich liefen alle Szenarien mit geänderter Abfrage in beiden Datenphasen und mit
+beiden Parallelitäten des Profils `full`. Alle 16 Messreihen bestehen mit alter und
+neuer Fassung (p50 / p95 in Millisekunden):
+
+| Szenario | Datenbestand | Parallelität | Alt | Neu |
+| --- | --- | ---: | ---: | ---: |
+| `sort-author-asc` | 10.000 eigene | 1 | 46 / 59 | 38 / 47 |
+| `sort-author-asc` | 10.000 eigene | 5 | 302 / 397 | 211 / 302 |
+| `sort-author-asc` | Zusätzlich 100.000 fremde | 1 | 47 / 57 | 36 / 44 |
+| `sort-author-asc` | Zusätzlich 100.000 fremde | 5 | 296 / 390 | 206 / 297 |
+| `sort-author-desc` | 10.000 eigene | 1 | 47 / 66 | 37 / 50 |
+| `sort-author-desc` | 10.000 eigene | 5 | 303 / 404 | 209 / 299 |
+| `sort-author-desc` | Zusätzlich 100.000 fremde | 1 | 45 / 60 | 36 / 45 |
+| `sort-author-desc` | Zusätzlich 100.000 fremde | 5 | 297 / 391 | 216 / 301 |
+| `search-sort-author` | 10.000 eigene | 1 | 58 / 79 | 48 / 64 |
+| `search-sort-author` | 10.000 eigene | 5 | 394 / 492 | 303 / 400 |
+| `search-sort-author` | Zusätzlich 100.000 fremde | 1 | 57 / 81 | 48 / 63 |
+| `search-sort-author` | Zusätzlich 100.000 fremde | 5 | 394 / 489 | 302 / 399 |
+| `author-last-page` | 10.000 eigene | 1 | 47 / 63 | 36 / 45 |
+| `author-last-page` | 10.000 eigene | 5 | 304 / 399 | 214 / 302 |
+| `author-last-page` | Zusätzlich 100.000 fremde | 1 | 50 / 67 | 37 / 48 |
+| `author-last-page` | Zusätzlich 100.000 fremde | 5 | 301 / 398 | 290 / 308 |
+
+Diese Auswahl ersetzt keinen vollständigen Lauf mit 252 Messreihen; er erfolgt auf
+`main`. Die Rohdaten liegen lokal unter `performance-results/author-sort-20261225/`.
+
+### Fehlgeschlagener CI-Lauf auf einem langsamen Runner
+
+Der erste CI-Lauf der Änderung (`51838212725`, Commit `cffc943`) ist **nicht bestanden**:
+`sort-author-asc` erreichte p95 609 ms. Der Runner verwendete einen AMD EPYC 7763; die
+beiden Vergleichsläufe vom selben Tag mit der alten Fassung liefen auf Intel Xeon 6975P-C
+und 6973P-C. Folgende Befunde sprechen für den Runner als Ursache:
+
+- Auch Szenarien mit unverändertem SQL waren deutlich langsamer. `all` erreichte p95
+  383 ms, in 13 früheren CI-Läufen höchstens 207 ms. Die Titelsortierung lag mit 495 und
+  491 ms bereits knapp unter der Grenze.
+- Ohne parallele Last benötigten unveränderte Trefferabfragen auf dem EPYC bei gleichem
+  Plan etwa das 1,4- bis 1,8-Fache.
+- Schon vor der Messung dauerte das Kompilieren des Backends 67 statt rund 46 Sekunden.
+- Der Abfrageplan kippt nicht: Bei 268 Neuberechnungen der Tabellenstatistik behielt die
+  neue Autorensortierung ihren Plan. Bei der breiten Suche traten zwei fast gleich
+  schnelle Pläne auf (Median 28,9 und 29,3 ms).
+
+Zur Gegenprobe liefen beide Fassungen lokal abwechselnd gegen dieselbe Datenbank, wobei
+Datenbank und Backends nur 0,6 statt 1,0 CPU erhielten (p50 / p95 in Millisekunden, fünf
+Worker, 120 Anfragen je Fassung):
+
+| Szenario | Alt | Neu |
+| --- | ---: | ---: |
+| `all` (unverändert) | 203 / 299 | 200 / 299 |
+| `sort-title-asc` (unverändert) | 391 / 502 | 392 / 599 |
+| `sort-author-asc` | 449 / 604 | 305 / 494 |
+| `search-sort-author` | 592 / 708 | 487 / 605 |
+
+Die neue Fassung ist also auch bei knapper CPU schneller, hält die Grenze dort aber nicht
+in jedem Szenario ein. Dasselbe gilt für die unveränderte Titelsortierung. Ob der Lauf
+besteht, hängt damit weiterhin auch von der zugeteilten Hardware ab.
