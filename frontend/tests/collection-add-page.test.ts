@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { tick } from 'svelte';
 import AddPage from '../src/routes/collection/add/+page.svelte';
-import { readingProgress, readingStatus } from './fixtures/reading';
+import { readingProgress, readingStatus, settle } from './fixtures/reading';
 
 const mockGetAuthState = vi.fn();
 
@@ -551,5 +551,27 @@ describe('Collection Add Page', () => {
 			'true'
 		);
 		expect(screen.getByTestId('save-button')).toBeEnabled();
+	});
+
+	it('ignores read issues of a series that was left in the meantime', async () => {
+		const lateIds = Promise.withResolvers<Set<number>>();
+		mockReading.fetchReadIssueIds.mockImplementation((slug: string) =>
+			slug === 'maddrax' ? lateIds.promise : Promise.resolve(new Set([100]))
+		);
+		render(AddPage);
+		const user = userEvent.setup();
+		await selectMaddrax(user);
+		await user.click(screen.getByTestId('back-button'));
+		await user.click(screen.getAllByTestId('series-card')[1]);
+		await waitFor(() =>
+			expect(screen.getAllByTestId('series-status-cell')[0]).toHaveAttribute('data-read', 'true')
+		);
+
+		lateIds.resolve(new Set([101]));
+		await settle();
+
+		const [first, second] = screen.getAllByTestId('series-status-cell');
+		expect(first).toHaveAttribute('data-read', 'true');
+		expect(second).toHaveAttribute('data-read', 'false');
 	});
 });

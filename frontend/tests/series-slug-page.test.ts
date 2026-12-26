@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SeriesSlugPage from '../src/routes/series/[slug]/+page.svelte';
-import { readingProgress } from './fixtures/reading';
+import { readingProgress, settle } from './fixtures/reading';
 
 const mockPage = writable({ params: { slug: 'maddrax' } });
 const pageState = fromStore(mockPage);
@@ -366,5 +366,38 @@ describe('Series Slug Page', () => {
 		await waitFor(() => expect(screen.getByTestId('issues-grid')).toBeInTheDocument());
 		expect(screen.queryByTestId('series-reading-progress')).not.toBeInTheDocument();
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('ignores reading data that arrives after switching to another series', async () => {
+		const lateIds = Promise.withResolvers<Set<number>>();
+		vi.mocked(fetchSeries).mockResolvedValue([
+			...mockSeriesList,
+			{ ...mockSeriesList[0], id: 2, name: 'Perry Rhodan', slug: 'perry-rhodan' }
+		]);
+		vi.mocked(fetchSeriesIssues).mockResolvedValue({
+			data: mockIssues,
+			page: 1,
+			per_page: 50,
+			total: 2
+		});
+		mockAuth.isAuthenticated = true;
+		mockReading.fetchReadIssueIds.mockImplementation((slug: string) =>
+			slug === 'maddrax' ? lateIds.promise : Promise.resolve(new Set())
+		);
+		mockReading.fetchReadingProgress.mockResolvedValue([
+			readingProgress(),
+			readingProgress({ series_id: 2, series_slug: 'perry-rhodan', read_count: 0 })
+		]);
+		render(SeriesSlugPage);
+		await screen.findByRole('heading', { name: 'Maddrax' });
+
+		mockPage.set({ params: { slug: 'perry-rhodan' } });
+		expect(await screen.findByTestId('series-reading-progress')).toHaveTextContent('0 von 4');
+
+		lateIds.resolve(new Set([mockIssues[0].id]));
+		await settle();
+
+		expect(screen.getByTestId('series-reading-progress')).toHaveTextContent('0 von 4');
+		expect(screen.queryByTestId('issue-read')).not.toBeInTheDocument();
 	});
 });

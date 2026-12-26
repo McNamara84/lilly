@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import type {
 	IssueReadingStatus,
 	ReadingStatus,
@@ -29,4 +30,10 @@ export function readingStatus(
 		read_at: status === 'read' ? '2026-12-26T10:00:00' : null,
 		series_progress: readingProgress(progress)
 	};
+}
+
+/** Lets already resolved requests and the resulting Svelte updates finish. */
+export async function settle() {
+	await new Promise((resolve) => setTimeout(resolve));
+	await tick();
 }

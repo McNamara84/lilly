@@ -553,4 +553,24 @@ describe('Collection Page', () => {
 		expect(mockUpdateCollectionEntry).not.toHaveBeenCalled();
 		expect(mockDeleteCollectionEntry).not.toHaveBeenCalled();
 	});
+
+	it('locks only the reading switch when the reading status cannot be loaded', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchCollection.mockResolvedValue({
+			data: [sampleEntry],
+			page: 1,
+			per_page: 20,
+			total: 1
+		});
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockReading.fetchReadIssueIds.mockRejectedValue(new Error('offline'));
+		render(CollectionPage);
+
+		await fireEvent.click(await screen.findByTestId('cover-card'));
+
+		const toggle = await screen.findByRole('switch', { name: 'Gelesen' });
+		expect(toggle).toHaveAttribute('aria-disabled', 'true');
+		expect(toggle).toHaveAccessibleDescription('Der Lesestatus ist gerade nicht verfügbar.');
+		expect(screen.getByTestId('save-button')).toBeEnabled();
+	});
 });
