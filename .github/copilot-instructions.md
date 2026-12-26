@@ -18,7 +18,7 @@ LILLY (Listing Inventory for Lovely Little Yellowbacks) is a PWA for managing an
 
 ## Architecture
 
-- Planned monorepo structure: `frontend/`, `backend/`, `importer/`, `docs/` (only `docs/` exists during the planning phase)
+- Monorepo: see the repository structure in `CONTRIBUTING.md`, the developer handbook for all contributors.
 - See `docs/architecture.md` for system design, request flow, and container setup.
 - See `docs/requirements.md` for functional and non-functional requirements.
 - See `docs/uxdesign.md`, `docs/design-tokens.json`, `docs/components.json`, `docs/screens.json` for UI/UX specs.
@@ -50,7 +50,7 @@ LILLY (Listing Inventory for Lovely Little Yellowbacks) is a PWA for managing an
 
 ## Testing
 
-- Aim for **100% test coverage** on every new feature, bugfix, or refactor. The absolute minimum threshold is 70%, but always target 100%.
+- Aim for **100% test coverage** on every new feature, bugfix, or refactor. CI enforces an overall floor of 70%; see the coverage policy in `CONTRIBUTING.md`.
 - Write unit tests for all business logic, utility functions, and components.
 - Write integration tests for API endpoints, database queries, and critical user flows.
 - Frontend: Use Vitest + Testing Library for component and unit tests.
@@ -101,8 +101,8 @@ Before considering any implementation task complete, **always run the relevant l
 
 A feature, bugfix, or refactor is considered **done** when all of the following are met:
 
-- **Code coverage >80%** — every change must maintain or improve test coverage above 80% (statements). Always aim for 100%, but 80% is the hard minimum.
-- **README updated if needed** — if the change introduces new features, commands, setup steps, or alters the project status, update the root `README.md` accordingly.
+- **Code coverage >80%** — new and changed code must reach at least 80% coverage. Always aim for 100%, but 80% is the hard minimum.
+- **Documentation updated** — if the change affects a feature, API operation, configuration option, command, or operational step, update the README and the relevant guide in the same change.
 - **All pre-commit checks pass** — see the Pre-Commit Checks section above.
 - **No unresolved lint or type errors** — zero warnings treated as errors in CI.
 

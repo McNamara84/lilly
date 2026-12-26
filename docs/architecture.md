@@ -690,7 +690,8 @@ und Datenbankfehler 1.
 
 ## 9. Projektstruktur
 
-Das Monorepo ist für folgende Zielstruktur geplant (noch nicht im Repository angelegt):
+Das Monorepo ist wie folgt aufgebaut (Auszug). Arbeitsweise und Konventionen beschreibt das
+[Entwicklerhandbuch](../CONTRIBUTING.md).
 
 ```
 lilly/
@@ -704,9 +705,9 @@ lilly/
 │   │   │   └── series/       # Öffentliche Serien-Ansicht
 │   │   ├── lib/
 │   │   │   ├── components/   # Wiederverwendbare UI-Komponenten
-│   │   │   ├── stores/       # Svelte Stores (Sammlung, Auth)
-│   │   │   ├── api/          # API-Client (fetch-Wrapper)
-│   │   │   └── i18n/         # Paraglide.js Übersetzungen
+│   │   │   ├── stores/       # Gemeinsamer Zustand (z. B. Auth)
+│   │   │   ├── offline/      # IndexedDB, Mutationswarteschlange, Synchronisation
+│   │   │   └── api/          # API-Client (fetch-Wrapper)
 │   │   └── service-worker.ts
 │   ├── static/               # Statische Assets, PWA-Manifest
 │   └── Dockerfile
@@ -730,13 +731,14 @@ lilly/
 ├── importer-adapters/        # Built-in-Adapter, Parser und Offline-Fixtures
 │   ├── src/adapters/         # Maddrax und John Sinclair
 │   └── tests/fixtures/       # Deterministische Quellantworten
-├── importer/                 # Wiki-Datenimport CLI (nutzt importer-core)
-│   ├── src/
-│   │   └── main.rs           # CLI-Wrapper
-│   └── Dockerfile
+├── importer/                 # Platzhalter für eine eigenständige Import-CLI
+├── deploy/                   # Produktions-Stack, Deployment-, Backup- und Restore-Skripte
+├── scripts/                  # OpenAPI-Export, Abnahmeläufe und deren Tests
+├── docs/                     # Anforderungen, Architektur und Handbücher
 ├── docker-compose.yml
 ├── Caddyfile
 ├── .env.example
+├── CONTRIBUTING.md
 ├── LICENSE
 └── README.md
 ```
@@ -775,7 +777,7 @@ lilly/
   `Referrer-Policy`, `Permissions-Policy` und `Cross-Origin-Opener-Policy`. HSTS setzt Traefik.
   Fremde Ressourcen (Fonts, Skripte, Analytics) werden nicht geladen.
 - **Abhängigkeits-Prüfung:** Der Workflow `security.yml` führt bei Änderungen an Lockfiles sowie
-  wöchentlich `npm audit --omit=dev --audit-level=high` und `cargo audit` (RustSec) aus.
+  wöchentlich `npm audit --audit-level=high` und `cargo audit` (RustSec) aus.
 - **Passwort-Reset:** Unbekannte, unbestätigte, reine OAuth- und berechtigte Adressen erhalten
   denselben Status und Body. Rohe Reset-Tokens werden weder gespeichert noch protokolliert,
   parallele Bestätigungen werden per Zeilensperre auf genau einen Erfolg begrenzt und alle
