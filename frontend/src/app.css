@@ -116,6 +116,32 @@
 	border-bottom: 1px solid var(--glass-border);
 }
 
+/* ===== Bottom Navigation ===== */
+/* Space at the bottom of the screen that the bar takes. It stays 0 where there is no bar. */
+:root {
+	--bottom-nav-space: 0px;
+}
+
+/* Below Tailwind's `md`. */
+@media (width < 48rem) {
+	:root:has(.bottom-nav) {
+		--bottom-nav-space: calc(4rem + env(safe-area-inset-bottom));
+		scroll-padding-bottom: var(--bottom-nav-space);
+	}
+
+	.bottom-nav {
+		position: fixed;
+		inset: auto 0 0;
+		height: var(--bottom-nav-space);
+		padding-bottom: env(safe-area-inset-bottom);
+		backdrop-filter: blur(20px);
+		/* Nearly opaque: covers scroll behind the small labels. */
+		background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+		border-top: 1px solid var(--glass-border);
+		box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.08);
+	}
+}
+
 /* ===== Global Styles ===== */
 body {
 	font-family: var(--font-sans);

@@ -545,7 +545,7 @@ GitHub Actions workflows run automatically:
   - Frontend: lint, format check, type check, unit tests with coverage floor, build
   - Backend: rustfmt, clippy, OpenAPI contract, tests with coverage floor (with MariaDB service)
   - Performance smoke test and operations acceptance (installation, backup and restore)
-  - E2E: full Docker stack + Chromium, Firefox, and WebKit Playwright tests; mobile Chromium PWA emulation; real A/B production update tests; independent five-run cold Lighthouse gates
+  - E2E: full Docker stack + Chromium, Firefox, and WebKit Playwright tests; mobile Chromium PWA and navigation checks; real A/B production update tests; independent five-run cold Lighthouse gates
 
 - **On Push to Main** (`.github/workflows/main.yml`):
   - All PR checks, with the full performance profile

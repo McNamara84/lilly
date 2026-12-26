@@ -109,7 +109,8 @@
 	});
 </script>
 
-<div class="relative">
+<!-- On narrow screens the popover belongs to the header: next to the bell it would leave the screen. -->
+<div class="md:relative">
 	<button
 		bind:this={triggerButton}
 		type="button"
@@ -141,7 +142,7 @@
 			aria-labelledby="notification-popover-title"
 			tabindex="-1"
 			onkeydown={handlePopoverKeydown}
-			class="glass-elevated absolute right-0 top-12 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl p-3 shadow-xl"
+			class="glass-elevated absolute right-4 top-14 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl p-3 shadow-xl md:right-0 md:top-12"
 			data-testid="notification-popover"
 		>
 			<header class="mb-2 flex items-center justify-between gap-2">

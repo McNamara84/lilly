@@ -74,7 +74,7 @@
 		</div>
 	</header>
 
-	<div class="grid gap-5 sm:grid-cols-2">
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
 		<section aria-label="Du bietest im Tausch mit {match.partner.display_name}">
 			<h3 class="mb-2 text-sm font-semibold">Du bietest</h3>
 			<div class="space-y-2">

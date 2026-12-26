@@ -149,9 +149,11 @@ Die fünf primären Navigationsziele sind in Sidebar und BottomNav identisch:
 | MessageCircle  | Nachrichten | `/messages`   | Internes Nachrichtensystem             |
 | User           | Profil      | `/profile`    | Eigenes Profil und Einstellungen       |
 
-Die Sidebar enthält zusätzlich den sekundären Eintrag **Entdecken** (`/explore`, Icon: Search), der unterhalb der fünf Haupteinträge platziert ist. In der BottomNav ist Entdecken nicht enthalten – angemeldet ist der Bereich mobil über einen Schnellzugriff auf der Übersicht erreichbar, ohne Anmeldung über die Kopfzeile.
+Die Sidebar enthält zusätzlich den sekundären Eintrag **Entdecken** (`/explore`, Icon: Search), der unterhalb der fünf Haupteinträge platziert ist. In der BottomNav ist Entdecken nicht enthalten: Angemeldet steht es mobil als Symbol in der TopBar und als Schnellzugriff auf der Übersicht, ohne Anmeldung als Textlink in der TopBar.
 
-Für Nutzer mit der Rolle `admin` wird unterhalb der sekundären Einträge ein weiterer Abschnitt **Admin** angezeigt (Icon: Shield, Route: `/admin`). Dieser Eintrag ist für normale Nutzer nicht sichtbar. In der BottomNav wird der Admin-Bereich nicht angezeigt — auf Mobilgeräten ist er über die Sidebar oder einen Admin-Link im Profil-Menü erreichbar.
+Für Nutzer mit der Rolle `admin` wird unterhalb der sekundären Einträge ein weiterer Abschnitt **Admin** angezeigt (Icon: Shield, Route: `/admin`). Dieser Eintrag ist für normale Nutzer nicht sichtbar. In der BottomNav wird der Admin-Bereich nicht angezeigt — auf Mobilgeräten steht er als Symbol in der TopBar.
+
+**Stand der Umsetzung:** Die Sidebar gibt es noch nicht. Bis dahin zeigt die TopBar ab `md` (768px) dieselben Ziele als Textlinks, ohne „Übersicht“, weil das Logo dorthin führt. Die BottomNav erscheint deshalb nur unterhalb von `md` statt unterhalb von `lg`. Elemente, die fest am unteren Bildschirmrand stehen, halten über die CSS-Variable `--bottom-nav-space` Abstand zu ihr.
 
 ### 4.3 Globale Suche (Command Palette)
 
@@ -309,7 +311,7 @@ SvelteKit Page Transitions mit Crossfade: ausgehende Seite fadet aus (200ms), ei
 | **< 640px** (sm)       | Telefon        | 2–3 Cover-Spalten, kompakte Stats, einzeilige FilterBar mit horizontalem Scroll    |
 | **640–767px** (sm–md)  | Großes Telefon | 3–4 Cover-Spalten                                                                  |
 | **768–1023px** (md–lg) | Tablet         | 4–5 Cover-Spalten, erweiterte FilterBar                                            |
-| **≥ 1024px** (lg)      | Desktop        | Sidebar erscheint, BottomNav verschwindet, 5–8 Cover-Spalten, Zwei-Spalten-Layouts |
+| **≥ 1024px** (lg)      | Desktop        | Sidebar erscheint, BottomNav verschwindet (derzeit schon ab `md`, siehe 4.2), 5–8 Cover-Spalten, Zwei-Spalten-Layouts |
 | **≥ 1280px** (xl)      | Großer Desktop | Max-Width-Container greift (1280px), zentrierter Content                           |
 
 ### 8.2 Touch vs. Pointer
