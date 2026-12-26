@@ -1,9 +1,14 @@
+import { fromStore, writable } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueComments from '../src/lib/components/community/IssueComments.svelte';
 import IssueRating from '../src/lib/components/community/IssueRating.svelte';
-import type { IssueComment, IssueRating as Rating } from '../src/lib/api/issue-reviews';
+import type {
+	IssueComment,
+	IssueRating as Rating,
+	PaginatedIssueComments
+} from '../src/lib/api/issue-reviews';
 import { settle } from './fixtures/reading';
 import { commentPage, issueComment, issueRating } from './fixtures/reviews';
 
@@ -18,13 +23,19 @@ const api = vi.hoisted(() => ({
 	withdrawIssueRating: vi.fn()
 }));
 const state = vi.hoisted(() => ({
-	online: true,
 	auth: { isAuthenticated: true, user: { role: 'user' } as { role: string } | null }
 }));
 
 vi.mock('#lib/api/issue-reviews.js', () => api);
+// Reactive, so that a restored connection reloads the data as in the app.
+const online = writable(true);
+const onlineState = fromStore(online);
 vi.mock('#lib/offline/status.svelte.js', () => ({
-	getOfflineStatus: () => ({ online: state.online })
+	getOfflineStatus: () => ({
+		get online() {
+			return onlineState.current;
+		}
+	})
 }));
 vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: () => state.auth }));
 vi.mock('$app/paths', () => ({
@@ -37,7 +48,7 @@ function signIn(role: 'user' | 'admin' | null) {
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	state.online = true;
+	online.set(true);
 	signIn('user');
 	vi.spyOn(window, 'confirm').mockReturnValue(true);
 	api.fetchIssueRating.mockResolvedValue(issueRating());
@@ -102,6 +113,29 @@ describe('IssueRating', () => {
 		expect(screen.getByText('Deine Bewertung: 2 von 5')).toBeInTheDocument();
 	});
 
+	it.each(['resolve', 'reject'] as const)(
+		'ignores a late answer (%s) that is older than the own change',
+		async (outcome) => {
+			const late = Promise.withResolvers<Rating>();
+			render(IssueRating, { props });
+			await screen.findByText('Wie gefällt dir dieses Heft?');
+			online.set(false);
+			await settle();
+			api.fetchIssueRating.mockReturnValueOnce(late.promise);
+			online.set(true);
+			api.rateIssue.mockResolvedValue(issueRating({ count: 1, average: 4, my_score: 4 }));
+			await userEvent.click(await screen.findByRole('button', { name: '4 Sterne' }));
+			await screen.findByText('Deine Bewertung: 4 von 5');
+
+			if (outcome === 'resolve') late.resolve(issueRating());
+			else late.reject(new Error('Server error'));
+			await settle();
+			expect(api.fetchIssueRating).toHaveBeenCalledTimes(2);
+			expect(screen.getByText('Deine Bewertung: 4 von 5')).toBeInTheDocument();
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		}
+	);
+
 	it('offers a retry after a failed request', async () => {
 		api.fetchIssueRating.mockRejectedValueOnce(new Error('Server error'));
 		api.fetchIssueRating.mockResolvedValueOnce(issueRating({ count: 3, average: 3 }));
@@ -116,7 +150,7 @@ describe('IssueRating', () => {
 	});
 
 	it('explains that ratings need a connection', () => {
-		state.online = false;
+		online.set(false);
 		render(IssueRating, { props });
 		expect(screen.getByText('Bewertungen benötigen eine Internetverbindung.')).toBeInTheDocument();
 		expect(api.fetchIssueRating).not.toHaveBeenCalled();
@@ -274,6 +308,41 @@ describe('IssueComments', () => {
 		expect(api.deleteIssueComment).toHaveBeenCalledOnce();
 	});
 
+	it('deletes a comment only once when the button is pressed twice', async () => {
+		const pending = Promise.withResolvers<void>();
+		api.fetchIssueComments.mockResolvedValue(commentPage([issueComment({ is_mine: true })]));
+		api.deleteIssueComment.mockReturnValue(pending.promise);
+		render(IssueComments, { props });
+		const button = await screen.findByTestId('delete-comment');
+		await userEvent.click(button);
+		await userEvent.click(button);
+		api.fetchIssueComments.mockResolvedValue(commentPage());
+		pending.resolve();
+
+		expect(await screen.findByTestId('no-comments')).toBeInTheDocument();
+		expect(api.deleteIssueComment).toHaveBeenCalledExactlyOnceWith(1);
+	});
+
+	it.each(['resolve', 'reject'] as const)(
+		'ignores a late list (%s) that is older than a new comment',
+		async (outcome) => {
+			const late = Promise.withResolvers<PaginatedIssueComments>();
+			api.fetchIssueComments.mockReturnValueOnce(late.promise);
+			api.fetchIssueComments.mockResolvedValueOnce(commentPage([issueComment()]));
+			api.createIssueComment.mockResolvedValue(issueComment());
+			render(IssueComments, { props });
+			await userEvent.type(await screen.findByLabelText('Dein Kommentar'), 'Spannend!');
+			await userEvent.click(screen.getByTestId('publish-comment'));
+			await screen.findByTestId('issue-comment');
+
+			if (outcome === 'resolve') late.resolve(commentPage());
+			else late.reject(new Error('Server error'));
+			await settle();
+			expect(screen.getByTestId('issue-comment')).toHaveTextContent('Spannend!');
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		}
+	);
+
 	it('moves to the last page that still has comments', async () => {
 		api.fetchIssueComments.mockImplementation(async (_issue: number, page: number) =>
 			page > 2
@@ -304,7 +373,7 @@ describe('IssueComments', () => {
 		view.unmount();
 
 		api.fetchIssueComments.mockClear();
-		state.online = false;
+		online.set(false);
 		render(IssueComments, { props });
 		expect(screen.getByText('Kommentare benötigen eine Internetverbindung.')).toBeInTheDocument();
 		expect(screen.queryByTestId('comment-input')).not.toBeInTheDocument();

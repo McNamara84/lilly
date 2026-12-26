@@ -86,6 +86,17 @@ describe('Admin Series Page', () => {
 		});
 	});
 
+	it('keeps an unknown status and total recognizable', async () => {
+		vi.mocked(fetchAllSeries).mockResolvedValue([
+			{ ...mockSeries[0], status: 'paused', total_issues: null }
+		]);
+		render(AdminSeriesPage);
+
+		const table = await screen.findByTestId('series-table');
+		expect(table).toHaveTextContent('paused');
+		expect(table).toHaveTextContent('–');
+	});
+
 	it('displays active/inactive status indicators', async () => {
 		vi.mocked(fetchAllSeries).mockResolvedValue(mockSeries);
 		render(AdminSeriesPage);

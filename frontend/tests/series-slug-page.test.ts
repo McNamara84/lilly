@@ -123,6 +123,27 @@ describe('Series Slug Page', () => {
 		expect(screen.getByTestId('series-status')).toHaveTextContent('Status: Laufend');
 	});
 
+	it('leaves out unknown metadata instead of showing placeholders', async () => {
+		vi.mocked(fetchSeries).mockResolvedValue([
+			{
+				...mockSeriesList[0],
+				publisher: null,
+				genre: null,
+				frequency: null,
+				total_issues: null,
+				status: 'paused'
+			}
+		]);
+		vi.mocked(fetchSeriesIssues).mockResolvedValue({ data: [], page: 1, per_page: 50, total: 0 });
+		render(SeriesSlugPage);
+
+		const header = await screen.findByTestId('series-header');
+		expect(screen.getByTestId('series-status')).toHaveTextContent('Status: unbekannt');
+		for (const label of ['Verlag', 'Genre', 'Erscheinungsweise', 'Hefte', 'null']) {
+			expect(header).not.toHaveTextContent(label);
+		}
+	});
+
 	it('renders issue cards', async () => {
 		vi.mocked(fetchSeries).mockResolvedValue(mockSeriesList);
 		vi.mocked(fetchSeriesIssues).mockResolvedValue({
