@@ -16,8 +16,10 @@
 
 	$effect(() => {
 		const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-		theme = prefersDark ? 'dark' : 'light';
-		document.documentElement.setAttribute('data-theme', theme);
+		// Reading `theme` here would rerun the effect on every toggle and undo the user's choice.
+		const systemTheme = prefersDark ? 'dark' : 'light';
+		theme = systemTheme;
+		document.documentElement.setAttribute('data-theme', systemTheme);
 	});
 
 	$effect(() => {

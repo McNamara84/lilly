@@ -2,13 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import Layout from '../src/routes/+layout.svelte';
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, settled } from 'svelte';
 
 // Mock matchMedia for jsdom
+let systemTheme = 'dark';
 Object.defineProperty(window, 'matchMedia', {
 	writable: true,
 	value: vi.fn().mockImplementation((query: string) => ({
-		matches: query === '(prefers-color-scheme: dark)',
+		matches: query === `(prefers-color-scheme: ${systemTheme})`,
 		media: query,
 		onchange: null,
 		addListener: vi.fn(),
@@ -74,6 +75,7 @@ describe('Layout', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		systemTheme = 'dark';
 		// Default: not authenticated
 		mockGetAuthState.mockReturnValue({
 			isAuthenticated: false,
@@ -166,17 +168,41 @@ describe('Layout', () => {
 		expect(screen.getByTestId('admin-link')).toHaveAttribute('href', '/admin');
 	});
 
-	it('toggles theme when theme button is clicked', async () => {
-		renderLayout();
-		const user = userEvent.setup();
+	it.each([
+		{
+			system: 'dark',
+			other: 'light',
+			label: 'Zum hellen Modus wechseln',
+			otherLabel: 'Zum dunklen Modus wechseln'
+		},
+		{
+			system: 'light',
+			other: 'dark',
+			label: 'Zum dunklen Modus wechseln',
+			otherLabel: 'Zum hellen Modus wechseln'
+		}
+	])(
+		'switches from the $system system theme to $other and back',
+		async ({ system, other, label, otherLabel }) => {
+			systemTheme = system;
+			renderLayout();
+			const user = userEvent.setup();
+			const root = document.documentElement;
+			const themeButton = screen.getByRole('button', { name: label });
+			expect(root).toHaveAttribute('data-theme', system);
 
-		// Initial state should have a theme toggle button
-		const themeButton = screen.getByLabelText(/modus wechseln/i);
-		await user.click(themeButton);
+			await user.click(themeButton);
+			// Let pending effects run: they must not restore the system preference.
+			await settled();
+			expect(root).toHaveAttribute('data-theme', other);
+			expect(themeButton).toHaveAccessibleName(otherLabel);
 
-		// After clicking, the label should change (dark <-> light)
-		expect(screen.getByLabelText(/modus wechseln/i)).toBeInTheDocument();
-	});
+			await user.click(themeButton);
+			await settled();
+			expect(root).toHaveAttribute('data-theme', system);
+			expect(themeButton).toHaveAccessibleName(label);
+		}
+	);
 
 	it('calls performLogout and navigates to login on logout click', async () => {
 		const { goto } = await import('$app/navigation');
