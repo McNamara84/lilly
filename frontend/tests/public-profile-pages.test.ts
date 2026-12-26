@@ -12,7 +12,19 @@ const mocks = vi.hoisted(() => ({
 	fetchPublicCollectionStats: vi.fn()
 }));
 
-vi.mock('$app/state', () => ({ page: mocks.page }));
+vi.mock('$app/state', async () => {
+	const { SvelteMap } = await import('svelte/reactivity');
+	const params = new SvelteMap([['id', '7']]);
+	mocks.page.params = {
+		get id() {
+			return params.get('id')!;
+		},
+		set id(value) {
+			params.set('id', value);
+		}
+	};
+	return { page: mocks.page };
+});
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
 }));
@@ -365,6 +377,33 @@ describe('Public Collection Page', () => {
 		await userEvent.click(await screen.findByRole('button', { name: 'Weiter' }));
 		expect(await screen.findByTestId('private-collection')).toBeInTheDocument();
 		expect(screen.queryByText('Dunkle Zukunft')).not.toBeInTheDocument();
+	});
+
+	it('ignores late answers after switching to the collection of another member', async () => {
+		let answerFirst: (value: unknown) => void = () => {};
+		let failSecond: (cause: Error) => void = () => {};
+		mocks.fetchPublicCollection
+			.mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)))
+			.mockImplementationOnce(() => new Promise((_, reject) => (failSecond = reject)))
+			.mockResolvedValueOnce({
+				data: [collectionEntry({ title: 'Heft von Mitglied 9' })],
+				page: 1,
+				per_page: 60,
+				total: 1
+			});
+		render(PublicCollectionPage);
+		await waitFor(() => expect(mocks.fetchPublicCollection).toHaveBeenCalledTimes(1));
+		mocks.page.params.id = '8';
+		await waitFor(() => expect(mocks.fetchPublicCollection).toHaveBeenCalledTimes(2));
+		mocks.page.params.id = '9';
+		expect(await screen.findByText('Heft von Mitglied 9')).toBeInTheDocument();
+
+		answerFirst({ data: [collectionEntry()], page: 1, per_page: 60, total: 1 });
+		failSecond(Object.assign(new Error('Resource not found'), { status: 404 }));
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(screen.getByText('Heft von Mitglied 9')).toBeInTheDocument();
+		expect(screen.queryByText('Dunkle Zukunft')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('private-collection')).not.toBeInTheDocument();
 	});
 
 	it('shows local covers only and renders placeholders for remote and missing covers', async () => {

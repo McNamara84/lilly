@@ -143,6 +143,23 @@ describe('public collectors page', () => {
 		expect(screen.getByTestId('collector-search')).toHaveValue('Mira');
 	});
 
+	it('returns to the plain address when the search is cleared', async () => {
+		mocks.setUrl('/explore?q=Mira');
+		render(ExplorePage);
+		const user = userEvent.setup();
+		await screen.findByTestId('collector-list');
+
+		await user.clear(screen.getByTestId('collector-search'));
+		await user.click(screen.getByRole('button', { name: 'Suchen' }));
+		expect(mocks.goto).toHaveBeenLastCalledWith('/explore', { replace: false, reset: false });
+		await waitFor(() =>
+			expect(mocks.fetchCollectors).toHaveBeenLastCalledWith(
+				{ q: '', sort: 'collection_size', page: 1 },
+				24
+			)
+		);
+	});
+
 	it('moves to the last page when members left the list', async () => {
 		mocks.setUrl('/explore?page=5');
 		mocks.fetchCollectors.mockResolvedValueOnce(collectors({ data: [], total: 30 }));

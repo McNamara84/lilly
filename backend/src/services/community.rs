@@ -596,6 +596,10 @@ mod tests {
             .0 = Instant::now();
         let (_, refreshed) = get(&fixture, uri).await;
         assert!(entry(&refreshed["active_traders"], "trade_count", &json!(4)).is_some());
+
+        // Without any active trader there is nobody to name.
+        let nobody = community::find_public_traders(&fixture.state.inner.pool, &[]).await;
+        assert!(nobody.unwrap().is_empty());
         fixture.finish().await;
     }
 }
