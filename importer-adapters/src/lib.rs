@@ -7,8 +7,11 @@ pub mod adapters;
 mod cover_image;
 mod http;
 mod publication_date;
+mod series_media;
 
 use lilly_importer_core::{AdapterError, AdapterRegistry};
+
+pub use series_media::{LogoBackdrop, SERIES_LOGOS, SeriesLogo, series_logo};
 
 /// Construct the production registry with every built-in source adapter.
 pub fn builtin_registry() -> Result<AdapterRegistry, AdapterError> {
@@ -25,7 +28,8 @@ mod tests {
     use std::time::Duration;
 
     use lilly_importer_core::{
-        AdapterError, WikiAdapter, normalize_and_validate_issue, verify_adapter_contract,
+        AdapterError, CoverFetchResult, WikiAdapter, normalize_and_validate_issue,
+        verify_adapter_contract,
     };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -359,6 +363,84 @@ mod tests {
             Err(AdapterError::Parse(message))
                 if message == "MediaWiki API error 'badvalue': Invalid cover query"
         ));
+        sinclair_server.abort();
+    }
+
+    /// Serves one canonical cover candidate per source and the image it points to.
+    async fn spawn_cover_server(file_title: &'static str) -> (String, JoinHandle<()>) {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 3)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server_url = base_url.clone();
+        let server = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = vec![0_u8; 16 * 1024];
+                let length = stream.read(&mut request).await.unwrap_or_default();
+                let request = String::from_utf8_lossy(&request[..length]).into_owned();
+                let request_line = request.lines().next().unwrap_or_default();
+                let body = if request_line.contains("/cover.png") {
+                    png.clone()
+                } else if request_line.contains("page=JS_Romanhefte") {
+                    john_sinclair_response(request_line, FixtureMode::Valid).into_bytes()
+                } else {
+                    serde_json::json!({ "query": { "pages": [{
+                        "title": file_title,
+                        "imageinfo": [{
+                            "url": format!("{server_url}/cover.png"),
+                            "sha1": "0123456789abcdef0123456789abcdef01234567",
+                            "timestamp": "2026-08-14T12:00:00Z"
+                        }]
+                    }] } })
+                    .to_string()
+                    .into_bytes()
+                };
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes()).await;
+                let _ = stream.write_all(&body).await;
+            }
+        });
+        (base_url, server)
+    }
+
+    #[tokio::test]
+    async fn every_adapter_imports_the_issue_specific_cover_without_licence_metadata() {
+        let (maddrax_url, maddrax_server) = spawn_cover_server("Datei:001tibi.jpg").await;
+        let maddrax = MaddraxAdapter::new()
+            .unwrap()
+            .with_delay(Duration::ZERO)
+            .with_request_base_url(maddrax_url);
+
+        let (sinclair_url, sinclair_server) = spawn_cover_server("Datei:JS0001.jpg").await;
+        let sinclair = JohnSinclairAdapter::new()
+            .unwrap()
+            .with_delay(Duration::ZERO)
+            .with_request_base_url(sinclair_url);
+        sinclair.fetch_issue_list().await.unwrap();
+
+        let adapters: [&dyn WikiAdapter; 2] = [&maddrax, &sinclair];
+        for adapter in adapters {
+            assert!(adapter.covers_permitted());
+            let cover = adapter.fetch_cover(1, None).await.unwrap();
+            let CoverFetchResult::Downloaded { data, identity } = cover else {
+                panic!("{} must download its cover, got {cover:?}", adapter.name());
+            };
+            assert_eq!(data.content_type, "image/png");
+            assert_eq!(
+                adapter
+                    .fetch_cover(1, Some(&identity.source_sha1))
+                    .await
+                    .unwrap(),
+                CoverFetchResult::Unchanged(identity)
+            );
+        }
+        maddrax_server.abort();
         sinclair_server.abort();
     }
 

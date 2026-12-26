@@ -9,6 +9,7 @@ use reqwest::Client;
 
 use crate::cover_image::{CoverReference, cover_reference_from_page, download_cover_image};
 use crate::http::{parse_json, validate_mediawiki_response};
+use crate::series_media::BASTEI_LUEBBE;
 use lilly_importer_core::{
     AdapterError, CoverFetchResult, IssueData, SeriesData, SeriesStatus, SourceDescriptor,
     SourceReference, WikiAdapter,
@@ -293,6 +294,10 @@ impl WikiAdapter for JohnSinclairAdapter {
         SOURCE_DESCRIPTOR
     }
 
+    fn covers_permitted(&self) -> bool {
+        true
+    }
+
     fn reference_records(&self) -> Vec<lilly_importer_core::ReferenceRecord> {
         use lilly_importer_core::ReferenceRecord;
         vec![
@@ -321,7 +326,7 @@ impl WikiAdapter for JohnSinclairAdapter {
         Ok(SeriesData {
             name: "Geisterjäger John Sinclair".to_string(),
             slug: "john-sinclair".to_string(),
-            publisher: Some("Bastei Verlag".to_string()),
+            publisher: Some(BASTEI_LUEBBE.to_string()),
             genre: Some("Horror / Grusel".to_string()),
             frequency: Some("wöchentlich".to_string()),
             total_issues: None,
@@ -893,6 +898,7 @@ mod tests {
         let adapter = JohnSinclairAdapter::new().unwrap();
         let metadata = adapter.fetch_series_metadata().await.unwrap();
         assert_eq!(metadata.slug, "john-sinclair");
+        assert_eq!(metadata.publisher.as_deref(), Some("Bastei Lübbe"));
         assert_eq!(metadata.frequency.as_deref(), Some("wöchentlich"));
         assert_eq!(metadata.status, SeriesStatus::Running);
         assert_eq!(metadata.source.source_key, "gruselroman-wiki");

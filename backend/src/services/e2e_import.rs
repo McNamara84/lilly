@@ -43,6 +43,10 @@ impl WikiAdapter for E2eFixtureAdapter {
         DESCRIPTOR
     }
 
+    fn covers_permitted(&self) -> bool {
+        true
+    }
+
     fn reference_records(&self) -> Vec<ReferenceRecord> {
         vec![ReferenceRecord {
             issue_number: 1,

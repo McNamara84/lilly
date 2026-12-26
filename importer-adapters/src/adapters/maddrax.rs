@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::cover_image::{CoverReference, cover_reference_from_page, download_cover_image};
 use crate::http::{parse_json, validate_mediawiki_response};
+use crate::series_media::BASTEI_LUEBBE;
 use lilly_importer_core::{
     AdapterError, CoverFetchResult, IssueData, SeriesData, SeriesStatus, SourceDescriptor,
     SourceReference, WikiAdapter,
@@ -251,6 +252,10 @@ impl WikiAdapter for MaddraxAdapter {
         SOURCE_DESCRIPTOR
     }
 
+    fn covers_permitted(&self) -> bool {
+        true
+    }
+
     fn reference_records(&self) -> Vec<lilly_importer_core::ReferenceRecord> {
         use lilly_importer_core::ReferenceRecord;
         vec![
@@ -279,7 +284,7 @@ impl WikiAdapter for MaddraxAdapter {
         Ok(SeriesData {
             name: "Maddrax \u{2013} Die dunkle Zukunft der Erde".to_string(),
             slug: "maddrax".to_string(),
-            publisher: Some("Bastei L\u{00fc}bbe".to_string()),
+            publisher: Some(BASTEI_LUEBBE.to_string()),
             genre: Some("Science-Fiction".to_string()),
             frequency: Some("14-t\u{00e4}gig".to_string()),
             total_issues: None,
@@ -635,7 +640,7 @@ mod tests {
         let metadata = adapter.fetch_series_metadata().await.unwrap();
         assert_eq!(metadata.slug, "maddrax");
         assert_eq!(metadata.status, SeriesStatus::Running);
-        assert!(metadata.publisher.is_some());
+        assert_eq!(metadata.publisher.as_deref(), Some("Bastei Lübbe"));
         assert_eq!(metadata.source.source_key, "maddraxikon");
     }
 

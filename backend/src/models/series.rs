@@ -1,3 +1,4 @@
+use lilly_importer_adapters::{LogoBackdrop, SeriesLogo, series_logo};
 use serde::Serialize;
 
 #[derive(Debug, sqlx::FromRow)]
@@ -35,6 +36,37 @@ pub struct SeriesResponse {
     pub source_key: Option<String>,
     pub source_record_id: Option<String>,
     pub source_url: Option<String>,
+    /// Locally stored brand logo; `null` when the series has none.
+    pub logo: Option<SeriesLogoResponse>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[schema(as = series::SeriesLogoResponse)]
+pub struct SeriesLogoResponse {
+    /// Path of a 640×256 pixel image on the application's own origin.
+    pub asset_path: String,
+    pub backdrop: SeriesLogoBackdrop,
+}
+
+/// Background on which the logo stays legible in every application theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = series::SeriesLogoBackdrop)]
+pub enum SeriesLogoBackdrop {
+    Dark,
+    Light,
+}
+
+impl From<&SeriesLogo> for SeriesLogoResponse {
+    fn from(logo: &SeriesLogo) -> Self {
+        Self {
+            asset_path: logo.asset_path.to_string(),
+            backdrop: match logo.backdrop {
+                LogoBackdrop::Dark => SeriesLogoBackdrop::Dark,
+                LogoBackdrop::Light => SeriesLogoBackdrop::Light,
+            },
+        }
+    }
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -180,6 +212,7 @@ impl From<&Series> for SeriesResponse {
             source_key: s.source_key.clone(),
             source_record_id: s.source_record_id.clone(),
             source_url: s.source_url.clone(),
+            logo: series_logo(&s.slug).map(SeriesLogoResponse::from),
         }
     }
 }
@@ -256,7 +289,7 @@ mod tests {
             id: 1,
             name: "Maddrax".to_string(),
             slug: "maddrax".to_string(),
-            publisher: Some("Bastei".to_string()),
+            publisher: Some("Bastei Lübbe".to_string()),
             genre: Some("Science Fiction".to_string()),
             frequency: Some("weekly".to_string()),
             total_issues: Some(620),
@@ -272,6 +305,13 @@ mod tests {
         assert_eq!(resp.id, 1);
         assert_eq!(resp.name, "Maddrax");
         assert_eq!(resp.slug, "maddrax");
+        assert_eq!(
+            serde_json::to_value(&resp).unwrap()["logo"],
+            serde_json::json!({
+                "asset_path": "/series-logos/maddrax.webp",
+                "backdrop": "dark"
+            })
+        );
         assert!(resp.active);
     }
 
@@ -363,9 +403,29 @@ mod tests {
             source_key: None,
             source_record_id: None,
             source_url: None,
+            logo: None,
         };
         let json = serde_json::to_value(&resp).unwrap();
         assert_eq!(json["id"], 1);
         assert_eq!(json["active"], false);
+        assert!(json["logo"].is_null());
+    }
+
+    #[test]
+    fn logo_backdrops_are_exposed_as_lowercase_values() {
+        let logo = SeriesLogo {
+            series_slug: "example",
+            asset_path: "/series-logos/example.webp",
+            source_url: "https://example.test/logo.png",
+            backdrop: LogoBackdrop::Light,
+            variant: None,
+        };
+        assert_eq!(
+            serde_json::to_value(SeriesLogoResponse::from(&logo)).unwrap(),
+            serde_json::json!({
+                "asset_path": "/series-logos/example.webp",
+                "backdrop": "light"
+            })
+        );
     }
 }

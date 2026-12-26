@@ -36,7 +36,12 @@ Heft-IDs und Verknüpfungen bleiben erhalten. Ein anschließender Vollimport kor
 Schreibweisen, die zuvor durch die sprachabhängige Eindeutigkeitsprüfung zusammengefasst
 wurden. Sammlungssuche und alphabetische Darstellung behalten ihren sprachabhängigen Vergleich.
 
-Cover werden bei jedem Vollabgleich über strukturierte MediaWiki-Daten geprüft. Die lokal
+Cover werden nur für Serien geladen, die [media-permissions.md](media-permissions.md)
+freigibt. Bei allen anderen Serien fragt der Import die Coverquelle nicht an, speichert je
+Heft den Status `not_permitted` und meldet eine Warnung für den gesamten Lauf. Der
+Verlagsname lautet bei allen Bastei-Serien „Bastei Lübbe“.
+
+Freigegebene Cover werden bei jedem Vollabgleich über strukturierte MediaWiki-Daten geprüft. Die lokal
 gespeicherte technische Dateiidentität besteht aus Dateiname, MediaWiki-SHA-1 und
 Quellzeitstempel. Stimmt die bekannte SHA-1 mit der Quelle überein, wird die Bilddatei nicht
 erneut geladen. Bestehende Cover ohne diese Identität werden beim ersten Lauf nach dem

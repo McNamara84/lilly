@@ -3016,6 +3016,30 @@
         ],
         "type": "object"
       },
+      "series.SeriesLogoBackdrop": {
+        "description": "Background on which the logo stays legible in every application theme.",
+        "enum": [
+          "dark",
+          "light"
+        ],
+        "type": "string"
+      },
+      "series.SeriesLogoResponse": {
+        "properties": {
+          "asset_path": {
+            "description": "Path of a 640×256 pixel image on the application's own origin.",
+            "type": "string"
+          },
+          "backdrop": {
+            "$ref": "#/components/schemas/series.SeriesLogoBackdrop"
+          }
+        },
+        "required": [
+          "asset_path",
+          "backdrop"
+        ],
+        "type": "object"
+      },
       "series.SeriesResponse": {
         "properties": {
           "active": {
@@ -3037,6 +3061,17 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "logo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/series.SeriesLogoResponse",
+                "description": "Locally stored brand logo; `null` when the series has none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "type": "string"

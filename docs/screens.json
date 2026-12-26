@@ -133,8 +133,8 @@
       "sections": [
         {
           "id": "series_selector",
-          "component": null,
-          "description": "Large card buttons for each available series with cover art, name, and issue count. Cards use glassmorphism."
+          "component": "SeriesCard",
+          "description": "Centred, compact cards with a local series logo or monogram, name, issue count, publication status and reading progress."
         },
         {
           "id": "number_grid",

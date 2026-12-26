@@ -131,7 +131,11 @@ worker.addEventListener('fetch', (event) => {
 		return;
 	}
 
-	if (BUILD_ASSETS.has(url.pathname) || url.pathname.startsWith('/_app/immutable/')) {
+	if (
+		BUILD_ASSETS.has(url.pathname) ||
+		url.pathname.startsWith('/_app/immutable/') ||
+		url.pathname.startsWith('/series-logos/')
+	) {
 		event.respondWith(cacheFirstAppAsset(request));
 	}
 });

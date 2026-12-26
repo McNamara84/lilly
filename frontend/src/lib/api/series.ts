@@ -8,6 +8,13 @@ import { isNetworkFailure } from '#lib/offline/network.js';
 
 const API_BASE = '/api/v1';
 
+/** Logo on LILLY's own origin, prepared on a 640×256 canvas. */
+export interface SeriesLogo {
+	asset_path: string;
+	/** Background on which the logo stays legible, independent of the application theme. */
+	backdrop: 'dark' | 'light';
+}
+
 export interface Series {
 	id: number;
 	name: string;
@@ -21,6 +28,8 @@ export interface Series {
 	source_key?: string | null;
 	source_record_id?: string | null;
 	source_url: string | null;
+	/** Absent in catalogues stored offline by an earlier version. */
+	logo?: SeriesLogo | null;
 }
 
 export interface Issue {

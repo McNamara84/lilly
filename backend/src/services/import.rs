@@ -20,6 +20,9 @@ use crate::routes::AppStateInner;
 // Back off rather than repeatedly hitting an unavailable wiki in a short burst.
 const MAX_FETCH_ATTEMPTS: u8 = 8;
 
+const COVERS_NOT_PERMITTED: &str =
+    "The project has no documented permission to show covers of this series";
+
 #[derive(Debug, Clone, Copy)]
 pub enum ImportTrigger {
     Manual { user_id: u32 },
@@ -168,8 +171,16 @@ impl CoverImportResult {
     }
 
     fn missing(existing: Option<&StoredCover>, reason: String) -> Self {
+        Self::without_cover("missing_at_source", existing, reason)
+    }
+
+    fn not_permitted(existing: Option<&StoredCover>) -> Self {
+        Self::without_cover("not_permitted", existing, COVERS_NOT_PERMITTED.to_string())
+    }
+
+    fn without_cover(status: &'static str, existing: Option<&StoredCover>, reason: String) -> Self {
         Self {
-            status: "missing_at_source",
+            status,
             local_path: None,
             reason: Some(reason),
             persistence: if existing.is_some_and(StoredCover::has_persisted_value) {
@@ -180,10 +191,11 @@ impl CoverImportResult {
         }
     }
 
+    /// A missing permission concerns the whole series and is reported once per job.
     fn severity(&self) -> &'static str {
         if matches!(
             self.status,
-            "missing_at_source" | "not_permitted" | "fetch_failed" | "invalid" | "storage_failed"
+            "missing_at_source" | "fetch_failed" | "invalid" | "storage_failed"
         ) {
             "warning"
         } else {
@@ -641,6 +653,21 @@ async fn execute_import(
             "warning",
             "source_issue_missing",
             &message,
+        )
+        .await?;
+    }
+
+    if !adapter.covers_permitted() {
+        import_jobs::record_import_finding(
+            &state.pool,
+            job_id,
+            descriptor.source_key,
+            None,
+            None,
+            "cover",
+            "warning",
+            "not_permitted",
+            COVERS_NOT_PERMITTED,
         )
         .await?;
     }
@@ -1109,6 +1136,9 @@ async fn fetch_and_store_cover(
     series_id: u32,
     existing: Option<&StoredCover>,
 ) -> CoverImportResult {
+    if !adapter.covers_permitted() {
+        return CoverImportResult::not_permitted(existing);
+    }
     let known_source_sha1 = if let Some(existing) = existing
         && let (Some(local_path), Some(source_sha1)) = (
             existing.local_path.as_deref(),
@@ -1148,10 +1178,6 @@ async fn fetch_and_store_cover(
                 let message = format!("Failed to fetch cover: {error}");
                 let status = if matches!(error, AdapterError::Parse(_)) {
                     "invalid"
-                } else if message.to_ascii_lowercase().contains("permission")
-                    || message.to_ascii_lowercase().contains("copyright")
-                {
-                    "not_permitted"
                 } else {
                     "fetch_failed"
                 };
@@ -1517,6 +1543,10 @@ mod tests {
             self.descriptor
         }
 
+        fn covers_permitted(&self) -> bool {
+            true
+        }
+
         fn reference_records(&self) -> Vec<ReferenceRecord> {
             self.references.clone()
         }
@@ -1739,6 +1769,7 @@ mod tests {
         issues: BTreeMap<u32, Result<IssueData, String>>,
         covers: BTreeMap<u32, SyncCover>,
         cover_not_found: BTreeSet<u32>,
+        covers_permitted: bool,
     }
 
     struct SyncAdapter {
@@ -1754,6 +1785,13 @@ mod tests {
 
         fn display_name(&self) -> &'static str {
             "Synchronization Test"
+        }
+
+        fn covers_permitted(&self) -> bool {
+            self.scenario
+                .read()
+                .expect("sync scenario lock poisoned")
+                .covers_permitted
         }
 
         fn version(&self) -> &'static str {
@@ -2669,6 +2707,7 @@ mod tests {
             issues: source_issues,
             covers: BTreeMap::new(),
             cover_not_found: BTreeSet::new(),
+            covers_permitted: true,
         }));
         let cover_downloads = Arc::new(AtomicUsize::new(0));
         let mut adapter_registry = AdapterRegistry::new();
@@ -3062,8 +3101,101 @@ mod tests {
             original_issue_id
         );
 
+        scenario
+            .write()
+            .expect("sync scenario lock poisoned")
+            .covers
+            .insert(
+                1,
+                Ok((
+                    vec![0x89, b'P', b'N', b'G'],
+                    "image/png".to_string(),
+                    "3333333333333333333333333333333333333333".to_string(),
+                )),
+            );
+        let restored_cover = start_import(
+            state.clone(),
+            "sync-test",
+            ImportTrigger::Manual { user_id },
+        )
+        .await
+        .expect("restored cover synchronization must start");
+        let restored_cover = wait_for_terminal_job(&pool, restored_cover.id).await;
+        let restored_cover_file = Path::new(&media_path)
+            .join("covers")
+            .join(format!("series-{}", restored_cover.series_id))
+            .join("1-3333333333333333333333333333333333333333.png");
+        assert!(tokio::fs::try_exists(&restored_cover_file).await.unwrap());
+        assert_eq!(cover_downloads.load(Ordering::SeqCst), 3);
+
+        // Without a documented permission the source offers covers, but none is loaded or kept.
+        scenario
+            .write()
+            .expect("sync scenario lock poisoned")
+            .covers_permitted = false;
+        for _ in 0..2 {
+            let unpermitted = start_import(
+                state.clone(),
+                "sync-test",
+                ImportTrigger::Manual { user_id },
+            )
+            .await
+            .expect("synchronization without cover permission must start");
+            let unpermitted = wait_for_terminal_job(&pool, unpermitted.id).await;
+            assert_eq!(unpermitted.unchanged_issues, 2);
+            assert_eq!(unpermitted.failed_issues, 0);
+            assert_eq!(cover_downloads.load(Ordering::SeqCst), 3);
+            assert!(!tokio::fs::try_exists(&restored_cover_file).await.unwrap());
+            let stored_covers: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM issues WHERE series_id = ? AND \
+                 (cover_local_path IS NOT NULL OR cover_url IS NOT NULL \
+                  OR cover_source_sha1 IS NOT NULL)",
+            )
+            .bind(unpermitted.series_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(stored_covers, 0);
+            let cover_findings = import_jobs::find_import_errors(&pool, unpermitted.id, 1, 50)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|finding| finding.stage == "cover")
+                .collect::<Vec<_>>();
+            assert_eq!(
+                cover_findings.len(),
+                1,
+                "one finding per job, not per issue"
+            );
+            assert_eq!(cover_findings[0].code, "not_permitted");
+            assert_eq!(cover_findings[0].severity, "warning");
+            assert_eq!(cover_findings[0].issue_number, None);
+            let review: Vec<(String, String)> = sqlx::query_as(
+                "SELECT cover_status, severity FROM import_job_results \
+                 WHERE job_id = ? AND outcome <> 'skipped'",
+            )
+            .bind(unpermitted.id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            assert_eq!(
+                review,
+                vec![("not_permitted".to_string(), "info".to_string()); 2]
+            );
+        }
+        assert_eq!(
+            sqlx::query_scalar::<_, u32>("SELECT issue_id FROM collection_entries WHERE id = ?")
+                .bind(collection_entry_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            original_issue_id
+        );
+
         {
             let mut scenario = scenario.write().expect("sync scenario lock poisoned");
+            scenario.covers_permitted = true;
+            scenario.covers.remove(&1);
             scenario
                 .issues
                 .insert(1, Ok(sync_issue(1, "Must Not Be Stored", Vec::new(), past)));

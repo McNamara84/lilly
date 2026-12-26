@@ -68,7 +68,7 @@ While generic book managers and general-purpose collector software exist, there 
 
 ### Collection Management
 
-- Add issues from available series to your personal collection
+- Pick a series from compact cards with its logo and add issues to your personal collection
 - Condition grading using the established collector scale (Z0–Z4)
 - Mark issues as _Owned_, _Duplicate/Tradeable_, or _Wanted_
 - Track multiple physical copies and optional edition labels for the same issue independently
@@ -102,6 +102,7 @@ All implemented business routes share an OpenAPI 3.1 contract generated from the
 - Complete, idempotent synchronization via the timezone-aware backend scheduler to capture new issues and improved wiki metadata
 - Persistent progress with created/updated/unchanged/skipped/failed counters, cancellation and linked recovery runs
 - Modular import system – additional series can be added with new adapters
+- Reference covers only for series covered by a [documented publisher permission](docs/media-permissions.md)
 
 Publication dates may be unknown and are backfilled by later imports. Invalid supplied dates are reported instead of silently treated as missing. See the [isolated live-import acceptance guide](docs/mvp-import-acceptance.md).
 
@@ -213,7 +214,7 @@ On Windows the command uses a disposable Linux controller and state volume.
 See [operations acceptance](docs/operations-acceptance.md) for coverage commands,
 commissioning checks and the monthly restore rehearsal.
 
-The installable PWA is **offline-capable**: its service worker caches only the app shell and shared reference covers, while user-scoped IndexedDB stores the catalogue, personal collection, durable mutation queue, and explicit conflicts. Offline creates and edits are committed atomically, sent in batches of at most 100, and synchronized idempotently after reconnect. An attempted mutation keeps its original payload; later edits are queued as dependent changes. Tabs coordinate synchronization through an expiring IndexedDB lease. Logout warns about unsent changes, removes that user's private local data across tabs, and blocks stale session responses. Photos, messaging, and live trade matching remain online-only. The UI follows a **mobile-first** approach and is fully usable on all screen sizes.
+The installable PWA is **offline-capable**: its service worker caches only the app shell, series logos and shared reference covers, while user-scoped IndexedDB stores the catalogue, personal collection, durable mutation queue, and explicit conflicts. Offline creates and edits are committed atomically, sent in batches of at most 100, and synchronized idempotently after reconnect. An attempted mutation keeps its original payload; later edits are queued as dependent changes. Tabs coordinate synchronization through an expiring IndexedDB lease. Logout warns about unsent changes, removes that user's private local data across tabs, and blocks stale session responses. Photos, messaging, and live trade matching remain online-only. The UI follows a **mobile-first** approach and is fully usable on all screen sizes.
 
 ---
 
@@ -570,6 +571,7 @@ Detailed planning documents are located in the [`docs/`](docs/) folder:
 | [requirements.md](docs/requirements.md)                     | Requirements catalog with all functional and non-functional requirements               |
 | [architecture.md](docs/architecture.md)                     | Architecture and design document (tech stack, database schema, API design, deployment) |
 | [api.md](docs/api.md)                                       | Shared REST API, generated OpenAPI contract, authentication, and compatibility rules |
+| [media-permissions.md](docs/media-permissions.md)           | Permitted reference covers and series logos, and how to add a logo                     |
 | [mvp-import-acceptance.md](docs/mvp-import-acceptance.md)     | Reproducible live import acceptance in an isolated local Docker environment |
 | [mvp-acceptance.md](docs/mvp-acceptance.md)                   | Implementation evidence, test coverage, and live acceptance results for issues #44, #19, and #74 |
 | [pwa-performance-acceptance.md](docs/pwa-performance-acceptance.md) | PWA resilience, browser coverage, cold performance gates, and deferred device checks for #111, #56, and #58 |

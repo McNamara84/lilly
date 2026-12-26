@@ -69,6 +69,15 @@ pub trait WikiAdapter: Send + Sync {
     /// declared HTTPS host. Generic validation enforces that invariant.
     fn source_descriptor(&self) -> SourceDescriptor;
 
+    /// Report whether the project may show covers of this series.
+    ///
+    /// Return `true` only after `docs/media-permissions.md` names the publisher
+    /// and the series. The default keeps an undocumented series importable, but
+    /// without covers.
+    fn covers_permitted(&self) -> bool {
+        false
+    }
+
     /// Return pinned source records that must match before publication.
     fn reference_records(&self) -> Vec<ReferenceRecord> {
         Vec::new()

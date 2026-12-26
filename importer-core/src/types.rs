@@ -61,8 +61,8 @@ pub struct CoverData {
 
 /// Stable technical identity of one source image revision.
 ///
-/// This intentionally contains no licence or attribution fields. Those belong
-/// to the separate, broader cover-provenance work.
+/// This intentionally contains no licence or attribution fields: covers are shown
+/// under the project-level permissions in `docs/media-permissions.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoverIdentity {
     pub file_name: String,

@@ -252,6 +252,27 @@
       "accessibility": "Alt text: 'Cover von {series_name} #{issue_number}: {title}'"
     },
 
+    "SeriesCard": {
+      "description": "Selectable series with logo stage, name, issue count, publication status and reading progress.",
+      "file": "src/lib/components/collection/SeriesCard.svelte",
+      "props": {
+        "series": { "type": "Series", "required": true },
+        "progress": { "type": "SeriesReadingProgress", "required": false },
+        "onselect": { "type": "(series: Series) => void", "required": true }
+      },
+      "accessibility": "Native button; the visible text is its accessible name"
+    },
+
+    "SeriesLogo": {
+      "description": "Fixed-height logo stage on the backdrop configured for the logo. Shows a monogram while the logo loads, when it fails and when there is none.",
+      "file": "src/lib/components/collection/SeriesLogo.svelte",
+      "props": {
+        "series_name": { "type": "string", "required": true },
+        "logo": { "type": "SeriesLogo | null", "required": true }
+      },
+      "accessibility": "Decorative and hidden from assistive technology; the series name is rendered as text next to it"
+    },
+
     "ReadingToggle": {
       "description": "Switch for the private reading status. Saves immediately, never changes the collection and is unavailable offline.",
       "file": "src/lib/components/collection/ReadingToggle.svelte",
