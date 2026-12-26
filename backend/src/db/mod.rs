@@ -1,5 +1,6 @@
 pub mod collection;
 pub mod collection_transfer;
+pub mod community;
 pub mod demo;
 pub mod import_jobs;
 pub mod import_review;
@@ -17,6 +18,7 @@ pub mod reading;
 pub mod refresh_tokens;
 pub mod series;
 pub mod trade_matching;
+pub mod trade_ratings;
 pub mod trade_workflow;
 pub mod trades;
 pub mod users;

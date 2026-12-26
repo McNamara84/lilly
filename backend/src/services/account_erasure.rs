@@ -439,6 +439,7 @@ mod tests {
             },
             transfer_config: crate::services::data_transfer::TransferConfig::for_tests(),
             request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
+            community_statistics: crate::services::community::StatisticsCache::default(),
         }
     }
 
@@ -929,6 +930,20 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::query(
+            "INSERT INTO trade_ratings \
+             (trade_id, rated_user_id, rater_id, reliability, condition_accuracy) \
+             VALUES (?, ?, ?, 4, 3), (?, ?, ?, 1, 1)",
+        )
+        .bind(trade_id)
+        .bind(remaining_user_id)
+        .bind(erased_user_id)
+        .bind(trade_id)
+        .bind(erased_user_id)
+        .bind(remaining_user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
         let thread_id: u32 = sqlx::query("INSERT INTO message_threads (trade_id) VALUES (?)")
             .bind(trade_id)
             .execute(&pool)
@@ -1115,6 +1130,20 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(participants, (None, None, Some(remaining_user_id)));
+        // Ratings about the erased account are gone. Its own rating stays without a reference to
+        // it, so that the other member's average does not change.
+        let ratings: Vec<(u32, Option<u32>, u8)> = sqlx::query_as(
+            "SELECT rated_user_id, rater_id, reliability FROM trade_ratings WHERE trade_id = ?",
+        )
+        .bind(trade_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(ratings, vec![(remaining_user_id, None, 4)]);
+        let summary = crate::db::trade_ratings::find_summary(&pool, remaining_user_id)
+            .await
+            .unwrap();
+        assert_eq!((summary.count, summary.reliability_average), (1, Some(4.0)));
         let messages: Vec<(Option<u32>, String)> = sqlx::query_as(
             "SELECT sender_id, content FROM messages WHERE thread_id = ? ORDER BY id",
         )

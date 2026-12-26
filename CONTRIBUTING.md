@@ -163,6 +163,8 @@ Changes to them always need tests, and these existing ones must stay:
 | Account deletion | `backend/src/services/account_erasure.rs`, `backend/src/routes/account_erasure.rs` |
 | Personal data export | `backend/src/services/transfer_tests.rs`, `frontend/e2e/data-export.spec.ts` |
 | Public list links | `backend/src/routes/list_shares.rs`, `frontend/e2e/shared-lists.spec.ts` |
+| Public collections and statistics | `backend/src/services/community.rs`, `frontend/e2e/explore.spec.ts` |
+| Trade ratings | `backend/src/services/trade_ratings.rs`, `frontend/tests/trade-detail-page.test.ts` |
 | Own origin only, no tracking | `scripts/tests/test_outbound_connections.py`, `frontend/e2e/own-origin.spec.ts` |
 | No prices or payments | `scripts/tests/test_trade_only.py`, `monetary_fields_are_ignored_along_the_whole_trade_workflow` in `backend/src/routes/trades.rs` |
 | Trade completion | `matching_trade_and_messaging_lifecycle_works_against_mariadb` in `backend/src/db/trade_matching.rs`, `frontend/e2e/trades.spec.ts` |

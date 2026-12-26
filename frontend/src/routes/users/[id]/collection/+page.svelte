@@ -3,20 +3,28 @@
 	import { fetchPublicCollection, type PublicCollectionEntry } from '#lib/api/profile.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import CollectionNote from '#lib/components/collection/CollectionNote.svelte';
+	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
 
-	let entries = $state<PublicCollectionEntry[]>([]);
+	const PER_PAGE = 60;
+
+	let entries = $state.raw<PublicCollectionEntry[]>([]);
+	let total = $state(0);
+	let currentPage = $state(1);
 	let loading = $state(true);
 	let notFound = $state(false);
 	let error = $state<string | null>(null);
+	let latestRequest = 0;
 
 	const userId = $derived(Number(page.params.id));
+	const totalPages = $derived(Math.ceil(total / PER_PAGE));
 
 	$effect(() => {
-		void loadCollection(userId);
+		entries = [];
+		void loadCollection(userId, 1);
 	});
 
-	async function loadCollection(targetUserId: number) {
-		entries = [];
+	async function loadCollection(targetUserId: number, targetPage: number) {
+		const request = ++latestRequest;
 		loading = true;
 		notFound = false;
 		error = null;
@@ -27,22 +35,22 @@
 		}
 
 		try {
-			let currentPage = 1;
-			let total = Number.POSITIVE_INFINITY;
-			const loadedEntries: PublicCollectionEntry[] = [];
-			while (loadedEntries.length < total) {
-				const result = await fetchPublicCollection(targetUserId, currentPage, 100);
-				loadedEntries.push(...result.data);
-				total = result.total;
-				if (result.data.length === 0) break;
-				currentPage += 1;
+			const result = await fetchPublicCollection(targetUserId, targetPage, PER_PAGE);
+			if (request !== latestRequest) return;
+			if (result.data.length === 0 && targetPage > 1) {
+				// Entries were removed while the collection was open.
+				return await loadCollection(targetUserId, targetPage - 1);
 			}
-			entries = loadedEntries;
+			entries = result.data;
+			total = result.total;
+			currentPage = targetPage;
 		} catch (cause) {
+			if (request !== latestRequest) return;
+			entries = [];
 			if ((cause as Error & { status?: number }).status === 404) notFound = true;
 			else error = cause instanceof Error ? cause.message : 'Sammlung konnte nicht geladen werden.';
 		} finally {
-			loading = false;
+			if (request === latestRequest) loading = false;
 		}
 	}
 
@@ -61,7 +69,7 @@
 	<div class="mx-auto max-w-6xl">
 		<h1 class="mb-6 text-2xl font-bold">Öffentliche Sammlung</h1>
 
-		{#if loading}
+		{#if loading && entries.length === 0}
 			<p data-testid="public-collection-loading">Sammlung wird geladen …</p>
 		{:else if notFound}
 			<section class="glass-elevated rounded-lg p-8 text-center" data-testid="private-collection">
@@ -77,6 +85,7 @@
 		{:else}
 			<div
 				class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+				aria-busy={loading}
 				data-testid="public-collection-grid"
 			>
 				{#each entries as entry (`${entry.issue_id}-${entry.copy_number}`)}
@@ -111,6 +120,13 @@
 					</article>
 				{/each}
 			</div>
+			<PageNavigation
+				page={currentPage}
+				total_pages={totalPages}
+				{loading}
+				onselect={(target) => loadCollection(userId, target)}
+				testid="public-collection-pagination"
+			/>
 		{/if}
 	</div>
 </div>

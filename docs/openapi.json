@@ -1165,6 +1165,310 @@
         ],
         "type": "object"
       },
+      "community.ActiveTraderEntry": {
+        "properties": {
+          "member": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/community.PublicTrader",
+                "description": "Null unless the member's profile is public at the time of the request."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rank": {
+            "description": "Entries with the same count share a rank.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trade_count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rank",
+          "trade_count"
+        ],
+        "type": "object"
+      },
+      "community.CollectorResponse": {
+        "description": "A member whose profile and collection are both public.",
+        "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_count": {
+            "description": "Different issues in the collection; duplicates count once, wanted issues do not count.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rating_summary": {
+            "$ref": "#/components/schemas/trade_ratings.RatingSummary",
+            "description": "Averages of the ratings received for completed trades."
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "issue_count",
+          "rating_summary"
+        ],
+        "type": "object"
+      },
+      "community.PaginatedCollectorsResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/community.CollectorResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "per_page": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "data",
+          "page",
+          "per_page",
+          "total"
+        ],
+        "type": "object"
+      },
+      "community.PopularSeriesEntry": {
+        "properties": {
+          "collector_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rank": {
+            "description": "Entries with the same count share a rank.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "series_name": {
+            "type": "string"
+          },
+          "series_slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rank",
+          "series_name",
+          "series_slug",
+          "collector_count"
+        ],
+        "type": "object"
+      },
+      "community.PublicTrader": {
+        "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "community.StatisticsResponse": {
+        "properties": {
+          "active_traders": {
+            "items": {
+              "$ref": "#/components/schemas/community.ActiveTraderEntry"
+            },
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "local-date-time",
+            "type": "string"
+          },
+          "popular_series": {
+            "items": {
+              "$ref": "#/components/schemas/community.PopularSeriesEntry"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/community.StatisticsRules"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/community.StatisticsTotals"
+          },
+          "wanted_issues": {
+            "items": {
+              "$ref": "#/components/schemas/community.WantedIssueEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "generated_at",
+          "rules",
+          "totals",
+          "popular_series",
+          "wanted_issues",
+          "active_traders"
+        ],
+        "type": "object"
+      },
+      "community.StatisticsRules": {
+        "description": "Parameters of the calculation rules in docs/community.md.",
+        "properties": {
+          "minimum_members": {
+            "description": "Members needed before a series or a wanted issue is listed.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ranking_limit": {
+            "description": "Highest number of entries in one ranking.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refresh_minutes": {
+            "description": "Minutes after which the figures are calculated again.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trade_window_days": {
+            "description": "Days before the calculation in which a trade must have been completed.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "refresh_minutes",
+          "trade_window_days",
+          "minimum_members",
+          "ranking_limit"
+        ],
+        "type": "object"
+      },
+      "community.StatisticsTotals": {
+        "properties": {
+          "collectors": {
+            "description": "Active members with at least one owned issue.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "completed_trades": {
+            "description": "Completed trades since the start of LILLY.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "copies": {
+            "description": "Owned copies of all active members, including duplicates.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "collectors",
+          "copies",
+          "completed_trades"
+        ],
+        "type": "object"
+      },
+      "community.WantedIssueEntry": {
+        "properties": {
+          "cover_local_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issue_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_number": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "member_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rank": {
+            "description": "Entries with the same count share a rank.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "series_name": {
+            "type": "string"
+          },
+          "series_slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rank",
+          "issue_id",
+          "issue_number",
+          "title",
+          "series_name",
+          "series_slug",
+          "member_count"
+        ],
+        "type": "object"
+      },
       "import_review.ActivateImportRequest": {
         "properties": {
           "acknowledge_warnings": {
@@ -2421,6 +2725,10 @@
           },
           "profile_public": {
             "type": "boolean"
+          },
+          "rating_summary": {
+            "$ref": "#/components/schemas/trade_ratings.RatingSummary",
+            "description": "Averages of the ratings received for completed trades."
           }
         },
         "required": [
@@ -2429,6 +2737,7 @@
           "display_name",
           "profile_public",
           "collection_public",
+          "rating_summary",
           "created_at"
         ],
         "type": "object"
@@ -2567,11 +2876,16 @@
               "string",
               "null"
             ]
+          },
+          "rating_summary": {
+            "$ref": "#/components/schemas/trade_ratings.RatingSummary",
+            "description": "Averages of the ratings received for completed trades."
           }
         },
         "required": [
           "id",
           "display_name",
+          "rating_summary",
           "created_at"
         ],
         "type": "object"
@@ -3629,6 +3943,10 @@
             },
             "type": "array"
           },
+          "partner_rating_summary": {
+            "$ref": "#/components/schemas/trade_ratings.RatingSummary",
+            "description": "Averages of the partner's ratings from completed trades."
+          },
           "revision": {
             "format": "int32",
             "minimum": 0,
@@ -3644,6 +3962,7 @@
           "revision",
           "changed_at",
           "partner",
+          "partner_rating_summary",
           "my_offers",
           "partner_offers",
           "match_score"
@@ -3736,6 +4055,17 @@
             },
             "type": "array"
           },
+          "my_rating": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/trade_ratings.TradeRatingResponse",
+                "description": "Rating given by the caller for this trade."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "partner": {
             "$ref": "#/components/schemas/trade_matching.TradePartnerResponse"
           },
@@ -3752,9 +4082,24 @@
             },
             "type": "array"
           },
+          "partner_rating_summary": {
+            "$ref": "#/components/schemas/trade_ratings.RatingSummary",
+            "description": "Averages of the partner's ratings from completed trades."
+          },
           "proposed_at": {
             "format": "local-date-time",
             "type": "string"
+          },
+          "received_rating": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/trade_ratings.TradeRatingResponse",
+                "description": "Rating the caller received for this trade."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "role": {
             "type": "string"
@@ -3777,10 +4122,92 @@
           "status",
           "role",
           "partner",
+          "partner_rating_summary",
           "my_offers",
           "partner_offers",
           "thread_id",
           "proposed_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "trade_ratings.RateTradeRequest": {
+        "description": "Scores for the other participant. 1 is the worst and 5 the best value of both scales.",
+        "properties": {
+          "condition_accuracy": {
+            "description": "The received issues matched the condition stated for them.",
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "reliability": {
+            "description": "Kept agreements, answered messages and shipped as arranged.",
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reliability",
+          "condition_accuracy"
+        ],
+        "type": "object"
+      },
+      "trade_ratings.RatingSummary": {
+        "description": "Averages of all ratings one member received for completed trades.",
+        "properties": {
+          "condition_accuracy_average": {
+            "description": "Rounded to one decimal place; null while there is no rating.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reliability_average": {
+            "description": "Rounded to one decimal place; null while there is no rating.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "trade_ratings.TradeRatingResponse": {
+        "description": "One rating inside a trade that both participants can see.",
+        "properties": {
+          "condition_accuracy": {
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "reliability": {
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "local-date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reliability",
+          "condition_accuracy",
           "updated_at"
         ],
         "type": "object"
@@ -7808,6 +8235,59 @@
         "summary": "Photo content",
         "tags": [
           "media"
+        ]
+      }
+    },
+    "/api/v1/community/statistics": {
+      "get": {
+        "description": "Return totals and rankings of popular series, frequently wanted issues and active traders. The figures are recalculated after rules.refresh_minutes at the earliest; the names of traders are checked against their current profile visibility for every request. docs/community.md defines each figure.",
+        "operationId": "community_get_statistics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/community.StatisticsResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [],
+        "summary": "Get community statistics",
+        "tags": [
+          "community"
         ]
       }
     },
@@ -13981,6 +14461,267 @@
         ]
       }
     },
+    "/api/v1/me/trades/{trade_id}/rating": {
+      "delete": {
+        "description": "Remove the caller's own rating of the other participant. A rating received from the other participant is not affected. Repeating the request is harmless.",
+        "operationId": "trades_withdraw_trade_rating",
+        "parameters": [
+          {
+            "description": "trade id",
+            "in": "path",
+            "name": "trade_id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Withdraw trade rating",
+        "tags": [
+          "trades"
+        ]
+      },
+      "put": {
+        "description": "Create or change the caller's own rating of the other participant. Rating is optional and only possible for a completed trade. The rated account follows from the trade and cannot be chosen, so nobody can rate themselves or an uninvolved member. Each participant has at most one rating per trade.",
+        "operationId": "trades_rate_trade",
+        "parameters": [
+          {
+            "description": "trade id",
+            "in": "path",
+            "name": "trade_id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/trade_ratings.RateTradeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/trade_matching.TradeResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The trade is not completed or the other account was deleted"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Rate trade partner",
+        "tags": [
+          "trades"
+        ]
+      }
+    },
     "/api/v1/me/wanted": {
       "get": {
         "description": "List wanted entries. Requires an active account; resource ownership and visibility are checked by the backend.",
@@ -14775,6 +15516,115 @@
         "summary": "Get shared list",
         "tags": [
           "list-shares"
+        ]
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "description": "Browse members whose profile and collection are both public. The conditions are those of the direct links, so a member disappears as soon as one of both becomes private or the account is deactivated. Email addresses, notes and photos are never included.",
+        "operationId": "community_list_collectors",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Values are limited to 1 to 100.",
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "enum": [
+                "collection_size",
+                "display_name"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of the display name, at most 100 characters.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/community.PaginatedCollectorsResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [],
+        "summary": "List public collectors",
+        "tags": [
+          "community"
         ]
       }
     },

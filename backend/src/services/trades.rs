@@ -1,15 +1,16 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::json;
 use sqlx::MySqlPool;
 
 use super::transaction_retry::retry_transaction;
-use crate::db::{collection, media, notifications, trade_matching, trade_workflow};
+use crate::db::{collection, media, notifications, trade_matching, trade_ratings, trade_workflow};
 use crate::error::AppError;
 use crate::models::trade_matching::{
     CreateTradeProposalRequest, PaginatedTradesResponse, TradeItemResponse, TradeListRow,
     TradePageParams, TradePartnerResponse, TradeResponse,
 };
+use crate::models::trade_ratings::{RatingSummary, TradeRatingResponse, TradeRatingRow};
 
 pub async fn create_proposal(
     pool: &MySqlPool,
@@ -472,11 +473,19 @@ pub async fn list_trades(
             .or_insert_with(Vec::new)
             .push(item);
     }
+    let ratings = trade_ratings::find_for_trades(pool, &trade_ids).await?;
+    let partner_ids = rows
+        .iter()
+        .filter_map(|row| row.partner_id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let summaries = trade_ratings::find_summaries(pool, &partner_ids).await?;
     let data = rows
         .into_iter()
         .map(|row| {
             let items = items_by_trade.remove(&row.id).unwrap_or_default();
-            build_trade(user_id, row, &items)
+            build_trade(user_id, row, &items, &ratings, &summaries)
         })
         .collect();
     Ok(PaginatedTradesResponse {
@@ -496,14 +505,34 @@ pub async fn get_trade(
         .await?
         .ok_or_else(resource_not_found)?;
     let items = trade_workflow::find_trade_items(pool, row.id).await?;
-    Ok(build_trade(user_id, row, &items))
+    let ratings = trade_ratings::find_for_trades(pool, &[row.id]).await?;
+    let partner_ids = row.partner_id.into_iter().collect::<Vec<_>>();
+    let summaries = trade_ratings::find_summaries(pool, &partner_ids).await?;
+    Ok(build_trade(user_id, row, &items, &ratings, &summaries))
 }
 
 fn build_trade(
     user_id: u32,
     row: TradeListRow,
     items: &[crate::models::trade_matching::TradeItemViewRow],
+    ratings: &[TradeRatingRow],
+    summaries: &HashMap<u32, RatingSummary>,
 ) -> TradeResponse {
+    // A trade has two participants: a rating of the caller comes from the partner and vice versa.
+    let rating = |of_caller: bool| {
+        ratings
+            .iter()
+            .find(|rating| {
+                rating.trade_id == row.id && (rating.rated_user_id == user_id) == of_caller
+            })
+            .map(TradeRatingResponse::from)
+    };
+    let my_rating = rating(false);
+    let received_rating = rating(true);
+    let partner_rating_summary = row
+        .partner_id
+        .and_then(|partner_id| summaries.get(&partner_id).cloned())
+        .unwrap_or_default();
     let my_offers = items
         .iter()
         .filter(|item| item.offered_by_user_id == Some(user_id))
@@ -542,6 +571,9 @@ fn build_trade(
                 .then_some(row.partner_location)
                 .flatten(),
         },
+        partner_rating_summary,
+        my_rating,
+        received_rating,
         my_offers,
         partner_offers,
         thread_id: row.thread_id,

@@ -32,6 +32,9 @@ Nach Ablauf beansprucht ein Worker den Job atomar. Bevor er Daten löscht, schre
 | eigene `notifications`                               | persönlicher Posteingang                                          | nicht mehr zugänglich                                                   | kaskadierend löschen                                                                             |
 | fremde `notifications`                               | optionaler Akteur und technischer Vorgang                         | Löschabbruch nur neutral melden                                         | Akteur durch `NULL` anonymisieren; abhängige ephemere Hinweise kaskadieren                       |
 | `trade_completion_confirmations`                     | Teilnehmerbestätigung                                             | bei terminalem Tausch ohne weitere Wirkung                              | kaskadierend löschen                                                                             |
+| erhaltene `trade_ratings`                            | Bewertung des Kontos durch Tauschpartner; im Export enthalten     | nicht mehr anzeigen                                                     | kaskadierend löschen                                                                             |
+| abgegebene `trade_ratings`                           | Bewertung eines anderen Kontos; im Export enthalten               | weiter im Durchschnitt des bewerteten Kontos                            | `rater_id` auf `NULL`; Werte bleiben ohne Bezug zum gelöschten Konto                             |
+| Zwischenspeicher der Community-Statistik             | Konto-IDs aktiver Tauschpartner und Zähler                        | Name und Verweis sofort ausblenden                                      | nach höchstens 15 Minuten neu berechnet; keine dauerhafte Ablage                                 |
 | `import_jobs.started_by` und `cancel_requested_by`   | Admin-Akteur                                                      | unverändert                                                             | Nutzer-FK auf `NULL`, technischen Lauf behalten                                                  |
 | `series_publication_events`, `role_change_events`    | Audit-Akteur beziehungsweise Ziel                                 | unverändert                                                             | Nutzer-FK auf `NULL`, technische Auditentscheidung behalten                                      |
 | Backend-Arbeitsspeicher                              | Rate-Limit-Fingerprints, kurzlebiger Zustand                      | normale Zugriffe werden über Kontostatus abgewiesen                     | keine dauerhafte Ablage; Prozessneustart leert den Speicher                                      |
@@ -72,8 +75,8 @@ Das Link-Token aus `list_shares` und geheime Werte aus `refresh_tokens`, `passwo
 Anforderungs-Fingerprints, den zufälligen `erasure_subject`, Ledgerdaten und interne
 Storage-Schlüssel. Ephemere Sicherheitszustände, Logs mit ausschließlich
 technischen Fehlerkategorien und abgeleitete Browser-Caches sind keine zusätzlichen
-unverändert kopierten Exportdatensätze. Kommentare/Bewertungen sind als noch nicht
-implementierte Bereiche ausdrücklich gekennzeichnet.
+unverändert kopierten Exportdatensätze. Kommentare und Bewertungen zu Heften sind als noch nicht
+implementierte Bereiche ausdrücklich gekennzeichnet; Tauschbewertungen sind enthalten.
 
 Das serverseitige Archiv enthält den bestätigten Serverstand. Noch nicht
 synchronisierte lokale Browseränderungen sind darin nicht enthalten; beim
@@ -121,7 +124,8 @@ Die automatisierten Tests müssen mindestens diese Invarianten schützen:
 - Dateijobs sind dem Löschjob zugeordnet; `completed` ist erst nach der Storage-Phase möglich.
 - Ledger-Schreiben ist idempotent, validiert ausschließlich 64-stellige Hex-Subjects und geschieht vor der Datenbanklöschung.
 - Restore-Replay ist idempotent und lässt keinen im Ledger aufgeführten Nutzer erreichbar.
-- Öffentliche Profile, Avatare, Sammlungen, Statistiken und Matching berücksichtigen nur aktive Konten.
+- Öffentliche Profile, Avatare, Sammlungen, die Sammlerliste, Statistiken und Matching berücksichtigen nur aktive Konten.
+- Die Löschung eines bewertenden Kontos verändert die Durchschnitte anderer Konten nicht.
 - Browser-Bereinigung entfernt private IndexedDB-Daten und LILLY-Caches auf allen erreichbaren Clients.
 
 Zusätzlich ist ein Restore aus einem realen Backup regelmäßig in einer isolierten Umgebung zu testen. Das Ergebnis ist erst verwendbar, wenn der Ledger-Replay erfolgreich beendet wurde und die aufgeführten Subjects nicht mehr in `users` vorkommen.

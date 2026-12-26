@@ -2,6 +2,7 @@ use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::models::profile::avatar_content_url;
+use crate::models::trade_ratings::{RatingSummary, TradeRatingResponse};
 
 pub const MAX_PROPOSAL_ENTRIES_PER_DIRECTION: usize = 100;
 
@@ -216,6 +217,8 @@ pub struct TradeMatchResponse {
     #[schema(format = "local-date-time")]
     pub changed_at: NaiveDateTime,
     pub partner: TradePartnerResponse,
+    /// Averages of the partner's ratings from completed trades.
+    pub partner_rating_summary: RatingSummary,
     pub my_offers: Vec<MatchIssueResponse>,
     pub partner_offers: Vec<MatchIssueResponse>,
     pub match_score: u8,
@@ -378,6 +381,12 @@ pub struct TradeResponse {
     pub status: String,
     pub role: String,
     pub partner: TradePartnerResponse,
+    /// Averages of the partner's ratings from completed trades.
+    pub partner_rating_summary: RatingSummary,
+    /// Rating given by the caller for this trade.
+    pub my_rating: Option<TradeRatingResponse>,
+    /// Rating the caller received for this trade.
+    pub received_rating: Option<TradeRatingResponse>,
     pub my_offers: Vec<TradeItemResponse>,
     pub partner_offers: Vec<TradeItemResponse>,
     pub thread_id: u32,

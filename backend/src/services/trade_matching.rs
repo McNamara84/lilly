@@ -2,12 +2,13 @@ use std::collections::BTreeMap;
 
 use sqlx::MySqlPool;
 
-use crate::db::{trade_matching, trade_workflow};
+use crate::db::{trade_matching, trade_ratings, trade_workflow};
 use crate::error::AppError;
 use crate::models::trade_matching::{
     MatchIssueResponse, MatchListRow, PageParams, PaginatedMatchesResponse, TradeMatchResponse,
     TradePartnerResponse, calculate_match_score,
 };
+use crate::models::trade_ratings::RatingSummary;
 
 pub async fn list_matches(
     pool: &MySqlPool,
@@ -24,11 +25,15 @@ pub async fn list_matches(
             .or_insert_with(Vec::new)
             .push(item);
     }
+    let partner_ids = rows.iter().map(|row| row.partner_id).collect::<Vec<_>>();
+    let mut summaries = trade_ratings::find_summaries(pool, &partner_ids).await?;
     let data = rows
         .into_iter()
         .map(|row| {
             let items = items_by_match.remove(&row.id).unwrap_or_default();
-            build_match(user_id, row, &items)
+            // Two members share at most one match, so every partner occurs once.
+            let summary = summaries.remove(&row.partner_id).unwrap_or_default();
+            build_match(user_id, row, summary, &items)
         })
         .collect();
     Ok(PaginatedMatchesResponse {
@@ -48,7 +53,8 @@ pub async fn get_match(
         .await?
         .ok_or_else(resource_not_found)?;
     let items = trade_matching::find_match_item_views(pool, row.id).await?;
-    Ok(build_match(user_id, row, &items))
+    let summary = trade_ratings::find_summary(pool, row.partner_id).await?;
+    Ok(build_match(user_id, row, summary, &items))
 }
 
 #[allow(dead_code)]
@@ -96,6 +102,7 @@ pub async fn prepare_entry_mutation_in_transaction(
 fn build_match(
     user_id: u32,
     row: MatchListRow,
+    partner_rating_summary: RatingSummary,
     items: &[crate::models::trade_matching::MatchItemViewRow],
 ) -> TradeMatchResponse {
     let my_offers = items
@@ -114,6 +121,7 @@ fn build_match(
         revision: row.revision,
         changed_at: row.changed_at,
         partner: TradePartnerResponse::from(&row),
+        partner_rating_summary,
         match_score: calculate_match_score(my_offers.len(), partner_offers.len()),
         my_offers,
         partner_offers,

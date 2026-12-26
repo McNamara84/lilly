@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::models::collection::CollectionEntryRow;
+use crate::models::trade_ratings::RatingSummary;
 
 pub const MIN_DISPLAY_NAME_LENGTH: usize = 2;
 pub const MAX_DISPLAY_NAME_LENGTH: usize = 100;
@@ -34,12 +35,15 @@ pub struct OwnProfileResponse {
     pub location: Option<String>,
     pub profile_public: bool,
     pub collection_public: bool,
+    /// Averages of the ratings received for completed trades.
+    pub rating_summary: RatingSummary,
     #[schema(format = "local-date-time")]
     pub created_at: chrono::NaiveDateTime,
 }
 
-impl From<OwnProfileRow> for OwnProfileResponse {
-    fn from(row: OwnProfileRow) -> Self {
+impl OwnProfileResponse {
+    #[must_use]
+    pub fn new(row: OwnProfileRow, rating_summary: RatingSummary) -> Self {
         let avatar_url = avatar_content_url(row.id, row.avatar_path.is_some());
         Self {
             id: row.id,
@@ -49,6 +53,7 @@ impl From<OwnProfileRow> for OwnProfileResponse {
             location: row.location,
             profile_public: row.profile_public,
             collection_public: row.collection_public,
+            rating_summary,
             created_at: row.created_at,
         }
     }
@@ -136,18 +141,22 @@ pub struct PublicProfileResponse {
     pub display_name: String,
     pub avatar_url: Option<String>,
     pub location: Option<String>,
+    /// Averages of the ratings received for completed trades.
+    pub rating_summary: RatingSummary,
     #[schema(format = "local-date-time")]
     pub created_at: chrono::NaiveDateTime,
 }
 
-impl From<PublicProfileRow> for PublicProfileResponse {
-    fn from(row: PublicProfileRow) -> Self {
+impl PublicProfileResponse {
+    #[must_use]
+    pub fn new(row: PublicProfileRow, rating_summary: RatingSummary) -> Self {
         let avatar_url = avatar_content_url(row.id, row.avatar_path.is_some());
         Self {
             id: row.id,
             display_name: row.display_name,
             avatar_url,
             location: row.location,
+            rating_summary,
             created_at: row.created_at,
         }
     }
@@ -218,6 +227,7 @@ mod tests {
             display_name: "Collector".to_string(),
             avatar_url: Some("/api/v1/users/7/avatar".to_string()),
             location: Some("Berlin".to_string()),
+            rating_summary: RatingSummary::default(),
             created_at: chrono::NaiveDateTime::default(),
         };
 

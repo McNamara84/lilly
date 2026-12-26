@@ -190,6 +190,7 @@ async fn main() {
             import_scheduler_config: import_scheduler_config.clone(),
             transfer_config: config.transfer,
             request_security,
+            community_statistics: services::community::StatisticsCache::default(),
         }),
     };
 

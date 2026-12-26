@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { fetchSharedList, type SharedList } from '#lib/api/list-shares.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
+	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
 	import { getConditionDefinition } from '#lib/collection/conditions.js';
 
 	const PER_PAGE = 60;
@@ -126,31 +127,13 @@
 				{/each}
 			</ul>
 
-			{#if totalPages > 1}
-				<nav
-					class="mt-8 flex items-center justify-center gap-4 text-sm"
-					aria-label="Seiten-Navigation"
-					data-testid="shared-list-pagination"
-				>
-					<button
-						type="button"
-						class="cursor-pointer underline disabled:cursor-default disabled:no-underline disabled:opacity-50"
-						disabled={loading || currentPage <= 1}
-						onclick={() => load(token, currentPage - 1)}
-					>
-						Zurück
-					</button>
-					<span>Seite {currentPage} von {totalPages}</span>
-					<button
-						type="button"
-						class="cursor-pointer underline disabled:cursor-default disabled:no-underline disabled:opacity-50"
-						disabled={loading || currentPage >= totalPages}
-						onclick={() => load(token, currentPage + 1)}
-					>
-						Weiter
-					</button>
-				</nav>
-			{/if}
+			<PageNavigation
+				page={currentPage}
+				total_pages={totalPages}
+				{loading}
+				onselect={(target) => load(token, target)}
+				testid="shared-list-pagination"
+			/>
 		{/if}
 	{/if}
 </div>

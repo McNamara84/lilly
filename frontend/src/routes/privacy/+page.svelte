@@ -55,6 +55,7 @@
 					Tausch-Matches, Tauschvorschläge, Abschlussbestätigungen und zugehörige interne
 					Nachrichten
 				</li>
+				<li>Abgegebene und erhaltene Bewertungen zu abgeschlossenen Tauschen</li>
 			</ul>
 		</section>
 
@@ -68,6 +69,8 @@
 				<li>Verwaltung der persönlichen Heftroman-Sammlung</li>
 				<li>Ermöglichung des Tauschs zwischen Nutzern</li>
 				<li>Benachrichtigung und private Abstimmung zu konkreten Tauschvorgängen</li>
+				<li>Einschätzung von Tauschpartnern anhand freiwilliger Bewertungen</li>
+				<li>Zusammengefasste Statistik über Serien, gesuchte Hefte und Tausche</li>
 				<li>Versand von E-Mail-Benachrichtigungen (z.B. E-Mail-Verifizierung)</li>
 			</ul>
 		</section>
@@ -96,6 +99,17 @@
 				freigegeben werden. Bei einer öffentlichen Sammlung werden auch die darin gespeicherten
 				persönlichen Heftnotizen öffentlich angezeigt. Die Freigabe kann jederzeit in den
 				Profileinstellungen zurückgenommen werden.
+			</p>
+			<p class="mt-2">
+				Sind Profil und Sammlung öffentlich, erscheinen Sie ohne Anmeldung auffindbar in der Liste
+				öffentlicher Sammlungen. Ein öffentliches Profil zeigt außerdem Ihre durchschnittlichen
+				Tauschbewertungen und nennt Sie gegebenenfalls in der Rangliste aktiver Tauschpartner. Bei
+				privatem Profil erscheint ein solcher Eintrag ohne Namen. Die Durchschnittswerte sehen
+				unabhängig davon Mitglieder, mit denen ein Tausch möglich ist oder besteht.
+			</p>
+			<p class="mt-2">
+				Private Sammlungen und Wunschlisten fließen nur als Anzahl in die Statistik ein. Serien und
+				Hefte erscheinen dort erst, wenn mindestens drei Mitglieder sie besitzen oder suchen.
 			</p>
 			<p class="mt-2">
 				Wunschliste und Tauschliste können einzeln über einen zufälligen Link geteilt werden. Wer
@@ -128,7 +142,8 @@
 				gelöscht. Nachrichten bleiben unabhängig vom Tauschstatus erhalten. Bei endgültiger
 				Kontolöschung werden die vom gelöschten Konto verfassten Texte entfernt und dessen
 				Teilnehmerbezüge anonymisiert. Die berechtigte gemeinsame Historie bleibt für den anderen
-				Teilnehmer erhalten.
+				Teilnehmer erhalten. Erhaltene Tauschbewertungen werden mit dem Konto gelöscht. Abgegebene
+				Bewertungen bleiben ohne Bezug zu Ihrem Konto im Durchschnitt des anderen Mitglieds.
 			</p>
 			<p class="mt-2">
 				Private Importdateien werden nach Verarbeitung, Abbruch oder Ablauf der 30-minütigen

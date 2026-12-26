@@ -24,6 +24,8 @@
 		type AccountDeletionOptions
 	} from '#lib/api/account-erasure.js';
 	import { DEFAULT_PHOTO_POLICY, fetchPhotoPolicy, type PhotoPolicy } from '#lib/api/media.js';
+	import { initials } from '#lib/community/initials.js';
+	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
 	import { deactivateAccountLocally, getAuthState, setUser } from '#lib/stores/auth.svelte.js';
@@ -211,15 +213,6 @@
 		}
 	}
 
-	function initials(name: string): string {
-		return name
-			.trim()
-			.split(/\s+/u)
-			.slice(0, 2)
-			.map((part) => part[0]?.toUpperCase() ?? '')
-			.join('');
-	}
-
 	function formatBytes(bytes: number): string {
 		return `${(bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
 	}
@@ -355,6 +348,7 @@
 					</div>
 					<div class="space-y-2">
 						<p class="font-semibold" data-testid="profile-display-name">{profile.display_name}</p>
+						<RatingSummary summary={profile.rating_summary} />
 						<p class="text-sm" style="color: var(--text-tertiary);">
 							JPEG, PNG oder WebP bis {formatBytes(photoPolicy.max_upload_bytes)}
 						</p>
@@ -510,7 +504,10 @@
 				<h2 id="visibility-heading" class="mb-2 text-lg font-semibold">Sichtbarkeit</h2>
 
 				<p class="mb-5 text-sm" style="color: var(--text-secondary);">
-					Profil und Sammlung können unabhängig voneinander freigegeben werden.
+					Profil und Sammlung können unabhängig voneinander freigegeben werden. Sind beide
+					öffentlich, erscheinst du unter <a href={resolve('explore')} class="underline">
+						Entdecken
+					</a> in der Liste der Sammlungen.
 				</p>
 
 				<div class="space-y-5">
@@ -518,7 +515,9 @@
 						<span>
 							<span class="block font-medium">Profil öffentlich</span>
 							<span class="block text-sm" style="color: var(--text-tertiary);">
-								Anzeigename, Avatar, Standort und Mitgliedsdatum werden öffentlich sichtbar.
+								Anzeigename, Avatar, Standort, Mitgliedsdatum und deine durchschnittlichen
+								Tauschbewertungen werden öffentlich sichtbar. Die Rangliste aktiver Tauschpartner
+								zeigt deinen Namen.
 							</span>
 						</span>
 						<input
@@ -526,7 +525,7 @@
 							type="checkbox"
 							bind:checked={profilePublic}
 							disabled={saving}
-							class="mt-1 h-5 w-5"
+							class="mt-1 h-5 w-5 shrink-0"
 							data-testid="profile-public-toggle"
 						/>
 					</label>
@@ -554,7 +553,7 @@
 							bind:checked={collectionPublic}
 							disabled={saving}
 							aria-describedby="collection-public-warning"
-							class="mt-1 h-5 w-5"
+							class="mt-1 h-5 w-5 shrink-0"
 							data-testid="collection-public-toggle"
 						/>
 					</label>

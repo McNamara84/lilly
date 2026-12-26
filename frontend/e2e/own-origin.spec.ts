@@ -43,7 +43,9 @@ test('public pages load nothing from other servers', async ({ page, browser, bas
 			`/issues/${issueId}`,
 			`/users/${profile.id}`,
 			`/users/${profile.id}/collection`,
-			`/shared/${token}`
+			`/shared/${token}`,
+			'/explore',
+			'/explore/statistics'
 		]);
 		expect(violations).toEqual([]);
 	} finally {

@@ -296,6 +296,25 @@ test.describe('Trade lists', () => {
 			await expect(page.getByText('Abgeschlossen', { exact: true })).toBeVisible();
 			await expect(page.getByTestId('completion-finished')).toBeVisible();
 			await expect(page.getByText('Perfekt, danke!')).toBeVisible();
+
+			const rating = await partner.put(`/api/v1/me/trades/${tradeId}/rating`, {
+				data: { reliability: 5, condition_accuracy: 3 }
+			});
+			await expect(rating).toBeOK();
+			await page.reload();
+			await expect(page.getByTestId('received-rating')).toContainText(
+				'Zuverlässigkeit 5 von 5, Zustandsangaben 3 von 5'
+			);
+			await page.getByTestId('reliability-4').check();
+			await page.getByTestId('condition_accuracy-5').check();
+			await page.getByTestId('save-rating').click();
+			await expect(page.getByTestId('rating-message')).toHaveText('Bewertung gespeichert.');
+			expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+			await page.reload();
+			await expect(page.getByTestId('reliability-4')).toBeChecked();
+			await page.getByTestId('withdraw-rating').click();
+			await expect(page.getByTestId('rating-message')).toHaveText('Bewertung zurückgezogen.');
+
 			await page.goto('/trades');
 			await page.getByTestId('trade-history-tab').click();
 			await expect(

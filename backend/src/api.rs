@@ -17,6 +17,7 @@ pub fn business_routes() -> OpenApiRouter<AppState> {
         .merge(routes::collection_transfer::openapi_router())
         .merge(routes::reading::openapi_router())
         .merge(routes::profiles::openapi_router())
+        .merge(routes::community::openapi_router())
         .merge(routes::trades::openapi_router())
         .merge(routes::list_shares::openapi_router())
         .merge(routes::messages::openapi_router())

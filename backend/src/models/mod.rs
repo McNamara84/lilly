@@ -1,6 +1,7 @@
 pub mod account_erasure;
 pub mod collection;
 pub mod collection_transfer;
+pub mod community;
 pub mod import_review;
 pub mod list_shares;
 pub mod media;
@@ -12,5 +13,6 @@ pub mod reading;
 pub mod serde_datetime;
 pub mod series;
 pub mod trade_matching;
+pub mod trade_ratings;
 pub mod trades;
 pub mod user;

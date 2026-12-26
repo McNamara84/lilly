@@ -4,7 +4,7 @@ Die PWA und andere Clients verwenden dieselbe API unter `/api/v1`. Der verbindli
 maschinenlesbare Vertrag steht in [openapi.json](openapi.json) (OpenAPI 3.1). Er beschreibt
 die implementierten Operationen für Anmeldung/OAuth, Kontolöschung, Serien und Hefte,
 Sammlung und Offline-Abgleich, Profile und Medien, Tausch, Nachrichten,
-Benachrichtigungen sowie administrative Importe und Freigaben.
+Benachrichtigungen, öffentliche Community-Ansichten sowie administrative Importe und Freigaben.
 Zusätzlich umfasst er Sammlungsimport/-export und persönliche ZIP-Datenauskünfte.
 
 ## Sammlung übertragen und persönliche Auskunft
@@ -50,6 +50,13 @@ erlaubt (`400`). Solange eine Liste nicht geteilt wird, ist `token` leer.
 
 `GET /shared-lists/{token}` ist ohne Anmeldung erreichbar und paginiert. Die Regeln für
 sichtbare Felder stehen im [Architekturdokument](architecture.md#531-öffentliche-links).
+
+## Community und Tauschbewertungen
+
+Ohne Anmeldung liefert `GET /users` Mitglieder mit öffentlichem Profil und öffentlicher Sammlung
+und `GET /community/statistics` die Community-Statistik. `PUT` und `DELETE` auf
+`/me/trades/{trade_id}/rating` verwalten die eigene Bewertung nach einem abgeschlossenen Tausch.
+Berechnung, Sichtbarkeit und Fehlercodes stehen unter [Community](community.md).
 
 ## Nur Tausch, keine Preise
 

@@ -15,6 +15,7 @@ pub mod admin;
 pub mod auth;
 pub mod collection;
 pub mod collection_transfer;
+pub mod community;
 pub mod health;
 pub mod list_shares;
 pub mod media;
@@ -51,4 +52,5 @@ pub struct AppStateInner {
     pub erasure_ledger: crate::services::account_erasure::ErasureLedger,
     pub import_scheduler_config: ImportSchedulerConfig,
     pub request_security: RequestSecurity,
+    pub community_statistics: crate::services::community::StatisticsCache,
 }

@@ -383,38 +383,51 @@
     "explore": {
       "route": "/explore",
       "file": "src/routes/explore/+page.svelte",
-      "title": "Entdecken",
+      "title": "Öffentliche Sammlungen",
       "auth_required": false,
-      "description": "Public discovery page. Browse available series, view community stats, and find other collectors.",
+      "description": "Paginated list of members whose profile and collection are both public. Search, sorting and page are kept in the address. A sub-navigation switches to the community statistics.",
       "sections": [
         {
-          "id": "series_showcase",
+          "id": "collector_list",
           "component": null,
-          "description": "Horizontal scroll of series cards with cover art collage, name, genre badge, and issue count. Tap to navigate to series detail.",
-          "style": "Large cards (280px wide) with glassmorphism, cover art as blurred background"
-        },
+          "description": "Cards with avatar, name, location, number of distinct issues, average trade ratings and links to the profile and the collection. Clear empty states for an empty list and an unsuccessful search.",
+          "data_source": "GET /api/v1/users?q={name}&sort=collection_size|display_name&page={n}"
+        }
+      ]
+    },
+
+    "community_statistics": {
+      "route": "/explore/statistics",
+      "file": "src/routes/explore/statistics/+page.svelte",
+      "title": "Community-Statistik",
+      "auth_required": false,
+      "description": "Aggregated platform statistics. Every ranking states its rule and period; the values are at most 15 minutes old.",
+      "data_source": "GET /api/v1/community/statistics",
+      "sections": [
         {
-          "id": "community_stats",
+          "id": "totals",
           "component": "StatsCard",
           "repeat": { "kind": "fixed", "count": 3 },
           "instances": [
-            { "label": "Sammler", "icon": "Users" },
-            { "label": "Hefte erfasst", "icon": "Library" },
-            { "label": "Tausche", "icon": "ArrowLeftRight" }
-          ],
-          "description": "Aggregated platform statistics. Three cards in a row."
+            { "label": "Sammelnde Mitglieder" },
+            { "label": "Hefte erfasst" },
+            { "label": "Abgeschlossene Tausche" }
+          ]
         },
         {
-          "id": "top_collectors",
+          "id": "popular_series",
           "component": null,
-          "description": "Leaderboard-style list of most active public collectors. Avatar, name, total issues, completion percentage.",
-          "data_source": "GET /api/v1/users?sort=collection_size&limit=10"
+          "description": "Series by number of members who own at least one issue, linked to the series."
         },
         {
-          "id": "most_wanted",
+          "id": "wanted_issues",
           "component": null,
-          "description": "Grid of most-wanted issues across the platform. Shows cover + number of seekers.",
-          "data_source": "GET /api/v1/issues/most-wanted?limit=12"
+          "description": "Issues by number of members who want them, with cover and link to the issue."
+        },
+        {
+          "id": "active_traders",
+          "component": null,
+          "description": "Members by completed trades of the last 90 days. Members with a private profile appear without name and link."
         }
       ]
     },

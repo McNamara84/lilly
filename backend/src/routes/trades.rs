@@ -12,12 +12,15 @@ use crate::models::trade_matching::{
     CreateTradeProposalRequest, PageParams, PaginatedMatchesResponse, PaginatedTradesResponse,
     TradeMatchResponse, TradePageParams, TradeResponse,
 };
+use crate::models::trade_ratings::RateTradeRequest;
 use crate::models::trades::{
     BulkWantedRequest, BulkWantedResponse, PaginatedTradeOffersResponse,
     PaginatedWantedCandidatesResponse, PaginatedWantedResponse, TradeListQueryParams,
     TradeOfferResponse, WantedCandidateResponse, WantedEntryResponse, normalize_bulk_issue_ids,
 };
-use crate::services::{trade_matching as matching_service, trades as trade_service};
+use crate::services::{
+    trade_matching as matching_service, trade_ratings as rating_service, trades as trade_service,
+};
 
 #[cfg(test)]
 #[allow(dead_code)]
@@ -40,6 +43,7 @@ pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(accept_trade))
         .routes(utoipa_axum::routes!(cancel_trade))
         .routes(utoipa_axum::routes!(complete_trade))
+        .routes(utoipa_axum::routes!(rate_trade, withdraw_trade_rating))
 }
 
 #[utoipa::path(
@@ -292,6 +296,70 @@ async fn complete_trade(
         }
     }
     Ok(Json(result.trade))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/me/trades/{trade_id}/rating",
+    operation_id = "trades_rate_trade",
+    tag = "trades",
+    summary = "Rate trade partner",
+    description = "Create or change the caller's own rating of the other participant. Rating is optional and only possible for a completed trade. The rated account follows from the trade and cannot be chosen, so nobody can rate themselves or an uninvolved member. Each participant has at most one rating per trade.",
+    security(("accessCookie" = [])),
+    params(("trade_id" = u32, Path, description = "trade id", minimum = 1)),
+    request_body = RateTradeRequest,
+    responses(
+        (status = 200, description = "Successful operation", body = TradeResponse),
+        (status = 400, description = "Invalid request", body = crate::openapi::ApiError),
+        (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
+        (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
+        (status = 404, description = "Resource not found or not visible", body = crate::openapi::ApiError),
+        (status = 409, description = "The trade is not completed or the other account was deleted", body = crate::openapi::ApiError),
+        (status = 413, description = "Request too large", body = crate::openapi::ApiError),
+        (status = 415, description = "Unsupported content type", body = crate::openapi::ApiError),
+        (status = 422, description = "Invalid request shape", body = crate::openapi::ApiError),
+        (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
+        (status = 500, description = "Internal server error", body = crate::openapi::ApiError)
+    )
+)]
+async fn rate_trade(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(trade_id): Path<u32>,
+    Json(rating): Json<RateTradeRequest>,
+) -> Result<Json<TradeResponse>, AppError> {
+    rating_service::rate_partner(&state.inner.pool, auth.user_id, trade_id, rating).await?;
+    Ok(Json(
+        trade_service::get_trade(&state.inner.pool, auth.user_id, trade_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/me/trades/{trade_id}/rating",
+    operation_id = "trades_withdraw_trade_rating",
+    tag = "trades",
+    summary = "Withdraw trade rating",
+    description = "Remove the caller's own rating of the other participant. A rating received from the other participant is not affected. Repeating the request is harmless.",
+    security(("accessCookie" = [])),
+    params(("trade_id" = u32, Path, description = "trade id", minimum = 1)),
+    responses(
+        (status = 204, description = "Successful operation"),
+        (status = 400, description = "Invalid request", body = crate::openapi::ApiError),
+        (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
+        (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
+        (status = 404, description = "Resource not found or not visible", body = crate::openapi::ApiError),
+        (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
+        (status = 500, description = "Internal server error", body = crate::openapi::ApiError)
+    )
+)]
+async fn withdraw_trade_rating(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(trade_id): Path<u32>,
+) -> Result<StatusCode, AppError> {
+    rating_service::withdraw_rating(&state.inner.pool, auth.user_id, trade_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -988,6 +1056,7 @@ mod tests {
                 },
                 transfer_config: crate::services::data_transfer::TransferConfig::for_tests(),
                 request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
+                community_statistics: crate::services::community::StatisticsCache::default(),
             }),
         })
     }

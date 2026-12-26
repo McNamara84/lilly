@@ -27,6 +27,7 @@ Eine Match- oder Tauschantwort enthält nur:
 - ID und Anzeigename des konkreten Partners;
 - Avatar und Standort, sofern dessen Profil öffentlich ist;
 - die konkret passenden beziehungsweise ausgewählten Hefte;
+- die Durchschnitte der erhaltenen Tauschbewertungen;
 - Match-Score, Status und fachliche Zeitstempel.
 
 E-Mail-Adresse, persönliche Notizen, persönliche Fotos und alle nicht beteiligten Sammlungseinträge werden nicht ausgegeben. Nachrichten sind ausschließlich für Initiator und Empfänger des zugehörigen Tauschs abrufbar. Es gibt keinen Admin-Endpunkt für Nachrichteninhalte.
@@ -52,6 +53,10 @@ Vor der Übertragung werden Eigentümer, Status, Ausgabe, Zustand und Edition al
 
 Abgegebene `duplicate`-Einträge werden entfernt. Der jeweilige Wunscheintrag des Empfängers wird zu `owned` und übernimmt Zustand sowie Edition aus dem Snapshot; weitere empfangene Exemplare erhalten die kleinste freie `copy_number`. Eine eigene Notiz am Wunscheintrag bleibt bestehen. Persönliche Notizen und Fotos des Absenders werden nicht übertragen. Die Fotos werden über die persistente Medien-Löschwarteschlange entfernt.
 
+## Bewertung nach dem Abschluss
+
+Ist ein Tausch `completed`, kann jede Seite die andere freiwillig nach Zuverlässigkeit und Zustandsangaben bewerten, die eigene Bewertung ändern und zurückziehen. Skala, Sichtbarkeit und Löschregeln stehen unter [Community](community.md#tauschbewertungen).
+
 ## Nachrichten und Aufbewahrung
 
 Jeder Tausch erzeugt genau einen Thread. Nachrichten sind unveränderlicher Klartext mit höchstens 4.000 Unicode-Zeichen. HTML und Markdown werden nicht interpretiert. `client_message_id` ermöglicht idempotente Wiederholungen, ohne eine Nachricht doppelt anzulegen.
@@ -66,7 +71,7 @@ Threads und Nachrichten bleiben nach Annahme, Abschluss oder Abbruch erhalten. F
 - `/trades/offers`: eigene tauschbare Exemplare und Freigabe der Tauschliste;
 - `/trades/wanted`: eigene Wunschliste und ihre Freigabe;
 - `/shared/[token]`: öffentliche Ansicht einer geteilten Liste ohne Anmeldung;
-- `/trades/[id]`: Tausch-Snapshot, Aktionen und Thread;
+- `/trades/[id]`: Tausch-Snapshot, Aktionen, Bewertung nach dem Abschluss und Thread;
 - `/messages`: zentrale Inbox;
 - `/messages/[id]`: einzelner Thread;
 - globale Benachrichtigungsglocke: Match-, Tausch- und Nachrichtenereignisse.

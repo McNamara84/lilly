@@ -85,6 +85,23 @@ export interface TradePartner {
 	location: string | null;
 }
 
+/** Averages of the ratings a member received for completed trades; null without ratings. */
+export interface RatingSummary {
+	count: number;
+	reliability_average: number | null;
+	condition_accuracy_average: number | null;
+}
+
+/** Scores from 1 (worst) to 5 (best). */
+export interface TradeRatingScores {
+	reliability: number;
+	condition_accuracy: number;
+}
+
+export interface TradeRating extends TradeRatingScores {
+	updated_at: string;
+}
+
 export interface MatchIssue {
 	entry_id: number;
 	wanted_entry_id: number;
@@ -108,6 +125,7 @@ export interface TradeMatch {
 	revision: number;
 	changed_at: string;
 	partner: TradePartner;
+	partner_rating_summary: RatingSummary;
 	my_offers: MatchIssue[];
 	partner_offers: MatchIssue[];
 	match_score: number;
@@ -140,6 +158,9 @@ export interface Trade {
 	status: TradeStatus;
 	role: 'initiator' | 'responder';
 	partner: TradePartner;
+	partner_rating_summary: RatingSummary;
+	my_rating: TradeRating | null;
+	received_rating: TradeRating | null;
 	my_offers: TradeItem[];
 	partner_offers: TradeItem[];
 	thread_id: number;
@@ -324,4 +345,23 @@ export async function completeTrade(tradeId: number): Promise<Trade> {
 		credentials: 'same-origin'
 	});
 	return handleResponse<Trade>(response);
+}
+
+/** Create or change the own rating of the trade partner. */
+export async function rateTrade(tradeId: number, scores: TradeRatingScores): Promise<Trade> {
+	const response = await fetch(`${API_BASE}/me/trades/${tradeId}/rating`, {
+		method: 'PUT',
+		headers: { 'Content-Type': 'application/json' },
+		credentials: 'same-origin',
+		body: JSON.stringify(scores)
+	});
+	return handleResponse<Trade>(response);
+}
+
+export async function withdrawTradeRating(tradeId: number): Promise<void> {
+	const response = await fetch(`${API_BASE}/me/trades/${tradeId}/rating`, {
+		method: 'DELETE',
+		credentials: 'same-origin'
+	});
+	if (!response.ok) await handleResponse<never>(response);
 }

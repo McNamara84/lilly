@@ -6,6 +6,7 @@ import OffersPage from '../src/routes/trades/offers/+page.svelte';
 import WantedPage from '../src/routes/trades/wanted/+page.svelte';
 import TradeMatchCard from '../src/lib/components/trade/TradeMatchCard.svelte';
 import TradeSummaryCard from '../src/lib/components/trade/TradeSummaryCard.svelte';
+import { noRatings } from './fixtures/ratings';
 
 const mocks = vi.hoisted(() => ({
 	getAuthState: vi.fn(),
@@ -93,6 +94,7 @@ const match = {
 	revision: 1,
 	changed_at: '2026-08-10T08:00:00Z',
 	partner,
+	partner_rating_summary: noRatings,
 	my_offers: [myOffer],
 	partner_offers: [partnerOffer],
 	match_score: 88,
@@ -106,6 +108,9 @@ const trade = {
 	status: 'proposed' as const,
 	role: 'initiator' as const,
 	partner,
+	partner_rating_summary: noRatings,
+	my_rating: null,
+	received_rating: null,
 	my_offers: [myOffer],
 	partner_offers: [partnerOffer],
 	thread_id: 12,
