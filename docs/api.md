@@ -25,7 +25,7 @@ zu 100 Zeilenergebnisse. Die Antwort enthält auch das gespeicherte Dateiformat.
 `GET /me/data-exports?page=1` liefert bis zu 20 eigene Aufträge, der Detailpfad
 `GET /me/data-exports/{id}` Status und Frist. Der geschützte Download erfolgt über
 `GET /me/data-exports/{id}/download`. Anforderung und Download verlangen eine
-höchstens zehn Minuten alte Passwort-/OAuth-Authentifizierung; der Optionspfad
+höchstens zehn Minuten alte Authentifizierung (Passwort, OAuth oder Passkey); der Optionspfad
 `GET /me/reauthentication/options` benennt die verfügbaren Verfahren.
 
 Alle Auftragskennungen sind kontogebunden. Auch Admins können keine fremden
@@ -115,7 +115,7 @@ Operationen verändern echte Daten der angesprochenen Umgebung.
 - `POST /auth/refresh` erneuert die Sitzung und übernimmt die aktuelle Datenbankrolle.
   Ein bestehender Access-Token behält seine Rolle bis zum Ablauf, standardmäßig 15 Minuten.
   Kontodeaktivierung widerruft den Zugang zusätzlich über den vorhandenen Sitzungsmechanismus.
-- Neue Passwort- und OAuth-Konten erhalten die Rolle `user`. Administratoren entstehen
+- Neue Passwort-, OAuth- und Passkey-Konten erhalten die Rolle `user`. Administratoren entstehen
   über den dokumentierten Bootstrap-/CLI-Weg. Allgemeine Konto- und Profiloperationen
   vergeben keine Rollen.
 - Alle `/admin/`-Operationen verlangen `admin`. Ohne Anmeldung antworten sie mit `401`,
@@ -124,6 +124,13 @@ Operationen verändern echte Daten der angesprochenen Umgebung.
   Teilnahme und Sichtbarkeit. Verborgene Ressourcen können mit `404` antworten.
 - OAuth verwendet zusätzliche kurzlebige Flow-/Link-Cookies. Die Linkbestätigung
   benötigt auch `X-CSRF-Token`; der OAuth-Flow arbeitet mit State und PKCE.
+- Passkey-Vorgänge bestehen aus `…/start` und `…/finish`. `start` liefert `ceremony_id`,
+  `public_key` und `expires_in_seconds` und setzt das HttpOnly-Cookie `passkey_ceremony`; `finish`
+  erwartet beides aus demselben Browser. Binärwerte sind Base64url ohne Auffüllzeichen wie in der
+  JSON-Form von WebAuthn. `PASSKEY_CEREMONY_INVALID` bedeutet abgelaufen, verbraucht oder unbekannt:
+  Der Vorgang beginnt dann neu. `PASSKEYS_UNAVAILABLE` meldet abgeschaltete Passkeys, die
+  auch `GET /auth/options` mit `passkeys: false` nennt. Passkeys funktionieren nur in einem Browser
+  unter dem konfigurierten Origin.
 - Die Kontolöschung verlangt eine frische Anmeldung. Zur Wiederherstellung dient der
   gesondert dokumentierte Recovery-Cookie. Die Operationen definieren ihre jeweiligen
   Cookie-Anforderungen im OpenAPI-Vertrag.

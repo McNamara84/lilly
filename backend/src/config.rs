@@ -11,7 +11,7 @@ pub struct RateLimitRule {
 }
 
 impl RateLimitRule {
-    const fn new(max_requests: usize, window_seconds: u64) -> Self {
+    pub const fn new(max_requests: usize, window_seconds: u64) -> Self {
         Self {
             max_requests,
             window_seconds,
@@ -27,6 +27,10 @@ pub struct RateLimitConfig {
     pub resend_verification: RateLimitRule,
     pub password_reset_request: RateLimitRule,
     pub password_reset_confirm: RateLimitRule,
+    pub passkey_register: RateLimitRule,
+    pub passkey_login: RateLimitRule,
+    pub passkey_manage: RateLimitRule,
+    pub passkey_recovery: RateLimitRule,
     pub oauth_start: RateLimitRule,
     pub oauth_callback: RateLimitRule,
     pub refresh: RateLimitRule,
@@ -43,6 +47,10 @@ impl Default for RateLimitConfig {
             resend_verification: RateLimitRule::new(5, 15 * 60),
             password_reset_request: RateLimitRule::new(5, 15 * 60),
             password_reset_confirm: RateLimitRule::new(10, 15 * 60),
+            passkey_register: RateLimitRule::new(10, 15 * 60),
+            passkey_login: RateLimitRule::new(60, 15 * 60),
+            passkey_manage: RateLimitRule::new(30, 15 * 60),
+            passkey_recovery: RateLimitRule::new(10, 15 * 60),
             oauth_start: RateLimitRule::new(10, 60),
             oauth_callback: RateLimitRule::new(30, 5 * 60),
             refresh: RateLimitRule::new(60, 60),
@@ -73,6 +81,15 @@ impl SmtpTlsMode {
             _ => panic!("SMTP_TLS_MODE must be starttls, tls, or none"),
         }
     }
+}
+
+/// The `WebAuthn` relying party of this installation, validated at startup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebauthnConfig {
+    pub rp_id: String,
+    pub rp_name: String,
+    /// Exact origins without path; every one is the RP ID itself or one of its subdomains.
+    pub allowed_origins: Vec<url::Url>,
 }
 
 #[derive(Clone)]
@@ -123,6 +140,8 @@ pub struct AppConfig {
     pub cookie_secure: bool,
     pub google_oauth: Option<OAuthCredentials>,
     pub github_oauth: Option<OAuthCredentials>,
+    /// `None` disables passkeys; the other sign-in methods are unaffected.
+    pub webauthn: Option<WebauthnConfig>,
     pub privacy_policy_version: String,
     pub admin_email: Option<String>,
     pub media_path: String,
@@ -171,7 +190,7 @@ impl AppConfig {
         let google_oauth = oauth_credentials(&get, "GOOGLE");
         let github_oauth = oauth_credentials(&get, "GITHUB");
         let privacy_policy_version = get("PRIVACY_POLICY_VERSION")
-            .unwrap_or_else(|| "2026-12-28".to_string())
+            .unwrap_or_else(|| "2026-12-29".to_string())
             .trim()
             .to_string();
         assert!(
@@ -186,6 +205,7 @@ impl AppConfig {
             .parse::<bool>()
             .expect("COOKIE_SECURE must be `true` or `false`");
         assert_transport_security(&app_base_url, cookie_secure);
+        let webauthn = webauthn_config(&get, &app_base_url, cookie_secure);
         let rate_limits = rate_limit_config(&get);
         let trusted_proxy_cidrs = trusted_proxy_cidrs(&get);
         let password_reset_ttl_seconds = get("PASSWORD_RESET_TTL_SECONDS")
@@ -231,6 +251,7 @@ impl AppConfig {
             cookie_secure,
             google_oauth,
             github_oauth,
+            webauthn,
             privacy_policy_version,
             admin_email: get("ADMIN_EMAIL")
                 .filter(|value| !value.trim().is_empty())
@@ -289,6 +310,18 @@ fn rate_limit_config(get: &impl Fn(&str) -> Option<String>) -> RateLimitConfig {
             get,
             "RATE_LIMIT_PASSWORD_RESET_CONFIRM",
             defaults.password_reset_confirm,
+        ),
+        passkey_register: rate_limit_rule(
+            get,
+            "RATE_LIMIT_PASSKEY_REGISTER",
+            defaults.passkey_register,
+        ),
+        passkey_login: rate_limit_rule(get, "RATE_LIMIT_PASSKEY_LOGIN", defaults.passkey_login),
+        passkey_manage: rate_limit_rule(get, "RATE_LIMIT_PASSKEY_MANAGE", defaults.passkey_manage),
+        passkey_recovery: rate_limit_rule(
+            get,
+            "RATE_LIMIT_PASSKEY_RECOVERY",
+            defaults.passkey_recovery,
         ),
         oauth_start: rate_limit_rule(get, "RATE_LIMIT_OAUTH_START", defaults.oauth_start),
         oauth_callback: rate_limit_rule(get, "RATE_LIMIT_OAUTH_CALLBACK", defaults.oauth_callback),
@@ -372,6 +405,125 @@ fn validate_app_base_url(value: &str) -> String {
         "APP_BASE_URL must be an absolute HTTP(S) origin without credentials, path, query, or fragment"
     );
     value.to_string()
+}
+
+/// Read and validate the `WebAuthn` relying party.
+///
+/// The RP ID and the origins are operator decisions and are never derived from request headers.
+/// Both settings belong together: without them passkeys stay disabled, except on a plain
+/// `http://localhost` development origin, which browsers treat as a secure context. Every unsafe or
+/// contradictory combination stops the startup, because a wrong RP ID makes registered passkeys
+/// unusable.
+fn webauthn_config(
+    get: &impl Fn(&str) -> Option<String>,
+    app_base_url: &str,
+    cookie_secure: bool,
+) -> Option<WebauthnConfig> {
+    let setting = |key: &str| {
+        get(key)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    let rp_name = setting("WEBAUTHN_RP_NAME").unwrap_or_else(|| "LILLY".to_string());
+    assert!(
+        rp_name.chars().count() <= 64 && !rp_name.chars().any(char::is_control),
+        "WEBAUTHN_RP_NAME must contain at most 64 printable characters"
+    );
+    let app_origin = url::Url::parse(app_base_url).expect("APP_BASE_URL was already validated");
+    let (rp_id, origins) = match (
+        setting("WEBAUTHN_RP_ID"),
+        setting("WEBAUTHN_ALLOWED_ORIGINS"),
+    ) {
+        (None, None) if app_origin.scheme() == "http" && is_localhost(&app_origin) => {
+            ("localhost".to_string(), app_base_url.to_string())
+        }
+        (None, None) => {
+            tracing::warn!(
+                "Passkeys are disabled: set WEBAUTHN_RP_ID and WEBAUTHN_ALLOWED_ORIGINS to enable them"
+            );
+            return None;
+        }
+        (Some(rp_id), Some(origins)) => (rp_id, origins),
+        _ => panic!("WEBAUTHN_RP_ID and WEBAUTHN_ALLOWED_ORIGINS must be configured together"),
+    };
+    assert_rp_id(&rp_id);
+    let allowed_origins = origins
+        .split(',')
+        .map(|origin| webauthn_origin(origin.trim(), &rp_id))
+        .collect::<Vec<_>>();
+    assert!(
+        allowed_origins
+            .iter()
+            .any(|origin| origin.origin() == app_origin.origin()),
+        "WEBAUTHN_ALLOWED_ORIGINS must contain the origin of APP_BASE_URL"
+    );
+    // The same-origin guard of the API decides which origins can reach a ceremony at all.
+    let reachable = crate::services::browser_security::allowed_origins(app_base_url, cookie_secure)
+        .iter()
+        .filter_map(|origin| url::Url::parse(origin).ok())
+        .map(|origin| origin.origin())
+        .collect::<Vec<_>>();
+    assert!(
+        allowed_origins
+            .iter()
+            .all(|origin| reachable.contains(&origin.origin())),
+        "WEBAUTHN_ALLOWED_ORIGINS contains an origin that LILLY does not serve; \
+         use the origin of APP_BASE_URL (plus http://localhost origins in development)"
+    );
+    Some(WebauthnConfig {
+        rp_id,
+        rp_name,
+        allowed_origins,
+    })
+}
+
+fn is_localhost(origin: &url::Url) -> bool {
+    origin
+        .host_str()
+        .is_some_and(|host| host == "localhost" || host.ends_with(".localhost"))
+}
+
+/// The RP ID is a plain lowercase domain: no scheme, port, path, wildcard, or IP address.
+fn assert_rp_id(rp_id: &str) {
+    let parsed = url::Url::parse(&format!("https://{rp_id}/"));
+    assert!(
+        parsed
+            .as_ref()
+            .is_ok_and(|url| url.domain() == Some(rp_id) && !rp_id.ends_with('.')),
+        "WEBAUTHN_RP_ID must be a lowercase domain without scheme, port, path, or IP address"
+    );
+    assert!(
+        rp_id == "localhost" || rp_id.contains('.'),
+        "WEBAUTHN_RP_ID must be a registrable domain such as lilly.example.org"
+    );
+}
+
+fn webauthn_origin(value: &str, rp_id: &str) -> url::Url {
+    assert!(
+        !value.contains('*'),
+        "WEBAUTHN_ALLOWED_ORIGINS must list exact origins; wildcards are not supported"
+    );
+    let origin = url::Url::parse(value)
+        .unwrap_or_else(|_| panic!("WEBAUTHN_ALLOWED_ORIGINS contains an invalid origin: {value}"));
+    assert!(
+        origin.username().is_empty()
+            && origin.password().is_none()
+            && origin.path() == "/"
+            && origin.query().is_none()
+            && origin.fragment().is_none(),
+        "WEBAUTHN_ALLOWED_ORIGINS must contain origins without credentials, path, query, or fragment"
+    );
+    assert!(
+        origin.scheme() == "https" || (origin.scheme() == "http" && is_localhost(&origin)),
+        "WEBAUTHN_ALLOWED_ORIGINS must use https; only http://localhost is allowed for development"
+    );
+    assert!(
+        origin
+            .domain()
+            .is_some_and(|host| host == rp_id || host.ends_with(&format!(".{rp_id}"))),
+        "WEBAUTHN_ALLOWED_ORIGINS must match WEBAUTHN_RP_ID or be one of its subdomains"
+    );
+    origin
 }
 
 fn oauth_credentials(
@@ -477,7 +629,8 @@ mod tests {
         assert!(!config.cookie_secure);
         assert!(config.google_oauth.is_none());
         assert!(config.github_oauth.is_none());
-        assert_eq!(config.privacy_policy_version, "2026-12-28");
+        assert_eq!(config.webauthn.as_ref().unwrap().rp_id, "localhost");
+        assert_eq!(config.privacy_policy_version, "2026-12-29");
         assert!(config.admin_email.is_none());
         assert_eq!(config.media_path, "/media");
         assert_eq!(config.media_url_prefix, "/media");
@@ -812,5 +965,178 @@ mod tests {
             "APP_BASE_URL" => Some("https://lilly.example/untrusted".to_string()),
             _ => None,
         });
+    }
+
+    /// Settings of a production-like installation, overridden or removed per test.
+    fn webauthn(overrides: &[(&str, &str)]) -> Option<WebauthnConfig> {
+        let mut values = std::collections::BTreeMap::from([
+            ("DATABASE_URL", "mysql://test:test@localhost/test"),
+            ("JWT_SECRET", "test-secret"),
+            ("APP_BASE_URL", "https://lilly.example.org"),
+            ("COOKIE_SECURE", "true"),
+            ("WEBAUTHN_RP_ID", "lilly.example.org"),
+            ("WEBAUTHN_ALLOWED_ORIGINS", "https://lilly.example.org"),
+        ]);
+        values.extend(overrides.iter().copied());
+        AppConfig::from_lookup(|key| values.get(key).map(|value| (*value).to_string())).webauthn
+    }
+
+    #[test]
+    fn webauthn_relying_party_is_loaded_with_a_default_name() {
+        let config = webauthn(&[]).unwrap();
+        assert_eq!(config.rp_id, "lilly.example.org");
+        assert_eq!(config.rp_name, "LILLY");
+        assert_eq!(
+            config.allowed_origins,
+            vec![url::Url::parse("https://lilly.example.org").unwrap()]
+        );
+        let config = webauthn(&[
+            ("WEBAUTHN_RP_NAME", " Meine Sammlung "),
+            ("WEBAUTHN_RP_ID", "example.org"),
+        ])
+        .unwrap();
+        assert_eq!(config.rp_name, "Meine Sammlung");
+        assert_eq!(config.rp_id, "example.org");
+    }
+
+    #[test]
+    fn passkeys_stay_disabled_without_relying_party_outside_localhost() {
+        assert!(webauthn(&[("WEBAUTHN_RP_ID", ""), ("WEBAUTHN_ALLOWED_ORIGINS", " ")]).is_none());
+        assert!(
+            webauthn(&[
+                ("APP_BASE_URL", "http://192.168.0.2"),
+                ("COOKIE_SECURE", "false"),
+                ("WEBAUTHN_RP_ID", ""),
+                ("WEBAUTHN_ALLOWED_ORIGINS", ""),
+            ])
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn localhost_development_needs_no_relying_party_settings() {
+        let config = webauthn(&[
+            ("APP_BASE_URL", "http://localhost:8088"),
+            ("COOKIE_SECURE", "false"),
+            ("WEBAUTHN_RP_ID", ""),
+            ("WEBAUTHN_ALLOWED_ORIGINS", ""),
+        ])
+        .unwrap();
+        assert_eq!(config.rp_id, "localhost");
+        assert_eq!(
+            config.allowed_origins,
+            vec![url::Url::parse("http://localhost:8088").unwrap()]
+        );
+        // The Vite development server can be allowed explicitly.
+        let config = webauthn(&[
+            ("APP_BASE_URL", "http://localhost"),
+            ("COOKIE_SECURE", "false"),
+            ("WEBAUTHN_RP_ID", "localhost"),
+            (
+                "WEBAUTHN_ALLOWED_ORIGINS",
+                "http://localhost, http://localhost:5173",
+            ),
+        ])
+        .unwrap();
+        assert_eq!(config.allowed_origins.len(), 2);
+    }
+
+    #[test]
+    fn unsafe_relying_party_settings_stop_the_startup() {
+        for (overrides, expected) in [
+            (vec![("WEBAUTHN_RP_ID", "")], "must be configured together"),
+            (
+                vec![("WEBAUTHN_ALLOWED_ORIGINS", "")],
+                "must be configured together",
+            ),
+            (
+                vec![("WEBAUTHN_RP_ID", "https://lilly.example.org")],
+                "must be a lowercase domain",
+            ),
+            (
+                vec![("WEBAUTHN_RP_ID", "lilly.example.org:443")],
+                "must be a lowercase domain",
+            ),
+            (
+                vec![("WEBAUTHN_RP_ID", "Lilly.Example.org")],
+                "must be a lowercase domain",
+            ),
+            (
+                vec![("WEBAUTHN_RP_ID", "192.168.0.2")],
+                "must be a lowercase domain",
+            ),
+            (vec![("WEBAUTHN_RP_ID", "org")], "registrable domain"),
+            (
+                vec![("WEBAUTHN_RP_ID", "other.example.org")],
+                "must match WEBAUTHN_RP_ID",
+            ),
+            (
+                vec![("WEBAUTHN_RP_ID", "ample.org")],
+                "must match WEBAUTHN_RP_ID",
+            ),
+            (
+                vec![("WEBAUTHN_ALLOWED_ORIGINS", "https://*.example.org")],
+                "wildcards are not supported",
+            ),
+            (
+                vec![("WEBAUTHN_ALLOWED_ORIGINS", "http://lilly.example.org")],
+                "must use https",
+            ),
+            (
+                vec![("WEBAUTHN_ALLOWED_ORIGINS", "https://lilly.example.org/app")],
+                "without credentials, path",
+            ),
+            (
+                vec![("WEBAUTHN_ALLOWED_ORIGINS", "https://lilly.example.org,")],
+                "contains an invalid origin",
+            ),
+            (
+                vec![("WEBAUTHN_ALLOWED_ORIGINS", "https://sub.lilly.example.org")],
+                "must contain the origin of APP_BASE_URL",
+            ),
+            (
+                vec![(
+                    "WEBAUTHN_ALLOWED_ORIGINS",
+                    "https://lilly.example.org,https://sub.lilly.example.org",
+                )],
+                "that LILLY does not serve",
+            ),
+            (
+                vec![("WEBAUTHN_RP_NAME", "Zeile\nzwei")],
+                "at most 64 printable characters",
+            ),
+        ] {
+            let error = std::panic::catch_unwind(|| webauthn(&overrides))
+                .expect_err("unsafe settings must stop the startup");
+            let message = error
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| error.downcast_ref::<&str>().map(ToString::to_string))
+                .unwrap_or_default();
+            assert!(message.contains(expected), "{overrides:?}: {message}");
+        }
+    }
+
+    #[test]
+    fn passkey_rate_limits_are_configurable() {
+        let config = AppConfig::from_lookup(|key| match key {
+            "DATABASE_URL" => Some("mysql://test:test@localhost/test".to_string()),
+            "JWT_SECRET" => Some("test-secret".to_string()),
+            "RATE_LIMIT_PASSKEY_REGISTER" => Some("1/11".to_string()),
+            "RATE_LIMIT_PASSKEY_LOGIN" => Some("2/12".to_string()),
+            "RATE_LIMIT_PASSKEY_MANAGE" => Some("3/13".to_string()),
+            "RATE_LIMIT_PASSKEY_RECOVERY" => Some("4/14".to_string()),
+            _ => None,
+        });
+        assert_eq!(
+            config.rate_limits.passkey_register,
+            RateLimitRule::new(1, 11)
+        );
+        assert_eq!(config.rate_limits.passkey_login, RateLimitRule::new(2, 12));
+        assert_eq!(config.rate_limits.passkey_manage, RateLimitRule::new(3, 13));
+        assert_eq!(
+            config.rate_limits.passkey_recovery,
+            RateLimitRule::new(4, 14)
+        );
     }
 }

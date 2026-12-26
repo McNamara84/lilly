@@ -11,25 +11,28 @@ pub struct RefreshTokenRow {
     pub revoked: bool,
 }
 
+/// Start a session, unless all sessions of the account were ended after the credentials were
+/// checked. Returns `false` in that case.
 pub async fn store_refresh_token(
     pool: &MySqlPool,
     user_id: u32,
+    session_version: u32,
     token_hash: &str,
     expires_at: chrono::NaiveDateTime,
     authenticated_at: chrono::NaiveDateTime,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
         "INSERT INTO refresh_tokens (user_id, token_hash, expires_at, authenticated_at) \
-         VALUES (?, ?, ?, ?)",
+         SELECT id, ?, ?, ? FROM users WHERE id = ? AND session_version = ?",
     )
-    .bind(user_id)
     .bind(token_hash)
     .bind(expires_at)
     .bind(authenticated_at)
+    .bind(user_id)
+    .bind(session_version)
     .execute(pool)
     .await?;
-
-    Ok(())
+    Ok(result.rows_affected() == 1)
 }
 
 pub async fn find_valid_refresh_token(

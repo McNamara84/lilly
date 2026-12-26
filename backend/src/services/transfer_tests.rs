@@ -103,6 +103,7 @@ impl Fixture {
                 },
                 request_security: crate::services::rate_limit::RequestSecurity::for_tests(),
                 community_statistics: crate::services::community::StatisticsCache::default(),
+                passkeys: Some(crate::services::webauthn_test_support::relying_party()),
                 transfer_config: config,
             }),
         };
@@ -495,6 +496,7 @@ async fn export_covers_given_and_received_trade_ratings() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let fixture = Fixture::new().await;
@@ -539,9 +541,24 @@ async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
     }
     sqlx::query("INSERT INTO import_jobs (series_id, adapter_name, status, started_by, completed_at) VALUES (?, 'test-adapter', 'completed', ?, CURRENT_TIMESTAMP)")
         .bind(fixture.series).bind(fixture.owner).execute(pool).await.unwrap();
+    for user in [fixture.owner, fixture.other] {
+        sqlx::query("INSERT INTO passkey_credentials (user_id, credential_id, credential_json, name, created_at) VALUES (?, ?, JSON_OBJECT('key', 'SECRET-PASSKEY-MATERIAL'), 'Mein Laptop', UTC_TIMESTAMP(6))")
+            .bind(user).bind(format!("SECRET-PASSKEY-ID-{user}-{}", fixture.slug)).execute(pool).await.unwrap();
+        crate::db::passkeys::insert_event(
+            pool,
+            user,
+            "passkey_added",
+            "SECRET-CLIENT-FINGERPRINT",
+            Utc::now().naive_utc(),
+        )
+        .await
+        .unwrap();
+    }
     let job = fixture.export().await;
     for (name, count) in [
         ("sessions", 1),
+        ("passkeys", 1),
+        ("security_events", 1),
         ("offline_receipts", 1),
         ("matches", 1),
         ("wiki_import_activity", 1),
@@ -551,7 +568,7 @@ async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
     ] {
         let data = archive_json(&fixture, &job.id, &format!("data/{name}.json"));
         assert_eq!(data.as_array().unwrap().len(), count, "{name}");
-        assert!(!data.to_string().contains("SECRET-SESSION-HASH"));
+        assert!(!data.to_string().contains("SECRET-"));
         assert!(!data.to_string().contains("request_fingerprint"));
         assert!(!data.to_string().contains("PRIVATE-other-location"));
     }

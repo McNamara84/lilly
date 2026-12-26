@@ -46,6 +46,7 @@ pub struct AccountDeletionOptionsResponse {
     pub password: bool,
     pub google: bool,
     pub github: bool,
+    pub passkey: bool,
     pub confirmation_phrase: &'static str,
     pub grace_days: i64,
 }

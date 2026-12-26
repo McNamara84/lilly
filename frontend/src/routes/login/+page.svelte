@@ -6,20 +6,31 @@
 		resendVerification,
 		startOAuth,
 		type AuthOptionsResponse,
+		type LoginResponse,
 		type OAuthProvider
 	} from '#lib/api/auth.js';
 	import { deactivateAccountLocally, initAuth } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import PasskeyButton from '#lib/components/auth/PasskeyButton.svelte';
 	import ReleaseNotes from '#lib/components/changelog/ReleaseNotes.svelte';
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
+	import { passkeysSupported } from '#lib/passkeys/browser.js';
+	import { offerPasskeyAutofill, signInWithPasskey } from '#lib/passkeys/ceremonies.js';
+	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
 
 	// Keep server-rendered controls inactive until client event handlers are attached.
 	let ready = $state(false);
+	let passkeySupported = $state(true);
 	onMount(() => {
+		passkeySupported = passkeysSupported();
 		ready = true;
+		return () => {
+			disposed = true;
+			passkeyOffer?.abort();
+		};
 	});
 
 	let email = $state('');
@@ -32,6 +43,12 @@
 	let resendSent = $state(false);
 	let authOptions = $state<AuthOptionsResponse | null>(null);
 	let oauthLoading = $state<OAuthProvider | null>(null);
+	let passkeyLoading = $state(false);
+	let passkeyNotice = $state('');
+	let emailInput = $state<HTMLInputElement>();
+	// Browsers allow only one passkey request at a time, so the autofill offer ends before a dialog.
+	let passkeyOffer: AbortController | undefined;
+	let disposed = false;
 	const offline = getOfflineStatus();
 
 	let trimmedEmail = $derived(email.trim());
@@ -48,6 +65,7 @@
 		} catch {
 			authOptions = null;
 		}
+		if (authOptions?.passkeys && !disposed) void offerPasskeys();
 	}
 
 	let successMessage = $derived.by(() => {
@@ -57,7 +75,9 @@
 		if (params.get('verified') === 'true')
 			return 'E-Mail erfolgreich bestätigt! Du kannst dich jetzt anmelden.';
 		if (params.get('reset') === 'true')
-			return 'Passwort erfolgreich geändert. Du kannst dich jetzt neu anmelden.';
+			return 'Passwort erfolgreich geändert. Du kannst dich jetzt neu anmelden. Falls du Passkeys nutzt, gelten sie weiter. Prüfe sie nach der Anmeldung im Profil unter „Anmeldung und Sicherheit“.';
+		if (params.get('recovered') === 'true')
+			return 'Dein Konto ist wiederhergestellt. Du kannst dich jetzt neu anmelden.';
 		if (params.get('verify_error') === 'invalid') return '';
 		return '';
 	});
@@ -91,36 +111,83 @@
 		if (!isFormValid) return;
 
 		isLoading = true;
-		errorMessage = '';
-		showResendVerification = false;
+		clearMessages();
 
 		try {
-			const result = await login({ email: trimmedEmail, password });
-			if (result.account_state === 'pending_deletion') {
-				await deactivateAccountLocally();
-				await goto(resolve('account/deletion'));
-				return;
-			}
-			await initAuth(true);
-			const returnTo = page.url.searchParams.get('return_to');
-			await goto(resolve(returnTo === '/oauth/link' ? '/oauth/link' : '/'));
+			await completeSignIn(await login({ email: trimmedEmail, password }));
 		} catch (err) {
 			const error = err as Error & { code?: string };
-			if (error.code === 'EMAIL_NOT_VERIFIED') {
-				errorMessage = 'Deine E-Mail-Adresse wurde noch nicht bestätigt.';
-				showResendVerification = true;
-			} else {
-				errorMessage = error.message || 'Ein unerwarteter Fehler ist aufgetreten';
-			}
+			if (error.code === 'EMAIL_NOT_VERIFIED') showUnverifiedEmail();
+			else errorMessage = error.message || 'Ein unerwarteter Fehler ist aufgetreten';
 		} finally {
 			isLoading = false;
+		}
+	}
+
+	function clearMessages() {
+		errorMessage = '';
+		passkeyNotice = '';
+		showResendVerification = false;
+	}
+
+	function showUnverifiedEmail() {
+		errorMessage = 'Deine E-Mail-Adresse wurde noch nicht bestätigt.';
+		showResendVerification = true;
+	}
+
+	async function completeSignIn(result: LoginResponse) {
+		passkeyOffer?.abort();
+		if (result.account_state === 'pending_deletion') {
+			await deactivateAccountLocally();
+			await goto(resolve('account/deletion'));
+			return;
+		}
+		await initAuth(true);
+		const returnTo = page.url.searchParams.get('return_to');
+		await goto(resolve(returnTo === '/oauth/link' ? '/oauth/link' : '/'));
+	}
+
+	function showPasskeyFailure(cause: unknown) {
+		if (cause instanceof PasskeyCancelled)
+			passkeyNotice =
+				'Die Anmeldung mit Passkey wurde abgebrochen. Du kannst es erneut versuchen oder dich anders anmelden.';
+		else if ((cause as { code?: string } | null)?.code === 'EMAIL_NOT_VERIFIED')
+			showUnverifiedEmail();
+		else errorMessage = passkeyErrorMessage(cause);
+	}
+
+	async function handlePasskey() {
+		passkeyOffer?.abort();
+		passkeyLoading = true;
+		clearMessages();
+		try {
+			await completeSignIn(await signInWithPasskey());
+		} catch (cause) {
+			showPasskeyFailure(cause);
+			void offerPasskeys();
+		} finally {
+			passkeyLoading = false;
+		}
+	}
+
+	/** Let the browser suggest stored passkeys in the email field, without any dialog. */
+	async function offerPasskeys() {
+		passkeyOffer?.abort();
+		const offer = (passkeyOffer = new AbortController());
+		try {
+			const result = await offerPasskeyAutofill(offer.signal);
+			if (result && !offer.signal.aborted) await completeSignIn(result);
+		} catch (cause) {
+			if (offer.signal.aborted) return;
+			clearMessages();
+			showPasskeyFailure(cause);
 		}
 	}
 
 	async function handleOAuth(provider: OAuthProvider) {
 		if (!authOptions?.oauth[provider]) return;
 		oauthLoading = provider;
-		errorMessage = '';
+		clearMessages();
 		try {
 			const authorizationUrl = await startOAuth(provider, 'login');
 			window.location.assign(authorizationUrl);
@@ -151,7 +218,12 @@
 	}
 
 	async function handleResendVerification() {
-		if (!trimmedEmail) return;
+		if (!trimmedEmail) {
+			// A passkey sign-in works without an address, but the mail needs one.
+			emailTouched = true;
+			emailInput?.focus();
+			return;
+		}
 		try {
 			await resendVerification(trimmedEmail);
 			resendSent = true;
@@ -246,6 +318,17 @@
 				</div>
 			{/if}
 
+			{#if passkeyNotice}
+				<div
+					class="rounded-lg px-4 py-3 text-sm"
+					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-secondary);"
+					role="status"
+					data-testid="passkey-notice"
+				>
+					{passkeyNotice}
+				</div>
+			{/if}
+
 			<!-- Email -->
 			<div>
 				<label
@@ -261,9 +344,10 @@
 					data-testid="email-input"
 					type="email"
 					bind:value={email}
+					bind:this={emailInput}
 					onblur={() => (emailTouched = true)}
 					placeholder="name@example.com"
-					autocomplete="email"
+					autocomplete="username webauthn"
 					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
 					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
 					aria-invalid={emailError ? 'true' : undefined}
@@ -347,6 +431,37 @@
 			<div class="flex-1 h-px" style="background-color: var(--glass-border);"></div>
 		</div>
 
+		<!-- Passkey -->
+		{#if !authOptions || authOptions.passkeys}
+			<div class="mb-3">
+				<PasskeyButton
+					label="Mit Passkey anmelden"
+					busyLabel="Warte auf Passkey …"
+					busy={passkeyLoading}
+					disabled={!ready ||
+						!offline.online ||
+						!authOptions ||
+						!passkeySupported ||
+						isLoading ||
+						oauthLoading !== null}
+					testid="passkey-login"
+					onclick={handlePasskey}
+				/>
+				<p
+					class="mt-1.5 text-xs"
+					style="color: var(--text-secondary);"
+					data-testid={passkeySupported ? 'passkey-hint' : 'passkey-unsupported'}
+				>
+					{#if passkeySupported}
+						Bestätige dich an deinem Gerät mit Fingerabdruck, Gesicht, PIN oder
+						Sicherheitsschlüssel. LILLY erhält keine biometrischen Daten.
+					{:else}
+						Dieser Browser unterstützt keine Passkeys. Bitte melde dich anders an.
+					{/if}
+				</p>
+			</div>
+		{/if}
+
 		<!-- OAuth Buttons -->
 		<div class="grid grid-cols-2 gap-3">
 			<button
@@ -409,7 +524,7 @@
 					class="font-medium"
 					data-testid="forgot-password-link"
 				>
-					Passwort vergessen?
+					Passwort vergessen oder Passkey verloren?
 				</a>
 			</p>
 

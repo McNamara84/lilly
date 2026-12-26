@@ -46,6 +46,14 @@
 				<li>Anzeigename</li>
 				<li>E-Mail-Adresse</li>
 				<li>Passwort-Hash (Argon2id; das Klartextpasswort wird nicht gespeichert)</li>
+				<li>
+					Bei Nutzung von Passkeys: öffentlicher Schlüssel, technische Kennungen, Signaturzähler,
+					Name sowie Zeitpunkte von Erstellung und letzter Nutzung
+				</li>
+				<li>
+					Sicherheitsereignisse wie hinzugefügte oder entfernte Passkeys mit Zeitpunkt und einem
+					nicht lesbaren Fingerabdruck der IP-Adresse
+				</li>
 				<li>Version und Zeitpunkt der Datenschutz-Einwilligung sowie Registrierungsweg</li>
 				<li>
 					Sammlungsdaten (Serien, Hefte, Editionen, Tauschangebote, persönliche Heftnotizen und
@@ -74,13 +82,21 @@
 				<li>Austausch über Hefte durch freiwillige Kommentare und Bewertungen</li>
 				<li>Zusammengefasste Statistik über Serien, gesuchte Hefte und Tausche</li>
 				<li>Versand von E-Mail-Benachrichtigungen (z.B. E-Mail-Verifizierung)</li>
+				<li>Schutz des Kontos vor unbefugtem Zugriff</li>
 			</ul>
 		</section>
 
 		<section>
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				4. Anmeldung über Google oder GitHub
+				4. Anmeldung mit Passkey, Google oder GitHub
 			</h2>
+			<p class="mb-2">
+				Einen Passkey bestätigen Sie auf Ihrem Gerät, zum Beispiel mit Fingerabdruck, Gesicht, PIN
+				oder Sicherheitsschlüssel. Biometrische Daten, PIN und der private Schlüssel verlassen Ihr
+				Gerät beziehungsweise Ihren Passwortmanager nicht in Richtung LILLY. LILLY speichert nur die
+				in Abschnitt 2 genannten Angaben, um die Anmeldung zu prüfen. Ob ein Passkey auf mehrere
+				Geräte übertragen wird, entscheidet der von Ihnen gewählte Passwortmanager.
+			</p>
 			<p>
 				Optional kann die Registrierung und Anmeldung über Google oder GitHub erfolgen. LILLY fragt
 				bei Google ausschließlich die Berechtigungen <code>openid</code>, <code>email</code>
@@ -161,6 +177,11 @@
 				werden nach sieben Tagen bereinigt. Fehlgeschlagene Dateilöschungen werden wiederholt; die
 				Zugriffssperre gilt bereits ab Ablauf oder Kontolöschanforderung.
 			</p>
+			<p class="mt-2">
+				Passkeys bleiben gespeichert, bis Sie sie entfernen oder das Konto löschen. Die Angaben
+				eines begonnenen, nicht abgeschlossenen Passkey-Vorgangs verfallen nach zehn Minuten und
+				werden dann automatisch bereinigt. Sicherheitsereignisse werden nach 180 Tagen gelöscht.
+			</p>
 		</section>
 
 		<section>
@@ -188,7 +209,9 @@
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">9. Cookies</h2>
 			<p>
 				LILLY verwendet ausschließlich technisch notwendige Cookies zur Authentifizierung (HttpOnly,
-				SameSite). Es werden keine Tracking- oder Analyse-Cookies eingesetzt.
+				SameSite). Während eines Vorgangs mit einem Passkey ordnet ein weiteres Cookie Ihren Browser
+				für höchstens zehn Minuten diesem Vorgang zu. Es werden keine Tracking- oder Analyse-Cookies
+				eingesetzt.
 			</p>
 		</section>
 
@@ -205,7 +228,7 @@
 			<ul class="list-disc list-inside mt-2 space-y-1">
 				<li>
 					E-Mail-Versand: Der vom Betreiber gewählte Maildienst erhält E-Mail-Adresse, Anzeigename
-					und Inhalt von Verifizierungs- und Passwort-E-Mails.
+					und Inhalt von Verifizierungs-, Passwort-, Wiederherstellungs- und Sicherheits-E-Mails.
 				</li>
 				<li>
 					Anmeldung über Google oder GitHub: Erst wenn Sie den Anbieter auswählen, leitet LILLY Sie

@@ -49,10 +49,27 @@ class ConfigureEnvironmentTests(unittest.TestCase):
             self.assertEqual(result[key], value)
         self.assertEqual(result["COOKIE_SECURE"], "true")
         self.assertEqual(result["ADMIN_EMAIL"], "admin@example.test")
+        self.assertEqual(result["WEBAUTHN_RP_ID"], "lilly.example.test")
+        self.assertEqual(result["WEBAUTHN_ALLOWED_ORIGINS"], "https://lilly.example.test")
         self.assertEqual(len(result["MARIADB_PASSWORD"]), 64)
         self.assertNotEqual(result["MARIADB_PASSWORD"], result["MARIADB_ROOT_PASSWORD"])
         self.assertEqual(self.output.stat().st_mode & 0o777, 0o600)
         self.assertNotIn(self.values["SMTP_PASSWORD"], str(printed.call_args_list))
+
+    def test_passkeys_are_only_configured_for_https_domains(self):
+        for address, host, origin in (
+            ("https://lilly.example.test:8443", "lilly.example.test", "https://lilly.example.test:8443"),
+            ("https://LILLY.example.test/", "lilly.example.test", "https://lilly.example.test"),
+            ("http://localhost:8088", "", ""),
+            ("https://192.0.2.7", "", ""),
+            ("https://nas", "", ""),
+            ("https://bücher.example.org", "", ""),
+            ("https://[2001:db8::1]", "", ""),
+        ):
+            with self.subTest(address=address):
+                settings = self.module.passkey_settings(address)
+                self.assertEqual(settings["WEBAUTHN_RP_ID"], host)
+                self.assertEqual(settings["WEBAUTHN_ALLOWED_ORIGINS"], origin)
 
     def test_existing_mail_source_remains_compatible(self):
         self.write_source({"MAIL_HOST": "smtp.example.test", "MAIL_PORT": "465", "MAIL_ENCRYPTION": "ssl",

@@ -9,6 +9,7 @@ pub mod media;
 pub mod messaging;
 pub mod notifications;
 pub mod oauth;
+pub mod passkey;
 pub mod profile;
 pub mod reading;
 pub mod serde_datetime;

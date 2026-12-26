@@ -4,12 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import os
 import pwd
 import secrets
 import tempfile
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from operations import read_env as parse_dotenv
 from operations import env_line
@@ -47,6 +48,28 @@ def write_private_file(path: Path, content: str, owner: str) -> None:
         os.link(temporary_path, path)
     finally:
         temporary_path.unlink(missing_ok=True)
+
+
+def passkey_settings(app_base_url: str) -> dict[str, str]:
+    """Derive the WebAuthn relying party from the public address.
+
+    Passkeys need HTTPS and a full domain name in ASCII form. For any other address the values stay
+    empty and the backend keeps passkeys disabled.
+    """
+    url = urlsplit(app_base_url)
+    host = url.hostname or ""
+    try:
+        ipaddress.ip_address(host)
+        host = ""
+    except ValueError:
+        pass
+    usable = url.scheme == "https" and "." in host and host.isascii()
+    port = f":{url.port}" if url.port else ""
+    return {
+        "WEBAUTHN_RP_ID": host if usable else "",
+        "WEBAUTHN_RP_NAME": "LILLY",
+        "WEBAUTHN_ALLOWED_ORIGINS": f"https://{host}{port}" if usable else "",
+    }
 
 
 def main() -> None:
@@ -110,7 +133,8 @@ def main() -> None:
         "GOOGLE_OAUTH_CLIENT_SECRET": "",
         "GITHUB_OAUTH_CLIENT_ID": "",
         "GITHUB_OAUTH_CLIENT_SECRET": "",
-        "PRIVACY_POLICY_VERSION": "2026-12-28",
+        **passkey_settings(args.app_base_url),
+        "PRIVACY_POLICY_VERSION": "2026-12-29",
         "ADMIN_EMAIL": args.admin_email.strip(),
         "APP_BASE_URL": args.app_base_url,
         "COOKIE_SECURE": cookie_secure,
@@ -121,6 +145,10 @@ def main() -> None:
         "RATE_LIMIT_RESEND_VERIFICATION": "5/900",
         "RATE_LIMIT_PASSWORD_RESET_REQUEST": "5/900",
         "RATE_LIMIT_PASSWORD_RESET_CONFIRM": "10/900",
+        "RATE_LIMIT_PASSKEY_REGISTER": "10/900",
+        "RATE_LIMIT_PASSKEY_LOGIN": "60/900",
+        "RATE_LIMIT_PASSKEY_MANAGE": "30/900",
+        "RATE_LIMIT_PASSKEY_RECOVERY": "10/900",
         "RATE_LIMIT_OAUTH_START": "10/60",
         "RATE_LIMIT_OAUTH_CALLBACK": "30/300",
         "RATE_LIMIT_REFRESH": "60/60",

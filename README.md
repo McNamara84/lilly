@@ -122,7 +122,8 @@ Publication dates may be unknown and are backfilled by later imports. Invalid su
 
 ### User Management
 
-- Registration via email/password or OAuth Authorization Code + PKCE (Google, GitHub)
+- Registration via email/password, passkey, or OAuth Authorization Code + PKCE (Google, GitHub)
+- Passkey management with several passkeys per account, email recovery, and an option to end other sessions
 - Explicit, versioned privacy consent stored atomically with every new account
 - Secure account linking: matching provider emails never link or sign in automatically
 - Editable profile with display name, validated avatar upload, and optional coarse location
@@ -155,7 +156,7 @@ The following scale is the established standard in the German _Heftroman_ collec
 | **Backend**          | Rust + Axum                                       |
 | **Database**         | MariaDB 13.1 (stable rolling release)              |
 | **DB Access**        | SQLx (parameterized queries, tested on MariaDB)   |
-| **Auth**             | JWT + argon2id, OAuth2 (Google, GitHub)           |
+| **Auth**             | JWT + argon2id, OAuth2 (Google, GitHub), passkeys |
 | **API**              | REST, documented via OpenAPI 3.1 / Swagger        |
 | **Reverse Proxy**    | Caddy v2 + Traefik (production HTTPS)              |
 | **Wiki Importer**    | Rust adapters run by the backend scheduler        |
@@ -346,7 +347,7 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 GITHUB_OAUTH_CLIENT_ID=
 GITHUB_OAUTH_CLIENT_SECRET=
-PRIVACY_POLICY_VERSION=2026-12-28
+PRIVACY_POLICY_VERSION=2026-12-29
 ```
 
 Google uses `openid email profile`; GitHub uses `read:user user:email`. LILLY accepts only a
@@ -359,17 +360,35 @@ If a new provider identity returns an email already used by LILLY, the applicati
 ten-minute linking request. The person must first authenticate the matching existing account and
 then explicitly confirm the link; email equality alone never creates a session or links accounts.
 
+### Passkeys
+
+Passkeys work without configuration on `http://localhost`. Every other installation needs HTTPS, a
+domain name, and these settings; until then only passkeys are disabled:
+
+```dotenv
+WEBAUTHN_RP_ID=lilly.example
+WEBAUTHN_RP_NAME=LILLY
+WEBAUTHN_ALLOWED_ORIGINS=https://lilly.example
+```
+
+`WEBAUTHN_RP_ID` is the domain without scheme and port. **Changing it later makes every registered
+passkey unusable.** The backend refuses to start with contradictory values, wildcards, IP
+addresses, or origins without HTTPS. See the
+[deployment runbook](docs/server-deployment.md#passkeys) for operation and the
+[architecture document](docs/architecture.md#541-passkeys) for the security rules.
+
 ### Password recovery and rate limiting
 
 Verified password accounts can request a reset from `/forgot-password`. LILLY always returns the
-same public response for existing, unknown, unverified and OAuth-only addresses. Reset links are
+same public response for existing, unknown, unverified and OAuth-only addresses. Accounts that have
+passkeys but no password receive a restricted recovery link instead. Reset links are
 single-use, expire after one hour by default and are stored only as SHA-256 hashes. Completing a
-reset revokes all refresh sessions atomically; an already issued access token expires after its
-configured short TTL.
+reset ends all sessions at once, including access tokens that were already issued. Passkeys stay
+valid.
 
 The backend applies a central in-memory sliding-window limiter to public and authenticated API
-traffic, with tighter policies for registration, login, verification mail, OAuth, refresh and both
-password-reset steps. A rejected request returns HTTP 429, a `Retry-After` header and a matching
+traffic, with tighter policies for registration, login, verification mail, OAuth, passkeys, refresh
+and both password-reset steps. A rejected request returns HTTP 429, a `Retry-After` header and a matching
 `retry_after_seconds` JSON value. Configure limits as `MAX_REQUESTS/WINDOW_SECONDS` and trust
 forwarding headers only from explicit proxy networks:
 
@@ -378,6 +397,10 @@ PASSWORD_RESET_TTL_SECONDS=3600
 TRUSTED_PROXY_CIDRS=172.16.0.0/12
 RATE_LIMIT_PASSWORD_RESET_REQUEST=5/900
 RATE_LIMIT_PASSWORD_RESET_CONFIRM=10/900
+RATE_LIMIT_PASSKEY_REGISTER=10/900
+RATE_LIMIT_PASSKEY_LOGIN=60/900
+RATE_LIMIT_PASSKEY_MANAGE=30/900
+RATE_LIMIT_PASSKEY_RECOVERY=10/900
 RATE_LIMIT_PUBLIC_API=120/60
 RATE_LIMIT_AUTHENTICATED_API=600/60
 ```
@@ -568,7 +591,7 @@ recovery are described in the [server runbook](docs/server-deployment.md#routine
 - Collection management for Maddrax and John Sinclair
 - Data import from Maddraxikon and Gruselroman-Wiki
 - Condition grading (Z0–Z4)
-- User registration (email + OAuth)
+- User registration (email, OAuth, passkeys)
 - Trade matching and messaging system
 - Public profiles and statistics
 - Photo upload

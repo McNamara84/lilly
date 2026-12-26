@@ -49,7 +49,7 @@ test.describe('Login Page', () => {
 
 		await expect(emailInput).toHaveAttribute('type', 'email');
 		await expect(passwordInput).toHaveAttribute('type', 'password');
-		await expect(emailInput).toHaveAttribute('autocomplete', 'email');
+		await expect(emailInput).toHaveAttribute('autocomplete', 'username webauthn');
 		await expect(passwordInput).toHaveAttribute('autocomplete', 'current-password');
 	});
 });

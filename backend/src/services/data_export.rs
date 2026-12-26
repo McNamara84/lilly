@@ -37,6 +37,14 @@ const DATASETS: &[(&str, &str)] = &[
         "SELECT JSON_OBJECT('provider', provider, 'provider_subject', provider_subject, 'created_at', created_at, 'last_login_at', last_login_at) FROM oauth_identities WHERE user_id = ? ORDER BY id",
     ),
     (
+        "passkeys",
+        "SELECT JSON_OBJECT('id', id, 'name', name, 'created_at', created_at, 'last_used_at', last_used_at) FROM passkey_credentials WHERE user_id = ? ORDER BY id",
+    ),
+    (
+        "security_events",
+        "SELECT JSON_OBJECT('action', action, 'created_at', created_at) FROM security_events WHERE user_id = ? ORDER BY id",
+    ),
+    (
         "sessions",
         "SELECT JSON_OBJECT('created_at', created_at, 'authenticated_at', authenticated_at, 'expires_at', expires_at, 'revoked', revoked) FROM refresh_tokens WHERE user_id = ? ORDER BY id",
     ),

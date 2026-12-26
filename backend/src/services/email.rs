@@ -15,6 +15,14 @@ fn html_escape(s: &str) -> String {
         .replace('\'', "&#x27;")
 }
 
+/// Changes of sign-in methods that the account owner is always told about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecurityNotice {
+    PasskeyAdded,
+    PasskeyRemoved,
+    AccountRecovered,
+}
+
 #[derive(Clone)]
 pub enum EmailService {
     Smtp {
@@ -216,6 +224,133 @@ impl EmailService {
         Ok(())
     }
 
+    /// Send the restricted recovery link of an account that has passkeys but no password.
+    pub async fn send_passkey_recovery_email(
+        &self,
+        to_email: &str,
+        display_name: &str,
+        recovery_token: &str,
+        base_url: &str,
+        ttl_seconds: u64,
+    ) -> Result<(), AppError> {
+        let recovery_url = format!("{base_url}/recover-account?token={recovery_token}");
+        let safe_name = html_escape(display_name);
+        let valid_minutes = ttl_seconds.div_ceil(60);
+        self.deliver(
+            to_email,
+            display_name,
+            "Stelle den Zugang zu deinem LILLY-Konto wieder her",
+            format!(
+                r#"<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="utf-8"></head>
+<body style="font-family: Inter, sans-serif; color: #1a1a1a;">
+<h2>Hallo {safe_name},</h2>
+<p>für dein LILLY-Konto wurde eine Wiederherstellung angefordert. Du meldest dich dort mit einem Passkey an. Über den folgenden Link kannst du einen neuen Passkey einrichten oder ein Passwort festlegen:</p>
+<p><a href="{recovery_url}" style="display: inline-block; padding: 12px 24px; background-color: #06b6d4; color: white; text-decoration: none; border-radius: 8px;">Zugang wiederherstellen</a></p>
+<p>Oder kopiere diesen Link in deinen Browser:</p>
+<p style="word-break: break-all;">{recovery_url}</p>
+<p>Dieser Link ist {valid_minutes} Minuten gültig und kann nur einmal verwendet werden.</p>
+<p>Falls du das nicht angefordert hast, kannst du diese E-Mail ignorieren. Deine Passkeys funktionieren weiter.</p>
+<hr>
+<p style="font-size: 12px; color: #888;">LILLY – Listing Inventory for Lovely Little Yellowbacks</p>
+</body>
+</html>"#
+            ),
+            "passkey recovery",
+        )
+        .await
+    }
+
+    /// Tell the account owner that a sign-in method changed.
+    pub async fn send_security_notice(
+        &self,
+        to_email: &str,
+        display_name: &str,
+        notice: SecurityNotice,
+        base_url: &str,
+    ) -> Result<(), AppError> {
+        let safe_name = html_escape(display_name);
+        let (subject, change) = match notice {
+            SecurityNotice::PasskeyAdded => (
+                "Neuer Passkey für dein LILLY-Konto",
+                "zu deinem LILLY-Konto wurde ein Passkey hinzugefügt.",
+            ),
+            SecurityNotice::PasskeyRemoved => (
+                "Passkey aus deinem LILLY-Konto entfernt",
+                "aus deinem LILLY-Konto wurde ein Passkey entfernt.",
+            ),
+            SecurityNotice::AccountRecovered => (
+                "Zugang zu deinem LILLY-Konto wiederhergestellt",
+                "der Zugang zu deinem LILLY-Konto wurde über einen Link per E-Mail wiederhergestellt. Alle bisherigen Sitzungen wurden beendet.",
+            ),
+        };
+        self.deliver(
+            to_email,
+            display_name,
+            subject,
+            format!(
+                r#"<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="utf-8"></head>
+<body style="font-family: Inter, sans-serif; color: #1a1a1a;">
+<h2>Hallo {safe_name},</h2>
+<p>{change}</p>
+<p>Warst du das selbst, musst du nichts weiter tun.</p>
+<p>Falls nicht, melde dich an, prüfe deine Passkeys und beende alle anderen Sitzungen:</p>
+<p style="word-break: break-all;"><a href="{base_url}/account/security">{base_url}/account/security</a></p>
+<hr>
+<p style="font-size: 12px; color: #888;">LILLY – Listing Inventory for Lovely Little Yellowbacks</p>
+</body>
+</html>"#
+            ),
+            "security notice",
+        )
+        .await
+    }
+
+    /// Deliver an HTML mail. `kind` is the only part of it that is ever logged.
+    async fn deliver(
+        &self,
+        to_email: &str,
+        display_name: &str,
+        subject: &str,
+        body: String,
+        kind: &'static str,
+    ) -> Result<(), AppError> {
+        let sender: Mailbox = self.sender_address().parse().map_err(|error| {
+            AppError::InternalError(anyhow::anyhow!("Invalid {kind} sender address: {error}"))
+        })?;
+        let to_address: Address = to_email.parse().map_err(|error| {
+            AppError::InternalError(anyhow::anyhow!("Invalid {kind} recipient address: {error}"))
+        })?;
+        let email = Message::builder()
+            .from(sender)
+            .to(Mailbox::new(Some(display_name.to_string()), to_address))
+            .subject(subject)
+            .header(ContentType::TEXT_HTML)
+            .body(body)
+            .map_err(|error| {
+                AppError::InternalError(anyhow::anyhow!("Failed to build {kind} email: {error}"))
+            })?;
+        match self {
+            Self::Smtp { transport, .. } => {
+                transport.send(email).await.map_err(|error| {
+                    AppError::InternalError(anyhow::anyhow!("Failed to send {kind} email: {error}"))
+                })?;
+                tracing::info!(kind, "Email sent");
+            }
+            Self::Log { .. } => {
+                // The content may contain credentials and must never be written to logs.
+                tracing::info!(
+                    kind,
+                    "Email suppressed in log-only mode; configure SMTP to deliver it"
+                );
+            }
+        }
+        Ok(())
+    }
+
     fn sender_address(&self) -> &str {
         match self {
             Self::Smtp { from, .. } | Self::Log { from } => from,
@@ -248,6 +383,7 @@ mod tests {
             cookie_secure: false,
             google_oauth: None,
             github_oauth: None,
+            webauthn: None,
             privacy_policy_version: "test-v1".to_string(),
             admin_email: None,
             media_path: "/media".to_string(),
@@ -359,6 +495,47 @@ mod tests {
                 "secret-reset-token",
                 "https://lilly.test",
                 3_600,
+            )
+            .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn passkey_mails_are_accepted_in_log_mode_and_reject_invalid_recipients() {
+        let service = EmailService::Log {
+            from: "noreply@lilly.app".to_string(),
+        };
+        for (recipient, accepted) in [("user@example.com", true), ("not-an-email", false)] {
+            let recovery = service
+                .send_passkey_recovery_email(
+                    recipient,
+                    "<b>Collector</b>",
+                    "secret-recovery-token",
+                    "https://lilly.test",
+                    3_600,
+                )
+                .await;
+            assert_eq!(recovery.is_ok(), accepted);
+            for notice in [
+                SecurityNotice::PasskeyAdded,
+                SecurityNotice::PasskeyRemoved,
+                SecurityNotice::AccountRecovered,
+            ] {
+                let result = service
+                    .send_security_notice(recipient, "Collector", notice, "https://lilly.test")
+                    .await;
+                assert_eq!(result.is_ok(), accepted, "{notice:?}");
+            }
+        }
+        let broken_sender = EmailService::Log {
+            from: "no sender".to_string(),
+        };
+        let result = broken_sender
+            .send_security_notice(
+                "user@example.com",
+                "Collector",
+                SecurityNotice::PasskeyAdded,
+                "https://lilly.test",
             )
             .await;
         assert!(result.is_err());

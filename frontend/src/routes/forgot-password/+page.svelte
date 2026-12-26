@@ -48,13 +48,13 @@
 </script>
 
 <svelte:head>
-	<title>Passwort vergessen – LILLY</title>
+	<title>Zugang wiederherstellen – LILLY</title>
 </svelte:head>
 
-<main class="min-h-[calc(100vh-3.5rem)] flex items-center justify-center px-4 py-8 auth-background">
+<div class="min-h-[calc(100vh-3.5rem)] flex items-center justify-center px-4 py-8 auth-background">
 	<section class="glass-elevated w-full max-w-[440px] p-8" aria-labelledby="forgot-title">
 		<h1 id="forgot-title" class="text-3xl font-bold mb-3" style="color: var(--color-brand-700);">
-			Passwort vergessen?
+			Passwort vergessen oder Passkey verloren?
 		</h1>
 		{#if submitted}
 			<div
@@ -64,7 +64,7 @@
 				data-testid="reset-request-success"
 			>
 				Falls für diese Adresse ein berechtigtes Konto existiert, haben wir eine E-Mail mit einem
-				Link zum Zurücksetzen versendet.
+				Link versendet, über den du wieder Zugang bekommst.
 			</div>
 			<p class="text-sm mb-6" style="color: var(--text-secondary);">
 				Prüfe bitte auch deinen Spam-Ordner. Der Link ist zeitlich begrenzt und nur einmal
@@ -72,8 +72,9 @@
 			</p>
 		{:else}
 			<p class="text-sm mb-6" style="color: var(--text-secondary);">
-				Gib deine E-Mail-Adresse ein. Wenn ein Passwortkonto existiert, senden wir dir einen
-				sicheren Link.
+				Gib deine E-Mail-Adresse ein. Wenn ein Konto existiert, senden wir dir einen sicheren Link.
+				Damit legst du ein neues Passwort fest. Hat dein Konto kein Passwort, kannst du über den
+				Link auch einen neuen Passkey anlegen.
 			</p>
 			{#if errorMessage}
 				<div
@@ -115,7 +116,7 @@
 					style="background-color: var(--color-brand-700);"
 					data-testid="reset-request-submit"
 				>
-					{isLoading ? 'Wird gesendet …' : 'Reset-Link anfordern'}
+					{isLoading ? 'Wird gesendet …' : 'Link anfordern'}
 				</button>
 			</form>
 		{/if}
@@ -125,7 +126,7 @@
 			</a>
 		</p>
 	</section>
-</main>
+</div>
 
 <style>
 	.auth-background {
