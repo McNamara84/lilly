@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import platform
 import secrets
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,15 @@ SAMPLES = 200
 WARMUP = 20
 LIMIT_MS = 500
 MODES = (1, 5)
+BACKEND_IMAGE = "lilly-backend:collection-performance"
+# Comparison with the released version after a missed limit: alternating blocks on
+# the same machine. Single blocks of identical code scatter by up to 15 %, so the
+# decision uses the total CPU time of ten blocks.
+COMPARISON_BLOCKS = 10
+BLOCK_SAMPLES = 40
+CPU_TOLERANCE = 1.15
+# EX_TEMPFAIL: the runner was too slow to judge the change. This is never a success.
+EXIT_CODES = {"passed": 0, "inconclusive": 75}
 SMOKE_SCENARIOS = (
     "all", "full-page", "status-owned", "condition-range", "q-0",
     "sort-title-asc", "sort-title-desc", "sort-author-asc", "sort-author-desc",
@@ -34,6 +44,14 @@ SMOKE_SCENARIOS = (
 )
 SQL_CLIENT = ('MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb --default-character-set=utf8mb4 '
               '--batch --raw --skip-column-names "$MARIADB_DATABASE"')
+
+
+class LatencyLimitExceeded(ValueError):
+    """A complete, valid measurement missed the strict p95 limit."""
+
+
+class RunnerTooSlow(ValueError):
+    """The released version misses the limit on this machine as well."""
 
 
 def benchmark_profile(name):
@@ -132,11 +150,12 @@ def check_measurement(result):
     durations = result.get("durations_ms", [])
     if len(durations) != SAMPLES or result.get("p95_ms") != percentile(durations, .95):
         raise ValueError("Missing or inconsistent raw samples")
-    if result["p95_ms"] >= LIMIT_MS:
-        raise ValueError("p95 must be strictly below 500 ms")
     # Python saturating a core can throttle a five-worker generator through the GIL.
+    # Checked first: an invalid measurement must not be blamed on the runner.
     if result["concurrency"] == 5 and result["client_cpu_ratio"] >= .9:
         raise ValueError("Load generator is CPU saturated; measurement is invalid")
+    if result["p95_ms"] >= LIMIT_MS:
+        raise LatencyLimitExceeded("p95 must be strictly below 500 ms")
 
 
 def decode_json_stream(value):
@@ -227,13 +246,14 @@ def check_plans(plans, scenarios=None, enforce_user_scope=True):
 
 
 class Stack:
-    def __init__(self):
+    def __init__(self, release_image=BACKEND_IMAGE):
         self.project = "lilly-collection-perf-" + uuid.uuid4().hex[:12]
         self.directory = tempfile.TemporaryDirectory(prefix="lilly-collection-perf-")
         self.env_file = Path(self.directory.name) / ".env"
         values = {"PERF_DB_ROOT_PASSWORD": secrets.token_hex(24),
                   "PERF_DB_PASSWORD": secrets.token_hex(24), "PERF_JWT_SECRET": secrets.token_hex(48)}
         self.secret_values = set(values.values())
+        values["PERF_RELEASE_IMAGE"] = release_image
         self.environment = {**os.environ, **values}
         self.env_file.write_text("".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
         self.env_file.chmod(0o600)
@@ -258,7 +278,7 @@ class Stack:
         if skip_build:
             revision = command_output(["docker", "image", "inspect", "--format",
                                        '{{index .Config.Labels "org.opencontainers.image.revision"}}',
-                                       "lilly-backend:collection-performance"])
+                                       BACKEND_IMAGE])
             if revision != command_output(["git", "rev-parse", "HEAD"]) or command_output(
                     ["git", "status", "--porcelain"]):
                 raise ValueError("Prebuilt image requires a clean checkout and matching commit label")
@@ -269,14 +289,30 @@ class Stack:
         if self.sql("SELECT COUNT(*) FROM users;").strip() != "0":
             raise ValueError("Refusing to seed a nonempty database")
 
-    def refresh_backend_port(self):
-        address = self.compose("port", "backend", "8080").strip()
+    def start_release(self):
+        # Pulls the image if necessary. The running database and backend stay untouched.
+        try:
+            self.compose("--profile", "release", "up", "--detach", "--no-build", "--wait",
+                         "--wait-timeout", "180", "release", timeout=600)
+        except subprocess.CalledProcessError as error:
+            failure = ValueError("the released version did not start on the shared database, "
+                                 "for example because this change contains new migrations")
+            failure.stderr = (error.stderr or "") + self.compose(
+                "--profile", "release", "logs", "--no-color", "--tail", "20", "release")
+            raise failure from error
+        return self.service_port("release")
+
+    def service_port(self, service):
+        address = self.compose("--profile", "release", "port", service, "8080").strip()
         if not address.startswith("127.0.0.1:"):
             raise ValueError("Backend must be bound to loopback")
-        self.port = int(address.rsplit(":", 1)[1])
+        return int(address.rsplit(":", 1)[1])
 
-    def login(self, password):
-        client = Client(self.port)
+    def refresh_backend_port(self):
+        self.port = self.service_port("backend")
+
+    def login(self, password, port=None):
+        client = Client(port or self.port)
         try:
             client.request("/api/v1/auth/login", "POST",
                            {"email": "performance@example.test", "password": password})
@@ -348,6 +384,15 @@ class Stack:
                      sql=query, explain=values[2 * i], analyze=values[2 * i + 1])
                 for i, query in enumerate(queries)]
 
+    def cpu_ms(self, service):
+        """CPU time consumed so far by the database and one of the two backends."""
+        total = 0
+        for container in ("db", service):
+            counters = dict(line.split() for line in self.compose(
+                "--profile", "release", "exec", "-T", container, "cat", "/sys/fs/cgroup/cpu.stat").splitlines())
+            total += int(counters["usage_usec"])
+        return total / 1000
+
     def metadata(self):
         result = dict(host_os=platform.platform(), host_cpu=platform.processor(),
                       host_logical_cpus=os.cpu_count(), python=platform.python_version())
@@ -376,7 +421,8 @@ class Stack:
     def close(self):
         try:
             # Explicit file/project limits cleanup to resources created by this instance.
-            self.compose("--profile", "browser", "down", "--volumes", "--remove-orphans", timeout=120)
+            self.compose("--profile", "browser", "--profile", "release", "down", "--volumes", "--remove-orphans",
+                         timeout=120)
         finally:
             self.directory.cleanup()
 
@@ -399,6 +445,58 @@ class Stack:
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
         return dict(status="passed", collection_entries=fixture.OWN_ENTRIES,
                     browsers=["chromium", "firefox", "webkit"])
+
+
+def failure_details(error, secret_values):
+    captured = [getattr(error, name, None) for name in ("stdout", "stderr")]
+    details = "\n".join(value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+                        for value in captured if value)
+    for value in secret_values:
+        details = details.replace(value, "[redacted]")
+    return details[-8000:]
+
+
+def alternating_blocks(stack, sides, params, reference, concurrency):
+    """Measure both versions in short alternating blocks so that machine noise affects them equally."""
+    for port, cookie in sides.values():
+        measure(port, cookie, params, reference, concurrency, samples=WARMUP, warmup=WARMUP)
+    durations = {service: [] for service in sides}
+    cpu = {service: [] for service in sides}
+    for block in range(COMPARISON_BLOCKS):
+        for service in (list(sides) if block % 2 == 0 else list(reversed(sides))):
+            port, cookie = sides[service]
+            before = stack.cpu_ms(service)
+            result = measure(port, cookie, params, reference, concurrency, samples=BLOCK_SAMPLES, warmup=0)
+            cpu[service].append((stack.cpu_ms(service) - before) / BLOCK_SAMPLES)
+            durations[service] += result["durations_ms"]
+    return {service: dict(p95_ms=percentile(durations[service], .95),
+                          cpu_ms_per_request=statistics.mean(cpu[service]),
+                          cpu_ms_blocks=cpu[service], durations_ms=durations[service]) for service in sides}
+
+
+def compare_with_release(stack, password, params, reference, concurrency):
+    """Measure one missed scenario against the released version on the same machine and database.
+
+    A second database would not do: separately loaded copies of the same data differ
+    enough in CPU time to hide a slower change. The released version cannot start on a
+    database with newer migrations; the missed limit then counts like any other failure.
+    """
+    try:
+        port = stack.start_release()
+        sides = {"backend": (stack.port, stack.login(password)), "release": (port, stack.login(password, port))}
+        result = alternating_blocks(stack, sides, params, reference, concurrency)
+        result["cpu_ratio"] = result["backend"]["cpu_ms_per_request"] / result["release"]["cpu_ms_per_request"]
+        result["runner_too_slow"] = runner_is_too_slow(result)
+        return result
+    except Exception as error:
+        details = failure_details(error, stack.secret_values)
+        return dict(runner_too_slow=False, error=str(error) if isinstance(error, ValueError) else type(error).__name__,
+                    **({"error_details": details} if details else {}))
+
+
+def runner_is_too_slow(comparison):
+    """Blame the machine only if the released version misses the limit too and the change needs no extra CPU time."""
+    return comparison["release"]["p95_ms"] >= LIMIT_MS and comparison["cpu_ratio"] <= CPU_TOLERANCE
 
 
 def command_output(command):
@@ -436,12 +534,22 @@ def write_report(output, report):
     for row in report["measurements"]:
         lines.append(f"| {row['phase']} | {row['scenario']} | {row['concurrency']} | {row['samples']} | "
                      f"{row['p50_ms']:.3f} | {row['p95_ms']:.3f} | {row['p99_ms']:.3f} |")
+    comparison = report.get("comparison")
+    if comparison:
+        lines += ["", f"## Comparison with the released version: {comparison['scenario']}", ""]
+        if "error" in comparison:
+            lines.append("The comparison failed, so the missed limit counts: " + comparison["error"])
+        else:
+            lines += ["| Version | p95 ms | CPU ms per request |", "| --- | ---: | ---: |",
+                      *(f"| {label} | {comparison[name]['p95_ms']:.3f} | {comparison[name]['cpu_ms_per_request']:.1f} |"
+                        for name, label in (("backend", "This change"), ("release", "Released version"))),
+                      "", f"CPU time ratio: {comparison['cpu_ratio']:.2f} (tolerance {CPU_TOLERANCE:.2f})"]
     if report.get("failure"):
         lines += ["", "Failure: " + report["failure"]]
     (output / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def run(output, skip_build=False, browser_check=False, profile="full"):
+def run(output, skip_build=False, browser_check=False, profile="full", release_image=None):
     report = dict(run_id=uuid.uuid4().hex, profile=profile, status="failed", measurements=[], plans={},
                   started_at_utc=datetime.now(timezone.utc).isoformat(),
                   contract=dict(p95_limit_ms=LIMIT_MS, samples=SAMPLES, warmup=WARMUP, concurrency=MODES,
@@ -459,7 +567,7 @@ def run(output, skip_build=False, browser_check=False, profile="full"):
         report["fixture"] = fixture.manifest(catalogue, collection)
         write_report(output, report)
         references = {name: fixture.expected(catalogue, collection, params) for name, params in scenarios}
-        stack = Stack()
+        stack = Stack(release_image or BACKEND_IMAGE)
         stack.start(skip_build=skip_build)
         password = secrets.token_urlsafe(32)
         stack.seed(catalogue, collection, password)
@@ -487,7 +595,20 @@ def run(output, skip_build=False, browser_check=False, profile="full"):
                     report["measurements"].append(result)
                     write_report(output, report)
                     print(f"{phase} {name} c={mode}: p95={result['p95_ms']:.3f} ms", flush=True)
-                    check_measurement(result)
+                    try:
+                        check_measurement(result)
+                    except LatencyLimitExceeded:
+                        if release_image is None:
+                            raise
+                        print(f"Limit missed; comparing with {release_image} on this machine...", flush=True)
+                        report["comparison"] = dict(
+                            phase=phase, scenario=name, concurrency=mode, release_image=release_image,
+                            cpu_tolerance=CPU_TOLERANCE,
+                            **compare_with_release(stack, password, params, references[name], mode))
+                        if report["comparison"]["runner_too_slow"]:
+                            raise RunnerTooSlow("Runner too slow to judge the change: the released version "
+                                                "misses the 500 ms limit here as well") from None
+                        raise
         report_is_complete(report)
         if browser_check:
             report["active"] = dict(phase="browser", browsers=["chromium", "firefox", "webkit"])
@@ -498,14 +619,12 @@ def run(output, skip_build=False, browser_check=False, profile="full"):
     except (Exception, KeyboardInterrupt) as error:
         # Subprocess exceptions can include arguments; print only the category and safe detail.
         report["failure"] = (str(error) if isinstance(error, ValueError) else type(error).__name__)
-        captured = [getattr(error, name, None) for name in ("stdout", "stderr")]
-        details = "\n".join(value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
-                            for value in captured if value)
-        if details and stack is not None:
-            for value in stack.secret_values:
-                details = details.replace(value, "[redacted]")
-            report["failure_details"] = details[-8000:]
-        print("Benchmark failed: " + report["failure"], file=sys.stderr, flush=True)
+        if isinstance(error, RunnerTooSlow):
+            report["status"] = "inconclusive"
+        details = failure_details(error, stack.secret_values) if stack is not None else ""
+        if details:
+            report["failure_details"] = details
+        print(f"Benchmark {report['status']}: {report['failure']}", file=sys.stderr, flush=True)
     finally:
         if stack is not None:
             try:
@@ -515,7 +634,7 @@ def run(output, skip_build=False, browser_check=False, profile="full"):
                 report["failure"] = "Cleanup failed: " + type(error).__name__
         report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
         write_report(output, report)
-    return 0 if report["status"] == "passed" else 1
+    return EXIT_CODES.get(report["status"], 1)
 
 
 def main():
@@ -525,8 +644,11 @@ def main():
     parser.add_argument("--profile", choices=("full", "smoke"), default="full",
                         help="Full acceptance (default) or 12 five-worker regression scenarios with foreign data")
     parser.add_argument("--browser-check", action="store_true", help="Also verify the large collection in all three Playwright browsers")
+    parser.add_argument("--release-image", help="Released backend image to compare with on this machine if a scenario "
+                        "misses the limit; exit code 75 means the machine is too slow for a verdict")
     args = parser.parse_args()
-    return run(args.output.resolve(), skip_build=args.skip_build, browser_check=args.browser_check, profile=args.profile)
+    return run(args.output.resolve(), skip_build=args.skip_build, browser_check=args.browser_check, profile=args.profile,
+               release_image=args.release_image)
 
 
 if __name__ == "__main__":

@@ -20,66 +20,55 @@ on:
 permissions:
   contents: read
 
-env:
-  PERFORMANCE_PROFILE: ${{ inputs.profile || 'full' }}
-
+# GitHub assigns runners with very different CPUs. If a scenario misses the 500 ms
+# limit, the attempt measures the released version on the same runner. Only if that
+# misses the limit too, and the change needs no extra CPU time, the benchmark is
+# repeated on a new runner. A slower change fails at once, and success always
+# requires one complete run below the limit.
 jobs:
-  benchmark:
+  first:
+    name: Runner 1
+    uses: ./.github/workflows/collection-performance-attempt.yml
+    with:
+      profile: ${{ inputs.profile || 'full' }}
+      attempt: 1
+
+  second:
+    name: Runner 2, if needed
+    needs: first
+    uses: ./.github/workflows/collection-performance-attempt.yml
+    with:
+      profile: ${{ inputs.profile || 'full' }}
+      attempt: 2
+      previous: ${{ needs.first.outputs.verdict }}
+
+  third:
+    name: Runner 3, if needed
+    needs: second
+    uses: ./.github/workflows/collection-performance-attempt.yml
+    with:
+      profile: ${{ inputs.profile || 'full' }}
+      attempt: 3
+      previous: ${{ needs.second.outputs.verdict }}
+
+  # Stable check name for branch rules. It must always run, because GitHub treats
+  # a skipped required check as passed.
+  verdict:
     name: Collection search p95
+    needs: [first, second, third]
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.profile == 'smoke' && 20 || 60 }}
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Validate benchmark profile
+      - name: Require one complete run below the limit
+        env:
+          VERDICT: ${{ needs.third.outputs.verdict }}
         run: |
-          case "$PERFORMANCE_PROFILE" in
-            full|smoke) ;;
-            *) echo "Unsupported benchmark profile" >&2; exit 1 ;;
+          case "$VERDICT" in
+            passed) echo "One complete run stayed below the limit." ;;
+            inconclusive)
+              echo "::error::All three runners were too slow to judge this change. Run all jobs of this workflow again."
+              exit 1
+              ;;
+            *) echo "::error::The benchmark failed. See the summary of the runner that reported it."; exit 1 ;;
           esac
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build the reviewed release backend
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: backend/Dockerfile
-          target: development
-          load: true
-          push: false
-          tags: lilly-backend:collection-performance
-          labels: org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=collection-performance
-          cache-to: type=gha,mode=max,scope=collection-performance
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: ${{ env.PERFORMANCE_PROFILE == 'full' }}
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm install --global npm@12.2.3
-        if: ${{ env.PERFORMANCE_PROFILE == 'full' }}
-      - run: npm ci
-        if: ${{ env.PERFORMANCE_PROFILE == 'full' }}
-        working-directory: frontend
-      - name: Install browsers for the large collection check
-        if: ${{ env.PERFORMANCE_PROFILE == 'full' }}
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium firefox webkit
-      - name: Verify the selected collection performance profile
-        id: performance
-        run: |
-          args=(--skip-build --profile "$PERFORMANCE_PROFILE")
-          if [[ "$PERFORMANCE_PROFILE" == "full" ]]; then
-            args+=(--browser-check)
-          fi
-          python3 scripts/collection_performance.py "${args[@]}"
-      - name: Publish readable measurement table
-        if: ${{ always() && steps.performance.outcome != 'skipped' }}
-        run: cat performance-results/collection/summary.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Retain performance evidence, including failures
-        if: ${{ always() && steps.performance.outcome != 'skipped' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: collection-performance
-          path: performance-results/collection/
-          if-no-files-found: error
-          retention-days: 14

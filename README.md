@@ -295,6 +295,23 @@ Pull requests run the smoke profile without additional browser installation or
 checks in that job. On `main`, the complete profile and large-collection browser
 checks must pass before release image publication and deployment. Manual workflow
 runs default to the full profile; both profiles are available in the Actions UI.
+
+GitHub assigns runners with very different CPUs. If a scenario misses the limit in CI,
+the runner also measures the last released backend on the same machine, alternating
+between both versions. The check fails at once if the release stays below the limit
+there or if the change needs more than 15 % more CPU time per request. Otherwise the
+machine is too slow for a verdict, and the benchmark is repeated on a new runner, at most
+twice. Success always requires one complete run below 500 ms. Both versions share one
+database, so a change with new migrations cannot be compared: the released backend refuses
+to start, and the missed limit counts as a failure. To use the comparison locally, name a
+released image; exit code 75 then means that the machine is too slow. A Windows checkout
+with CRLF line endings changes the migration checksums, so published images cannot be
+compared there:
+
+```bash
+python scripts/collection_performance.py --release-image ghcr.io/mcnamara84/lilly-backend:main
+```
+
 See the [collection performance acceptance report](docs/collection-performance-acceptance.md)
 for the scenario matrix, measurement definition, and validation evidence.
 

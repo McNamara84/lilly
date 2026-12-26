@@ -165,6 +165,15 @@ class EvaluationTests(unittest.TestCase):
             with self.subTest(changes=changes.keys()), self.assertRaises(ValueError):
                 perf.check_measurement(result)
 
+    def test_only_a_valid_missed_limit_can_lead_to_a_comparison(self):
+        slow = {**valid_measurement(), "durations_ms": [500.0] * 200, "p95_ms": 500.0, "concurrency": 5}
+        with self.assertRaises(perf.LatencyLimitExceeded):
+            perf.check_measurement(slow)
+        # A saturated load generator is our own fault, never the runner's.
+        with self.assertRaisesRegex(ValueError, "saturated") as error:
+            perf.check_measurement({**slow, "client_cpu_ratio": .95})
+        self.assertNotIsInstance(error.exception, perf.LatencyLimitExceeded)
+
     def test_streamed_plans_and_executed_collection_visits(self):
         plan = {"query_block": {"nested_loop": [{"table": {"table_name": "ce", "r_rows": 2, "r_loops": 5000,
                                                           "used_key_parts": ["user_id", "issue_id"]}}]}}
@@ -242,7 +251,7 @@ class EvaluationTests(unittest.TestCase):
                 patch.object(perf, "run", return_value=1) as run:
             self.assertEqual(perf.main(), 1)
             run.assert_called_once_with(Path("performance-results/test").resolve(), skip_build=True,
-                                        browser_check=False, profile="full")
+                                        browser_check=False, profile="full", release_image=None)
 
     def test_help_entrypoint_never_requires_a_running_docker_engine(self):
         with patch.object(sys, "argv", ["collection_performance.py", "--help"]), \
@@ -398,7 +407,12 @@ class ProfileTests(unittest.TestCase):
                 patch.object(perf, "run", return_value=0) as run:
             self.assertEqual(perf.main(), 0)
             run.assert_called_once_with(perf.ROOT / "performance-results" / "collection",
-                                        skip_build=False, browser_check=False, profile="smoke")
+                                        skip_build=False, browser_check=False, profile="smoke",
+                                        release_image=None)
+        with patch.object(sys, "argv", ["collection_performance.py", "--release-image", "released"]), \
+                patch.object(perf, "run", return_value=75) as run:
+            self.assertEqual(perf.main(), 75)
+            self.assertEqual(run.call_args.kwargs["release_image"], "released")
         with patch.object(sys, "argv", ["collection_performance.py", "--profile", "invalid"]), \
                 patch.object(perf, "run") as run, patch.object(sys, "stderr", new_callable=io.StringIO):
             with self.assertRaises(SystemExit) as error:
@@ -445,6 +459,156 @@ class ProfileTests(unittest.TestCase):
                 self.assertEqual(report["status"], "passed")
                 self.assertEqual(len(report["measurements"]), 12)
                 self.assertEqual(sum(r["samples"] for r in report["measurements"]), 2400)
+
+
+def comparison(release_p95=600.0, ratio=1.0, **changes):
+    return {"backend": dict(p95_ms=600.0, cpu_ms_per_request=50 * ratio),
+            "release": dict(p95_ms=release_p95, cpu_ms_per_request=50.0), "cpu_ratio": ratio, **changes}
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_runner_is_blamed_only_if_the_release_is_slow_and_the_change_is_not_slower(self):
+        for release_p95, ratio, too_slow in [(600, 1.0, True), (500, 1.15, True), (600, .7, True),
+                                             (499.9, 1.0, False), (600, 1.151, False), (400, 1.3, False)]:
+            with self.subTest(release_p95=release_p95, ratio=ratio):
+                self.assertIs(perf.runner_is_too_slow(comparison(release_p95, ratio)), too_slow)
+
+    def test_blocks_alternate_and_attribute_cpu_time_to_each_version(self):
+        stack = MagicMock()
+        clock = {"backend": iter(()), "release": iter(())}
+        # 40 requests per block: 3,000 and 2,000 ms are 75 and 50 ms per request.
+        # Every block counts: one that costs 4,000 ms more raises the mean by 10 ms.
+        for service, step in (("backend", 3000), ("release", 2000)):
+            clock[service] = iter([value for block in range(10) for value in (
+                block * 9000, block * 9000 + step + (4000 if service == "backend" and block == 9 else 0))])
+        stack.cpu_ms.side_effect = lambda service: next(clock[service])
+        calls = []
+        def measurement(port, cookie, params, reference, concurrency, samples, warmup):
+            calls.append((port, cookie, samples, warmup))
+            return dict(durations_ms=[600.0 if port == 1 else 550.0] * samples)
+        with patch.object(perf, "measure", side_effect=measurement):
+            result = perf.alternating_blocks(stack, {"backend": (1, "a"), "release": (2, "b")}, {}, REFERENCE, 5)
+        self.assertEqual(calls[:2], [(1, "a", 20, 20), (2, "b", 20, 20)])
+        self.assertEqual([port for port, *_ in calls[2:]], [1, 2, 2, 1] * 5)
+        self.assertTrue(all(call[2:] == (40, 0) for call in calls[2:]))
+        self.assertEqual((result["backend"]["cpu_ms_per_request"], result["release"]["cpu_ms_per_request"]), (85, 50))
+        self.assertEqual((result["backend"]["p95_ms"], result["release"]["p95_ms"]), (600, 550))
+        self.assertEqual(len(result["release"]["durations_ms"]), 400)
+
+    def compare(self, blocks=None, **stack_changes):
+        stack = MagicMock(port=1, secret_values={"private-password"})
+        stack.start_release.return_value = 2
+        stack.login.side_effect = lambda password, port=None: f"cookie-{port}"
+        stack.configure_mock(**stack_changes)
+        with patch.object(perf, "alternating_blocks", return_value=blocks or comparison()) as measure:
+            return perf.compare_with_release(stack, "private-password", {}, REFERENCE, 5), stack, measure
+
+    def test_both_versions_are_measured_on_the_same_stack(self):
+        result, stack, measure = self.compare()
+        self.assertTrue(result["runner_too_slow"])
+        self.assertIs(measure.call_args.args[0], stack)
+        self.assertEqual(measure.call_args.args[1], {"backend": (1, "cookie-None"), "release": (2, "cookie-2")})
+        # The shared database must not be loaded again.
+        stack.seed.assert_not_called()
+        result, _, _ = self.compare(blocks=comparison(ratio=1.3))
+        self.assertFalse(result["runner_too_slow"])
+        self.assertAlmostEqual(result["cpu_ratio"], 1.3)
+
+    def test_failed_comparison_never_excuses_the_missed_limit(self):
+        for error, message in [
+                (ValueError("HTTP 401 for /api/v1/auth/login"), "HTTP 401 for /api/v1/auth/login"),
+                (subprocess.CalledProcessError(1, "secret-command", stderr="error: private-password"), "CalledProcessError")]:
+            with self.subTest(message=message):
+                result, _, measure = self.compare(**{"start_release.side_effect": error})
+                self.assertFalse(result["runner_too_slow"])
+                self.assertEqual(result["error"], message)
+                self.assertNotIn("private-password", json.dumps(result))
+                self.assertNotIn("secret-command", json.dumps(result))
+                measure.assert_not_called()
+        self.assertEqual(result["error_details"], "error: [redacted]")
+
+    def run_with_missed_limit(self, outcome, release_image="released"):
+        reference = profile_report("smoke")
+        def measurement(*args):
+            slow = args[2] == {"sort": "author", "sort_dir": "asc"}
+            return {**valid_measurement(), "concurrency": args[4],
+                    **(dict(durations_ms=[500.0] * 200, p95_ms=500.0) if slow else {})}
+        with tempfile.TemporaryDirectory() as directory, patch.object(perf, "Stack") as create, \
+                patch.object(perf, "command_output", side_effect=["sha", ""]), \
+                patch.object(perf, "measure", side_effect=measurement), \
+                patch.object(perf.fixture, "expected", return_value=REFERENCE), \
+                patch.object(perf, "compare_with_release", return_value=outcome) as compare:
+            stack = create.return_value
+            stack.secret_values = set()
+            stack.plans.return_value = reference["plans"]["with-foreign"]
+            stack.metadata.return_value = {}
+            code = perf.run(Path(directory), profile="smoke", release_image=release_image)
+            stack.close.assert_called_once()
+            create.assert_called_once_with(release_image or perf.BACKEND_IMAGE)
+            return (code, json.loads((Path(directory) / "results.json").read_text()),
+                    (Path(directory) / "summary.md").read_text(), compare)
+
+    def test_slow_runner_is_inconclusive_but_never_successful(self):
+        code, report, summary, compare = self.run_with_missed_limit(comparison(runner_too_slow=True))
+        self.assertEqual((code, report["status"]), (75, "inconclusive"))
+        self.assertIn("released version misses", report["failure"])
+        self.assertEqual(report["comparison"]["scenario"], "sort-author-asc")
+        # The run stops at the missed limit and can therefore never pass as complete.
+        self.assertEqual(report["measurements"][-1]["scenario"], "sort-author-asc")
+        self.assertIn("| Released version | 600.000 | 50.0 |", summary)
+        self.assertEqual(compare.call_args.args[2:], (report["measurements"][-1]["params"], REFERENCE, 5))
+
+    def test_slower_change_and_failed_comparison_keep_the_original_failure(self):
+        for outcome, text in [(comparison(ratio=1.3, runner_too_slow=False), "CPU time ratio: 1.30"),
+                              (dict(error="TimeoutExpired", runner_too_slow=False), "missed limit counts: TimeoutExpired")]:
+            code, report, summary, _ = self.run_with_missed_limit(outcome)
+            with self.subTest(text=text):
+                self.assertEqual((code, report["status"]), (1, "failed"))
+                self.assertEqual(report["failure"], "p95 must be strictly below 500 ms")
+                self.assertIn(text, summary)
+
+    def test_without_a_released_image_a_missed_limit_fails_at_once(self):
+        code, report, summary, compare = self.run_with_missed_limit(None, release_image=None)
+        self.assertEqual((code, report["status"]), (1, "failed"))
+        self.assertNotIn("comparison", report)
+        self.assertNotIn("Comparison", summary)
+        compare.assert_not_called()
+
+    def test_released_backend_joins_the_running_stack(self):
+        stack = perf.Stack("released")
+        try:
+            self.assertEqual(stack.environment["PERF_RELEASE_IMAGE"], "released")
+            self.assertIn("PERF_RELEASE_IMAGE=released", stack.env_file.read_text())
+            self.assertNotIn("released", stack.secret_values)
+            with patch.object(stack, "compose", side_effect=["", "127.0.0.1:1234"]) as compose:
+                self.assertEqual(stack.start_release(), 1234)
+            self.assertIsNone(stack.port)
+            refused = subprocess.CalledProcessError(1, "secret-command", stderr="exited (101)\n")
+            with patch.object(stack, "compose", side_effect=[refused, "migration was previously applied"]), \
+                    self.assertRaisesRegex(ValueError, "new migrations") as failure:
+                stack.start_release()
+            self.assertEqual(failure.exception.stderr, "exited (101)\nmigration was previously applied")
+            self.assertIn("--no-build", compose.call_args_list[0].args)
+            self.assertEqual(compose.call_args_list[0].args[-1], "release")
+            with patch.object(perf, "Client") as client:
+                client.return_value.cookie = "access_token=test"
+                stack.login("password", 1234)
+                client.assert_called_once_with(1234)
+        finally:
+            stack.directory.cleanup()
+        with patch.dict(perf.os.environ, {"PERF_RELEASE_IMAGE": "ambient"}):
+            stack = perf.Stack()
+        self.assertEqual(stack.environment["PERF_RELEASE_IMAGE"], perf.BACKEND_IMAGE)
+        stack.directory.cleanup()
+
+    def test_cpu_time_covers_the_database_and_only_the_measured_backend(self):
+        stack = perf.Stack()
+        try:
+            with patch.object(stack, "compose", side_effect=["usage_usec 2000\nuser_usec 1\n", "usage_usec 500\n"]) as compose:
+                self.assertEqual(stack.cpu_ms("release"), 2.5)
+                self.assertEqual([call.args[4] for call in compose.call_args_list], ["db", "release"])
+        finally:
+            stack.directory.cleanup()
 
 
 class StackTests(unittest.TestCase):
@@ -604,7 +768,7 @@ class StackTests(unittest.TestCase):
                 stack.close()
                 self.assertIn("--volumes", run.call_args.args[0])
                 self.assertEqual(run.call_args.args[0][len(stack.command):],
-                                 ["--profile", "browser", "down", "--volumes", "--remove-orphans"])
+                                 ["--profile", "browser", "--profile", "release", "down", "--volumes", "--remove-orphans"])
         finally:
             stack.directory.cleanup()
         self.assertFalse(Path(name).exists())
