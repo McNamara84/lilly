@@ -67,6 +67,10 @@ pub fn configure(spec: &mut utoipa::openapi::OpenApi) {
         ),
         ("oauthFlowCookie", crate::auth::oauth::OAUTH_FLOW_COOKIE),
         ("oauthLinkCookie", crate::auth::oauth::OAUTH_LINK_COOKIE),
+        (
+            "passkeyCeremonyCookie",
+            crate::routes::passkeys::CEREMONY_COOKIE,
+        ),
     ] {
         components.add_security_scheme(
             name,

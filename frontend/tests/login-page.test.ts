@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import LoginPage from '../src/routes/login/+page.svelte';
+import { PasskeyCancelled, PasskeyError } from '#lib/passkeys/errors.js';
 
 const pageState = vi.hoisted(() => ({
 	url: new URL('http://localhost/login')
@@ -31,15 +32,31 @@ vi.mock('#lib/stores/auth.svelte.js', () => ({
 	deactivateAccountLocally: vi.fn().mockResolvedValue(undefined)
 }));
 
+const passkeys = vi.hoisted(() => ({
+	supported: vi.fn(),
+	signIn: vi.fn(),
+	offer: vi.fn(),
+	register: vi.fn()
+}));
+vi.mock('#lib/passkeys/browser.js', () => ({ passkeysSupported: passkeys.supported }));
+vi.mock('#lib/passkeys/ceremonies.js', () => ({
+	signInWithPasskey: passkeys.signIn,
+	offerPasskeyAutofill: passkeys.offer,
+	registerWithPasskey: passkeys.register
+}));
+
 describe('Login Page', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		passkeys.supported.mockReturnValue(true);
+		passkeys.offer.mockResolvedValue(null);
 		pageState.url = new URL('http://localhost/login');
 		window.history.replaceState({}, '', '/login');
 		const { fetchAuthOptions } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: false, github: false }
+			oauth: { google: false, github: false },
+			passkeys: false
 		});
 	});
 
@@ -49,7 +66,7 @@ describe('Login Page', () => {
 		expect(screen.getByRole('heading', { name: /LILLY/i })).toBeInTheDocument();
 		expect(screen.getByLabelText(/e-mail/i)).toBeInTheDocument();
 		expect(screen.getByLabelText(/passwort/i)).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: /anmelden/i })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: /^anmelden$/i })).toBeInTheDocument();
 	});
 
 	it('shows the release notes below the login form', () => {
@@ -77,7 +94,8 @@ describe('Login Page', () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: false }
+			oauth: { google: true, github: false },
+			passkeys: false
 		});
 		vi.mocked(startOAuth).mockReturnValue(new Promise(() => {}));
 		render(LoginPage);
@@ -95,7 +113,8 @@ describe('Login Page', () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: false, github: true }
+			oauth: { google: false, github: true },
+			passkeys: false
 		});
 		vi.mocked(startOAuth).mockReturnValue(new Promise(() => {}));
 		render(LoginPage);
@@ -112,7 +131,8 @@ describe('Login Page', () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: false }
+			oauth: { google: true, github: false },
+			passkeys: false
 		});
 		vi.mocked(startOAuth).mockRejectedValue(new Error('OAuth-Start fehlgeschlagen'));
 		render(LoginPage);
@@ -129,7 +149,8 @@ describe('Login Page', () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: false }
+			oauth: { google: true, github: false },
+			passkeys: false
 		});
 		vi.mocked(startOAuth).mockResolvedValue('#google-authorization');
 		render(LoginPage);
@@ -145,7 +166,8 @@ describe('Login Page', () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: false }
+			oauth: { google: true, github: false },
+			passkeys: false
 		});
 		vi.mocked(startOAuth).mockRejectedValue('untyped failure');
 		render(LoginPage);
@@ -210,6 +232,9 @@ describe('Login Page', () => {
 		pageState.url = new URL('http://localhost/login?reset=true');
 		render(LoginPage);
 		expect(screen.getByRole('status')).toHaveTextContent(/Passwort erfolgreich geändert/i);
+		expect(screen.getByRole('status')).toHaveTextContent(
+			/Falls du Passkeys nutzt, gelten sie weiter/
+		);
 	});
 
 	it('shows email validation error on blur with empty field', async () => {
@@ -255,7 +280,7 @@ describe('Login Page', () => {
 
 		await user.type(screen.getByLabelText(/e-mail/i), 'demo@lilly.app');
 		await user.type(screen.getByLabelText(/passwort/i), 'demo1234');
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		expect(mockLogin).toHaveBeenCalledWith({
 			email: 'demo@lilly.app',
@@ -273,7 +298,7 @@ describe('Login Page', () => {
 
 		await user.type(screen.getByLabelText(/e-mail/i), 'demo@lilly.app');
 		await user.type(screen.getByLabelText(/passwort/i), 'demo1234');
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/oauth/link'));
 	});
@@ -292,7 +317,7 @@ describe('Login Page', () => {
 
 		await user.type(screen.getByLabelText(/e-mail/i), 'demo@lilly.app');
 		await user.type(screen.getByLabelText(/passwort/i), 'demo1234');
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		await vi.waitFor(() => expect(deactivateAccountLocally).toHaveBeenCalledOnce());
 		expect(goto).toHaveBeenCalledWith('/account/deletion');
@@ -308,7 +333,7 @@ describe('Login Page', () => {
 
 		await user.type(screen.getByLabelText(/e-mail/i), 'wrong@email.com');
 		await user.type(screen.getByLabelText(/passwort/i), 'wrongpassword');
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		const errorAlert = await screen.findByRole('alert');
 		expect(errorAlert).toHaveTextContent(/Invalid email or password/i);
@@ -326,7 +351,7 @@ describe('Login Page', () => {
 
 		await user.type(screen.getByLabelText(/e-mail/i), 'unverified@test.com');
 		await user.type(screen.getByLabelText(/passwort/i), 'password123');
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		const resendButton = await screen.findByTestId('resend-verification-button');
 		expect(resendButton).toBeInTheDocument();
@@ -347,7 +372,7 @@ describe('Login Page', () => {
 
 		await user.type(screen.getByLabelText(/e-mail/i), 'unverified@test.com');
 		await user.type(screen.getByLabelText(/passwort/i), 'password123');
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		const resendButton = await screen.findByTestId('resend-verification-button');
 		await user.click(resendButton);
@@ -367,7 +392,7 @@ describe('Login Page', () => {
 
 		await user.type(screen.getByLabelText(/e-mail/i), 'unverified@test.com');
 		await user.type(screen.getByLabelText(/passwort/i), 'password123');
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 		await user.click(await screen.findByTestId('resend-verification-button'));
 
 		expect(await screen.findByText(/Bestätigungsmail wurde erneut gesendet/i)).toBeInTheDocument();
@@ -383,7 +408,7 @@ describe('Login Page', () => {
 
 		await user.type(screen.getByLabelText(/e-mail/i), 'test@test.com');
 		await user.type(screen.getByLabelText(/passwort/i), 'password123');
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		const errorAlert = await screen.findByRole('alert');
 		expect(errorAlert).toHaveTextContent(/unerwarteter Fehler/i);
@@ -397,7 +422,7 @@ describe('Login Page', () => {
 		const user = userEvent.setup();
 
 		// Click submit without filling in fields
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		expect(mockLogin).not.toHaveBeenCalled();
 	});
@@ -418,7 +443,7 @@ describe('Login Page', () => {
 		const emailInput = screen.getByLabelText(/e-mail/i);
 		await user.type(emailInput, 'test@test.com');
 		await user.type(screen.getByLabelText(/passwort/i), 'password');
-		await user.click(screen.getByRole('button', { name: /anmelden/i }));
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		// Now clear the email field before clicking resend
 		await user.clear(emailInput);
@@ -428,5 +453,128 @@ describe('Login Page', () => {
 
 		// resendVerification should not be called with empty email
 		expect(mockResend).not.toHaveBeenCalled();
+	});
+
+	describe('with passkeys', () => {
+		async function renderWithPasskeys() {
+			const { fetchAuthOptions } = await import('#lib/api/auth.js');
+			vi.mocked(fetchAuthOptions).mockResolvedValue({
+				privacy_policy: { version: 'test-v1', url: '/privacy' },
+				oauth: { google: true, github: true },
+				passkeys: true
+			});
+			const view = render(LoginPage);
+			await vi.waitFor(() => expect(passkeys.offer).toHaveBeenCalled());
+			return view;
+		}
+
+		it('hides the button when the server has no passkeys', async () => {
+			render(LoginPage);
+			await vi.waitFor(() => expect(screen.queryByTestId('passkey-login')).not.toBeInTheDocument());
+			expect(passkeys.offer).not.toHaveBeenCalled();
+		});
+
+		it('signs in without an email address', async () => {
+			const { goto } = await import('$app/navigation');
+			const { initAuth } = await import('#lib/stores/auth.svelte.js');
+			passkeys.signIn.mockResolvedValue({ message: 'ok' });
+			await renderWithPasskeys();
+			await userEvent.click(screen.getByTestId('passkey-login'));
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/'));
+			expect(initAuth).toHaveBeenCalledWith(true);
+			expect(passkeys.offer.mock.calls[0][0].aborted).toBe(true);
+		});
+
+		it('returns to a pending provider link', async () => {
+			const { goto } = await import('$app/navigation');
+			pageState.url = new URL('http://localhost/login?return_to=/oauth/link');
+			passkeys.signIn.mockResolvedValue({ message: 'ok' });
+			await renderWithPasskeys();
+			await userEvent.click(screen.getByTestId('passkey-login'));
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/oauth/link'));
+		});
+
+		it('leads accounts scheduled for deletion to the withdrawal page', async () => {
+			const { goto } = await import('$app/navigation');
+			const { deactivateAccountLocally, initAuth } = await import('#lib/stores/auth.svelte.js');
+			passkeys.signIn.mockResolvedValue({ message: 'ok', account_state: 'pending_deletion' });
+			await renderWithPasskeys();
+			await userEvent.click(screen.getByTestId('passkey-login'));
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/account/deletion'));
+			expect(deactivateAccountLocally).toHaveBeenCalled();
+			expect(initAuth).not.toHaveBeenCalled();
+		});
+
+		it('treats a closed dialog as a normal outcome and offers autofill again', async () => {
+			passkeys.signIn.mockRejectedValue(new PasskeyCancelled());
+			await renderWithPasskeys();
+			await userEvent.click(screen.getByTestId('passkey-login'));
+			expect(await screen.findByTestId('passkey-notice')).toHaveTextContent(/abgebrochen/);
+			expect(screen.queryByTestId('login-error')).not.toBeInTheDocument();
+			expect(passkeys.offer).toHaveBeenCalledTimes(2);
+			expect(screen.getByTestId('passkey-login')).toBeEnabled();
+		});
+
+		it('explains a passkey that is not known', async () => {
+			passkeys.signIn.mockRejectedValue(new PasskeyError('Unbekannter Passkey.', undefined, 401));
+			await renderWithPasskeys();
+			await userEvent.click(screen.getByTestId('passkey-login'));
+			expect(await screen.findByTestId('login-error')).toHaveTextContent('Unbekannter Passkey.');
+		});
+
+		it('asks for the address before it sends the verification mail again', async () => {
+			const { resendVerification } = await import('#lib/api/auth.js');
+			passkeys.signIn.mockRejectedValue(new PasskeyError('mail', 'EMAIL_NOT_VERIFIED', 403));
+			await renderWithPasskeys();
+			await userEvent.click(screen.getByTestId('passkey-login'));
+			await userEvent.click(await screen.findByTestId('resend-verification-button'));
+			expect(resendVerification).not.toHaveBeenCalled();
+			expect(screen.getByTestId('email-input')).toHaveFocus();
+			expect(screen.getByText('E-Mail-Adresse ist erforderlich')).toBeInTheDocument();
+			await userEvent.type(screen.getByTestId('email-input'), 'sammler@example.test');
+			await userEvent.click(screen.getByTestId('resend-verification-button'));
+			expect(resendVerification).toHaveBeenCalledWith('sammler@example.test');
+		});
+
+		it('signs in with a passkey from the autofill list', async () => {
+			const { goto } = await import('$app/navigation');
+			passkeys.offer.mockResolvedValue({ message: 'ok' });
+			await renderWithPasskeys();
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/'));
+			expect(screen.getByTestId('email-input')).toHaveAttribute(
+				'autocomplete',
+				'username webauthn'
+			);
+		});
+
+		it('shows why a passkey from the autofill list was rejected', async () => {
+			passkeys.offer.mockRejectedValue(new PasskeyError('Wurde entfernt.', undefined, 401));
+			await renderWithPasskeys();
+			expect(await screen.findByTestId('login-error')).toHaveTextContent('Wurde entfernt.');
+		});
+
+		it('ends the autofill offer when the page is left', async () => {
+			let reject: (cause: Error) => void = () => undefined;
+			passkeys.offer.mockReturnValue(new Promise((_, fail) => (reject = fail)));
+			const { unmount } = await renderWithPasskeys();
+			unmount();
+			expect(passkeys.offer.mock.calls[0][0].aborted).toBe(true);
+			reject(new Error('late'));
+			await Promise.resolve();
+			expect(screen.queryByTestId('login-error')).not.toBeInTheDocument();
+		});
+
+		it('explains missing browser support', async () => {
+			passkeys.supported.mockReturnValue(false);
+			await renderWithPasskeys();
+			expect(screen.getByTestId('passkey-login')).toBeDisabled();
+			expect(screen.getByTestId('passkey-unsupported')).toHaveTextContent(/anders an/);
+		});
+
+		it('confirms a finished recovery', () => {
+			pageState.url = new URL('http://localhost/login?recovered=true');
+			render(LoginPage);
+			expect(screen.getByTestId('login-success')).toHaveTextContent(/wiederhergestellt/);
+		});
 	});
 });

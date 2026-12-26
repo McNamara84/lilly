@@ -42,6 +42,7 @@ export interface ReauthenticationOptions {
 	password: boolean;
 	google: boolean;
 	github: boolean;
+	passkey: boolean;
 }
 
 export class TransferError extends Error {

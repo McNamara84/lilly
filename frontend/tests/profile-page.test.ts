@@ -6,6 +6,11 @@ import ProfilePage from '../src/routes/profile/+page.svelte';
 import { activateWaitingServiceWorker, initializePwaLifecycle } from '#lib/offline/pwa.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
 import { noRatings } from './fixtures/ratings';
+import { PasskeyCancelled, PasskeyError } from '#lib/passkeys/errors.js';
+
+const passkeys = vi.hoisted(() => ({ supported: vi.fn(() => true), confirm: vi.fn() }));
+vi.mock('#lib/passkeys/browser.js', () => ({ passkeysSupported: passkeys.supported }));
+vi.mock('#lib/passkeys/ceremonies.js', () => ({ confirmWithPasskey: passkeys.confirm }));
 
 const mockGetAuthState = vi.fn();
 const mockFetchOwnProfile = vi.fn();
@@ -228,18 +233,18 @@ describe('Profile Page', () => {
 
 	it('returns to the data export after OAuth confirmation using a fixed internal destination', async () => {
 		window.history.replaceState(null, '', '/profile?reauth=success');
-		sessionStorage.setItem('lilly-data-export-reauth', 'pending');
+		sessionStorage.setItem('lilly-reauth-return', 'account/data-export');
 		render(ProfilePage);
 		await waitFor(() => expect(mockGoto).toHaveBeenCalledWith('/account/data-export'));
-		expect(sessionStorage.getItem('lilly-data-export-reauth')).toBeNull();
+		expect(sessionStorage.getItem('lilly-reauth-return')).toBeNull();
 	});
 
 	it('does not reuse an export return flag after a cancelled OAuth flow', async () => {
-		sessionStorage.setItem('lilly-data-export-reauth', 'pending');
+		sessionStorage.setItem('lilly-reauth-return', 'account/data-export');
 		render(ProfilePage);
 		await tick();
 		expect(mockGoto).not.toHaveBeenCalledWith('/account/data-export');
-		expect(sessionStorage.getItem('lilly-data-export-reauth')).toBeNull();
+		expect(sessionStorage.getItem('lilly-reauth-return')).toBeNull();
 	});
 
 	it('refreshes reauthentication choices when recent authentication expires in the dialog', async () => {
@@ -343,6 +348,71 @@ describe('Profile Page', () => {
 			'Anmeldung konnte nicht gestartet werden.'
 		);
 		expect(oauthButton).toBeEnabled();
+	});
+
+	it('confirms the deletion with a passkey', async () => {
+		const options = {
+			recent_authentication: false,
+			password: false,
+			google: false,
+			github: false,
+			passkey: true,
+			confirmation_phrase: 'KONTO LÖSCHEN',
+			grace_days: 7
+		};
+		mockFetchDeletionOptions
+			.mockResolvedValueOnce(options)
+			.mockResolvedValue({ ...options, recent_authentication: true });
+		passkeys.confirm
+			.mockRejectedValueOnce(new PasskeyCancelled())
+			.mockRejectedValueOnce(new PasskeyError('Falscher Passkey.'))
+			.mockResolvedValue(undefined);
+		render(ProfilePage);
+		const user = userEvent.setup();
+		await user.click(await screen.findByTestId('open-account-deletion'));
+		const confirm = screen.getByTestId('deletion-confirm-passkey');
+		await user.click(confirm);
+		expect(await screen.findByRole('alert')).toHaveTextContent(/Bestätigung wurde abgebrochen/);
+		await user.click(confirm);
+		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Falscher Passkey.'));
+		await user.click(confirm);
+		await waitFor(() =>
+			expect(screen.queryByTestId('deletion-confirm-passkey')).not.toBeInTheDocument()
+		);
+		await user.type(screen.getByTestId('account-deletion-confirmation'), 'KONTO LÖSCHEN');
+		await user.click(screen.getByTestId('confirm-account-deletion'));
+		await waitFor(() => expect(mockRequestAccountDeletion).toHaveBeenCalledWith('KONTO LÖSCHEN'));
+		expect(mockReauthenticateWithPassword).not.toHaveBeenCalled();
+	});
+
+	it('returns to the security page and ignores unknown destinations', async () => {
+		window.history.replaceState(null, '', '/profile?reauth=success');
+		sessionStorage.setItem('lilly-reauth-return', 'account/security');
+		const { unmount } = render(ProfilePage);
+		await waitFor(() => expect(mockGoto).toHaveBeenCalledWith('/account/security'));
+		unmount();
+		mockGoto.mockClear();
+		sessionStorage.setItem('lilly-reauth-return', '//evil.example');
+		render(ProfilePage);
+		await tick();
+		expect(mockGoto).not.toHaveBeenCalled();
+		expect(sessionStorage.getItem('lilly-reauth-return')).toBeNull();
+	});
+
+	it('names passkeys in the consent history', async () => {
+		mockFetchPrivacyConsents.mockResolvedValue([
+			{
+				policy_version: 'v1',
+				consented_at: '2026-12-26T10:00:00Z',
+				registration_method: 'passkey'
+			}
+		]);
+		render(ProfilePage);
+		expect(await screen.findByTestId('privacy-consents-list')).toHaveTextContent('Passkey');
+		expect(screen.getByTestId('account-security-link')).toHaveAttribute(
+			'href',
+			'/account/security'
+		);
 	});
 
 	it('requires a linked provider when password reauthentication is unavailable', async () => {

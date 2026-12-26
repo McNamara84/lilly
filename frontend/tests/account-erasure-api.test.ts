@@ -93,6 +93,7 @@ describe('account-erasure API', () => {
 				password: false,
 				google: true,
 				github: false,
+				passkey: false,
 				confirmation_phrase: 'KONTO LÖSCHEN',
 				grace_days: 7
 			})

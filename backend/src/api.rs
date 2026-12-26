@@ -11,6 +11,7 @@ pub fn business_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(routes::auth::openapi_router())
         .merge(routes::account_erasure::openapi_router())
+        .merge(routes::passkeys::openapi_router())
         .merge(routes::oauth::openapi_router())
         .merge(routes::series::openapi_router())
         .merge(routes::issue_reviews::openapi_router())
@@ -36,6 +37,7 @@ pub fn specification() -> utoipa::openapi::OpenApi {
 }
 
 pub fn application(state: AppState, docs_enabled: bool) -> Router {
+    let cors = crate::cors_layer(&state.inner.app_base_url, state.inner.cookie_secure);
     let (business, _) = business_routes().split_for_parts();
     let (health, _) = routes::health::openapi_router().split_for_parts();
     let business = business
@@ -55,5 +57,5 @@ pub fn application(state: AppState, docs_enabled: bool) -> Router {
         .layer(middleware::from_fn(crate::openapi::normalize_errors))
         .layer(middleware::from_fn(browser_security::add_security_headers))
         .layer(TraceLayer::new_for_http())
-        .layer(crate::cors_layer())
+        .layer(cors)
 }

@@ -541,8 +541,9 @@
         "Password input field",
         "Login button (primary)",
         "Divider: 'oder weiter mit'",
+        "Passkey button 'Mit Passkey anmelden' with a short explanation; browsers may also offer passkeys as autofill in the email field",
         "OAuth buttons: Google, GitHub (outlined style with provider icons)",
-        "Links: 'Passwort vergessen?', 'Noch kein Konto? Registrieren'",
+        "Links: 'Passwort vergessen oder Passkey verloren?', 'Noch kein Konto? Registrieren'",
         "ReleaseNotes module below the card"
       ]
     },
@@ -562,9 +563,33 @@
         "DSGVO consent checkbox with link to privacy policy",
         "Register button (primary)",
         "Divider: 'oder weiter mit'",
+        "Passkey button 'Mit Passkey registrieren'; needs name, email and consent but no password",
         "OAuth buttons: Google, GitHub",
         "Link: 'Bereits ein Konto? Anmelden'"
       ]
+    },
+
+    "account_security": {
+      "route": "/account/security",
+      "file": "src/routes/account/security/+page.svelte",
+      "title": "Anmeldung und Sicherheit",
+      "auth_required": true,
+      "description": "Own passkeys and sessions, linked from the profile. Adding and removing a passkey needs a sign-in within the last ten minutes, which can be confirmed on the page. The last sign-in method cannot be removed.",
+      "elements": [
+        "List of passkeys with name, creation date and last use",
+        "Rename inline, remove with a confirmation dialog that names the passkey",
+        "Form to add a passkey with an optional name",
+        "Button 'Andere Sitzungen beenden'"
+      ],
+      "data_source": "GET /api/v1/me/passkeys"
+    },
+
+    "auth_recover_account": {
+      "route": "/recover-account",
+      "file": "src/routes/recover-account/+page.svelte",
+      "title": "Konto wiederherstellen",
+      "auth_required": false,
+      "description": "Target of the single-use recovery mail for accounts without a password. Offers a new passkey first and a password as the alternative; removing the previous passkeys is preselected. Ends on the login page, never signed in."
     },
 
     "series_overview": {

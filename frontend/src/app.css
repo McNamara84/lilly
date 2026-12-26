@@ -142,6 +142,44 @@
 	}
 }
 
+/* ===== Form Controls ===== */
+/* In a layer below the utilities, so that single elements can still adjust them. */
+@layer components {
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 2.75rem;
+		padding: 0.5rem 1rem;
+		border: 1px solid transparent;
+		border-radius: 0.5rem;
+		font-weight: 600;
+	}
+
+	.btn:disabled {
+		cursor: not-allowed;
+		opacity: 0.5;
+	}
+
+	.btn.variant-filled {
+		background: var(--color-brand-700);
+		color: white;
+	}
+
+	.btn.variant-soft,
+	.input {
+		background: var(--surface-raised);
+		border: 1px solid var(--text-tertiary);
+		color: var(--text-primary);
+	}
+
+	.input {
+		min-height: 2.75rem;
+		padding: 0.5rem 0.75rem;
+		border-radius: 0.5rem;
+	}
+}
+
 /* ===== Global Styles ===== */
 body {
 	font-family: var(--font-sans);

@@ -52,6 +52,8 @@ export interface AuthOptionsResponse {
 		url: string;
 	};
 	oauth: Record<OAuthProvider, boolean>;
+	/** Whether this server is set up for passkeys. */
+	passkeys: boolean;
 }
 
 export interface PendingOAuthLink {
@@ -65,7 +67,7 @@ export interface PendingOAuthLink {
 export interface PrivacyConsent {
 	policy_version: string;
 	consented_at: string;
-	registration_method: 'password' | OAuthProvider | 'legacy';
+	registration_method: 'password' | 'passkey' | OAuthProvider | 'legacy';
 }
 
 const API_BASE = '/api/v1';

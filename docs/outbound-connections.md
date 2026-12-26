@@ -20,7 +20,7 @@ Verzeichnis (siehe [Automatische Prüfungen](#automatische-prüfungen)).
 
 | Ziel | Modul | Auslöser | Übertragene Daten | Betreiber |
 | --- | --- | --- | --- | --- |
-| Maildienst aus `SMTP_HOST` | `backend/src/services/email.rs` | Registrierung, erneute Bestätigungsmail, Passwort-Reset | E-Mail-Adresse, Anzeigename und E-Mail-Text mit dem einmaligen Link | Dienst frei wählbar. In Produktion ist Transportverschlüsselung Pflicht. |
+| Maildienst aus `SMTP_HOST` | `backend/src/services/email.rs` | Registrierung, erneute Bestätigungsmail, Passwort-Reset, Wiederherstellung ohne Passwort, Hinweis nach Änderungen an Passkeys | E-Mail-Adresse, Anzeigename und E-Mail-Text mit dem einmaligen Link | Dienst frei wählbar. In Produktion ist Transportverschlüsselung Pflicht. |
 | Google: `accounts.google.com`, `oauth2.googleapis.com`, `openidconnect.googleapis.com` | `backend/src/services/oauth.rs` | Person wählt „Google“ | Client-Kennung, Rücksprungadresse, Berechtigungen `openid email profile` und technische Werte des Anmeldevorgangs (State, PKCE, Autorisierungscode). LILLY sendet keine gespeicherten Kontodaten. | Ohne `GOOGLE_OAUTH_CLIENT_ID` und `GOOGLE_OAUTH_CLIENT_SECRET` abgeschaltet |
 | GitHub: `github.com`, `api.github.com` | `backend/src/services/oauth.rs` | Person wählt „GitHub“ | Wie bei Google, mit den Berechtigungen `read:user user:email` | Ohne `GITHUB_OAUTH_CLIENT_ID` und `GITHUB_OAUTH_CLIENT_SECRET` abgeschaltet |
 | Maddraxikon: `de.maddraxikon.com` | `importer-adapters/src/adapters/maddrax.rs`, `importer-adapters/src/cover_image.rs` | Import durch einen Admin oder den Zeitplan | Abgefragte Heft- und Dateinamen, allgemeine Programmkennung. Keine Nutzerdaten. | Zeitplan über `IMPORT_SCHEDULER_ENABLED` und `IMPORT_SCHEDULED_ADAPTERS` steuerbar |

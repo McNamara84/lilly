@@ -259,7 +259,11 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Nachrichten (`/messages`):** Responsive Inbox aller tauschbezogenen Threads. Ein Eintrag öffnet `/messages/[id]`; derselbe Thread bleibt zusätzlich in `/trades/[id]` erreichbar. Neue Nachrichten werden während eines geöffneten Threads regelmäßig nachgeladen.
 
-**Anmelden (`/login`):** Zentrierte Glassmorphism-Karte auf animiertem Gradient-Mesh-Hintergrund. E-Mail/Passwort-Formular + OAuth-Buttons (Google, GitHub). Darunter folgt dasselbe Modul „Neuigkeiten“ wie auf dem Dashboard.
+**Anmelden (`/login`):** Zentrierte Glassmorphism-Karte auf animiertem Gradient-Mesh-Hintergrund. E-Mail/Passwort-Formular, „Mit Passkey anmelden“ und OAuth-Buttons (Google, GitHub). Unterstützte Browser bieten Passkeys zusätzlich als Autofill im E-Mail-Feld an, ohne ungefragt ein Fenster zu öffnen. Darunter folgt dasselbe Modul „Neuigkeiten“ wie auf dem Dashboard.
+
+**Anmeldung und Sicherheit (`/account/security`):** Vom Profil aus erreichbar. Liste der eigenen Passkeys mit Name, Erstellung und letzter Nutzung, dazu Umbenennen, Entfernen mit Bestätigungsdialog, Hinzufügen und „Andere Sitzungen beenden“. Liegt die Anmeldung länger als zehn Minuten zurück, bestätigt die Person sie direkt auf der Seite. Abbrüche am Gerät erscheinen als neutraler Hinweis, nicht als Fehler.
+
+**Konto wiederherstellen (`/recover-account`):** Ziel des Links aus der E-Mail. Neuer Passkey als erster Weg, ein Passwort als zweiter. Danach folgt die normale Anmeldung.
 
 **Serien-Übersicht (`/series`):** Cards pro aktive Serie mit Cover des ersten Hefts, Name, Genre, Heftanzahl und Status-Badge. Öffentlich zugänglich, keine Auth nötig.
 

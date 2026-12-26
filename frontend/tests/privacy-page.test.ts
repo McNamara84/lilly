@@ -16,7 +16,8 @@ describe('Privacy Page', () => {
 		const { fetchAuthOptions } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: true }
+			oauth: { google: true, github: true },
+			passkeys: false
 		});
 	});
 
@@ -45,13 +46,20 @@ describe('Privacy Page', () => {
 		expect(screen.getByRole('heading', { name: /Datenschutzerklärung/i })).toBeInTheDocument();
 	});
 
+	it('explains what LILLY stores for passkeys and for how long', () => {
+		render(PrivacyPage);
+
+		expect(screen.getByText(/Biometrische Daten, PIN und der private Schlüssel/)).toBeVisible();
+		expect(screen.getByText(/Sicherheitsereignisse werden nach 180 Tagen gelöscht/)).toBeVisible();
+	});
+
 	it('renders all data protection sections', () => {
 		render(PrivacyPage);
 
 		expect(screen.getByText(/1\. Verantwortlicher/)).toBeInTheDocument();
 		expect(screen.getByText(/2\. Erhobene Daten/)).toBeInTheDocument();
 		expect(screen.getByText(/3\. Zweck der Verarbeitung/)).toBeInTheDocument();
-		expect(screen.getByText(/4\. Anmeldung über Google oder GitHub/)).toBeInTheDocument();
+		expect(screen.getByText(/4\. Anmeldung mit Passkey, Google oder GitHub/)).toBeInTheDocument();
 		expect(screen.getByText(/5\. Öffentliche Freigaben/)).toBeInTheDocument();
 		expect(screen.getByText(/6\. Rechtsgrundlage/)).toBeInTheDocument();
 		expect(screen.getByText(/7\. Speicherdauer/)).toBeInTheDocument();

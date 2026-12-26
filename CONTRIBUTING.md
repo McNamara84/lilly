@@ -159,6 +159,7 @@ Changes to them always need tests, and these existing ones must stay:
 | Path | Tests |
 | --- | --- |
 | Sessions, password reset, OAuth | `backend/src/routes/auth.rs`, `backend/src/routes/oauth.rs`, `frontend/e2e/password-reset.spec.ts` |
+| Passkeys | `backend/src/services/webauthn.rs`, `backend/src/services/passkey_tests.rs`, `frontend/tests/account-security-page.test.ts`, `frontend/e2e/passkeys.spec.ts` |
 | Roles and admin operations | `every_registered_admin_operation_enforces_roles_and_documented_errors` in `backend/src/openapi.rs` |
 | Cross-origin requests and headers | `backend/src/services/browser_security.rs` |
 | Private photos and visibility | `photo_routes_enforce_ownership_privacy_limits_and_cleanup` in `backend/src/routes/media.rs`, `profile_avatar_and_public_statistics_work_end_to_end` in `backend/src/routes/profiles.rs` |

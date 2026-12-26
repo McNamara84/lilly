@@ -124,6 +124,8 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | BN-008 | Es existiert ein Rollensystem mit den Rollen „User" (Standard) und „Admin". Admins haben erweiterte Rechte für Datenimport und Serienverwaltung.                                                                                                                                                     | MUSS | BN   |
 | BN-009 | Der erste Admin wird über eine Environment-Variable (`ADMIN_EMAIL`) beim Serverstart befördert. Weitere Admins können per CLI-Befehl befördert werden.                                                                                                                                               | MUSS | BN   |
 | BN-007 | Nutzer können ihren Account und alle zugeordneten Daten vollständig löschen (Recht auf Löschung gemäß DSGVO).                                                                                                                                                                                        | MUSS | BN   |
+| BN-010 | Registrierung und Anmeldung sind mit einem Passkey möglich, ohne ein Passwort anzulegen. E-Mail-Bestätigung und Datenschutz-Einwilligung gelten unverändert; Passwort, Google und GitHub bleiben gleichwertige Wege.                                                                                 | MUSS | BN   |
+| BN-011 | Nutzer können mehrere Passkeys hinzufügen, benennen und entfernen, andere Sitzungen beenden und den Zugang nach Verlust aller Passkeys per E-Mail-Link wiederherstellen. Die letzte Anmeldemethode lässt sich nicht entfernen.                                                                       | MUSS | BN   |
 
 ### 3.5 Foto- und Medienverwaltung
 
@@ -169,6 +171,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 - Schutz gegen gängige Angriffsvektoren: SQL Injection, XSS, CSRF.
 - Rate Limiting für Authentifizierungs-Endpunkte und API-Zugriffe.
 - Upload-Validierung: nur erlaubte Dateitypen (JPEG, PNG, WebP), maximale Dateigröße pro Upload.
+- **NFR-SEC-005:** Passkeys werden serverseitig nach WebAuthn geprüft: feste Relying-Party-ID und Origins, einmalige kurzlebige Vorgänge, bestätigte Nutzerprüfung und nur die zur Prüfung nötigen öffentlichen Daten ([#132](https://github.com/McNamara84/lilly/issues/132)).
 
 ### 4.4 Datenschutz (DSGVO)
 
@@ -212,7 +215,7 @@ Die folgenden Kernentitäten bilden das Datenmodell von LILLY. Das detaillierte 
 
 - **Serie (Series):** Serienname, Verlag, Genre, Erscheinungsrhythmus, Status, Datenquelle-URL, Gesamtzahl Hefte.
 - **Heft (Issue):** Heftnummer, Titel, Autor(en), Ersterscheinungsdatum, Serienzugehörigkeit, Cover-URL, Zyklus/Handlungsabschnitt.
-- **Nutzer (User):** Anzeigename, E-Mail (verschlüsselt), Passwort-Hash, OAuth-Referenzen, Avatar, Standort (optional), Profil- und Sammlungssichtbarkeit.
+- **Nutzer (User):** Anzeigename, E-Mail (verschlüsselt), Passwort-Hash, OAuth-Referenzen, Passkeys (nur öffentliche Prüfdaten), Avatar, Standort (optional), Profil- und Sammlungssichtbarkeit.
 - **Sammlungseintrag (CollectionEntry):** Nutzer-Referenz, Heft-Referenz, Exemplarnummer, optionale Editionsbezeichnung, Zustand (Z0–Z4), Status (vorhanden/doppelt/gesucht), Notizen, eigene Fotos.
 - **Tausch (Trade):** Anbieter, Nachfrager, angebotene Hefte, gesuchte Hefte, Status (offen/akzeptiert/abgeschlossen/abgebrochen), Nachrichten-Thread.
 - **Nachricht (Message):** Absender, Empfänger, Tausch-Referenz (optional), Inhalt, Zeitstempel, Gelesen-Status.
@@ -239,7 +242,7 @@ Folgende Funktionen sind bewusst nicht Teil von LILLY:
 - Sammlungsverwaltung für Maddrax und John Sinclair
 - Datenimport aus Maddraxikon und Gruselroman-Wiki
 - Zustandsbewertung (Z0–Z4)
-- Nutzerregistrierung (E-Mail + OAuth)
+- Nutzerregistrierung (E-Mail, OAuth, Passkey)
 - Tausch-Matching und Nachrichtensystem
 - Öffentliche Profile und Statistiken
 - Foto-Upload für eigene Hefte
