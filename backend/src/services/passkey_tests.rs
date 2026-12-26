@@ -1200,7 +1200,8 @@ async fn recovery_can_set_a_password_and_keep_passkeys() {
             "remove_existing": false,
         })
     };
-    let (status, body) = browser.post(uri, input(PASSWORD, "anders")).await;
+    let mistyped = format!("{PASSWORD}?");
+    let (status, body) = browser.post(uri, input(PASSWORD, &mistyped)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body["fields"]["password_confirmation"].is_string());
     let (status, body) = browser.post(uri, input("password", "password")).await;
