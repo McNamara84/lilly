@@ -33,7 +33,7 @@
 			style="color: var(--text-secondary);"
 		>
 			{#if series.total_issues}
-				<span>{series.total_issues} Hefte</span>
+				<span>{`${series.total_issues} Hefte`}</span>
 			{/if}
 			{#if statusLabel}
 				<span
