@@ -62,13 +62,11 @@ Rust-Wert um wenige Hundertstel Prozentpunkte.
 | Dokumentation in der Definition of Done | [Definition of Done](../CONTRIBUTING.md#definition-of-done) und Vorlage für Pull Requests. |
 | Textformate ohne echte Zugangsdaten | Markdown und JSON im Repository; Beispiele enthalten nur Platzhalter und öffentliche Testwerte. |
 
-## Offene Punkte
+## Einstellungen in GitHub
 
-Diese Einstellung liegt in GitHub und nicht im Repository. Bis sie gesetzt ist, ist #76 nicht
-vollständig abgesichert:
+Zwei Regeln liegen in GitHub und nicht im Repository. Beide sind seit dem 26. Dezember 2026
+gesetzt:
 
-- Regelsatz für `main`: die Prüfung **CI Result** verlangen. Das ist möglich, sobald sie einmal
-  gelaufen ist.
-
-Die geänderten Workflows wurden lokal mit `actionlint` und den Skripttests geprüft. Den ersten
-Lauf auf GitHub zeigt der Pull Request zu dieser Änderung.
+- Umgebung `production`: Deployments sind nur vom Branch `main` möglich.
+- Regelsatz für `main`: Die Prüfung **CI Result** ist Pflicht. Repository-Admins können den
+  Regelsatz umgehen.
