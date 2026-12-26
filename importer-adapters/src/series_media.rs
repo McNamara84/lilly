@@ -112,7 +112,7 @@ mod tests {
     #[tokio::test]
     async fn permitted_covers_belong_to_documented_series_and_publishers() {
         let documented = documented_rows("## Referenzcover");
-        let registry = crate::builtin_registry().unwrap();
+        let registry = crate::builtin_registry();
         for (name, ..) in registry.list() {
             let adapter = registry.get(name).unwrap();
             if !adapter.covers_permitted() {

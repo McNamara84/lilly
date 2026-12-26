@@ -404,6 +404,8 @@ IMPORT_TIMEZONE=Europe/Berlin
 IMPORT_SCHEDULED_ADAPTERS=maddrax,john-sinclair
 ```
 
+An empty `IMPORT_SCHEDULED_ADAPTERS` selects every built-in adapter. Unknown names are logged and skipped, so a removed adapter never affects the other series.
+
 With these settings, Maddrax and the regular first edition of John Sinclair are fully compared with their authoritative wiki every Saturday at 06:10 local German time. Each source issue is classified as created, updated, unchanged, skipped or failed; existing local covers are not downloaded again, while missing local covers are recovered even when the bibliographic metadata is unchanged. The IANA timezone keeps the local execution time stable across daylight-saving changes. After a restart, the backend reserves at most the latest missed weekly slot; `(adapter, scheduled_for)` is unique, so repeated starts cannot create the same scheduled job twice. Scheduler state and the next run are visible to administrators on the import page.
 
 The start request returns a persistent job with HTTP 202 before wiki access begins. Administrators can cancel active jobs; the first cancelling administrator and timestamp are stored atomically with the job. Jobs interrupted by a backend restart remain visible and can be retried as linked, idempotent full scans. The detail page polls MariaDB-backed progress every three seconds and exposes record-level error context.
@@ -609,6 +611,7 @@ Detailed planning documents are located in the [`docs/`](docs/) folder:
 | [pwa-performance-acceptance.md](docs/pwa-performance-acceptance.md) | PWA resilience, browser coverage, cold performance gates, and deferred device checks for #111, #56, and #58 |
 | [operations-acceptance.md](docs/operations-acceptance.md)   | Verified installation, backup, and restore, and open operational points                |
 | [quality-acceptance.md](docs/quality-acceptance.md)         | Evidence for test coverage, CI/CD, and documentation (#75, #76, #77)                   |
+| [alpha-release-acceptance.md](docs/alpha-release-acceptance.md) | Evidence for single-host operation, import modules, and the changelog (#59, #73, #124) |
 | [uxdesign.md](docs/uxdesign.md)                             | UI/UX concept (design philosophy, components, screens, responsive strategy)            |
 | [design-tokens.json](docs/design-tokens.json)               | Machine-readable design tokens (colors, typography, spacing, animations)               |
 | [components.json](docs/components.json)                     | Machine-readable component specifications                                              |

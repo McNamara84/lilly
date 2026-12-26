@@ -1,9 +1,14 @@
+//! Smallest complete import module, usable as a template for a new series.
+//!
+//! It serves one fixed issue without any network access. CI runs it through the
+//! shared contract, the registry, the import service with `MariaDB`, and the admin
+//! interface in the browser tests. Production never registers it.
+
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use lilly_importer_core::adapter::{AdapterError, ReferenceRecord, SourceDescriptor, WikiAdapter};
-use lilly_importer_core::types::{
-    CoverData, CoverFetchResult, CoverIdentity, IssueData, SeriesData, SeriesStatus,
-    SourceReference,
+use lilly_importer_core::{
+    AdapterError, CoverData, CoverFetchResult, CoverIdentity, IssueData, ReferenceRecord,
+    SeriesData, SeriesStatus, SourceDescriptor, SourceReference, WikiAdapter,
 };
 
 const COVER_SHA1: &str = "e2e0000000000000000000000000000000000000";
@@ -23,10 +28,10 @@ const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     series_url: "https://example.test/series/e2e",
 };
 
-pub struct E2eFixtureAdapter;
+pub struct ExampleAdapter;
 
 #[async_trait]
-impl WikiAdapter for E2eFixtureAdapter {
+impl WikiAdapter for ExampleAdapter {
     fn name(&self) -> &'static str {
         "e2e-fixture"
     }
@@ -133,8 +138,15 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn example_passes_the_shared_contract() {
+        lilly_importer_core::verify_adapter_contract(&ExampleAdapter)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
     async fn test_fixture_adapter_returns_deterministic_data() {
-        let adapter = E2eFixtureAdapter;
+        let adapter = ExampleAdapter;
 
         assert_eq!(adapter.name(), "e2e-fixture");
         assert_eq!(adapter.fetch_issue_list().await.unwrap(), vec![1]);
@@ -158,7 +170,7 @@ mod tests {
     #[tokio::test]
     async fn test_fixture_adapter_rejects_unknown_issue() {
         assert!(matches!(
-            E2eFixtureAdapter.fetch_issue_details(2).await,
+            ExampleAdapter.fetch_issue_details(2).await,
             Err(AdapterError::NotFound(_))
         ));
     }

@@ -9,18 +9,46 @@ mod http;
 mod publication_date;
 mod series_media;
 
-use lilly_importer_core::{AdapterError, AdapterRegistry};
+use lilly_importer_core::{AdapterError, AdapterRegistry, WikiAdapter};
 
 pub use series_media::{LogoBackdrop, SERIES_LOGOS, SeriesLogo, series_logo};
 
 /// Construct the production registry with every built-in source adapter.
-pub fn builtin_registry() -> Result<AdapterRegistry, AdapterError> {
+///
+/// Each module is added on its own: one that cannot be created is logged and left
+/// out, so it never affects the other series.
+#[must_use]
+pub fn builtin_registry() -> AdapterRegistry {
     let mut registry = AdapterRegistry::new();
-    registry.register(Box::new(adapters::maddrax::MaddraxAdapter::new()?))?;
-    registry.register(Box::new(
-        adapters::john_sinclair::JohnSinclairAdapter::new()?
-    ))?;
-    Ok(registry)
+    add_module(&mut registry, adapters::maddrax::MaddraxAdapter::new());
+    add_module(
+        &mut registry,
+        adapters::john_sinclair::JohnSinclairAdapter::new(),
+    );
+    registry
+}
+
+/// Construct the production registry plus the network-free example module.
+///
+/// Only the browser test environment uses it.
+#[must_use]
+pub fn registry_with_example() -> AdapterRegistry {
+    let mut registry = builtin_registry();
+    add_module(&mut registry, Ok(adapters::example::ExampleAdapter));
+    registry
+}
+
+fn add_module<A: WikiAdapter + 'static>(
+    registry: &mut AdapterRegistry,
+    module: Result<A, AdapterError>,
+) {
+    if let Err(error) = module.and_then(|adapter| registry.register(Box::new(adapter))) {
+        tracing::error!(
+            module = std::any::type_name::<A>(),
+            %error,
+            "Import module is unavailable; all other series keep working"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -28,13 +56,14 @@ mod tests {
     use std::time::Duration;
 
     use lilly_importer_core::{
-        AdapterError, CoverFetchResult, WikiAdapter, normalize_and_validate_issue,
+        AdapterError, AdapterRegistry, CoverFetchResult, WikiAdapter, normalize_and_validate_issue,
         verify_adapter_contract,
     };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::task::JoinHandle;
 
+    use super::adapters::example::ExampleAdapter;
     use super::adapters::john_sinclair::JohnSinclairAdapter;
     use super::adapters::maddrax::MaddraxAdapter;
 
@@ -213,13 +242,35 @@ mod tests {
 
     #[test]
     fn built_in_registry_is_complete_and_deterministic() {
-        let registry = super::builtin_registry().unwrap();
-        let names = registry
+        assert_eq!(
+            names(&super::builtin_registry()),
+            ["john-sinclair", "maddrax"]
+        );
+        assert_eq!(
+            names(&super::registry_with_example()),
+            ["e2e-fixture", "john-sinclair", "maddrax"]
+        );
+    }
+
+    fn names(registry: &AdapterRegistry) -> Vec<&str> {
+        registry
             .list()
             .into_iter()
             .map(|(name, _, _, _)| name)
-            .collect::<Vec<_>>();
-        assert_eq!(names, vec!["john-sinclair", "maddrax"]);
+            .collect()
+    }
+
+    #[test]
+    fn an_unavailable_module_does_not_affect_the_others() {
+        let mut registry = AdapterRegistry::new();
+        super::add_module::<MaddraxAdapter>(
+            &mut registry,
+            Err(AdapterError::Other("no HTTP client".to_string())),
+        );
+        super::add_module(&mut registry, Ok(ExampleAdapter));
+        super::add_module(&mut registry, Ok(ExampleAdapter));
+
+        assert_eq!(names(&registry), ["e2e-fixture"]);
     }
 
     #[tokio::test]

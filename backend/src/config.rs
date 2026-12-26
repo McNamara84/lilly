@@ -133,6 +133,7 @@ pub struct AppConfig {
     pub import_scheduler_enabled: bool,
     pub import_schedule: String,
     pub import_timezone: String,
+    /// Adapters of scheduled imports; empty selects every registered adapter.
     pub import_scheduled_adapters: Vec<String>,
     pub trusted_proxy_cidrs: Vec<ipnet::IpNet>,
     pub rate_limits: RateLimitConfig,
@@ -256,7 +257,7 @@ impl AppConfig {
                 .unwrap_or_else(|| "0 10 6 * * Sat *".to_string()),
             import_timezone: get("IMPORT_TIMEZONE").unwrap_or_else(|| "Europe/Berlin".to_string()),
             import_scheduled_adapters: get("IMPORT_SCHEDULED_ADAPTERS")
-                .unwrap_or_else(|| "maddrax,john-sinclair".to_string())
+                .unwrap_or_default()
                 .split(',')
                 .map(str::trim)
                 .filter(|adapter| !adapter.is_empty())
@@ -496,10 +497,7 @@ mod tests {
         assert!(!config.import_scheduler_enabled);
         assert_eq!(config.import_schedule, "0 10 6 * * Sat *");
         assert_eq!(config.import_timezone, "Europe/Berlin");
-        assert_eq!(
-            config.import_scheduled_adapters,
-            vec!["maddrax", "john-sinclair"]
-        );
+        assert_eq!(config.import_scheduled_adapters, Vec::<String>::new());
         assert_eq!(config.trusted_proxy_cidrs, [] as [ipnet::IpNet; 0]);
         assert_eq!(config.rate_limits, RateLimitConfig::default());
     }

@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { fetchCollectionStats, type CollectionStats } from '#lib/api/collection.js';
 	import { fetchReadingProgress, type SeriesReadingProgress } from '#lib/api/reading.js';
+	import ReleaseNotes from '#lib/components/changelog/ReleaseNotes.svelte';
 	import StatsCard from '#lib/components/stats/StatsCard.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import SeriesProgressBar from '#lib/components/collection/SeriesProgressBar.svelte';
@@ -225,6 +226,8 @@
 			</h3>
 			<p class="text-sm" style="color: var(--text-tertiary);">Noch keine Aktivitäten vorhanden.</p>
 		</section>
+
+		<ReleaseNotes level={3} />
 
 		<!-- Logout -->
 		<div class="mt-8 text-center">

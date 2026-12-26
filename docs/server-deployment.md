@@ -22,6 +22,52 @@ The automated container acceptance uses Debian 13; the operator's actual Linux
 release and systemd version must be recorded in the host commissioning checklist.
 The shared Traefik instance and DNS must meet the prerequisites below.
 
+### Host requirements
+
+One ordinary VPS or dedicated server runs everything. Clusters, object storage, managed
+databases, and other provider-specific services are not needed.
+
+| Resource | Minimum | Recommended |
+| --- | --- | --- |
+| CPU | 2 cores, AMD64 (x86-64) | 4 cores |
+| Memory | 4 GB | 8 GB |
+| Free disk space | 40 GB | 80 GB SSD or more |
+| Operating system | 64-bit Linux with systemd and the software listed above | Debian 13 |
+
+The published images exist for AMD64 only. Memory limits per container are not set; other
+applications on the host need their own reserve. Disk usage grows with the uploaded photos:
+every daily backup is a full copy and stays for 14 days, and each deployment adds one more.
+Plan at least 16 times the size of database and media, plus 15 GB for the system, images,
+and logs. How the values were checked is recorded in the
+[release acceptance](alpha-release-acceptance.md#59--betrieb-auf-einem-einzelnen-vps).
+
+### What runs on the host
+
+| Service | Task | Persistent data |
+| --- | --- | --- |
+| `db` | MariaDB | Volume `db_data` |
+| `backend` | API and background workers: wiki imports and their schedule, account deletion, data import and export | Volumes `media_data` (covers and photos) and `transfer_data` (temporary archives), deletion ledger in `/opt/lilly/shared/erasure-ledger` |
+| `frontend` | Web application | none |
+| `caddy` | Internal routing and public covers | Volume `caddy_data`, reads `media_data` |
+
+Configuration, secrets, and backups are files below `/opt/lilly`. Replacing or updating a
+container therefore loses no data. All services use `restart: unless-stopped`: Docker starts
+them again after a crash or a host reboot, as long as the Docker service itself is enabled
+(`systemctl is-enabled docker`). The backend waits for its database through this restart
+policy, so the site can be unavailable or return 404 for a short time after a reboot.
+
+These dependencies are intentionally outside the stack:
+
+| Dependency | Needed for | Without it |
+| --- | --- | --- |
+| Traefik and DNS | Public HTTPS access | Another reverse proxy with TLS in the Docker network `proxy` can take its place |
+| SMTP server of your choice | Email verification, password reset, failure alerts | No registration or password reset by email |
+| GitHub Actions and `ghcr.io` | Building and delivering images | Build the images from the repository on the host |
+| Google and GitHub sign-in | Optional sign-in methods | Disabled |
+| Fan wikis | Importing series and covers | Existing data stays available |
+
+### First installation
+
 Start from a checkout of the intended full commit, outside `/opt/lilly`. Run
 provisioning **before** creating any other file below `/opt/lilly`; it establishes
 the live erasure ledger and refuses an unsafe empty replacement on existing hosts.

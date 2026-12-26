@@ -3,15 +3,16 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    AdapterError, CoverFetchResult, WikiAdapter, normalize_and_validate_issue,
-    normalize_and_validate_series, validate_reference_record,
+    AdapterError, CoverFetchResult, SourceReference, WikiAdapter, normalize_and_validate_issue,
+    normalize_and_validate_series, validate_reference_record, validate_source_reference,
 };
 
-/// Exercise the source-independent success and idempotency contract.
+/// Exercise the source-independent identity, success and idempotency contract.
 ///
 /// Adapter crates should call this function with deterministic fixture-backed
 /// transports. Live sources are deliberately unsuitable for repeatable tests.
 pub async fn verify_adapter_contract(adapter: &dyn WikiAdapter) -> Result<(), AdapterError> {
+    validate_identity(adapter)?;
     let descriptor = adapter.source_descriptor();
     let first_series =
         normalize_and_validate_series(descriptor, adapter.fetch_series_metadata().await?)?;
@@ -79,6 +80,46 @@ pub async fn verify_adapter_contract(adapter: &dyn WikiAdapter) -> Result<(), Ad
     Ok(())
 }
 
+/// Check the identifiers that configuration, database and interface rely on.
+fn validate_identity(adapter: &dyn WikiAdapter) -> Result<(), AdapterError> {
+    let descriptor = adapter.source_descriptor();
+    for (field, value) in [
+        ("name", adapter.name()),
+        ("source key", descriptor.source_key),
+        ("series slug", descriptor.series_slug),
+    ] {
+        let is_slug = value.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        });
+        if !is_slug {
+            return Err(contract_error(&format!(
+                "{field} '{value}' must consist of lowercase words joined by hyphens"
+            )));
+        }
+    }
+    let is_version = adapter
+        .version()
+        .split_once('.')
+        .is_some_and(|(major, minor)| major.parse::<u16>().is_ok() && minor.parse::<u16>().is_ok());
+    if !is_version {
+        return Err(contract_error(&format!(
+            "version '{}' must have the form MAJOR.MINOR",
+            adapter.version()
+        )));
+    }
+    validate_source_reference(
+        descriptor,
+        &SourceReference {
+            source_key: descriptor.source_key.to_string(),
+            source_record_id: descriptor.series_record_id.to_string(),
+            source_url: descriptor.series_url.to_string(),
+        },
+    )
+}
+
 fn validate_issue_numbers(numbers: Vec<u32>) -> Result<BTreeSet<u32>, AdapterError> {
     if numbers.contains(&0) {
         return Err(contract_error("issue discovery returned zero"));
@@ -126,6 +167,9 @@ mod tests {
         ZeroIssueNumber,
         DuplicateIssueNumber,
         MissingReferenceIssue,
+        InvalidName,
+        InvalidVersion,
+        ForeignSeriesHost,
     }
 
     struct InvalidAdapter {
@@ -151,7 +195,11 @@ mod tests {
     #[async_trait]
     impl WikiAdapter for InvalidAdapter {
         fn name(&self) -> &'static str {
-            "invalid-contract"
+            if self.mode == FailureMode::InvalidName {
+                "Invalid Contract"
+            } else {
+                "invalid-contract"
+            }
         }
 
         fn display_name(&self) -> &'static str {
@@ -159,11 +207,22 @@ mod tests {
         }
 
         fn version(&self) -> &'static str {
-            "test"
+            if self.mode == FailureMode::InvalidVersion {
+                "1.x"
+            } else {
+                "1.0"
+            }
         }
 
         fn source_descriptor(&self) -> SourceDescriptor {
-            DESCRIPTOR
+            if self.mode == FailureMode::ForeignSeriesHost {
+                SourceDescriptor {
+                    series_url: "https://other.example.test/series/contract",
+                    ..DESCRIPTOR
+                }
+            } else {
+                DESCRIPTOR
+            }
         }
 
         fn reference_records(&self) -> Vec<ReferenceRecord> {
@@ -273,6 +332,18 @@ mod tests {
             error.to_string().contains(expected),
             "expected '{expected}' in '{error}'"
         );
+    }
+
+    #[tokio::test]
+    async fn rejects_unusable_identifiers_and_versions() {
+        assert_contract_rejected(FailureMode::InvalidName, "name 'Invalid Contract'").await;
+        assert_contract_rejected(FailureMode::InvalidVersion, "version '1.x'").await;
+
+        let foreign_host = InvalidAdapter::new(FailureMode::ForeignSeriesHost);
+        assert!(matches!(
+            verify_adapter_contract(&foreign_host).await,
+            Err(AdapterError::Parse(message)) if message.contains("other.example.test")
+        ));
     }
 
     #[tokio::test]

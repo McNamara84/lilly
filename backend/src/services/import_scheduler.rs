@@ -4,6 +4,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration, Utc};
 use chrono_tz::Tz;
 use cron::Schedule;
+use lilly_importer_core::AdapterRegistry;
 use serde::Serialize;
 
 use crate::db::import_jobs;
@@ -32,19 +33,44 @@ pub struct ImportScheduleStatus {
 }
 
 impl ImportSchedulerConfig {
-    pub fn validate(&self, state: &AppStateInner) -> Result<(), String> {
+    /// Reduce the configured adapters to those the registry offers.
+    ///
+    /// An empty configuration selects every registered adapter. Unknown names are
+    /// logged and skipped: a removed or unavailable import module must neither keep
+    /// the application from starting nor stop the imports of other series.
+    #[must_use]
+    pub fn for_registry(mut self, registry: &AdapterRegistry) -> Self {
         if !self.enabled {
-            return Ok(());
+            return self;
         }
-        self.parsed_schedule()?;
-        self.parsed_timezone()?;
         if self.adapters.is_empty() {
-            return Err("IMPORT_SCHEDULED_ADAPTERS must not be empty".to_string());
+            self.adapters = registry
+                .list()
+                .into_iter()
+                .map(|(name, ..)| name.to_string())
+                .collect();
         }
-        for adapter in &self.adapters {
-            if state.adapter_registry.get(adapter).is_none() {
-                return Err(format!("Unknown scheduled import adapter '{adapter}'"));
+        self.adapters.retain(|adapter| {
+            let available = registry.get(adapter).is_some();
+            if !available {
+                tracing::error!(
+                    adapter,
+                    "Scheduled import adapter is not available and will be skipped"
+                );
             }
+            available
+        });
+        if self.adapters.is_empty() {
+            tracing::error!("No scheduled import adapter is available; scheduled imports are off");
+            self.enabled = false;
+        }
+        self
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.enabled {
+            self.parsed_schedule()?;
+            self.parsed_timezone()?;
         }
         Ok(())
     }
@@ -101,7 +127,7 @@ pub fn spawn_import_scheduler(
     state: Arc<AppStateInner>,
     config: ImportSchedulerConfig,
 ) -> Result<Option<tokio::task::JoinHandle<()>>, String> {
-    config.validate(&state)?;
+    config.validate()?;
     if !config.enabled {
         tracing::info!("Scheduled imports are disabled");
         return Ok(None);
@@ -218,6 +244,35 @@ mod tests {
             timezone: "Europe/Berlin".to_string(),
             adapters: vec!["maddrax".to_string(), "john-sinclair".to_string()],
         }
+    }
+
+    #[test]
+    fn missing_import_modules_only_affect_their_own_schedule() {
+        let registry = lilly_importer_adapters::builtin_registry();
+        let mut removed = config(true);
+        removed.adapters.insert(0, "removed-series".to_string());
+        let resolved = removed.for_registry(&registry);
+        assert!(resolved.enabled);
+        assert_eq!(resolved.adapters, ["maddrax", "john-sinclair"]);
+        resolved.validate().unwrap();
+
+        let without_modules = config(true).for_registry(&AdapterRegistry::new());
+        assert!(!without_modules.enabled);
+        without_modules.validate().unwrap();
+    }
+
+    #[test]
+    fn an_empty_configuration_schedules_every_registered_module() {
+        let registry = lilly_importer_adapters::builtin_registry();
+        let mut unset = config(true);
+        unset.adapters.clear();
+        assert_eq!(
+            unset.for_registry(&registry).adapters,
+            ["john-sinclair", "maddrax"]
+        );
+
+        let disabled = config(false).for_registry(&AdapterRegistry::new());
+        assert_eq!(disabled.adapters, ["maddrax", "john-sinclair"]);
     }
 
     #[test]

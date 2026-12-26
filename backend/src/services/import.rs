@@ -2489,8 +2489,7 @@ mod tests {
                 .expect("old reference persistence fixture must be removable");
         }
 
-        let built_ins = lilly_importer_adapters::builtin_registry()
-            .expect("built-in adapter registry must be constructible");
+        let built_ins = lilly_importer_adapters::builtin_registry();
         let maddrax_references = built_ins
             .get("maddrax")
             .expect("Maddrax adapter must be registered")
@@ -2644,6 +2643,90 @@ mod tests {
             .execute(&pool)
             .await
             .expect("user fixture must be deleted");
+    }
+
+    #[tokio::test]
+    async fn example_module_imports_end_to_end_without_other_modules() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let _database_guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let pool = MySqlPoolOptions::new()
+            .max_connections(8)
+            .connect(&database_url)
+            .await
+            .expect("test database must be reachable");
+        crate::db::migrate_test_database(&pool)
+            .await
+            .expect("test migrations must succeed");
+
+        // Only registration connects the module to the import service.
+        let mut adapter_registry = AdapterRegistry::new();
+        adapter_registry
+            .register(Box::new(
+                lilly_importer_adapters::adapters::example::ExampleAdapter,
+            ))
+            .unwrap();
+        let (name, _, _, descriptor) = adapter_registry.list()[0];
+        let name = name.to_string();
+        let remove_fixture = async || {
+            sqlx::query("DELETE FROM series WHERE source_key = ?")
+                .bind(descriptor.source_key)
+                .execute(&pool)
+                .await
+                .expect("example series must be removable");
+        };
+        remove_fixture().await;
+
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock must be after Unix epoch")
+            .as_nanos();
+        let user_id: u32 = sqlx::query(
+            "INSERT INTO users (email, display_name, role) VALUES (?, 'Example Tester', 'admin')",
+        )
+        .bind(format!("example-import-{suffix}@example.test"))
+        .execute(&pool)
+        .await
+        .expect("user fixture must be inserted")
+        .last_insert_id()
+        .try_into()
+        .expect("user fixture ID must fit u32");
+        let media_path = std::env::temp_dir().join(format!("lilly-example-import-{suffix}"));
+        let state = test_state(
+            pool.clone(),
+            adapter_registry,
+            media_path.to_str().expect("temporary path must be UTF-8"),
+        );
+
+        let trigger = || ImportTrigger::Manual { user_id };
+        let first = start_import(state.clone(), &name, trigger())
+            .await
+            .expect("example import must start");
+        let first = wait_for_terminal_job(&pool, first.id).await;
+        assert_eq!(first.status, "completed");
+        assert_eq!((first.created_issues, first.unchanged_issues), (1, 0));
+
+        let second = start_import(state.clone(), &name, trigger())
+            .await
+            .expect("second example import must start");
+        let second = wait_for_terminal_job(&pool, second.id).await;
+        assert_eq!(second.series_id, first.series_id);
+        assert_eq!((second.created_issues, second.unchanged_issues), (0, 1));
+
+        // A series whose module is not registered only loses its own import.
+        assert!(matches!(
+            start_import(state, "maddrax", trigger()).await,
+            Err(AppError::BadRequest(_))
+        ));
+
+        remove_fixture().await;
+        sqlx::query("DELETE FROM users WHERE id = ?")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("user fixture must be deleted");
+        let _ = tokio::fs::remove_dir_all(media_path).await;
     }
 
     #[tokio::test]
