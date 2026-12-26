@@ -108,7 +108,15 @@ describe('Messages page', () => {
 
 	it('renders threads without messages or unread entries', async () => {
 		mocks.fetchMessageThreads.mockResolvedValue({
-			data: [{ ...thread, last_message: null, last_message_at: null, unread_count: 0 }],
+			data: [
+				{
+					...thread,
+					last_message: null,
+					last_message_at: null,
+					unread_count: 0,
+					updated_at: '2026-08-10T22:30:00'
+				}
+			],
 			page: 1,
 			per_page: 100,
 			total: 1
@@ -117,9 +125,7 @@ describe('Messages page', () => {
 
 		await waitFor(() => expect(screen.getByText('Noch keine Nachricht')).toBeInTheDocument());
 		expect(screen.queryByText('0')).not.toBeInTheDocument();
-		expect(
-			screen.getByText(new Date(thread.updated_at).toLocaleDateString('de-DE'))
-		).toBeInTheDocument();
+		expect(screen.getByText('11.8.2026')).toBeInTheDocument();
 		view.unmount();
 	});
 

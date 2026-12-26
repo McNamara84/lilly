@@ -847,14 +847,18 @@ describe('Import Detail Page', () => {
 	it('keeps the cancellation timestamp visible when the requesting admin was deleted', async () => {
 		vi.mocked(fetchImportJob).mockResolvedValue({
 			...runningJob,
-			cancel_requested_at: '2026-08-09T10:00:00Z',
+			updated_at: '2026-08-09T10:15:00',
+			cancel_requested_at: '2026-08-09T10:00:00',
 			cancel_requested_by: null
 		});
 
 		render(ImportDetailPage);
 
 		await waitFor(() => expect(screen.getByTestId('cancel-audit')).toBeInTheDocument());
-		expect(screen.getByTestId('cancel-audit')).toHaveTextContent('Abbruch angefordert am');
+		expect(screen.getByTestId('cancel-audit')).toHaveTextContent(
+			'Abbruch angefordert am 9.8.2026, 12:00:00'
+		);
+		expect(screen.getByText(/Zuletzt aktualisiert: 9\.8\.2026, 12:15:00/)).toBeInTheDocument();
 		expect(screen.getByTestId('cancel-audit')).not.toHaveTextContent('von Admin');
 		expect(screen.getByTestId('cancel-import-button')).toBeDisabled();
 	});

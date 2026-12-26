@@ -20,7 +20,7 @@ const incoming = {
 	thread_id: 7,
 	sender_id: 2,
 	content: '<b>Hallo</b> & willkommen',
-	created_at: '2026-08-10T08:00:00Z',
+	created_at: '2026-08-10T08:00:00',
 	read_at: null,
 	is_mine: false
 };
@@ -46,6 +46,7 @@ describe('MessageThread', () => {
 
 		await waitFor(() => expect(screen.getByText('<b>Hallo</b> & willkommen')).toBeInTheDocument());
 		expect(document.querySelector('b')).toBeNull();
+		expect(screen.getByText('10.8.2026, 10:00:00')).toBeInTheDocument();
 		expect(mocks.fetchMessages).toHaveBeenCalledWith(7, { limit: 100 });
 		expect(mocks.markThreadRead).toHaveBeenCalledWith(7, 1);
 		view.unmount();

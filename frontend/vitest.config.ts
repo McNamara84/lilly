@@ -12,6 +12,8 @@ export default mergeConfig(
 			environment: 'jsdom',
 			globals: true,
 			setupFiles: ['./vitest-setup.ts'],
+			// CI runs in UTC, where a missing conversion to local time would go unnoticed.
+			env: { TZ: 'Europe/Berlin' },
 			coverage: {
 				provider: 'v8',
 				reporter: ['text', 'lcov', 'html', 'json-summary'],

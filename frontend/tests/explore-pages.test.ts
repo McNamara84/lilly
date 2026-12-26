@@ -260,7 +260,7 @@ describe('community statistics page', () => {
 		expect(totals).toHaveTextContent('Sammelnde Mitglieder 12');
 		expect(totals).toHaveTextContent('Hefte erfasst 3.456');
 		expect(screen.getByTestId('statistics-date')).toHaveTextContent(
-			/^Stand: 26\.12\.2026, \d{2}:05 Uhr\. .*15 Minuten/
+			/^Stand: 26\.12\.2026, 12:05 Uhr\. .*15 Minuten/
 		);
 
 		const series = screen.getByTestId('popular-series');

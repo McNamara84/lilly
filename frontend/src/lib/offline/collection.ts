@@ -3,6 +3,7 @@ import type {
 	CollectionQueryParams,
 	PaginatedCollection
 } from '#lib/api/collection.js';
+import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 import { listStoredCollectionEntries, listStoredIssues, listStoredSeries } from './database';
 export { listConflicts, listMutations } from './database';
 export {
@@ -53,9 +54,13 @@ function compareEntries(
 			break;
 		case 'added': {
 			const leftTime =
-				left.created_at === null ? Number.NEGATIVE_INFINITY : Date.parse(left.created_at);
+				left.created_at === null
+					? Number.NEGATIVE_INFINITY
+					: parseApiTimestamp(left.created_at).getTime();
 			const rightTime =
-				right.created_at === null ? Number.NEGATIVE_INFINITY : Date.parse(right.created_at);
+				right.created_at === null
+					? Number.NEGATIVE_INFINITY
+					: parseApiTimestamp(right.created_at).getTime();
 			comparison = leftTime === rightTime ? 0 : leftTime - rightTime;
 			break;
 		}

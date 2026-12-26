@@ -9,6 +9,7 @@
 		markNotificationRead,
 		type AppNotification
 	} from '#lib/api/notifications.js';
+	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let count = $state(0);
 	let notifications = $state<AppNotification[]>([]);
@@ -168,7 +169,7 @@
 						>
 							<span class="block font-medium">{label(notification.kind)}</span>
 							<span class="block text-xs" style="color: var(--text-tertiary);">
-								{new Date(notification.created_at).toLocaleString('de-DE')}
+								{parseApiTimestamp(notification.created_at).toLocaleString('de-DE')}
 							</span>
 						</button>
 					{/each}

@@ -82,6 +82,8 @@ Then set these variables in the shell that runs the tests:
 
 - Use Svelte 5 runes and TypeScript. Do not add legacy stores or `$:` statements.
 - Call the API only through the typed clients in `src/lib/api/`.
+- Read API timestamps with `parseApiTimestamp`, because most of them are UTC without an
+  offset. Show calendar dates such as `published_at` with `timeZone: 'UTC'`.
 - Handle the loading, empty, error, and offline state of every view.
 - Meet WCAG 2.1 AA: semantic HTML, labelled inputs, keyboard access, and sufficient
   contrast in both themes.

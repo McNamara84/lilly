@@ -45,8 +45,8 @@ const mockHistory = [
 		failed_issues: 0,
 		error_message: null,
 		started_by: 1,
-		started_at: '2025-06-01T10:00:00Z',
-		completed_at: '2025-06-01T10:15:00Z'
+		started_at: '2025-06-01T10:00:00',
+		completed_at: '2025-06-01T10:15:00'
 	}
 ];
 
@@ -216,6 +216,7 @@ describe('Admin Import Page', () => {
 
 		expect(screen.getByText('maddrax')).toBeInTheDocument();
 		expect(screen.getByText('completed')).toBeInTheDocument();
+		expect(screen.getByText('1.6.2025, 12:00:00')).toBeInTheDocument();
 	});
 
 	it('shows scheduled history entries and handles a missing start time', async () => {

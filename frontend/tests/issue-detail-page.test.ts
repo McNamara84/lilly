@@ -1,5 +1,5 @@
 import { fromStore, writable } from 'svelte/store';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueDetailPage from '../src/routes/issues/[id]/+page.svelte';
@@ -156,6 +156,17 @@ describe('Issue Detail Page', () => {
 		expect(screen.getByText(/Heft #42/)).toBeInTheDocument();
 		expect(screen.getByText('Jo Zybell')).toBeInTheDocument();
 		expect(screen.getByText(/Kreuzfahrt/)).toBeInTheDocument();
+	});
+
+	it('shows the publication date unchanged west of UTC', async () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		onTestFinished(() => void vi.unstubAllEnvs());
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		render(IssueDetailPage);
+
+		expect(await screen.findByText('11.2.2000')).toBeInTheDocument();
+		expect(new Date('2000-02-11').getDate()).toBe(10);
 	});
 
 	it('renders cover image when available', async () => {

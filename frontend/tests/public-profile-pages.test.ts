@@ -40,7 +40,7 @@ const publicProfile = {
 	avatar_url: null,
 	location: 'Berlin',
 	rating_summary: noRatings,
-	created_at: '2026-01-15T00:00:00'
+	created_at: '2026-01-14T23:30:00'
 };
 
 const stats = {
@@ -96,6 +96,7 @@ describe('Public Profile Page', () => {
 		await waitFor(() => expect(screen.getByTestId('public-profile')).toBeInTheDocument());
 		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sammler');
 		expect(screen.getByText('Berlin')).toBeInTheDocument();
+		expect(screen.getByText('Mitglied seit 15.1.2026')).toBeInTheDocument();
 		expect(screen.queryByText(/@example\.com/)).not.toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'Sammlung öffnen' })).toHaveAttribute(
 			'href',

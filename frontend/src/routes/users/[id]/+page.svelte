@@ -10,6 +10,7 @@
 	import SeriesProgressBar from '#lib/components/collection/SeriesProgressBar.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import { initials } from '#lib/community/initials.js';
+	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let profile = $state<PublicProfile | null>(null);
 	let stats = $state<CollectionStats | null>(null);
@@ -104,7 +105,7 @@
 					<h1 class="text-2xl font-bold">{profile.display_name}</h1>
 					{#if profile.location}<p class="mt-1">{profile.location}</p>{/if}
 					<p class="mt-1 text-sm" style="color: var(--text-tertiary);">
-						Mitglied seit {new Date(profile.created_at).toLocaleDateString('de-DE')}
+						Mitglied seit {parseApiTimestamp(profile.created_at).toLocaleDateString('de-DE')}
 					</p>
 					<div class="mt-1"><RatingSummary summary={profile.rating_summary} /></div>
 				</div>
