@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { fetchSeries, type Series } from '#lib/api/series.js';
+	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import { resolve } from '$app/paths';
 
 	let seriesList = $state<Series[]>([]);
@@ -73,13 +74,19 @@
 						<span
 							class="text-xs px-2 py-0.5 rounded"
 							style="background-color: var(--surface-raised); color: var(--text-secondary);"
+							data-testid="series-status"
 						>
-							{series.status}
+							{seriesStatusLabel(series.status) ?? 'Status unbekannt'}
 						</span>
 					</div>
 					{#if series.publisher}
 						<p class="text-sm" style="color: var(--text-secondary);">
 							{series.publisher}
+						</p>
+					{/if}
+					{#if series.frequency}
+						<p class="text-sm" style="color: var(--text-secondary);">
+							Erscheint {series.frequency}
 						</p>
 					{/if}
 					{#if series.total_issues}

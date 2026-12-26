@@ -8,6 +8,7 @@ pub mod data_transfer;
 pub mod email;
 pub mod import;
 pub mod import_scheduler;
+pub mod issue_reviews;
 pub mod media;
 pub mod messaging;
 pub mod oauth;

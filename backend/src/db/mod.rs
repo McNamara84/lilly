@@ -4,6 +4,7 @@ pub mod community;
 pub mod demo;
 pub mod import_jobs;
 pub mod import_review;
+pub mod issue_reviews;
 pub mod issues;
 pub mod list_shares;
 pub mod media;

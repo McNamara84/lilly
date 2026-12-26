@@ -23,6 +23,7 @@ export interface Series {
 	genre: string | null;
 	frequency: string | null;
 	total_issues: number | null;
+	/** `running`, `completed` or `cancelled`; see `seriesStatusLabel`. */
 	status: string;
 	active: boolean;
 	source_key?: string | null;

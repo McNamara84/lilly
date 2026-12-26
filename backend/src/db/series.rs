@@ -125,6 +125,7 @@ pub async fn bind_series_source_identity(
     Ok(())
 }
 
+/// A total that the source does not name keeps the last known value instead of erasing it.
 #[allow(clippy::too_many_arguments)]
 pub async fn update_series_metadata(
     pool: &MySqlPool,
@@ -138,8 +139,8 @@ pub async fn update_series_metadata(
     source_url: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE series SET name = ?, publisher = ?, genre = ?, frequency = ?, total_issues = ?, \
-         status = ?, source_url = ? WHERE id = ?",
+        "UPDATE series SET name = ?, publisher = ?, genre = ?, frequency = ?, \
+         total_issues = COALESCE(?, total_issues), status = ?, source_url = ? WHERE id = ?",
     )
     .bind(name)
     .bind(publisher)

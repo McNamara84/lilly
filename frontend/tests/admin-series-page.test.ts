@@ -64,6 +64,8 @@ describe('Admin Series Page', () => {
 
 		expect(screen.getByText('Maddrax')).toBeInTheDocument();
 		expect(screen.getByText('Dorian Hunter')).toBeInTheDocument();
+		expect(screen.getByText('Laufend')).toBeInTheDocument();
+		expect(screen.getByText('Abgeschlossen')).toBeInTheDocument();
 	});
 
 	it('shows empty state when no series exist', async () => {

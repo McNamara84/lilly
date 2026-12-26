@@ -828,6 +828,24 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        for (user_id, score) in [(erased_user_id, 1), (remaining_user_id, 5)] {
+            sqlx::query("INSERT INTO issue_ratings (issue_id, user_id, score) VALUES (?, ?, ?)")
+                .bind(issue_id)
+                .bind(user_id)
+                .bind(score)
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO issue_comments (issue_id, user_id, client_comment_id, content) \
+                 VALUES (?, ?, '00000000-0000-4000-8000-000000000001', 'Public opinion')",
+            )
+            .bind(issue_id)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
         for user_id in [erased_user_id, remaining_user_id] {
             sqlx::query(
                 "INSERT INTO list_shares (user_id, list_type, share_token, enabled) \
@@ -1062,6 +1080,18 @@ mod tests {
             .unwrap(),
             vec![remaining_user_id]
         );
+        assert_eq!(
+            sqlx::query_scalar::<_, u32>("SELECT user_id FROM issue_comments WHERE issue_id = ?",)
+                .bind(issue_id)
+                .fetch_all(&pool)
+                .await
+                .unwrap(),
+            vec![remaining_user_id]
+        );
+        let rating = crate::db::issue_reviews::find_rating_summary(&pool, issue_id)
+            .await
+            .unwrap();
+        assert_eq!((rating.rating_count, rating.average), (1, Some(5.0)));
         assert_eq!(
             sqlx::query_scalar::<_, u32>(
                 "SELECT user_id FROM list_shares WHERE user_id IN (?, ?)",

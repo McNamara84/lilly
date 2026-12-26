@@ -30,7 +30,10 @@ pub struct SeriesResponse {
     pub publisher: Option<String>,
     pub genre: Option<String>,
     pub frequency: Option<String>,
+    /// Known number of issues; null as long as it is unknown.
     pub total_issues: Option<u32>,
+    /// Publication status: ongoing, completed as planned, or discontinued.
+    #[schema(pattern = "^(running|completed|cancelled)$")]
     pub status: String,
     pub active: bool,
     pub source_key: Option<String>,

@@ -1,7 +1,8 @@
-# Community: Sammlungen entdecken, Statistik und Tauschbewertungen
+# Community: Sammlungen entdecken, Statistik, Kommentare und Bewertungen
 
-Dieses Dokument beschreibt CO-004, CO-005 und TA-007 (Issues #54, #55 und #36). Die Endpunkte
-stehen im [API-Vertrag](openapi.json), die Umsetzung in `backend/src/services/community.rs` und
+Dieses Dokument beschreibt CO-002, CO-004, CO-005 und TA-007 (Issues #52, #54, #55 und #36). Die
+Endpunkte stehen im [API-Vertrag](openapi.json), die Umsetzung in
+`backend/src/services/community.rs`, `backend/src/services/issue_reviews.rs` und
 `backend/src/services/trade_ratings.rs`.
 
 ## Öffentliche Sammlungen entdecken
@@ -96,3 +97,44 @@ berechnet. Eine zurückgezogene Bewertung fehlt daher sofort.
 **Moderation:** Bewertungen enthalten keinen Freitext. Eine Moderationsoberfläche gibt es deshalb
 nicht. Entfernt ein Betreiber eine missbräuchliche Zeile aus `trade_ratings`, stimmen die
 Durchschnitte ohne weitere Schritte.
+
+## Kommentare und Bewertungen zu Heften
+
+Die Heftseite `/issues/[id]` zeigt für Hefte aktiver Serien den Sterne-Durchschnitt und die
+Kommentare. Lesen geht ohne Anmeldung, Schreiben nur angemeldet und mit Internetverbindung.
+
+**Sterne:** `PUT /api/v1/me/issue-ratings/{id}` speichert 1 bis 5 ganze Sterne, `DELETE` entfernt
+sie. Pro Mitglied und Heft gibt es höchstens eine Bewertung; eine neue ersetzt die alte.
+`GET /api/v1/issues/{id}/rating` nennt immer Anzahl und Durchschnitt (eine Nachkommastelle) sowie
+die eigene Bewertung. Ohne Bewertung ist der Durchschnitt leer statt null. Wer wie bewertet hat,
+zeigt LILLY niemandem.
+
+**Kommentare:** `GET /api/v1/issues/{id}/comments` liefert die neuesten zuerst, 20 je Seite.
+`POST` legt einen Kommentar an, `PUT` und `DELETE` auf `/api/v1/me/issue-comments/{id}` ändern und
+löschen den eigenen.
+
+- Ein Kommentar hat 1 bis 2.000 Unicode-Zeichen ohne umgebende Leerzeichen. Mehrere Kommentare je
+  Heft sind erlaubt, Antworten auf Kommentare gibt es nicht.
+- Der Text wird unverändert gespeichert und ausschließlich als reiner Text angezeigt. HTML, Skripte
+  und Links bleiben sichtbare Zeichen.
+- `client_comment_id` ist eine UUID des Clients. Eine wiederholte Anfrage liefert den vorhandenen
+  Kommentar mit `200`, statt ihn doppelt anzulegen. Dieselbe Kennung bei einem anderen Heft führt
+  zu `409 comment_key_reused`.
+- Ein geänderter Text trägt den Zeitpunkt der Änderung (`edited_at`). Frühere Fassungen werden nicht
+  gespeichert.
+- Fremde und unbekannte Kommentare sowie Hefte ausgeblendeter Serien antworten mit `404`. Den
+  eigenen Kommentar kann man auch bei einer ausgeblendeten Serie löschen.
+
+**Sichtbarkeit:** Der Text ist öffentlich. Anzeigename und Avatar erscheinen nur bei öffentlichem
+Profil, sonst steht dort „Mitglied mit privatem Profil“. Das gilt auch gegenüber Admins und wirkt
+mit dem nächsten Aufruf. Das Formular weist vor dem Absenden darauf hin.
+
+**Löschung:** Mit der Löschanforderung verschwinden Kommentare und Bewertungen des Kontos sofort aus
+Anzeige und Durchschnitt, nach der Karenzzeit werden sie endgültig gelöscht. Ein Widerruf macht sie
+wieder sichtbar. Durchschnitte werden nie gespeichert, sondern immer aus den Bewertungen aktiver
+Konten berechnet, und bleiben dadurch richtig.
+
+**Moderation:** Admins entfernen fremde Kommentare direkt auf der Heftseite
+(`DELETE /api/v1/admin/issue-comments/{id}`). Der Text wird endgültig gelöscht, das Protokoll nennt
+nur die IDs von Admin und Kommentar. Fremde Texte ändern können auch Admins nicht. Eine Meldefunktion
+gibt es nicht. Sterne bleiben von der Moderation unberührt.

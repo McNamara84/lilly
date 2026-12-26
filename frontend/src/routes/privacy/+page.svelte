@@ -56,6 +56,7 @@
 					Nachrichten
 				</li>
 				<li>Abgegebene und erhaltene Bewertungen zu abgeschlossenen Tauschen</li>
+				<li>Kommentare und Sterne-Bewertungen zu Heften</li>
 			</ul>
 		</section>
 
@@ -70,6 +71,7 @@
 				<li>Ermöglichung des Tauschs zwischen Nutzern</li>
 				<li>Benachrichtigung und private Abstimmung zu konkreten Tauschvorgängen</li>
 				<li>Einschätzung von Tauschpartnern anhand freiwilliger Bewertungen</li>
+				<li>Austausch über Hefte durch freiwillige Kommentare und Bewertungen</li>
 				<li>Zusammengefasste Statistik über Serien, gesuchte Hefte und Tausche</li>
 				<li>Versand von E-Mail-Benachrichtigungen (z.B. E-Mail-Verifizierung)</li>
 			</ul>
@@ -112,6 +114,12 @@
 				Hefte erscheinen dort erst, wenn mindestens drei Mitglieder sie besitzen oder suchen.
 			</p>
 			<p class="mt-2">
+				Kommentare zu Heften sind für alle lesbar, auch ohne Anmeldung. Ihr Anzeigename und Avatar
+				stehen nur bei öffentlichem Profil dabei. Von Ihren Sterne-Bewertungen sind nur Anzahl und
+				Durchschnitt aller Bewertungen sichtbar. Beides können Sie jederzeit ändern oder löschen.
+				Administratoren können Kommentare entfernen.
+			</p>
+			<p class="mt-2">
 				Wunschliste und Tauschliste können einzeln über einen zufälligen Link geteilt werden. Wer
 				den Link kennt, sieht ohne Anmeldung die Hefte der Liste sowie Edition und Zustand, soweit
 				Sie diese Angaben freigeben. Ihr Anzeigename erscheint nur bei öffentlichem Profil. Notizen,
@@ -143,7 +151,8 @@
 				Kontolöschung werden die vom gelöschten Konto verfassten Texte entfernt und dessen
 				Teilnehmerbezüge anonymisiert. Die berechtigte gemeinsame Historie bleibt für den anderen
 				Teilnehmer erhalten. Erhaltene Tauschbewertungen werden mit dem Konto gelöscht. Abgegebene
-				Bewertungen bleiben ohne Bezug zu Ihrem Konto im Durchschnitt des anderen Mitglieds.
+				Bewertungen bleiben ohne Bezug zu Ihrem Konto im Durchschnitt des anderen Mitglieds. Ihre
+				Kommentare und Sterne-Bewertungen zu Heften werden mit dem Konto gelöscht.
 			</p>
 			<p class="mt-2">
 				Private Importdateien werden nach Verarbeitung, Abbruch oder Ablauf der 30-minütigen

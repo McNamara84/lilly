@@ -1705,6 +1705,247 @@ mod tests {
         cleanup.finish().await.unwrap();
     }
 
+    struct AcceptedTrade {
+        id: u32,
+        match_id: u32,
+        owner: u32,
+        partner: u32,
+        offer: u32,
+        partner_offer: u32,
+        wish: u32,
+        partner_wish: u32,
+        photo_key: String,
+    }
+
+    /// Two members with one offer and one wish each and an accepted trade of both offers.
+    async fn accepted_trade(
+        pool: &MySqlPool,
+        cleanup: &mut crate::db::test_cleanup::DatabaseTestCleanup,
+    ) -> AcceptedTrade {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let mut users = Vec::new();
+        for name in ["owner", "partner"] {
+            let email = format!("completion-{name}-{suffix}@example.test");
+            let user = insert_user(pool, &email, name).await;
+            cleanup.defer("DELETE FROM users WHERE id = ?", &[user]);
+            users.push(user);
+        }
+        let (owner, partner) = (users[0], users[1]);
+        let series = insert_series(pool, suffix).await;
+        cleanup.defer("DELETE FROM series WHERE id = ?", &[series]);
+        let first = insert_issue(pool, series, 1, "First Completion Issue").await;
+        let second = insert_issue(pool, series, 2, "Second Completion Issue").await;
+        let offer = insert_entry(pool, owner, first, "duplicate", Some("Z1")).await;
+        let partner_wish = insert_entry(pool, partner, first, "wanted", None).await;
+        let partner_offer = insert_entry(pool, partner, second, "duplicate", Some("Z2")).await;
+        let wish = insert_entry(pool, owner, second, "wanted", None).await;
+        let photo_key = format!("completion-{suffix}.jpg");
+        cleanup.defer_text(
+            "DELETE FROM media_deletion_jobs WHERE storage_key = ?",
+            &photo_key,
+        );
+        sqlx::query(
+            "INSERT INTO collection_photos
+                (entry_id, storage_key, media_type, byte_size, width, height, sort_order)
+             VALUES (?, ?, 'image/jpeg', 10, 1, 1, 0)",
+        )
+        .bind(offer)
+        .bind(&photo_key)
+        .execute(pool)
+        .await
+        .unwrap();
+        reconcile(pool, owner).await;
+        let page = PageParams {
+            page: 1,
+            per_page: 20,
+        };
+        let match_id = matching_service::list_matches(pool, owner, &page)
+            .await
+            .unwrap()
+            .data[0]
+            .id;
+        cleanup.defer("DELETE FROM trades WHERE match_id = ?", &[match_id]);
+        let request = CreateTradeProposalRequest {
+            offered_entry_ids: vec![offer],
+            requested_entry_ids: vec![partner_offer],
+        };
+        let id = trades::create_proposal(pool, owner, match_id, &request)
+            .await
+            .unwrap()
+            .id;
+        trades::accept_trade(pool, partner, id).await.unwrap();
+        AcceptedTrade {
+            id,
+            match_id,
+            owner,
+            partner,
+            offer,
+            partner_offer,
+            wish,
+            partner_wish,
+            photo_key,
+        }
+    }
+
+    /// Both offers are gone, both wishes became owned copies, and nothing exists twice.
+    async fn assert_transferred_once(pool: &MySqlPool, trade: &AcceptedTrade) {
+        assert_eq!(trade_status(pool, trade.id).await, "completed");
+        assert_eq!(completion_confirmation_count(pool, trade.id).await, 2);
+        let entries: Vec<(u32, u32, String, Option<String>)> = sqlx::query_as(
+            "SELECT id, user_id, status, condition_grade FROM collection_entries
+             WHERE user_id IN (?, ?) ORDER BY user_id",
+        )
+        .bind(trade.owner)
+        .bind(trade.partner)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        let owned = |id, user, grade: &str| (id, user, "owned".into(), Some(grade.into()));
+        assert_eq!(
+            entries,
+            vec![
+                owned(trade.wish, trade.owner, "Z2"),
+                owned(trade.partner_wish, trade.partner, "Z1"),
+            ]
+        );
+        assert_eq!(media_deletion_job_count(pool, &trade.photo_key).await, 1);
+        let completed_notifications: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE trade_id = ? AND kind = 'trade_completed'",
+        )
+        .bind(trade.id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(completed_notifications, 1);
+        assert_eq!(match_status(pool, trade.match_id).await, "stale");
+    }
+
+    async fn match_status(pool: &MySqlPool, match_id: u32) -> String {
+        sqlx::query_scalar("SELECT status FROM trade_matches WHERE id = ?")
+            .bind(match_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn parallel_confirmations_transfer_the_copies_exactly_once() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = MySqlPoolOptions::new()
+            .max_connections(8)
+            .connect(&database_url)
+            .await
+            .unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let _database_guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+        let trade = accepted_trade(&pool, &mut cleanup).await;
+
+        // Both members confirm at the same moment, and each request arrives twice.
+        let barrier = Arc::new(Barrier::new(4));
+        let confirmations = [trade.owner, trade.partner, trade.owner, trade.partner].map(|user| {
+            let (pool, barrier, trade_id) = (pool.clone(), barrier.clone(), trade.id);
+            tokio::spawn(async move {
+                barrier.wait().await;
+                trades::complete_trade(&pool, user, trade_id).await
+            })
+        });
+        let mut photo_keys = Vec::new();
+        for confirmation in confirmations {
+            let result = confirmation
+                .await
+                .unwrap()
+                .expect("every parallel confirmation must succeed");
+            photo_keys.extend(result.photo_storage_keys);
+        }
+        assert_eq!(photo_keys, vec![trade.photo_key.clone()]);
+        assert_transferred_once(&pool, &trade).await;
+
+        cleanup.finish().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn failed_completion_leaves_the_accepted_trade_recoverable() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        // The failure is armed by a session variable, so it only affects this connection.
+        let pool = MySqlPoolOptions::new()
+            .max_connections(1)
+            .connect(&database_url)
+            .await
+            .unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let _database_guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+        let trade = accepted_trade(&pool, &mut cleanup).await;
+        trades::complete_trade(&pool, trade.owner, trade.id)
+            .await
+            .unwrap();
+
+        // The notification is the last write, after both collections and the trade changed.
+        cleanup.defer("DROP TRIGGER IF EXISTS lilly_test_completion_failure", &[]);
+        sqlx::query(
+            "CREATE TRIGGER lilly_test_completion_failure BEFORE INSERT ON notifications
+             FOR EACH ROW BEGIN
+               IF NEW.kind = 'trade_completed' AND @lilly_completion_failure = 1 THEN
+                 SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Injected completion failure';
+               END IF;
+             END",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("SET @lilly_completion_failure = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            trades::complete_trade(&pool, trade.partner, trade.id).await,
+            Err(AppError::InternalError(_))
+        ));
+
+        assert_eq!(trade_status(&pool, trade.id).await, "accepted");
+        assert_eq!(completion_confirmation_count(&pool, trade.id).await, 1);
+        let state = |status: &str, grade: Option<&str>| {
+            (status.to_string(), grade.map(ToString::to_string), None)
+        };
+        for (entry, expected) in [
+            (trade.offer, state("duplicate", Some("Z1"))),
+            (trade.partner_offer, state("duplicate", Some("Z2"))),
+            (trade.wish, state("wanted", None)),
+            (trade.partner_wish, state("wanted", None)),
+        ] {
+            assert_eq!(collection_entry_state(&pool, entry).await, expected);
+        }
+        let photos: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM collection_photos WHERE entry_id = ?")
+                .bind(trade.offer)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(photos, 1);
+        assert_eq!(media_deletion_job_count(&pool, &trade.photo_key).await, 0);
+        assert_eq!(match_status(&pool, trade.match_id).await, "active");
+
+        sqlx::query("SET @lilly_completion_failure = 0")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let recovered = trades::complete_trade(&pool, trade.partner, trade.id)
+            .await
+            .unwrap();
+        assert_eq!(recovered.trade.status, "completed");
+        assert_transferred_once(&pool, &trade).await;
+
+        cleanup.finish().await.unwrap();
+    }
+
     async fn arm_trade_deadlock(pool: &MySqlPool, kind: &str, attempts: i32) {
         sqlx::query("SET @lilly_retry_kind = ?, @lilly_retry_remaining = ?")
             .bind(kind)

@@ -76,6 +76,10 @@ Freigabe ist standardmäßig aus und einzeln widerrufbar.
 
 E-Mail-Adresse, private Fotos und Anmeldedaten sind in keiner dieser Ansichten enthalten.
 
+Kommentare zu Heften (`/api/v1/issues/{id}/comments`) sind mit dem Absenden öffentlich. Anzeigename
+und Avatar erscheinen dabei nur, solange das Profil öffentlich ist. Von den Sternen
+(`/api/v1/issues/{id}/rating`) sind nur Anzahl und Durchschnitt sichtbar.
+
 Die Community-Statistik enthält auch Summen über private Sammlungen, aber keine Angabe, wem sie
 gehören. Die Regeln stehen unter [Community](community.md#statistik).
 

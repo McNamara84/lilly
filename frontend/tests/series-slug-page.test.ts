@@ -120,6 +120,7 @@ describe('Series Slug Page', () => {
 		expect(screen.getByText(/Science-Fiction/)).toBeInTheDocument();
 		expect(screen.getByText(/biweekly/)).toBeInTheDocument();
 		expect(screen.getByText('620 Hefte')).toBeInTheDocument();
+		expect(screen.getByTestId('series-status')).toHaveTextContent('Status: Laufend');
 	});
 
 	it('renders issue cards', async () => {

@@ -101,7 +101,7 @@ impl From<&RatingSummaryRow> for RatingSummary {
     }
 }
 
-fn one_decimal(value: f64) -> f64 {
+pub fn one_decimal(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }
 

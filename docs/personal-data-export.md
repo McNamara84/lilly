@@ -46,7 +46,7 @@ vor dem Upload vorhandenen, entfernten EXIF-Metadaten können nicht rekonstruier
 | `photos`, `avatar` | Eigene Dateimetadaten und relative Verweise auf enthaltene Dateien. |
 | `role_changes`, `wiki_import_activity`, `publication_activity` | Eigene administrative beziehungsweise historische Aktionen, soweit gespeichert. |
 | `transfer_jobs`, `import_results`, `account_deletion` | Noch gespeicherte eigene Auftragsdaten und Ergebnisse. Aufbewahrungsgrenzen gelten auch für diese Bestände. |
-| `comments`, `ratings` | Derzeit leere, ausdrücklich als noch nicht implementiert ausgewiesene Bereiche für Kommentare und Bewertungen zu Heften. |
+| `comments`, `ratings` | Eigene Kommentare und Sterne zu Heften mit Serie, Nummer, Titel und Zeitpunkten, auch bei ausgeblendeten Serien. Im Manifest ist `not_implemented` seitdem leer. |
 
 Eigene Fotos liegen unter `files/photos/`, der Avatar unter `files/avatar.jpg`.
 Noch aktive gespeicherte Importdateien werden unter `files/imports/` beigelegt.
