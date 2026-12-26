@@ -1,0 +1,111 @@
+name: Collection Performance Attempt
+
+# One benchmark run on one runner. Called up to three times by collection-performance.yml.
+on:
+  workflow_call:
+    inputs:
+      profile:
+        required: true
+        type: string
+      attempt:
+        description: Number of this attempt, used for the evidence artifact
+        required: true
+        type: number
+      previous:
+        description: Verdict of the previous attempt; empty for the first one
+        required: false
+        default: ''
+        type: string
+    outputs:
+      verdict:
+        description: passed, or inconclusive if this runner was too slow to judge the change
+        value: ${{ jobs.benchmark.outputs.verdict }}
+
+permissions:
+  contents: read
+
+env:
+  PERFORMANCE_PROFILE: ${{ inputs.profile }}
+  # An attempt after a success does nothing but succeed. Skipping the whole job
+  # instead could make GitHub skip the dependent deployment as well.
+  RUN_BENCHMARK: ${{ inputs.previous != 'passed' }}
+
+jobs:
+  benchmark:
+    name: Benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.profile == 'smoke' && 20 || 60 }}
+    outputs:
+      verdict: ${{ steps.performance.outputs.verdict || inputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ env.RUN_BENCHMARK == 'true' }}
+      - name: Validate benchmark profile
+        if: ${{ env.RUN_BENCHMARK == 'true' }}
+        run: |
+          case "$PERFORMANCE_PROFILE" in
+            full|smoke) ;;
+            *) echo "Unsupported benchmark profile" >&2; exit 1 ;;
+          esac
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: ${{ env.RUN_BENCHMARK == 'true' }}
+      - name: Build the reviewed release backend
+        if: ${{ env.RUN_BENCHMARK == 'true' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          target: development
+          load: true
+          push: false
+          tags: lilly-backend:collection-performance
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=collection-performance
+          cache-to: type=gha,mode=max,scope=collection-performance
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ env.RUN_BENCHMARK == 'true' && env.PERFORMANCE_PROFILE == 'full' }}
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm install --global npm@12.2.3
+        if: ${{ env.RUN_BENCHMARK == 'true' && env.PERFORMANCE_PROFILE == 'full' }}
+      - run: npm ci
+        if: ${{ env.RUN_BENCHMARK == 'true' && env.PERFORMANCE_PROFILE == 'full' }}
+        working-directory: frontend
+      - name: Install browsers for the large collection check
+        if: ${{ env.RUN_BENCHMARK == 'true' && env.PERFORMANCE_PROFILE == 'full' }}
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Verify the selected collection performance profile
+        id: performance
+        if: ${{ env.RUN_BENCHMARK == 'true' }}
+        env:
+          # The last version that passed the full profile on main and was published.
+          RELEASE_IMAGE: ghcr.io/mcnamara84/lilly-backend:main
+        run: |
+          args=(--skip-build --profile "$PERFORMANCE_PROFILE" --release-image "$RELEASE_IMAGE")
+          if [[ "$PERFORMANCE_PROFILE" == "full" ]]; then
+            args+=(--browser-check)
+          fi
+          code=0
+          python3 scripts/collection_performance.py "${args[@]}" || code=$?
+          case "$code" in
+            0) echo "verdict=passed" >> "$GITHUB_OUTPUT" ;;
+            75)
+              echo "verdict=inconclusive" >> "$GITHUB_OUTPUT"
+              echo "::warning::This runner is too slow to judge the change. Another runner is needed."
+              ;;
+            *) exit "$code" ;;
+          esac
+      - name: Publish readable measurement table
+        if: ${{ always() && steps.performance.outcome != 'skipped' }}
+        run: cat performance-results/collection/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain performance evidence, including failures
+        if: ${{ always() && steps.performance.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: collection-performance-${{ inputs.attempt }}
+          path: performance-results/collection/
+          if-no-files-found: error
+          retention-days: 14

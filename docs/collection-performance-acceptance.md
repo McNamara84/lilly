@@ -401,7 +401,9 @@ verwenden standardmäßig `full` und bieten beide Profile zur Auswahl an. Auf `m
 hängt die Veröffentlichung der Release-Images vom erfolgreichen vollständigen
 Performance-Job ab; dadurch hängt auch das anschließende Deployment davon ab.
 `--skip-build` ist für einen sauberen CI-Checkout mit passendem OCI-Revision-Label
-reserviert.
+reserviert. Verfehlt ein Szenario die Grenze, entscheidet ein Vergleich mit der
+veröffentlichten Version, ob der Lauf auf einem anderen Runner wiederholt wird; siehe
+[Vergleich auf derselben Maschine](#vergleich-mit-der-veröffentlichten-version-vom-26-dezember-2026).
 
 Der stabile Prüfjob heißt `Collection Performance / Collection search p95`. Eine
 zusätzliche Merge-Sperre über Required Checks muss in den GitHub-Branchregeln
@@ -605,3 +607,81 @@ Worker, 120 Anfragen je Fassung):
 Die neue Fassung ist also auch bei knapper CPU schneller, hält die Grenze dort aber nicht
 in jedem Szenario ein. Dasselbe gilt für die unveränderte Titelsortierung. Ob der Lauf
 besteht, hängt damit weiterhin auch von der zugeteilten Hardware ab.
+
+## Vergleich mit der veröffentlichten Version vom 26. Dezember 2026
+
+GitHub teilt Runner mit sehr unterschiedlichen Prozessoren zu. Von 23 ausgewerteten
+CI-Läufen verfehlten drei die Grenze, mindestens zwei davon auf einem AMD EPYC 7763. Ein
+Lauf konnte deshalb scheitern, obwohl die Änderung nichts verlangsamt hatte. Die Grenze
+von p95 < 500 ms, Stichproben, Szenarien und Ressourcenlimits bleiben unverändert.
+
+### Entscheidung nach einer verfehlten Grenze
+
+Solange alle Szenarien unter 500 ms bleiben, ändert sich nichts. Verfehlt eines die
+Grenze, startet der Runner zusätzlich das zuletzt veröffentlichte Backend
+(`ghcr.io/mcnamara84/lilly-backend:main`) auf derselben Maschine und derselben Datenbank.
+Beide Versionen beantworten abwechselnd je zehn Blöcke mit 40 Anfragen. Verglichen werden
+p95 und die CPU-Zeit von Datenbank und Backend je Anfrage:
+
+| Ergebnis des Vergleichs | Folge |
+| --- | --- |
+| Die veröffentlichte Version bleibt unter 500 ms | Nicht bestanden |
+| Die Änderung benötigt mehr als 15 % mehr CPU-Zeit je Anfrage | Nicht bestanden |
+| Der Vergleich selbst scheitert | Nicht bestanden |
+| Sonst: Auch die veröffentlichte Version verfehlt die Grenze | Runner zu langsam, Wiederholung auf einem neuen Runner |
+
+Es gibt höchstens drei Durchgänge. Bestanden ist die Prüfung nur mit einem vollständigen
+Durchgang unter der Grenze; waren alle drei Runner zu langsam, scheitert sie. Nicht
+benötigte Durchgänge laufen leer durch, statt übersprungen zu werden, weil GitHub sonst
+auch das Deployment überspringen könnte. Der stabile Prüfjob heißt weiterhin
+`Collection Performance / Collection search p95`. Die Artefakte heißen
+`collection-performance-1` bis `-3`.
+
+### Warum CPU-Zeit und eine gemeinsame Datenbank
+
+- **CPU-Zeit statt p95:** Wegen der CPU-Quote springt p95 in Stufen von rund 100 ms.
+  Zwischen Blöcken mit identischem SQL wich p95 um bis zu 37 % ab, die CPU-Zeit um bis zu
+  15 %.
+- **Gemeinsame Datenbank:** Mit zwei getrennt befüllten Datenbanken wurde eine bekannte
+  Verlangsamung nicht erkannt (Verhältnis 1,02 statt rund 1,2).
+- **Zehn Blöcke und Mittelwert:** Mit fünf Blöcken und Median hätte die Regel die
+  langsamere breite Suche nach einer Simulation mit den Messwerten in 39 % der Fälle
+  übersehen, mit zehn Blöcken und Mittelwert in 5 %.
+
+Verworfen wurden eine an die Runner-Geschwindigkeit angepasste Grenze und eine
+Wiederholung jedes Fehlers. Runner sind nicht gleichmäßig langsamer: Bei 22 Läufen lag
+eine solche Vorhersage zwischen rund der Hälfte und dem Doppelten des tatsächlichen
+Werts. Eine Wiederholung ohne Vergleich könnte echte Verlangsamungen durchlassen.
+
+### Nachweis mit bekannten Fällen
+
+Der echte Runner lief gegen Container mit 0,6 statt 1,0 CPU, damit die Grenze verfehlt
+wird. „Alt“ ist `f1a4e80` mit der langsameren Autorensortierung, „neu“ ist `fbcc05e`:
+
+| Änderung / Vergleichsversion | Szenario | p95 | CPU-Verhältnis | Ergebnis |
+| --- | --- | ---: | ---: | --- |
+| Alt / neu (langsamer) | `search-sort-author` | 999 / 891 ms | 1,18 | Nicht bestanden |
+| Alt / neu (langsamer) | `sort-author-asc` | 693 / 500 ms | 1,31 | Nicht bestanden |
+| Neu / alt (schneller) | `search-sort-author` | 691 / 891 ms | 0,79 | Runner zu langsam |
+| Neu / neu (identisch) | `sort-title-asc` | 602 / 601 ms | 1,03 | Runner zu langsam |
+| Neu / veröffentlichtes Image (gleiches SQL) | `sort-title-asc` | 704 / 620 ms | 1,08 | Runner zu langsam |
+| Datenbank mit neuerer Migration | `sort-title-asc` | – | – | Nicht bestanden |
+
+Alle sechs Urteile entsprechen der Erwartung. Ein normaler Kurzlauf mit voller CPU besteht
+ohne Vergleich; der höchste p95 lag bei 416 ms (`status-owned`). Die Wiederholung auf
+mehreren GitHub-Runnern ließ sich lokal nicht ausführen; geprüft wurden dort die Syntax der
+Workflows und die Auswertung aller Rückgabewerte.
+
+### Grenzen des Verfahrens
+
+- Eine Verlangsamung nahe 15 % kann je nach Streuung in beide Richtungen beurteilt werden.
+- Ist die veröffentlichte Version genauso langsam, gilt der Runner als Ursache. Ein
+  bereits vorhandenes Problem fällt dann nur durch die unabhängige Planprüfung auf.
+- Eine Änderung mit neuen Migrationen lässt sich nicht vergleichen, weil das
+  veröffentlichte Backend mit dem neueren Schema nicht startet. Die verfehlte Grenze zählt
+  dann wie bisher als Fehler.
+- Eine kurze Störung, die beim Vergleich schon vorbei ist, gilt ebenfalls als Fehler, weil
+  die veröffentlichte Version die Grenze dann einhält.
+
+Die Rohdaten liegen lokal unter `performance-results/runner-gate-20261226/` und
+`performance-results/runner-speed-20261226/`.

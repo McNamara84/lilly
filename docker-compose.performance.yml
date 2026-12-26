@@ -1,5 +1,39 @@
 # Dedicated, disposable collection-search reference environment.
 # Started only by scripts/collection_performance.py with generated credentials.
+x-backend: &backend
+  cpus: 1
+  mem_limit: 512m
+  environment:
+    DATABASE_URL: mysql://lilly_performance:${PERF_DB_PASSWORD:?}@db:3306/lilly_performance # ggignore
+    JWT_SECRET: ${PERF_JWT_SECRET:?}
+    JWT_ACCESS_TOKEN_EXPIRY: "3600"
+    JWT_REFRESH_TOKEN_EXPIRY: "7200"
+    BACKEND_PORT: "8080"
+    APP_BASE_URL: http://localhost
+    COOKIE_SECURE: "false"
+    PRIVACY_POLICY_VERSION: performance-v1
+    RUST_LOG: error
+    MEDIA_PATH: /media
+    ACCOUNT_ERASURE_LEDGER_PATH: /erasure-ledger/account-erasure.log
+    ENABLE_DEMO_SEED: "false"
+    E2E_WORKER_COUNT: "0"
+    ENABLE_E2E_FIXTURE_ADAPTER: "false"
+    IMPORT_SCHEDULER_ENABLED: "false"
+    RATE_LIMIT_AUTHENTICATED_API: "1000000/60"
+  ports:
+    - "127.0.0.1::8080"
+  volumes:
+    - media_data:/media
+    - erasure_ledger:/erasure-ledger
+  depends_on:
+    db:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/api/v1/health"]
+    interval: 2s
+    timeout: 5s
+    retries: 45
+
 services:
   db:
     image: mariadb:13.1.2@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c
@@ -19,43 +53,18 @@ services:
       timeout: 5s
       retries: 45
   backend:
+    <<: *backend
     image: lilly-backend:collection-performance
     build:
       context: .
       dockerfile: backend/Dockerfile
       target: development
-    cpus: 1
-    mem_limit: 512m
-    environment:
-      DATABASE_URL: mysql://lilly_performance:${PERF_DB_PASSWORD:?}@db:3306/lilly_performance # ggignore
-      JWT_SECRET: ${PERF_JWT_SECRET:?}
-      JWT_ACCESS_TOKEN_EXPIRY: "3600"
-      JWT_REFRESH_TOKEN_EXPIRY: "7200"
-      BACKEND_PORT: "8080"
-      APP_BASE_URL: http://localhost
-      COOKIE_SECURE: "false"
-      PRIVACY_POLICY_VERSION: performance-v1
-      RUST_LOG: error
-      MEDIA_PATH: /media
-      ACCOUNT_ERASURE_LEDGER_PATH: /erasure-ledger/account-erasure.log
-      ENABLE_DEMO_SEED: "false"
-      E2E_WORKER_COUNT: "0"
-      ENABLE_E2E_FIXTURE_ADAPTER: "false"
-      IMPORT_SCHEDULER_ENABLED: "false"
-      RATE_LIMIT_AUTHENTICATED_API: "1000000/60"
-    ports:
-      - "127.0.0.1::8080"
-    volumes:
-      - media_data:/media
-      - erasure_ledger:/erasure-ledger
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/api/v1/health"]
-      interval: 2s
-      timeout: 5s
-      retries: 45
+  # The released version on the same database. Started only to find out whether a
+  # missed limit is caused by the change or by a slow machine.
+  release:
+    <<: *backend
+    profiles: [release]
+    image: ${PERF_RELEASE_IMAGE:-lilly-backend:collection-performance}
   frontend:
     profiles: [browser]
     image: lilly-frontend:collection-performance
