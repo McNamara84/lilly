@@ -438,6 +438,21 @@ describe('Trade cards', () => {
 		view.unmount();
 	});
 
+	it('shows local covers of the partner and never remote ones of the own offers', () => {
+		render(TradeMatchCard, {
+			match: {
+				...match,
+				my_offers: [
+					{ ...myOffer, cover_local_path: null, cover_url: 'https://img.example/remote.jpg' }
+				],
+				partner_offers: [{ ...partnerOffer, cover_local_path: '/covers/partner.jpg' }]
+			}
+		});
+
+		const sources = [...document.querySelectorAll('img')].map((image) => image.getAttribute('src'));
+		expect(sources).toEqual(['/covers/partner.jpg']);
+	});
+
 	it('shows the fallback proposal error', async () => {
 		mocks.createTradeProposal.mockRejectedValueOnce('offline');
 		const view = render(TradeMatchCard, { match });

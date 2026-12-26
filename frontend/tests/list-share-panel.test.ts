@@ -75,6 +75,28 @@ describe('list share panel', () => {
 		expect(screen.getByTestId('list-share-message')).toHaveTextContent('Link kopiert.');
 	});
 
+	it('publishes the edition only after the owner chose it', async () => {
+		mocks.updateListShare.mockResolvedValue({
+			enabled: true,
+			show_edition: true,
+			show_condition: false,
+			token: 'secret'
+		});
+		const user = await openPanel('wanted');
+
+		await user.click(screen.getByLabelText('Link aktivieren'));
+		await user.click(screen.getByLabelText('Edition anzeigen'));
+		await user.click(screen.getByTestId('list-share-save'));
+
+		expect(await screen.findByTestId('list-share-link')).toBeInTheDocument();
+		expect(mocks.updateListShare).toHaveBeenCalledWith('wanted', {
+			enabled: true,
+			show_edition: true,
+			show_condition: false
+		});
+		expect(screen.getByTestId('list-share-edition')).toBeChecked();
+	});
+
 	it('selects the link when the clipboard is unavailable', async () => {
 		mocks.fetchListShares.mockResolvedValue({
 			wanted: { ...off, enabled: true, token: 'secret' },
