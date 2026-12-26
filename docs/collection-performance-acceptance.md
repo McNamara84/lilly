@@ -573,3 +573,35 @@ neuer Fassung (p50 / p95 in Millisekunden):
 
 Diese Auswahl ersetzt keinen vollständigen Lauf mit 252 Messreihen; er erfolgt auf
 `main`. Die Rohdaten liegen lokal unter `performance-results/author-sort-20261225/`.
+
+### Fehlgeschlagener CI-Lauf auf einem langsamen Runner
+
+Der erste CI-Lauf der Änderung (`51838212725`, Commit `cffc943`) ist **nicht bestanden**:
+`sort-author-asc` erreichte p95 609 ms. Der Runner verwendete einen AMD EPYC 7763; die
+beiden Vergleichsläufe vom selben Tag mit der alten Fassung liefen auf Intel Xeon 6975P-C
+und 6973P-C. Folgende Befunde sprechen für den Runner als Ursache:
+
+- Auch Szenarien mit unverändertem SQL waren deutlich langsamer. `all` erreichte p95
+  383 ms, in 13 früheren CI-Läufen höchstens 207 ms. Die Titelsortierung lag mit 495 und
+  491 ms bereits knapp unter der Grenze.
+- Ohne parallele Last benötigten unveränderte Trefferabfragen auf dem EPYC bei gleichem
+  Plan etwa das 1,4- bis 1,8-Fache.
+- Schon vor der Messung dauerte das Kompilieren des Backends 67 statt rund 46 Sekunden.
+- Der Abfrageplan kippt nicht: Bei 268 Neuberechnungen der Tabellenstatistik behielt die
+  neue Autorensortierung ihren Plan. Bei der breiten Suche traten zwei fast gleich
+  schnelle Pläne auf (Median 28,9 und 29,3 ms).
+
+Zur Gegenprobe liefen beide Fassungen lokal abwechselnd gegen dieselbe Datenbank, wobei
+Datenbank und Backends nur 0,6 statt 1,0 CPU erhielten (p50 / p95 in Millisekunden, fünf
+Worker, 120 Anfragen je Fassung):
+
+| Szenario | Alt | Neu |
+| --- | ---: | ---: |
+| `all` (unverändert) | 203 / 299 | 200 / 299 |
+| `sort-title-asc` (unverändert) | 391 / 502 | 392 / 599 |
+| `sort-author-asc` | 449 / 604 | 305 / 494 |
+| `search-sort-author` | 592 / 708 | 487 / 605 |
+
+Die neue Fassung ist also auch bei knapper CPU schneller, hält die Grenze dort aber nicht
+in jedem Szenario ein. Dasselbe gilt für die unveränderte Titelsortierung. Ob der Lauf
+besteht, hängt damit weiterhin auch von der zugeteilten Hardware ab.
