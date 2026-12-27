@@ -160,10 +160,10 @@ Preserve database and original media volumes. Keep the additive migration and it
 key trigger; do not apply a destructive down migration. Verify health and persistent
 data before resuming public access.
 
-The privacy-text revision is `2026-12-29`. New environments use this default.
-Existing production files must update `PRIVACY_POLICY_VERSION=2026-12-29` when
+The privacy-text revision is `2026-12-30`. New environments use this default.
+Existing production files must update `PRIVACY_POLICY_VERSION=2026-12-30` when
 adopting the revised text; historical consent records retain the original version.
-The current revision adds passkeys, security events and security mails.
+The current revision adds the second factor and feedback by mail.
 See [collection transfer](collection-transfer-format.md) and
 [personal export](personal-data-export.md) for data and access rules.
 
@@ -297,6 +297,41 @@ buttons. The other sign-in methods keep working.
 
 Check after enabling: `curl --silent https://lilly.maddrax-fanclub.de/api/v1/auth/options` contains
 `"passkeys":true`. Then register a test account with a passkey and sign in with it.
+
+### Second factor
+
+People with a password can protect it with an authenticator app. The feature needs no setting and is
+optional for every account.
+
+- **`JWT_SECRET` also protects the second factor.** The key that encrypts the app secrets is derived
+  from it. After a change of `JWT_SECRET`, or a restore with another value, codes from the app are
+  rejected and the backend logs `Second factor is unusable`. Recovery codes, passkeys, Google and
+  GitHub still work. Restore the database together with the private configuration from the same backup.
+  If the value has to change, ask people beforehand to turn the second factor off.
+- **Lost app and lost recovery codes:** there is no reset by administrators or on the command line, and
+  a password reset does not turn the second factor off. The person can still sign in with a passkey,
+  Google or GitHub if one was set up before.
+- **Server clock:** codes depend on the time. LILLY accepts a difference of 30 seconds, so keep the time
+  synchronisation of the host active.
+- **Limit:** `RATE_LIMIT_TWO_FACTOR=10/900` per account is the default.
+
+### Feedback
+
+Every page offers a feedback dialog. LILLY sends each message as a separate mail to all active
+administrators with a verified address, through the same SMTP access as the other mails.
+
+- **Recipients** follow from the role `admin`; there is no list to maintain. The log line
+  `Administrators without a verified email address do not receive feedback` names account IDs only.
+  Without any recipient the dialog reports that feedback is not possible right now.
+- **Failed mails** are repeated after 1, 5, 30, 120 and 480 minutes, also after a restart. Then, or
+  after a permanent error, they appear under `/admin/warnings` and can be sent again there.
+- **Retention:** LILLY deletes the text after the last successful delivery and at the latest after
+  14 days, and the delivery records after 30 days. The mails stay in the mailboxes of the
+  administrators, who should delete them once they are handled.
+- **Limit:** `RATE_LIMIT_FEEDBACK=5/3600` per account, or per client address without a session, is the
+  default.
+- **Rollback:** the second factor and feedback add tables only. As with every migration, an older
+  release does not start afterwards (`Failed to run migrations`). Prefer a corrected newer release.
 
 ### Legal notice and privacy policy
 
@@ -732,5 +767,8 @@ curl --include http://127.0.0.1:8091/api/v1/health
 | Backend stops with `WEBAUTHN_… must …` | Relying-party values contradict each other or `APP_BASE_URL` | Correct the named variable; do not change a working RP ID |
 | Backend logs `Passkey response rejected` | The `reason` names the category, for example a wrong origin or an expired ceremony | A single entry is usually a cancelled or late attempt; for every attempt check the public address and the origins |
 | Backend logs `Passkey signature counter did not increase` | A copied credential or a faulty device | Ask the person to remove this passkey, add a new one and end other sessions |
+| Codes from the authenticator app are always rejected | The clock of the server or the phone is wrong, or `JWT_SECRET` changed (`Second factor is unusable`) | Correct the time, or restore the previous value; see [Second factor](#second-factor) |
+| `/admin/warnings` shows feedback that was not delivered | The mail server rejected the mail or is not configured | Correct the `SMTP_*` values, deploy, then send the mail again on that page |
+| `/admin/warnings` shows an incomplete source | The wiki has a gap or changed its structure, or the import failed | Open the linked import, then see the [adapter guide](adding-import-adapter.md#5-vollständigkeit-nachweisen); existing data stays |
 | Users receive no mail | SMTP access is wrong | Check the `SMTP_*` values; port 465 needs `tls`, port 587 needs `starttls` |
 | No new backup or a failure mail | Backup service failed | Run `journalctl -u lilly-backup.service`, then see [Backups and restore](#backups-and-restore) |

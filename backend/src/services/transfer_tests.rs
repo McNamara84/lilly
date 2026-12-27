@@ -10,6 +10,7 @@ use tower::ServiceExt;
 use crate::db::collection_transfer as db;
 use crate::models::collection_transfer::TransferEntry;
 use crate::routes::{AppState, AppStateInner};
+use crate::services::transaction_retry::retry_transaction;
 use crate::services::{collection_transfer as format, data_transfer as transfer};
 
 pub(crate) struct Fixture {
@@ -154,10 +155,25 @@ impl Fixture {
         job
     }
 
+    /// The worker skips a job whose row another test locks at that moment, so look again as long
+    /// as one is waiting.
     async fn process_next(&self) -> Result<bool, crate::error::AppError> {
-        transfer::TransferWorker::default()
-            .process_next(&self.state.inner)
-            .await
+        for _ in 0..100 {
+            let processed = transfer::TransferWorker::default()
+                .process_next(&self.state.inner)
+                .await?;
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM transfer_jobs WHERE status = 'queued' \
+                 AND invalidated_at IS NULL",
+            )
+            .fetch_one(&self.state.inner.pool)
+            .await?;
+            if processed || waiting == 0 {
+                return Ok(processed);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        Ok(false)
     }
 
     async fn import(
@@ -250,6 +266,23 @@ impl Fixture {
     }
 
     pub(crate) async fn finish(self) {
+        // Only the own transfers, by key: a general cleanup would expire those of tests that run
+        // now, and a scan would lock them so that their worker skips them.
+        let jobs: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM transfer_jobs WHERE user_id IN (?, ?, ?)")
+                .bind(self.owner)
+                .bind(self.other)
+                .bind(self.admin)
+                .fetch_all(&self.state.inner.pool)
+                .await
+                .unwrap();
+        for job in jobs {
+            sqlx::query("DELETE FROM transfer_jobs WHERE id = ?")
+                .bind(job)
+                .execute(&self.state.inner.pool)
+                .await
+                .unwrap();
+        }
         sqlx::query(
             "DELETE FROM trades WHERE initiator_id IN (?, ?, ?) OR responder_id IN (?, ?, ?)",
         )
@@ -263,11 +296,16 @@ impl Fixture {
         .await
         .unwrap();
         for id in [self.owner, self.other, self.admin] {
-            sqlx::query("DELETE FROM users WHERE id = ?")
-                .bind(id)
-                .execute(&self.state.inner.pool)
-                .await
-                .unwrap();
+            // Feedback tests that run now may be reading the administrators.
+            retry_transaction("delete test user", || async {
+                sqlx::query("DELETE FROM users WHERE id = ?")
+                    .bind(id)
+                    .execute(&self.state.inner.pool)
+                    .await?;
+                Ok(())
+            })
+            .await
+            .unwrap();
         }
         sqlx::query("DELETE FROM series_publication_events WHERE series_id = ?")
             .bind(self.series)
@@ -279,12 +317,6 @@ impl Fixture {
             .execute(&self.state.inner.pool)
             .await
             .unwrap();
-        transfer::cleanup(
-            &self.state.inner,
-            Utc::now().naive_utc() + Duration::days(8),
-        )
-        .await
-        .unwrap();
         assert!(self.root.starts_with(std::env::temp_dir()));
         tokio::fs::remove_dir_all(&self.root).await.unwrap();
     }
@@ -544,6 +576,12 @@ async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
     for user in [fixture.owner, fixture.other] {
         sqlx::query("INSERT INTO passkey_credentials (user_id, credential_id, credential_json, name, created_at) VALUES (?, ?, JSON_OBJECT('key', 'SECRET-PASSKEY-MATERIAL'), 'Mein Laptop', UTC_TIMESTAMP(6))")
             .bind(user).bind(format!("SECRET-PASSKEY-ID-{user}-{}", fixture.slug)).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO two_factor_credentials (user_id, secret_encrypted, last_used_step, enabled_at) VALUES (?, 'SECRET-TOTP', 1, UTC_TIMESTAMP(6))")
+            .bind(user).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO two_factor_recovery_codes (user_id, code_hash) VALUES (?, 'SECRET-CODE-HASH')")
+            .bind(user).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO feedback_submissions (submission_key, message, authenticated, user_id, created_at) VALUES (UUID(), IF(? = ?, 'Mein Feedback', 'PRIVATE-other-location'), TRUE, ?, UTC_TIMESTAMP(6))")
+            .bind(user).bind(fixture.owner).bind(user).execute(pool).await.unwrap();
         crate::db::passkeys::insert_event(
             pool,
             user,
@@ -558,6 +596,8 @@ async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
     for (name, count) in [
         ("sessions", 1),
         ("passkeys", 1),
+        ("two_factor", 1),
+        ("feedback", 1),
         ("security_events", 1),
         ("offline_receipts", 1),
         ("matches", 1),

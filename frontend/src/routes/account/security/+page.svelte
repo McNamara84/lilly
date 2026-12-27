@@ -16,6 +16,7 @@
 		type PasskeyList
 	} from '#lib/api/passkeys.js';
 	import ReauthenticationForm from '#lib/components/auth/ReauthenticationForm.svelte';
+	import TwoFactorSettings from '#lib/components/auth/TwoFactorSettings.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { addPasskey } from '#lib/passkeys/ceremonies.js';
@@ -105,12 +106,21 @@
 				notice = 'Der Vorgang wurde abgebrochen. Es wurde kein Passkey angelegt.';
 				return;
 			}
-			if ((cause as { code?: string } | null)?.code === 'RECENT_AUTH_REQUIRED' && reauthentication)
-				reauthentication = { ...reauthentication, recent_authentication: false };
+			if ((cause as { code?: string } | null)?.code === 'RECENT_AUTH_REQUIRED') askForSignIn();
 			error = passkeyErrorMessage(cause);
 		} finally {
 			if (!disposed) busy = false;
 		}
+	}
+
+	function askForSignIn() {
+		if (reauthentication) reauthentication = { ...reauthentication, recent_authentication: false };
+	}
+
+	/** The confirmation of the sign-in asks for a code only while the second factor is active. */
+	async function refreshReauthentication() {
+		const options = await fetchReauthenticationOptions().catch(() => null);
+		if (options && !disposed) reauthentication = options;
 	}
 
 	async function add(event: SubmitEvent) {
@@ -221,7 +231,7 @@
 	{#if reauthentication && !confirmed}
 		<ReauthenticationForm
 			id="security"
-			description="Zum Hinzufügen und Entfernen von Passkeys benötigst du eine höchstens zehn Minuten alte Anmeldung."
+			description="Zum Hinzufügen und Entfernen von Passkeys und zum Ändern der Zwei-Faktor-Anmeldung benötigst du eine höchstens zehn Minuten alte Anmeldung."
 			methods={reauthentication}
 			returnPage="account/security"
 			disabled={unavailable}
@@ -396,6 +406,15 @@
 		{/if}
 	</section>
 
+	{#if auth.isAuthenticated}
+		<TwoFactorSettings
+			{confirmed}
+			{unavailable}
+			onreauthenticate={askForSignIn}
+			onchanged={refreshReauthentication}
+		/>
+	{/if}
+
 	<section class="glass-elevated space-y-4 rounded-xl p-6" aria-labelledby="sessions-heading">
 		<h2 id="sessions-heading" class="text-lg font-semibold">Andere Sitzungen</h2>
 		<p>
@@ -419,6 +438,10 @@
 			Melde dich mit einem anderen Passkey oder auf deinem bisherigen Weg an und entferne hier den
 			verlorenen Passkey. Kommst du nicht mehr in dein Konto, fordere auf der Anmeldeseite unter
 			„Passwort vergessen oder Passkey verloren?“ einen Link an deine E-Mail-Adresse an.
+		</p>
+		<p>
+			Ist die Zwei-Faktor-Anmeldung eingeschaltet und deine Authenticator-App verloren, nutze einen
+			deiner Wiederherstellungscodes. Ein neues Passwort allein schaltet sie nicht aus.
 		</p>
 	</section>
 </div>

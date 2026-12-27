@@ -25,6 +25,7 @@
 	} from '#lib/api/account-erasure.js';
 	import { DEFAULT_PHOTO_POLICY, fetchPhotoPolicy, type PhotoPolicy } from '#lib/api/media.js';
 	import { initials } from '#lib/community/initials.js';
+	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
@@ -32,6 +33,7 @@
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { confirmWithPasskey } from '#lib/passkeys/ceremonies.js';
 	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { twoFactorErrorMessage } from '#lib/two-factor/errors.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 	import { takeReauthReturn } from '#lib/utils/reauth-return.js';
 
@@ -66,6 +68,7 @@
 	let deletionDialog = $state<HTMLDialogElement>();
 	let deletionConfirmation = $state('');
 	let deletionPassword = $state('');
+	let deletionCode = $state('');
 	let deleting = $state(false);
 	let deletionError = $state<string | null>(null);
 	let deletionScheduled = $state(false);
@@ -264,7 +267,7 @@
 
 	function openDeletionDialog() {
 		deletionConfirmation = '';
-		deletionPassword = '';
+		deletionPassword = deletionCode = '';
 		deletionError = null;
 		deletionDialog?.showModal();
 	}
@@ -310,7 +313,9 @@
 							'Bitte bestätige deine Anmeldung zuerst mit einem Passkey oder einem verknüpften Anbieter.'
 						);
 					}
-					await reauthenticateWithPassword(deletionPassword);
+					await reauthenticateWithPassword(deletionPassword, deletionCode);
+					// A code works only once, so a repeated attempt must not send it again.
+					deletionOptions = { ...deletionOptions, recent_authentication: true };
 				}
 				await requestAccountDeletion(deletionConfirmation);
 				deletionScheduled = true;
@@ -325,8 +330,7 @@
 				deletionError =
 					'Bitte bestätige deine Anmeldung erneut und versuche es danach noch einmal.';
 			} else {
-				deletionError =
-					cause instanceof Error ? cause.message : 'Das Konto konnte nicht deaktiviert werden.';
+				deletionError = twoFactorErrorMessage(cause, 'Das Konto konnte nicht deaktiviert werden.');
 			}
 			deleting = false;
 		}
@@ -692,6 +696,11 @@
 						bind:value={deletionPassword}
 						class="w-full rounded-lg border px-3 py-2"
 					/>
+					{#if deletionOptions.two_factor}
+						<div class="mt-3">
+							<TwoFactorCodeInput id="deletion-code" bind:value={deletionCode} />
+						</div>
+					{/if}
 				{/if}
 				{#if deletionOptions.passkey && passkeySupported}
 					<button

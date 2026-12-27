@@ -1,0 +1,96 @@
+{
+  "passed": true,
+  "audited_at": "2026-12-26T20:34:32.116635200Z",
+  "source_key": "gruselroman-wiki",
+  "source_record_id": "JS_Romanhefte",
+  "source_url": "https://www.gruselroman-wiki.de/index.php?title=JS_Romanhefte",
+  "series_name": "Geisterjäger John Sinclair",
+  "series_slug": "john-sinclair",
+  "publication_line": "Reguläre Heftserie, Erstauflage",
+  "numbering": "Fortlaufend ab Heft 1",
+  "first_issue": 1,
+  "explained_gaps": [],
+  "status": "running",
+  "published_issues": 2529,
+  "latest_issue": {
+    "issue_number": 2529,
+    "title": "Maskenball am Geistertor",
+    "published_at": "2026-12-24"
+  },
+  "announced_issues": [
+    {
+      "issue_number": 2530,
+      "title": "Mandragoros Menschengarten",
+      "published_at": "2027-01-02"
+    }
+  ],
+  "covers_permitted": true,
+  "findings": [
+    {
+      "kind": "missing_date",
+      "severity": "info",
+      "issues": [
+        {
+          "first": 64,
+          "last": 64
+        },
+        {
+          "first": 75,
+          "last": 75
+        },
+        {
+          "first": 85,
+          "last": 85
+        },
+        {
+          "first": 382,
+          "last": 382
+        },
+        {
+          "first": 389,
+          "last": 389
+        },
+        {
+          "first": 571,
+          "last": 571
+        },
+        {
+          "first": 776,
+          "last": 776
+        },
+        {
+          "first": 800,
+          "last": 999
+        },
+        {
+          "first": 1002,
+          "last": 1038
+        },
+        {
+          "first": 1042,
+          "last": 1043
+        },
+        {
+          "first": 1045,
+          "last": 1045
+        },
+        {
+          "first": 1051,
+          "last": 1275
+        }
+      ],
+      "message": "No publication date: 64, 75, 85, 382, 389, 571, 776, 800–999, 1002–1038, 1042–1043, 1045, 1051–1275"
+    },
+    {
+      "kind": "unsupported_structure",
+      "severity": "warning",
+      "issues": [
+        {
+          "first": 22,
+          "last": 22
+        }
+      ],
+      "message": "Published more than a year before the preceding issue, which may be a restart, a reprint or a wrong date: 22"
+    }
+  ]
+}

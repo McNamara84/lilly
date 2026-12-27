@@ -672,7 +672,7 @@ describe('personal data export page', () => {
 		await fireEvent.input(password, { target: { value: 'temporary-password' } });
 		await fireEvent.click(screen.getByTestId('export-confirm-password'));
 		await screen.findByText('Deine Anmeldung ist bestätigt.');
-		expect(mocks.password).toHaveBeenCalledWith('temporary-password');
+		expect(mocks.password).toHaveBeenCalledWith('temporary-password', '');
 		expect(screen.queryByLabelText('Aktuelles Passwort')).not.toBeInTheDocument();
 		expect(screen.getByTestId('request-personal-export')).not.toBeDisabled();
 	});

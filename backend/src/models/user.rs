@@ -54,6 +54,8 @@ pub struct LoginRequest {
 #[schema(as = user::LoginResponse)]
 pub struct LoginResponse {
     pub message: String,
+    /// The password was correct, but there is no session yet. Finish the sign-in with a code.
+    pub two_factor_required: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_state: Option<String>,
     #[serde(

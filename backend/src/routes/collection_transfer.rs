@@ -39,6 +39,8 @@ pub struct ReauthenticationOptions {
     pub google: bool,
     pub github: bool,
     pub passkey: bool,
+    /// The password must be confirmed together with a code of the second factor.
+    pub two_factor: bool,
 }
 
 pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
@@ -373,6 +375,7 @@ async fn reauthentication_options(
                 .oauth_service
                 .is_enabled(crate::models::oauth::OAuthProvider::GitHub),
         passkey: methods.passkey && state.inner.passkeys.is_some(),
+        two_factor: methods.two_factor,
         recent_authentication: authenticated_at > 0
             && (-60..=crate::models::account_erasure::RECENT_AUTH_SECONDS).contains(&age),
     }))

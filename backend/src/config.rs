@@ -31,6 +31,8 @@ pub struct RateLimitConfig {
     pub passkey_login: RateLimitRule,
     pub passkey_manage: RateLimitRule,
     pub passkey_recovery: RateLimitRule,
+    pub two_factor: RateLimitRule,
+    pub feedback: RateLimitRule,
     pub oauth_start: RateLimitRule,
     pub oauth_callback: RateLimitRule,
     pub refresh: RateLimitRule,
@@ -51,6 +53,8 @@ impl Default for RateLimitConfig {
             passkey_login: RateLimitRule::new(60, 15 * 60),
             passkey_manage: RateLimitRule::new(30, 15 * 60),
             passkey_recovery: RateLimitRule::new(10, 15 * 60),
+            two_factor: RateLimitRule::new(10, 15 * 60),
+            feedback: RateLimitRule::new(5, 60 * 60),
             oauth_start: RateLimitRule::new(10, 60),
             oauth_callback: RateLimitRule::new(30, 5 * 60),
             refresh: RateLimitRule::new(60, 60),
@@ -190,7 +194,7 @@ impl AppConfig {
         let google_oauth = oauth_credentials(&get, "GOOGLE");
         let github_oauth = oauth_credentials(&get, "GITHUB");
         let privacy_policy_version = get("PRIVACY_POLICY_VERSION")
-            .unwrap_or_else(|| "2026-12-29".to_string())
+            .unwrap_or_else(|| "2026-12-30".to_string())
             .trim()
             .to_string();
         assert!(
@@ -323,6 +327,8 @@ fn rate_limit_config(get: &impl Fn(&str) -> Option<String>) -> RateLimitConfig {
             "RATE_LIMIT_PASSKEY_RECOVERY",
             defaults.passkey_recovery,
         ),
+        two_factor: rate_limit_rule(get, "RATE_LIMIT_TWO_FACTOR", defaults.two_factor),
+        feedback: rate_limit_rule(get, "RATE_LIMIT_FEEDBACK", defaults.feedback),
         oauth_start: rate_limit_rule(get, "RATE_LIMIT_OAUTH_START", defaults.oauth_start),
         oauth_callback: rate_limit_rule(get, "RATE_LIMIT_OAUTH_CALLBACK", defaults.oauth_callback),
         refresh: rate_limit_rule(get, "RATE_LIMIT_REFRESH", defaults.refresh),
@@ -630,7 +636,7 @@ mod tests {
         assert!(config.google_oauth.is_none());
         assert!(config.github_oauth.is_none());
         assert_eq!(config.webauthn.as_ref().unwrap().rp_id, "localhost");
-        assert_eq!(config.privacy_policy_version, "2026-12-29");
+        assert_eq!(config.privacy_policy_version, "2026-12-30");
         assert!(config.admin_email.is_none());
         assert_eq!(config.media_path, "/media");
         assert_eq!(config.media_url_prefix, "/media");
@@ -1118,7 +1124,7 @@ mod tests {
     }
 
     #[test]
-    fn passkey_rate_limits_are_configurable() {
+    fn passkey_two_factor_and_feedback_rate_limits_are_configurable() {
         let config = AppConfig::from_lookup(|key| match key {
             "DATABASE_URL" => Some("mysql://test:test@localhost/test".to_string()),
             "JWT_SECRET" => Some("test-secret".to_string()),
@@ -1126,6 +1132,8 @@ mod tests {
             "RATE_LIMIT_PASSKEY_LOGIN" => Some("2/12".to_string()),
             "RATE_LIMIT_PASSKEY_MANAGE" => Some("3/13".to_string()),
             "RATE_LIMIT_PASSKEY_RECOVERY" => Some("4/14".to_string()),
+            "RATE_LIMIT_TWO_FACTOR" => Some("5/15".to_string()),
+            "RATE_LIMIT_FEEDBACK" => Some("6/16".to_string()),
             _ => None,
         });
         assert_eq!(
@@ -1138,5 +1146,7 @@ mod tests {
             config.rate_limits.passkey_recovery,
             RateLimitRule::new(4, 14)
         );
+        assert_eq!(config.rate_limits.two_factor, RateLimitRule::new(5, 15));
+        assert_eq!(config.rate_limits.feedback, RateLimitRule::new(6, 16));
     }
 }

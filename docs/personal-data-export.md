@@ -36,6 +36,8 @@ vor dem Upload vorhandenen, entfernten EXIF-Metadaten können nicht rekonstruier
 | `account` | Eigene Konto-/Profildaten, E-Mail, Rolle, Sichtbarkeit, Verifikation und gespeicherte Zeitstempel. |
 | `consents`, `oauth_identities`, `sessions` | Einwilligungen und Policy-Versionen, eigene verknüpfte Provideridentitäten und Session-Metadaten ohne Zugangsschlüssel. |
 | `passkeys` | Name, Erstellung und letzte Nutzung der eigenen Passkeys. |
+| `two_factor` | Zeitpunkt der Aktivierung und Zahl der übrigen Wiederherstellungscodes. Leer ohne zweiten Faktor. |
+| `feedback` | Noch gespeichertes Feedback mit Kategorie, Text und Zeitpunkt, sofern Rückfragen an das Konto erlaubt waren. Anderes Feedback hat keinen Kontobezug. |
 | `security_events` | Sicherheitsrelevante Aktionen der letzten 180 Tage mit Zeitpunkt, zum Beispiel hinzugefügte oder entfernte Passkeys. |
 | `collection`, `collection_metadata`, `copy_keys` | Alle eigenen Exemplare einschließlich Edition, Zustand, Notiz, Status, Zeiten, Revisionen und dauerhaften Kennungen/Löschmarkierungen. Inaktive Serien bleiben enthalten. |
 | `reading_status` | Als gelesen markierte Hefte mit Serie, Nummer, Titel und Zeitpunkt der Markierung, unabhängig von der Sammlung. |
@@ -76,7 +78,7 @@ Sammlungsdaten werden nicht zusätzlich exportiert. Bereits anonymisierte Partne
 bleiben anonymisiert; entfernte Nachrichtentexte werden nicht wiederhergestellt.
 
 Passwort-Hashes, OAuth-Client-Geheimnisse, Zugangstokens und ihre Hashes, Reset- und
-Recovery-Werte, Credential-IDs, öffentliche Schlüssel, Zähler und User-Handles von Passkeys,
+Recovery-Werte, das Geheimnis und die Wiederherstellungscodes des zweiten Faktors, Credential-IDs, öffentliche Schlüssel, Zähler und User-Handles von Passkeys,
 Adress-Fingerabdrücke der Sicherheitsereignisse, Cookies, Restore-Ledger-Identifier, interne Storage-Schlüssel und
 Hostpfade sind ausgeschlossen. Die Auswahl erfolgt über ausdrückliche Feldlisten,
 nicht durch unkontrolliertes Serialisieren von Datenbankzeilen. Sicherheitszustände,

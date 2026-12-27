@@ -85,6 +85,18 @@ weiterhin protokolliert und bestehende Cover erhalten. Die Wiederholung ersetzt 
 erfolgreiche Vollimport-Abnahme. Die Anleitung steht unter
 [Lokale Vollimport-Abnahme](mvp-import-acceptance.md).
 
+## Vollständigkeit
+
+| Serie | Publikationslinie | Zählweise | Startheft | Bericht |
+|---|---|---|---|---|
+| Maddrax | Reguläre Heftserie, Erstauflage | fortlaufend | 1 | [maddrax.md](import-audits/maddrax.md) |
+| John Sinclair | Reguläre Heftserie, Erstauflage | fortlaufend | 1 | [john-sinclair.md](import-audits/john-sinclair.md) |
+
+Nachdrucke, Taschenbücher und andere Reihen gehören nicht zu diesen Linien und werden nicht importiert.
+Die Berichte geben den Quellenstand zum angegebenen Zeitpunkt wieder. Jeder Import wiederholt die
+Prüfung und speichert ihre Befunde in der Phase `completeness`. Kriterien, Befehl und Zeitpunkte
+stehen im [Handbuch für Adapter](adding-import-adapter.md#5-vollständigkeit-nachweisen).
+
 ## Betrieb und Recovery
 
 Der Start-Endpunkt persistiert zuerst einen `pending`-Job und antwortet mit HTTP 202. Fortschritt, Abbruchwunsch und Fehler liegen ausschließlich in MariaDB; die Adminseite pollt alle drei Sekunden. Ein Abbruch wird kooperativ vor Abrufen und vor Persistenz erkannt und endet als `cancelled`. Bei einem Backend-Neustart werden verwaiste aktive Jobs als `interrupted` markiert. Ein Retry ist ein neuer, über `retry_of_job_id` verknüpfter Vollscan und ist nur für `failed`, `cancelled` oder `interrupted` erlaubt.

@@ -579,9 +579,10 @@
         "List of passkeys with name, creation date and last use",
         "Rename inline, remove with a confirmation dialog that names the passkey",
         "Form to add a passkey with an optional name",
-        "Button 'Andere Sitzungen beenden'"
+        "Button 'Andere Sitzungen beenden'",
+        "Second factor: set up with QR code or text, show recovery codes once, replace them, replace the app, turn off"
       ],
-      "data_source": "GET /api/v1/me/passkeys"
+      "data_source": "GET /api/v1/me/passkeys, GET /api/v1/me/two-factor"
     },
 
     "auth_recover_account": {
@@ -682,6 +683,32 @@
           "component": null,
           "description": "Paginated job-specific review list with issue number, outcome, severity, metadata snapshot, cover result, and source link. Supports search plus outcome, severity, cover, and pinned-sample filters.",
           "data_source": "GET /api/v1/admin/import/{id}/review/items?page={n}&q={search}&outcome={outcome}&severity={severity}&cover_status={cover_status}&sample={boolean}"
+        }
+      ]
+    },
+
+    "admin_warnings": {
+      "route": "/admin/warnings",
+      "file": "src/routes/admin/warnings/+page.svelte",
+      "title": "Hinweise",
+      "auth_required": true,
+      "admin_required": true,
+      "description": "Problems that need an administrator. The admin navigation shows how many are open.",
+      "sections": [
+        {
+          "id": "series_warnings",
+          "component": null,
+          "description": "Published series whose latest import failed or found an incomplete source, with the findings and a link to the import. The series stay visible.",
+          "data_source": "GET /api/v1/admin/warnings"
+        },
+        {
+          "id": "feedback_warnings",
+          "component": null,
+          "description": "Feedback mails that were not delivered, with recipient, date, attempts and the kind of failure, but without the message.",
+          "data_source": "GET /api/v1/admin/warnings",
+          "interactions": {
+            "retry": "POST /api/v1/admin/feedback-deliveries/{id}/retry"
+          }
         }
       ]
     }

@@ -51,8 +51,12 @@
 					Name sowie Zeitpunkte von Erstellung und letzter Nutzung
 				</li>
 				<li>
-					Sicherheitsereignisse wie hinzugefügte oder entfernte Passkeys mit Zeitpunkt und einem
-					nicht lesbaren Fingerabdruck der IP-Adresse
+					Bei Nutzung des zweiten Faktors: das verschlüsselte Geheimnis der Authenticator-App,
+					Zeitpunkt der Aktivierung und nicht lesbare Prüfwerte der Wiederherstellungscodes
+				</li>
+				<li>
+					Sicherheitsereignisse wie hinzugefügte Passkeys, Änderungen am zweiten Faktor oder falsche
+					Codes mit Zeitpunkt und einem nicht lesbaren Fingerabdruck der IP-Adresse
 				</li>
 				<li>Version und Zeitpunkt der Datenschutz-Einwilligung sowie Registrierungsweg</li>
 				<li>
@@ -66,6 +70,13 @@
 				<li>Abgegebene und erhaltene Bewertungen zu abgeschlossenen Tauschen</li>
 				<li>Kommentare und Sterne-Bewertungen zu Heften</li>
 			</ul>
+			<p class="mt-2">
+				Den Feedback-Dialog können Sie auch ohne Konto nutzen. LILLY verarbeitet dabei Ihre
+				Nachricht, die gewählte Kategorie, den Zeitpunkt, die Art der aufgerufenen Seite, die
+				App-Version und die Angabe, ob Sie angemeldet waren. Eine E-Mail-Adresse wird nur verwendet,
+				wenn Sie sie für eine Antwort angeben oder als angemeldetes Mitglied eine Rückfrage
+				erlauben.
+			</p>
 		</section>
 
 		<section>
@@ -83,6 +94,7 @@
 				<li>Zusammengefasste Statistik über Serien, gesuchte Hefte und Tausche</li>
 				<li>Versand von E-Mail-Benachrichtigungen (z.B. E-Mail-Verifizierung)</li>
 				<li>Schutz des Kontos vor unbefugtem Zugriff</li>
+				<li>Bearbeitung von Feedback und Verbesserung der Plattform</li>
 			</ul>
 		</section>
 
@@ -96,6 +108,11 @@
 				Gerät beziehungsweise Ihren Passwortmanager nicht in Richtung LILLY. LILLY speichert nur die
 				in Abschnitt 2 genannten Angaben, um die Anmeldung zu prüfen. Ob ein Passkey auf mehrere
 				Geräte übertragen wird, entscheidet der von Ihnen gewählte Passwortmanager.
+			</p>
+			<p class="mb-2">
+				Die Anmeldung mit Passwort können Sie freiwillig mit einem zweiten Faktor absichern. LILLY
+				zeigt dafür ein Geheimnis an, das Ihre Authenticator-App speichert. Die App berechnet daraus
+				Codes, ohne Daten an LILLY zu senden.
 			</p>
 			<p>
 				Optional kann die Registrierung und Anmeldung über Google oder GitHub erfolgen. LILLY fragt
@@ -182,6 +199,12 @@
 				eines begonnenen, nicht abgeschlossenen Passkey-Vorgangs verfallen nach zehn Minuten und
 				werden dann automatisch bereinigt. Sicherheitsereignisse werden nach 180 Tagen gelöscht.
 			</p>
+			<p class="mt-2">
+				Die Daten des zweiten Faktors werden gelöscht, sobald Sie ihn abschalten oder das Konto
+				gelöscht wird. Text und Antwortadresse eines Feedbacks löscht LILLY nach der letzten
+				Zustellung, spätestens nach 14 Tagen, die technischen Vermerke dazu nach 30 Tagen. In den
+				Postfächern der Administratoren bleiben die E-Mails, bis Ihr Anliegen erledigt ist.
+			</p>
 		</section>
 
 		<section>
@@ -209,9 +232,9 @@
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">9. Cookies</h2>
 			<p>
 				LILLY verwendet ausschließlich technisch notwendige Cookies zur Authentifizierung (HttpOnly,
-				SameSite). Während eines Vorgangs mit einem Passkey ordnet ein weiteres Cookie Ihren Browser
-				für höchstens zehn Minuten diesem Vorgang zu. Es werden keine Tracking- oder Analyse-Cookies
-				eingesetzt.
+				SameSite). Während eines Vorgangs mit einem Passkey oder zwischen Passwort und zweitem
+				Faktor ordnet ein weiteres Cookie Ihren Browser für höchstens zehn Minuten diesem Vorgang
+				zu. Es werden keine Tracking- oder Analyse-Cookies eingesetzt.
 			</p>
 		</section>
 
@@ -229,6 +252,10 @@
 				<li>
 					E-Mail-Versand: Der vom Betreiber gewählte Maildienst erhält E-Mail-Adresse, Anzeigename
 					und Inhalt von Verifizierungs-, Passwort-, Wiederherstellungs- und Sicherheits-E-Mails.
+				</li>
+				<li>
+					Feedback: Ihre Nachricht und eine freiwillige Antwortadresse gehen über denselben
+					Maildienst an die Administratoren von LILLY.
 				</li>
 				<li>
 					Anmeldung über Google oder GitHub: Erst wenn Sie den Anbieter auswählen, leitet LILLY Sie

@@ -64,7 +64,7 @@ Das Projekt adressiert eine bestehende Lücke im Markt: Während es generische B
 
 _Legende Prioritäten: **MUSS** = zwingend für Release 1.0; **SOLL** = geplant für Release 1.0; **KANN** = wünschenswert, ggf. spätere Version._
 
-_Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO = Community; BN = Benutzerverwaltung; FO = Foto/Medien._
+_Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO = Community; BN = Benutzerverwaltung; FO = Foto/Medien; UX = Bedienung._
 
 ### 3.1 Sammlungsverwaltung
 
@@ -81,6 +81,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | SV-009 | Nutzer können mehrere Auflagen desselben Heftes getrennt erfassen.                                                                                                                                                                                          | KANN | SV   |
 | SV-010 | Nutzer können jedes Heft einer aktiven Serie als gelesen oder ungelesen markieren. Der Lesestatus ist privat und unabhängig vom Besitz; mehrere Exemplare zählen als ein Heft.                                                                              | SOLL | SV   |
 | SV-011 | Serienübersichten zeigen den Lesefortschritt als gelesene von bisher erschienenen Heften mit Prozentwert und Balken, deutlich getrennt vom Sammlungsfortschritt.                                                                                            | SOLL | SV   |
+| UX-002 | Jede Seite bietet einen zurückhaltenden, zugänglichen Feedback-Dialog. Die Nachricht geht per E-Mail an alle aktiven Admins mit bestätigter Adresse. Kontaktangaben sind freiwillig; Empfänger werden nicht offengelegt.                                    | SOLL | UX   |
 | UX-003 | Die Serienauswahl zeigt je Serie eine kompakte Karte mit lokal gespeichertem Logo oder Monogramm. Serienname, Heftzahl und Status bleiben immer als Text lesbar.                                                                                            | SOLL | SV   |
 
 ### 3.2 Seriendaten und Datenimport
@@ -98,6 +99,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | DI-009 | Importierte Seriendaten sind für normale Nutzer zunächst nicht sichtbar. Admins müssen eine importierte Serie nach Prüfung der Daten explizit aktivieren, bevor sie für alle Nutzer zugänglich wird.                                                                                                                           | MUSS | DI   |
 | DI-010 | Admins können nach einem Import die importierten Daten in einer Prüfansicht stichprobenartig kontrollieren, inklusive Cover-Vorschau, Metadaten und Link zum Wiki-Quelleneintrag.                                                                                                                                              | MUSS | DI   |
 | DI-011 | Die Modularität des Importers wird durch ein Trait-basiertes Adapter-System (`WikiAdapter`-Trait) in einer Shared Rust Library (`importer-core`) realisiert. Neue Adapter können durch Implementierung des Traits hinzugefügt werden, ohne Kern- oder Backend-Code zu ändern.                                                  | MUSS | DI   |
+| DI-012 | Vor der Aufnahme einer weiteren Serie weist eine dokumentierte Prüfung nach, dass die Quelle alle erschienenen Hefte der Publikationslinie genau einmal enthält. Ohne bestandene Prüfung lässt sich die Serie nicht freischalten. Bei bereits freigegebenen Serien erscheint eine Warnung für Admins; Daten werden dabei nie gelöscht. Verfahren: [adding-import-adapter.md](adding-import-adapter.md). | MUSS | DI   |
 
 ### 3.3 Tausch-System
 
@@ -120,7 +122,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | BN-003 | Nutzer können ein Profil mit Anzeigename, Avatar und optionaler Standortangabe (für Tausch-Nähe) anlegen.                                                                                                                                                                                            | MUSS | BN   |
 | BN-004 | Nutzer können unabhängig wählen, ob ihr Profil und ihre Sammlung öffentlich oder privat sind. Bei einer öffentlichen Sammlung werden die zugehörigen persönlichen Heftnotizen öffentlich angezeigt; die Oberfläche weist vor der Freigabe darauf hin. Beide Einstellungen sind standardmäßig privat. | MUSS | BN   |
 | BN-005 | Passwort-Reset per E-Mail muss implementiert sein.                                                                                                                                                                                                                                                   | MUSS | BN   |
-| BN-006 | Zwei-Faktor-Authentifizierung (2FA) als optionale Sicherheitserweiterung.                                                                                                                                                                                                                            | KANN | BN   |
+| BN-006 | Konten mit Passwort können freiwillig eine Zwei-Faktor-Authentifizierung (2FA) einrichten. Danach verlangt die Anmeldung mit Passwort zusätzlich einen Code aus einer Authenticator-App oder einen einmaligen Wiederherstellungscode. Passkey, Google und GitHub bleiben unverändert.                | KANN | BN   |
 | BN-008 | Es existiert ein Rollensystem mit den Rollen „User" (Standard) und „Admin". Admins haben erweiterte Rechte für Datenimport und Serienverwaltung.                                                                                                                                                     | MUSS | BN   |
 | BN-009 | Der erste Admin wird über eine Environment-Variable (`ADMIN_EMAIL`) beim Serverstart befördert. Weitere Admins können per CLI-Befehl befördert werden.                                                                                                                                               | MUSS | BN   |
 | BN-007 | Nutzer können ihren Account und alle zugeordneten Daten vollständig löschen (Recht auf Löschung gemäß DSGVO).                                                                                                                                                                                        | MUSS | BN   |
@@ -215,7 +217,7 @@ Die folgenden Kernentitäten bilden das Datenmodell von LILLY. Das detaillierte 
 
 - **Serie (Series):** Serienname, Verlag, Genre, Erscheinungsrhythmus, Status, Datenquelle-URL, Gesamtzahl Hefte.
 - **Heft (Issue):** Heftnummer, Titel, Autor(en), Ersterscheinungsdatum, Serienzugehörigkeit, Cover-URL, Zyklus/Handlungsabschnitt.
-- **Nutzer (User):** Anzeigename, E-Mail (verschlüsselt), Passwort-Hash, OAuth-Referenzen, Passkeys (nur öffentliche Prüfdaten), Avatar, Standort (optional), Profil- und Sammlungssichtbarkeit.
+- **Nutzer (User):** Anzeigename, E-Mail (verschlüsselt), Passwort-Hash, OAuth-Referenzen, Passkeys (nur öffentliche Prüfdaten), optionaler zweiter Faktor (verschlüsselt), Avatar, Standort (optional), Profil- und Sammlungssichtbarkeit.
 - **Sammlungseintrag (CollectionEntry):** Nutzer-Referenz, Heft-Referenz, Exemplarnummer, optionale Editionsbezeichnung, Zustand (Z0–Z4), Status (vorhanden/doppelt/gesucht), Notizen, eigene Fotos.
 - **Tausch (Trade):** Anbieter, Nachfrager, angebotene Hefte, gesuchte Hefte, Status (offen/akzeptiert/abgeschlossen/abgebrochen), Nachrichten-Thread.
 - **Nachricht (Message):** Absender, Empfänger, Tausch-Referenz (optional), Inhalt, Zeitstempel, Gelesen-Status.

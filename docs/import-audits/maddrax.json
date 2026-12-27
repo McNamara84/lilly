@@ -1,0 +1,34 @@
+{
+  "passed": true,
+  "audited_at": "2026-12-26T20:34:32.120142300Z",
+  "source_key": "maddraxikon",
+  "source_record_id": "Hauptseite",
+  "source_url": "https://de.maddraxikon.com/wiki/Hauptseite",
+  "series_name": "Maddrax – Die dunkle Zukunft der Erde",
+  "series_slug": "maddrax",
+  "publication_line": "Reguläre Heftserie, Erstauflage",
+  "numbering": "Fortlaufend ab Heft 1",
+  "first_issue": 1,
+  "explained_gaps": [],
+  "status": "running",
+  "published_issues": 703,
+  "latest_issue": {
+    "issue_number": 703,
+    "title": "Der Geist der Weihnacht",
+    "published_at": "2026-12-24"
+  },
+  "announced_issues": [
+    {
+      "issue_number": 704,
+      "title": "Der Pfad des HERRN",
+      "published_at": "2027-01-09"
+    },
+    {
+      "issue_number": 705,
+      "title": "Das Quallenriff",
+      "published_at": "2027-01-23"
+    }
+  ],
+  "covers_permitted": true,
+  "findings": []
+}

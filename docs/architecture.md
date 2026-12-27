@@ -48,7 +48,7 @@ Ziel ist es, eine klare technische Grundlage für die Implementierung zu schaffe
 | **Backend / API**     | Rust + Axum                | Async HTTP-Framework auf Basis von Tokio, Tower-Middleware, modularer Router              |
 | **Datenbank**         | MariaDB 13.1               | Stabiles Rolling Release; relationale Datenbank, InnoDB-Engine, Volltextsuche, MySQL-Kompatibilität |
 | **DB-Zugriff**        | SQLx                       | Compile-time verified SQL-Queries, async, kein ORM-Overhead, Migrations-System            |
-| **Authentifizierung** | Eigenbau: JWT + argon2id   | Access/Refresh-Token-Paar, argon2id für Passwort-Hashing, OAuth2-Client für Google/GitHub, Passkeys über `webauthn-rs` |
+| **Authentifizierung** | Eigenbau: JWT + argon2id   | Access/Refresh-Token-Paar, argon2id für Passwort-Hashing, OAuth2-Client für Google/GitHub, Passkeys über `webauthn-rs`, optionaler zweiter Faktor (TOTP) |
 | **API-Spezifikation** | OpenAPI 3.1 / Swagger      | Generiert via utoipa-Crate (Rust), Swagger-UI als Dev-Tool                                |
 | **Dateispeicher**     | Lokales Dateisystem        | Strukturiertes Verzeichnis, Caddy Static Serving, automatische Bildkompression            |
 | **Reverse Proxy**     | Caddy v2 + Traefik         | Traefik terminiert produktives HTTPS; Caddy verteilt interne Web-/API-Anfragen und öffentliche Referenzcover |
@@ -242,6 +242,28 @@ werden nur öffentliche Prüfdaten und Verwaltungsangaben:
 
 Alle Fremdschlüssel auf `users` kaskadieren bei der Kontolöschung.
 
+#### 4.3.3 Tabellen für den zweiten Faktor
+
+Zeilen entstehen erst, wenn eine Person den zweiten Faktor einrichtet:
+
+- `two_factor_credentials`: höchstens ein aktives Geheimnis je Konto, dazu der Zeitschritt des zuletzt
+  angenommenen Codes. Das Geheimnis ist mit AES-256-GCM verschlüsselt und an die Konto-ID gebunden.
+- `two_factor_setups`: ein begonnenes, noch nicht bestätigtes Geheimnis mit zehn Minuten Laufzeit.
+- `two_factor_recovery_codes`: SHA-256-Hashes der Wiederherstellungscodes und ihr Verbrauch.
+- `two_factor_challenges`: Anmeldungen, deren Passwort stimmte und deren Code noch fehlt, mit dem Hash
+  des Browser-Cookies, der `session_version` und der Zahl falscher Codes.
+
+#### 4.3.4 Tabellen für Feedback
+
+- `feedback_submissions`: Text, optionale Kategorie, Routenmuster, App-Version, Zeitpunkt und ob die
+  Person angemeldet war. `user_id` ist nur gesetzt, wenn eine angemeldete Person Rückfragen erlaubt,
+  `contact_email` nur bei freiwilliger Angabe ohne Anmeldung. Die vom Browser gewählte
+  `submission_key` ist eindeutig und verhindert doppelte Meldungen.
+- `feedback_deliveries`: eine Zustellung je Meldung und Admin mit Status, Versuchen, nächstem Termin
+  und Fehlerart. Adressen und Texte des Mailservers stehen nicht darin.
+
+Alle Fremdschlüssel beider Abschnitte auf `users` kaskadieren bei der Kontolöschung.
+
 ### 4.4 Tabelle: `collection_entries`
 
 | Spalte            | Typ              | Constraint      | Beschreibung                                                                                                                            |
@@ -379,6 +401,7 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | ------------------- | ------------------------------------------------- | ------------ | --------------------------------------------------------------------------------------- |
 | **POST**            | `/api/v1/auth/register`                           | Nein         | Registrierung (E-Mail/Passwort)                                                         |
 | **POST**            | `/api/v1/auth/login`                              | Nein         | Login → Access + Refresh Token                                                          |
+| **POST**            | `/api/v1/auth/login/two-factor`                   | Vorgang      | Passwort-Login mit Code oder Wiederherstellungscode abschließen                         |
 | **GET**             | `/api/v1/auth/options`                            | Nein         | Provider-Verfügbarkeit und aktuelle Datenschutzversion                                  |
 | **POST**            | `/api/v1/auth/oauth/{provider}/start`             | Nein         | OAuth-Login/-Registrierung mit State, Browserbindung und PKCE starten                   |
 | **GET**             | `/api/v1/auth/oauth/{provider}/callback`          | Nein         | Provider-Callback prüfen und Login/Registrierung abschließen                            |
@@ -400,6 +423,10 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **POST**            | `/api/v1/me/passkeys/start`, `/finish`            | frische Auth | Weiteren Passkey hinzufügen                                                             |
 | **PATCH/DELETE**    | `/api/v1/me/passkeys/{id}`                        | Ja/frisch    | Passkey umbenennen; Entfernen verlangt eine frische Anmeldung                           |
 | **POST**            | `/api/v1/me/sessions/revoke-others`               | Ja           | Alle anderen Sitzungen beenden                                                          |
+| **GET**             | `/api/v1/me/two-factor`                           | Ja           | Stand des zweiten Faktors und Zahl der übrigen Wiederherstellungscodes                  |
+| **POST**            | `/api/v1/me/two-factor/setup`, `/confirm`         | frische Auth | Zweiten Faktor einrichten oder ersetzen; aktiv erst nach einem gültigen Code            |
+| **POST**            | `/api/v1/me/two-factor/recovery-codes`            | frische Auth | Wiederherstellungscodes ersetzen; verlangt einen gültigen Code                          |
+| **POST**            | `/api/v1/me/two-factor/disable`                   | frische Auth | Zweiten Faktor abschalten; verlangt einen gültigen Code                                 |
 | **GET**             | `/api/v1/me/privacy-consents`                     | Ja           | Private, versionierte Einwilligungshistorie des eigenen Kontos                          |
 | **GET**             | `/api/v1/me/account-deletion/options`             | Ja           | Löschfolgen sowie verfügbare Passwort-/OAuth-Reauth-Methoden                            |
 | **GET**             | `/api/v1/me/account-deletion`                     | Ja/Recovery  | Löschstatus und Ende der siebentägigen Karenzzeit                                       |
@@ -462,6 +489,7 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **GET**             | `/api/v1/users/{user_id}/collection/stats`        | Nein         | Profilstatistik, wenn Profil und Sammlung öffentlich sind                               |
 | **GET**             | `/api/v1/users`                                   | Nein         | Mitglieder mit öffentlichem Profil und öffentlicher Sammlung (`q`, `sort`, paginiert)   |
 | **GET**             | `/api/v1/community/statistics`                    | Nein         | Summen, beliebte Serien, gesuchte Hefte und aktive Tauschpartner                        |
+| **POST**            | `/api/v1/feedback`                                | Optional     | Feedback an alle aktiven Admins senden                                                  |
 
 #### 5.1.1 Admin-Endpunkte
 
@@ -485,6 +513,8 @@ Alle Admin-Endpunkte erfordern einen authentifizierten Nutzer mit der Rolle `adm
 | **GET**  | `/api/v1/admin/import/history`             | Admin | Import-Historie aller Jobs                                                                      |
 | **GET**  | `/api/v1/admin/account-erasure-jobs`       | Admin | Nur technische Stati offener oder fehlgeschlagener Kontolöschjobs                               |
 | **DELETE** | `/api/v1/admin/issue-comments/{id}`      | Admin | Fremden Kommentar endgültig entfernen                                                           |
+| **GET**  | `/api/v1/admin/warnings`                   | Admin | Nicht zugestelltes Feedback und Serien mit unvollständiger Quelle                               |
+| **POST** | `/api/v1/admin/feedback-deliveries/{id}/retry` | Admin | Fehlgeschlagene Feedback-Mail erneut einreihen                                              |
 
 Veröffentlichungsereignisse bleiben als append-only Historie erhalten: Serien mit vorhandenen Auditereignissen können nicht gelöscht werden. Wird ein Benutzerkonto gelöscht, wird lediglich der Akteursbezug des Ereignisses entfernt; die historische Freigabeentscheidung selbst bleibt bestehen.
 
@@ -570,6 +600,7 @@ Die Authentifizierung basiert auf einem JWT-Paar:
   flüchtig. Ein E-Mail-Treffer verknüpft niemals automatisch, sondern erfordert Login am passenden
   Bestandskonto und einen ausdrücklichen Bestätigungs-POST.
 - **Passkeys:** Siehe [Passkeys](#541-passkeys).
+- **Zweiter Faktor:** Freiwillig für die Anmeldung mit Passwort, siehe [Zweiter Faktor](#542-zweiter-faktor).
 - **Datenschutz-Einwilligung:** Passwort-, OAuth- und Passkey-Registrierung speichern Policy-Version,
   Zeitpunkt und Registrierungsweg atomar mit dem Konto. Eine zwischen Anzeige und Abschluss
   geänderte Version wird mit `PRIVACY_POLICY_CHANGED` zurückgewiesen.
@@ -638,6 +669,65 @@ Signaturen prüft. `services/passkeys.rs` enthält die Abläufe und Regeln von L
 - **Bereinigung:** Ein Hintergrundlauf entfernt alle zehn Minuten abgelaufene Vorgänge, Links und
   Ereignisse. Protokolle nennen nur die Art des Vorgangs und die Fehlerkategorie.
 
+#### 5.4.2 Zweiter Faktor
+
+Konten mit Passwort können freiwillig einen zweiten Faktor einrichten. `auth/totp.rs` berechnet und
+prüft die Codes, `services/two_factor.rs` enthält Abläufe und Regeln.
+
+- **Verfahren:** Zeitbasierte Codes nach RFC 6238 mit sechs Ziffern, 30 Sekunden und SHA-1, wie sie
+  übliche Authenticator-Apps erwarten. Ein Zeitschritt davor und danach gleicht Uhren aus. Jeder Code
+  gilt höchstens einmal.
+- **Geltung:** Der Code wird nach dem Passwort verlangt, bei der Anmeldung und bei der Bestätigung
+  einer frischen Anmeldung mit Passwort. Passkeys prüfen die Person bereits am Gerät; für Google und
+  GitHub gelten deren eigene Verfahren. Beide Wege fragen keinen Code ab.
+- **Einrichtung:** Das Geheimnis erscheint als QR-Code und als Text, ohne einen fremden Dienst. Aktiv
+  wird es erst mit einem gültigen Code. Bis dahin gilt ein vorhandener zweiter Faktor weiter.
+- **Anmeldung:** Nach dem richtigen Passwort entsteht noch keine Sitzung, sondern ein Vorgang mit zehn
+  Minuten Laufzeit. Das HttpOnly-Cookie `two_factor_challenge` bindet ihn an den Browser. Nach fünf
+  falschen Codes ist das Passwort erneut nötig. Ein gültiger Code verbraucht den Vorgang.
+- **Wiederherstellungscodes:** Zehn Codes mit je 80 Bit Zufall, einmal angezeigt, einmal verwendbar.
+  Nach der Verwendung eines Codes erhält die Person eine E-Mail.
+- **Ändern und Abschalten:** Ersetzen, neue Wiederherstellungscodes und Abschalten verlangen eine höchstens
+  zehn Minuten alte Authentifizierung und einen gültigen Code. Alle diese Änderungen werden per E-Mail
+  gemeldet.
+- **Speicherung:** Der Schlüssel für die Geheimnisse wird aus `JWT_SECRET` abgeleitet. Nach einem
+  Wechsel dieses Werts sind Codes aus der App ungültig; Wiederherstellungscodes gelten weiter.
+- **Grenzen:** Alle Wege, die einen Code prüfen, teilen sich `RATE_LIMIT_TWO_FACTOR` je Konto.
+  `security_events` hält Einrichtung, Ersatz, Abschaltung, neue und verwendete
+  Wiederherstellungscodes sowie falsche Codes 180 Tage fest, nie den Code selbst.
+- **Passwort-Reset:** Er schaltet den zweiten Faktor nicht ab, damit der Zugriff auf das Postfach allein
+  nicht genügt. Wer App und Wiederherstellungscodes verliert, kommt nur über einen eingerichteten
+  Passkey, Google oder GitHub in das Konto und kann den zweiten Faktor auch dann nicht selbst
+  abschalten. Einen Weg über Admins gibt es bewusst nicht.
+
+### 5.5 Feedback
+
+`services/feedback.rs` nimmt Meldungen aus dem Dialog entgegen, den das globale Layout auf jeder Seite
+anbietet, und stellt sie per E-Mail zu.
+
+- **Empfänger:** Zum Zeitpunkt der Meldung alle aktiven Konten mit der Rolle `admin` und bestätigter
+  E-Mail-Adresse, jede Person mit einer eigenen E-Mail. Admins ohne bestätigte Adresse werden
+  übersprungen und im Protokoll als Warnung mit ihrer Konto-ID genannt. Gibt es keinen Empfänger,
+  antwortet die API mit `FEEDBACK_UNAVAILABLE` und speichert nichts.
+- **Inhalt:** Text bis 4.000 Zeichen, optionale Kategorie, Eingangszeit, Routenmuster wie
+  `/series/[slug]`, App-Version und ob die Person angemeldet war. Konkrete Adressen, Suchbegriffe und
+  Kennungen werden nicht übertragen. Eine Antwortadresse enthält die E-Mail nur, wenn die Person sie
+  freigibt.
+- **Zustellung:** Meldung und Zustellungen werden in einer Transaktion gespeichert, danach antwortet die
+  API mit `202`. Der Versand läuft im Hintergrund. Vorübergehende Fehler werden nach 1, 5, 30, 120 und
+  480 Minuten wiederholt, auch nach einem Neustart. Dauerhafte Fehler und aufgebrauchte Versuche
+  erscheinen unter `/admin/warnings` und lassen sich dort erneut anstoßen.
+- **Keine Dubletten:** Eine wiederholte Anfrage mit derselben `submission_id` ändert nichts. Jede Zustellung
+  wird vor dem Versand für fünf Minuten reserviert, und ein neuer Versuch behält die `Message-ID`.
+  Bricht das Backend genau zwischen Annahme durch den Mailserver und Vermerk ab, kann eine
+  E-Mail doppelt ankommen; Mailprogramme erkennen sie an der Kennung.
+- **Schutz:** Betreff und Kopfzeilen bestehen aus festen Texten, der HTML-Teil wird maskiert,
+  Steuerzeichen werden entfernt. Dazu kommen Origin-Prüfung, ein verstecktes Feld gegen automatische
+  Meldungen und `RATE_LIMIT_FEEDBACK` je Konto oder Client. Protokolle nennen nur Kennungen und
+  Fehlerarten.
+- **Aufbewahrung:** Text und Antwortangaben werden nach der letzten erfolgreichen Zustellung gelöscht,
+  spätestens nach 14 Tagen. Die Zustellvermerke folgen nach 30 Tagen.
+
 ---
 
 ## 6. Datenimport-Architektur
@@ -654,7 +744,7 @@ Das Kernkonzept ist ein Adapter-Pattern mit Trait-basierter Architektur:
 - **Trait `WikiAdapter`:** Definiert `source_descriptor()`, `fetch_series_metadata()`, `fetch_issue_list()`, `fetch_issue_details(number)` und `fetch_cover(number, known_source_sha1)`. Der statische Descriptor identifiziert Quelle und Zielserie bereits vor dem ersten Netzwerkzugriff.
 - **Bildfreigaben:** `covers_permitted()` ist standardmäßig `false`; ohne dokumentierte Freigabe lädt der Import keine Cover. `series_media.rs` enthält das Verzeichnis der Serienlogos, die die Serien-API als `logo` ausliefert. Umfang und Pflege stehen in [`docs/media-permissions.md`](media-permissions.md).
 - **`AdapterRegistry`:** Zentrale Registrierung aller verfügbaren Adapter. Doppelte Namen werden abgelehnt, die Ausgabe ist deterministisch sortiert. Das Backend erhält die produktive Registry ausschließlich von `importer-adapters::builtin_registry()` und stellt sie via `AppState` bereit.
-- **`ProgressReporter`-Trait:** Entkoppelt die Fortschrittsmeldung von der Persistenz. Das Backend implementiert dieses Trait mit DB-Writes in die `import_jobs`-Tabelle, das CLI könnte es mit stdout-Output implementieren.
+- **`ProgressReporter`-Trait:** Entkoppelt die Fortschrittsmeldung von der Persistenz. Das Backend implementiert dieses Trait mit DB-Writes in die `import_jobs`-Tabelle, die Prüfung auf der Kommandozeile meldet ihren Fortschritt selbst.
 - **`MaddraxAdapter` (v1.0):** Adapter für de.maddraxikon.com. Nutzt strukturierte MediaWiki-API-Antworten für Metadaten und die exakte, heftnummernbezogene Coverauswahl.
 
 **Crate-Struktur:**
@@ -664,7 +754,9 @@ importer-core/             # Quellenunabhängiger Vertrag
 └── src/
     ├── lib.rs             # Öffentliche API und Re-Exports
     ├── adapter.rs         # WikiAdapter-Trait + AdapterRegistry
+    ├── completeness.rs    # Vollständigkeitsprüfung einer Publikationslinie
     ├── contract.rs        # Wiederverwendbare Adapter-Vertragsprüfung
+    ├── retry.rs           # Begrenzte Wiederholung vorübergehender Quellfehler
     ├── types.rs           # SeriesData, IssueData, CoverData, CoverIdentity
     └── progress.rs        # ProgressReporter-Trait
 importer-adapters/         # Konkrete Quellen und lokale Fixtures
@@ -686,9 +778,10 @@ importer-adapters/         # Konkrete Quellen und lokale Fixtures
 4. **Vollscan:** Jeder Lauf liest die aktuelle Heftliste vollständig. Jedes gemeldete Heft erhält genau ein Ergebnis: `created`, `updated`, `unchanged`, `skipped` oder `failed`.
 5. **Idempotenter Vergleich:** Vorhandene Metadaten und Relationen werden gebündelt geladen. Nur neue oder geänderte Datensätze werden atomar geschrieben; unveränderte Relationen bleiben unberührt.
 6. **Cover:** Nur freigegebene Serien erhalten Cover. Die technische MediaWiki-Dateiidentität wird bei jedem Vollscan verglichen. Nur fehlende oder geänderte Bildrevisionen werden geladen; ein Coverfehler zerstört keine validen bibliografischen Daten.
-7. **Recovery:** Abbruchwünsche werden vor Abruf und Persistenz geprüft. Neustart-Waisen enden als `interrupted`; ein zulässiger Retry erzeugt einen neuen verknüpften Vollscan.
-8. **Polling und Prüfung:** Die Adminseite pollt den Job alle drei Sekunden, zeigt Detailzähler und Fehlerkontext und stoppt bei jedem terminalen Status.
-9. **Aktivierung:** Importierte Serien bleiben inaktiv, bis ein Admin die Stichprobe geprüft und die Serie explizit aktiviert hat.
+7. **Vollständigkeit:** Nach dem Vollscan prüft `CompletenessAudit`, ob die Quelle die Serie lückenlos abbildet. Blockierende Befunde verhindern die Freigabe einer neuen Serie. Eine bereits freigegebene Serie bleibt sichtbar; ihre Befunde erscheinen unter `/admin/warnings`.
+8. **Recovery:** Abbruchwünsche werden vor Abruf und Persistenz geprüft. Neustart-Waisen enden als `interrupted`; ein zulässiger Retry erzeugt einen neuen verknüpften Vollscan.
+9. **Polling und Prüfung:** Die Adminseite pollt den Job alle drei Sekunden, zeigt Detailzähler und Fehlerkontext und stoppt bei jedem terminalen Status.
+10. **Aktivierung:** Importierte Serien bleiben inaktiv, bis ein Admin die Stichprobe geprüft und die Serie explizit aktiviert hat.
 
 Die verbindlichen Hosts, Quell-IDs, Feldmappings und Referenz-Fixtures sind in [`docs/import-sources.md`](import-sources.md) dokumentiert.
 
@@ -698,6 +791,7 @@ Um eine neue Serie (z. B. Perry Rhodan via Perrypedia) zu integrieren, sind folg
 
 - Neuen Adapter unter `importer-adapters/src/adapters/` implementieren und mit lokalen Fixtures gegen `verify_adapter_contract` testen.
 - Adapter einmalig in `importer-adapters::builtin_registry()` registrieren.
+- Vollständigkeit der Quelle mit `lilly-importer audit <adapter>` prüfen und den bestandenen Bericht unter `docs/import-audits/` einchecken.
 - Backend neu bauen und deployen — der neue Adapter erscheint automatisch in der Admin-UI.
 - Admin startet den Import über die WebUI und aktiviert die Serie nach Prüfung.
 
@@ -711,8 +805,9 @@ Eine vollständige Anleitung einschließlich Minimalbeispiel und Testmatrix steh
 
 | Modul | Aufgabe | Darf abhängen von |
 | --- | --- | --- |
-| `importer-core` | Vertrag, Datentypen, Normalisierung, Vertragsprüfung | keinem anderen LILLY-Crate |
+| `importer-core` | Vertrag, Datentypen, Normalisierung, Vertrags- und Vollständigkeitsprüfung | keinem anderen LILLY-Crate |
 | `importer-adapters` | Quellen, Feldzuordnung, URLs, Serienlogos, Registrierung | `importer-core` |
+| `importer` | Vollständigkeitsprüfung auf der Kommandozeile, ohne Datenbank | `importer-core` und `importer-adapters` |
 | `backend` | Jobs, Persistenz, Prüfung, Freigabe, Zeitplan, API | `importer-core` sowie Registry und Logoverzeichnis aus `importer-adapters` |
 | `frontend` | Oberfläche | nur der API |
 
@@ -822,7 +917,7 @@ der exakte Abgleich zwischen konfiguriertem und laufendem Datenbankimage bleibt 
 Sensible Konfigurationswerte werden über eine `.env`-Datei injiziert:
 
 - `DATABASE_URL` – MariaDB-Verbindungsstring
-- `JWT_SECRET` – Signaturschlüssel für JWT-Tokens
+- `JWT_SECRET` – Signaturschlüssel für JWT-Tokens; daraus wird auch der Schlüssel für die Geheimnisse des zweiten Faktors abgeleitet
 - `PASSWORD_RESET_TTL_SECONDS` – Gültigkeit eines Passwort-Reset-Links (Standard: 3600 Sekunden)
 - `TRUSTED_PROXY_CIDRS` – einzige Netze, deren Forwarding-Header das Backend auswertet
 - `RATE_LIMIT_*` – Policy-Grenzen im Format `MAX_REQUESTS/WINDOW_SECONDS`
@@ -894,7 +989,7 @@ lilly/
 ├── importer-adapters/        # Built-in-Adapter, Parser und Offline-Fixtures
 │   ├── src/adapters/         # Maddrax und John Sinclair
 │   └── tests/fixtures/       # Deterministische Quellantworten
-├── importer/                 # Platzhalter für eine eigenständige Import-CLI
+├── importer/                 # Kommandozeile für die Vollständigkeitsprüfung
 ├── deploy/                   # Produktions-Stack, Deployment-, Backup- und Restore-Skripte
 ├── scripts/                  # OpenAPI-Export, Abnahmeläufe und deren Tests
 ├── docs/                     # Anforderungen, Architektur und Handbücher
@@ -914,8 +1009,8 @@ lilly/
 - **CORS:** Strikte CORS-Policy – nur die eigene Domain ist als Origin erlaubt.
 - **Rate Limiting:** Ein zentraler Sliding-Window-Limiter schützt die gesamte API. Öffentliche
   Aufrufe sind standardmäßig auf 120/Minute je Client begrenzt, authentifizierte Aufrufe auf
-  600/Minute je Client und Nutzer. Login, Registrierung, OAuth, Passkeys, Refresh, Verifikationsmail und
-  Passwort-Reset besitzen engere, separat konfigurierbare Policies. `429` liefert sowohl
+  600/Minute je Client und Nutzer. Login, Registrierung, OAuth, Passkeys, zweiter Faktor, Refresh,
+  Verifikationsmail, Passwort-Reset und Feedback besitzen engere, separat konfigurierbare Policies. `429` liefert sowohl
   `Retry-After` als auch `retry_after_seconds`. Der In-Memory-Speicher ist für eine einzelne
   Backend-Instanz vorgesehen; mehrere Instanzen benötigen später einen gemeinsamen Store.
 - **Proxy-Vertrauen:** `Forwarded`, `X-Forwarded-For` und `X-Real-IP` werden nur akzeptiert, wenn
@@ -930,7 +1025,8 @@ lilly/
   entspricht (lokale Entwicklungs-Origins nur bei `COOKIE_SECURE=false`) oder die ohne `Origin`
   als `Sec-Fetch-Site: cross-site` gemeldet wird (`403 CROSS_ORIGIN_REQUEST_REJECTED`). Lesende
   Anfragen verändern keinen Zustand. OAuth nutzt zusätzlich einmaligen State, PKCE und eine
-  gebundene Browserkennung; Passkey-Vorgänge sind einmalig und ebenfalls an den Browser gebunden.
+  gebundene Browserkennung; Passkey-Vorgänge und Anmeldungen, denen der zweite Faktor fehlt, sind
+  einmalig und ebenfalls an den Browser gebunden.
 - **Sicherheits-Header:** Die API setzt `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer` und eine restriktive CSP (`default-src 'none'`). Das Frontend
   liefert über die `csp`-Option des SvelteKit-Plugins in `vite.config.ts` eine Content-Security-Policy (`default-src 'self'`,

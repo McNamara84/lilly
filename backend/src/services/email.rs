@@ -1,5 +1,5 @@
-use lettre::message::Mailbox;
 use lettre::message::header::ContentType;
+use lettre::message::{Mailbox, MultiPart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
@@ -7,7 +7,7 @@ use crate::config::AppConfig;
 use crate::config::SmtpTlsMode;
 use crate::error::AppError;
 
-fn html_escape(s: &str) -> String {
+pub(crate) fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -21,6 +21,47 @@ pub enum SecurityNotice {
     PasskeyAdded,
     PasskeyRemoved,
     AccountRecovered,
+    TwoFactorEnabled,
+    TwoFactorDisabled,
+    RecoveryCodeUsed,
+    RecoveryCodesRenewed,
+}
+
+/// A complete mail in both formats. All header values except the address are fixed texts.
+#[derive(Debug)]
+pub struct PreparedMail {
+    pub subject: String,
+    pub text: String,
+    pub html: String,
+    pub message_id: String,
+    pub reply_to: Option<String>,
+}
+
+/// Why a mail was not accepted, without any text of the mail server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailFailure {
+    NotConfigured,
+    AddressInvalid,
+    Rejected,
+    Unreachable,
+}
+
+impl MailFailure {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NotConfigured => "not_configured",
+            Self::AddressInvalid => "address_invalid",
+            Self::Rejected => "rejected",
+            Self::Unreachable => "unreachable",
+        }
+    }
+
+    /// Whether the same mail may succeed later without any change.
+    #[must_use]
+    pub const fn is_temporary(self) -> bool {
+        matches!(self, Self::NotConfigured | Self::Unreachable)
+    }
 }
 
 #[derive(Clone)]
@@ -284,6 +325,22 @@ impl EmailService {
                 "Zugang zu deinem LILLY-Konto wiederhergestellt",
                 "der Zugang zu deinem LILLY-Konto wurde über einen Link per E-Mail wiederhergestellt. Alle bisherigen Sitzungen wurden beendet.",
             ),
+            SecurityNotice::TwoFactorEnabled => (
+                "Zwei-Faktor-Anmeldung für dein LILLY-Konto eingerichtet",
+                "für dein LILLY-Konto wurde eine Authenticator-App eingerichtet. Bei der Anmeldung mit Passwort brauchst du ab jetzt zusätzlich einen Code.",
+            ),
+            SecurityNotice::TwoFactorDisabled => (
+                "Zwei-Faktor-Anmeldung für dein LILLY-Konto ausgeschaltet",
+                "für dein LILLY-Konto wurde die Zwei-Faktor-Anmeldung ausgeschaltet. Dein Passwort allein genügt wieder für die Anmeldung.",
+            ),
+            SecurityNotice::RecoveryCodeUsed => (
+                "Wiederherstellungscode für dein LILLY-Konto verwendet",
+                "bei deinem LILLY-Konto wurde ein Wiederherstellungscode statt eines Codes aus der Authenticator-App verwendet. Dieser Code ist jetzt ungültig.",
+            ),
+            SecurityNotice::RecoveryCodesRenewed => (
+                "Neue Wiederherstellungscodes für dein LILLY-Konto",
+                "für dein LILLY-Konto wurden neue Wiederherstellungscodes erstellt. Alle früheren Codes sind ungültig.",
+            ),
         };
         self.deliver(
             to_email,
@@ -297,7 +354,7 @@ impl EmailService {
 <h2>Hallo {safe_name},</h2>
 <p>{change}</p>
 <p>Warst du das selbst, musst du nichts weiter tun.</p>
-<p>Falls nicht, melde dich an, prüfe deine Passkeys und beende alle anderen Sitzungen:</p>
+<p>Falls nicht, melde dich an, prüfe deine Anmeldemethoden und beende alle anderen Sitzungen:</p>
 <p style="word-break: break-all;"><a href="{base_url}/account/security">{base_url}/account/security</a></p>
 <hr>
 <p style="font-size: 12px; color: #888;">LILLY – Listing Inventory for Lovely Little Yellowbacks</p>
@@ -307,6 +364,46 @@ impl EmailService {
             "security notice",
         )
         .await
+    }
+
+    /// Send one attempt of a queued mail. The queue decides about further attempts.
+    pub async fn send_prepared(
+        &self,
+        to_email: &str,
+        display_name: &str,
+        mail: PreparedMail,
+    ) -> Result<(), MailFailure> {
+        // Parsed addresses are encoded by the library and cannot add further headers.
+        let address = |value: &str| {
+            value
+                .parse::<Address>()
+                .map_err(|_| MailFailure::AddressInvalid)
+        };
+        let recipient = Mailbox::new(Some(display_name.to_string()), address(to_email)?);
+        let reply_to = mail.reply_to.as_deref().map(address).transpose()?;
+        let Self::Smtp { transport, from } = self else {
+            return Err(MailFailure::NotConfigured);
+        };
+        let sender: Mailbox = from.parse().map_err(|_| MailFailure::NotConfigured)?;
+        let mut builder = Message::builder()
+            .from(sender)
+            .to(recipient)
+            .subject(mail.subject)
+            .message_id(Some(mail.message_id));
+        if let Some(address) = reply_to {
+            builder = builder.reply_to(Mailbox::new(None, address));
+        }
+        let email = builder
+            .multipart(MultiPart::alternative_plain_html(mail.text, mail.html))
+            .map_err(|_| MailFailure::Rejected)?;
+        transport.send(email).await.map_err(|error| {
+            if error.is_permanent() {
+                MailFailure::Rejected
+            } else {
+                MailFailure::Unreachable
+            }
+        })?;
+        Ok(())
     }
 
     /// Deliver an HTML mail. `kind` is the only part of it that is ever logged.
@@ -520,6 +617,10 @@ mod tests {
                 SecurityNotice::PasskeyAdded,
                 SecurityNotice::PasskeyRemoved,
                 SecurityNotice::AccountRecovered,
+                SecurityNotice::TwoFactorEnabled,
+                SecurityNotice::TwoFactorDisabled,
+                SecurityNotice::RecoveryCodeUsed,
+                SecurityNotice::RecoveryCodesRenewed,
             ] {
                 let result = service
                     .send_security_notice(recipient, "Collector", notice, "https://lilly.test")

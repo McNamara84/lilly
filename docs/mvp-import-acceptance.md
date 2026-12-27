@@ -42,6 +42,8 @@ Die interaktive API-Dokumentation steht hier unter `/api/v1/docs/` zur Verfügun
 3. Alle sechs Referenzhefte prüfen. Fehlende Datumsangaben allein blockieren nicht;
    ungültige vorhandene Daten, fehlende Pflichtmetadaten oder Referenzabweichungen dagegen schon.
    Übersprungene Hefte müssen ein nachweislich zukünftiges Erscheinungsdatum besitzen.
+   Befunde der Phase `completeness` zeigen Lücken und Dubletten der Quelle; blockierende
+   verhindern die Freigabe.
 4. Vor Freigabe mit einem anonymen Browser kontrollieren, dass die Serie nicht im Katalog
    erscheint. Nach erfolgreicher Prüfung aktivieren, begründete Coverwarnungen gegebenenfalls
    ausdrücklich bestätigen und die öffentliche Darstellung prüfen.

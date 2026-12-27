@@ -1,13 +1,13 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use lilly_importer_core::{
-    AdapterError, CoverData, CoverFetchResult, CoverIdentity, IssueData, SourceDescriptor,
-    WikiAdapter, normalize_and_validate_issue, normalize_and_validate_series,
-    validate_reference_record, validate_source_reference,
+    AdapterError, CompletenessAudit, CoverData, CoverFetchResult, CoverIdentity, IssueData,
+    MAX_FETCH_ATTEMPTS, PreparedIssue, SourceDescriptor, WikiAdapter,
+    fetch_issue_details_with_retry, fetch_issue_list_with_retry, fetch_retry_delay, is_transient,
+    normalize_and_validate_series, prepare_issue_for_import, validate_reference_record,
 };
 
 use crate::db::import_jobs::ImportProgress;
@@ -16,9 +16,8 @@ use crate::error::AppError;
 use crate::models::series::{ImportJobResponse, Issue, IssueResponse};
 use crate::routes::AppStateInner;
 
-// Live sources sometimes return intermittent DB connection failures even with HTTP 200.
-// Back off rather than repeatedly hitting an unavailable wiki in a short burst.
-const MAX_FETCH_ATTEMPTS: u8 = 8;
+/// Findings of the completeness audit in the import log (DI-012).
+pub const COMPLETENESS_STAGE: &str = "completeness";
 
 const COVERS_NOT_PERMITTED: &str =
     "The project has no documented permission to show covers of this series";
@@ -55,12 +54,6 @@ impl IssueOutcome {
             Self::Unchanged => "unchanged",
         }
     }
-}
-
-#[derive(Debug)]
-enum PreparedIssue {
-    Future(IssueData),
-    Published(IssueData),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -689,6 +682,7 @@ async fn execute_import(
     let reference_records = adapter.reference_records();
 
     let listed_count = source_numbers.len();
+    let mut audit = CompletenessAudit::new(&source_numbers);
     for issue_number in source_numbers {
         if cancel_if_requested(&state, job_id).await? {
             return Ok(());
@@ -697,6 +691,7 @@ async fn execute_import(
         let details = match fetch_issue_details_with_retry(adapter, issue_number).await {
             Ok(details) => details,
             Err(error) => {
+                audit.record_invalid(issue_number, &error.to_string());
                 record_issue_failure(
                     &state,
                     job_id,
@@ -721,7 +716,12 @@ async fn execute_import(
 
         let source_record_id = details.source.source_record_id.clone();
         let raw_details = details.clone();
-        let details = match prepare_issue_for_import(descriptor, issue_number, details, today) {
+        let prepared = prepare_issue_for_import(descriptor, issue_number, details, today);
+        match &prepared {
+            Ok(issue) => audit.record(issue),
+            Err(error) => audit.record_invalid(issue_number, &error.to_string()),
+        }
+        let details = match prepared {
             Ok(PreparedIssue::Future(details)) => {
                 progress.skipped = progress.skipped.saturating_add(1);
                 record_review_result(
@@ -767,6 +767,7 @@ async fn execute_import(
         };
 
         if let Err(error) = validate_reference_record(&reference_records, &details) {
+            audit.record_invalid(issue_number, &error.to_string());
             record_issue_failure(
                 &state,
                 job_id,
@@ -892,6 +893,24 @@ async fn execute_import(
             }
         }
         import_jobs::update_import_progress(&state.pool, job_id, progress).await?;
+    }
+
+    // Blocking findings keep a new series out of the catalogue. A published one stays available
+    // and raises a warning for administrators instead.
+    let report = audit.finish(adapter, &metadata, Utc::now(), today);
+    for finding in report.open_findings() {
+        import_jobs::record_import_finding(
+            &state.pool,
+            job_id,
+            descriptor.source_key,
+            None,
+            None,
+            COMPLETENESS_STAGE,
+            finding.severity.as_str(),
+            finding.kind.as_str(),
+            &finding.message,
+        )
+        .await?;
     }
 
     let stored_count = issues::count_issues_by_series(&state.pool, series_id).await?;
@@ -1071,58 +1090,6 @@ fn classify_issue(details: &IssueData, existing: Option<&IssueResponse>) -> Issu
         }
         Some(_) => IssueOutcome::Updated,
     }
-}
-
-async fn fetch_issue_details_with_retry(
-    adapter: &dyn WikiAdapter,
-    issue_number: u32,
-) -> Result<IssueData, AdapterError> {
-    let mut attempt = 1u8;
-    loop {
-        match adapter.fetch_issue_details(issue_number).await {
-            Ok(details) => return Ok(details),
-            Err(error) if attempt < MAX_FETCH_ATTEMPTS && is_transient(&error) => {
-                tokio::time::sleep(fetch_retry_delay(attempt)).await;
-                attempt += 1;
-            }
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-async fn fetch_issue_list_with_retry(adapter: &dyn WikiAdapter) -> Result<Vec<u32>, AdapterError> {
-    let mut attempt = 1u8;
-    loop {
-        match adapter.fetch_issue_list().await {
-            Ok(issue_numbers) => return Ok(issue_numbers),
-            Err(error) if attempt < MAX_FETCH_ATTEMPTS && is_transient(&error) => {
-                tracing::warn!(
-                    adapter = adapter.name(),
-                    attempt,
-                    max_attempts = MAX_FETCH_ATTEMPTS,
-                    error = %error,
-                    "Transient issue list fetch failed; retrying"
-                );
-                tokio::time::sleep(fetch_retry_delay(attempt)).await;
-                attempt += 1;
-            }
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-fn is_transient(error: &AdapterError) -> bool {
-    match error {
-        AdapterError::RateLimited | AdapterError::TemporarilyUnavailable(_) => true,
-        AdapterError::Network(error) => error
-            .status()
-            .is_none_or(|status| matches!(status.as_u16(), 408 | 429 | 500..=599)),
-        _ => false,
-    }
-}
-
-fn fetch_retry_delay(attempt: u8) -> Duration {
-    Duration::from_secs(1_u64 << attempt.saturating_sub(1).min(2))
 }
 
 async fn fetch_cover_with_retry(
@@ -1361,27 +1328,6 @@ async fn persist_issue(
     Ok(issue_id)
 }
 
-fn prepare_issue_for_import(
-    descriptor: SourceDescriptor,
-    expected_issue_number: u32,
-    issue: IssueData,
-    today: NaiveDate,
-) -> Result<PreparedIssue, AdapterError> {
-    if issue.published_at.is_some_and(|date| date > today) {
-        if issue.issue_number == 0 || issue.issue_number != expected_issue_number {
-            return Err(AdapterError::Parse(format!(
-                "Returned issue number {} does not match requested issue {expected_issue_number}",
-                issue.issue_number
-            )));
-        }
-        validate_source_reference(descriptor, &issue.source)?;
-        return Ok(PreparedIssue::Future(issue));
-    }
-
-    normalize_and_validate_issue(descriptor, expected_issue_number, issue)
-        .map(PreparedIssue::Published)
-}
-
 fn cover_extension(content_type: &str) -> Option<&'static str> {
     let normalized = content_type
         .split(';')
@@ -1478,7 +1424,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, RwLock};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use async_trait::async_trait;
     use lilly_importer_core::{
@@ -2594,9 +2540,15 @@ mod tests {
             assert_eq!(first.unchanged_issues, 0);
             assert_eq!(first.skipped_issues, 0);
             assert_eq!(first.failed_issues, 0);
-            let cover_findings = import_jobs::find_import_errors(&pool, first.id, 1, 50)
-                .await
-                .expect("non-blocking cover findings must be queryable");
+            let (cover_findings, completeness_findings): (Vec<_>, Vec<_>) =
+                import_jobs::find_import_errors(&pool, first.id, 1, 50)
+                    .await
+                    .expect("findings must be queryable")
+                    .into_iter()
+                    .partition(|finding| finding.stage != COMPLETENESS_STAGE);
+            // Three pinned issues are not a complete series.
+            assert_eq!(completeness_findings[0].code, "gap");
+            assert_eq!(completeness_findings[0].severity, "blocking");
             assert_eq!(cover_findings.len(), 3);
             assert!(cover_findings.iter().all(|finding| {
                 finding.stage == "cover"
@@ -2761,6 +2713,167 @@ mod tests {
 
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
+    async fn incomplete_sources_block_a_new_series_and_warn_about_a_published_one() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let _database_guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let pool = MySqlPoolOptions::new()
+            .max_connections(8)
+            .connect(&database_url)
+            .await
+            .expect("test database must be reachable");
+        crate::db::migrate_test_database(&pool)
+            .await
+            .expect("test migrations must succeed");
+        let remove_fixture = async || {
+            sqlx::query("DELETE FROM series WHERE slug = ?")
+                .bind(SYNC_DESCRIPTOR.series_slug)
+                .execute(&pool)
+                .await
+                .expect("completeness fixture must be removable");
+        };
+        remove_fixture().await;
+        let user_id: u32 = sqlx::query(
+            "INSERT INTO users (email, display_name, role) \
+             VALUES (CONCAT(UUID(), '@example.test'), 'Audit Tester', 'admin')",
+        )
+        .execute(&pool)
+        .await
+        .expect("user fixture must be inserted")
+        .last_insert_id()
+        .try_into()
+        .expect("user fixture ID must fit u32");
+
+        let today = Utc::now().date_naive();
+        let issue = |number: u32| {
+            let date = today - chrono::Days::new(u64::from(20 - number));
+            let authors = vec!["Autorin".to_string()];
+            Ok(sync_issue(number, &format!("Heft {number}"), authors, date))
+        };
+        let scenario = Arc::new(RwLock::new(SyncScenario {
+            declared_total: None,
+            issue_list_error: None,
+            issues: [1, 2, 5].map(|number| (number, issue(number))).into(),
+            covers: BTreeMap::new(),
+            cover_not_found: BTreeSet::new(),
+            covers_permitted: true,
+        }));
+        let mut adapter_registry = AdapterRegistry::new();
+        adapter_registry
+            .register(Box::new(SyncAdapter {
+                scenario: scenario.clone(),
+                cover_downloads: Arc::new(AtomicUsize::new(0)),
+            }))
+            .unwrap();
+        let media_path = std::env::temp_dir().join(format!("lilly-completeness-{user_id}"));
+        let state = test_state(pool.clone(), adapter_registry, media_path.to_str().unwrap());
+        let import = async || {
+            let job = start_import(
+                state.clone(),
+                "sync-test",
+                ImportTrigger::Manual { user_id },
+            )
+            .await
+            .expect("import must start");
+            wait_for_terminal_job(&pool, job.id).await
+        };
+        let warning = async || {
+            crate::db::admin_warnings::incomplete_series(&pool)
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|warning| warning.series_slug == SYNC_DESCRIPTOR.series_slug)
+        };
+
+        // The import itself is fine, but two issues are missing.
+        let first = import().await;
+        assert_eq!((first.created_issues, first.failed_issues), (3, 0));
+        let summary =
+            crate::services::publication::evaluate_activation_eligibility(&state, first.id)
+                .await
+                .unwrap();
+        assert_eq!(summary.blocking_count, 1);
+        assert!(!summary.eligibility.eligible);
+        assert!(
+            summary
+                .eligibility
+                .reasons
+                .iter()
+                .any(|reason| reason.code == "blocking_findings")
+        );
+        assert!(
+            crate::services::publication::activate_from_import(&state, first.id, user_id, true)
+                .await
+                .is_err()
+        );
+        let series_is_visible = async || {
+            series::find_all_series(&pool, true)
+                .await
+                .unwrap()
+                .iter()
+                .any(|series| series.slug == SYNC_DESCRIPTOR.series_slug)
+        };
+        assert!(!series_is_visible().await);
+        assert!(warning().await.is_none(), "only published series count");
+
+        // The same problem in a published series only raises a warning.
+        series::set_series_active(&pool, first.series_id, true)
+            .await
+            .unwrap();
+        let second = import().await;
+        let current = warning().await.expect("administrators must be warned");
+        assert_eq!(current.import_job_id, second.id);
+        assert!(!current.import_failed);
+        assert_eq!(current.findings.len(), 1);
+        assert_eq!(current.findings[0].code, "gap");
+        assert_eq!(current.findings[0].severity, "blocking");
+        assert_eq!(current.findings[0].message, "Not listed by the source: 3–4");
+        assert!(series_is_visible().await);
+        assert_eq!(
+            issues::count_issues_by_series(&pool, first.series_id)
+                .await
+                .unwrap(),
+            3
+        );
+
+        // Neither does a source that can no longer be read remove anything.
+        scenario.write().unwrap().issue_list_error = Some("structure changed".to_string());
+        import().await;
+        let current = warning().await.expect("a failed import must warn as well");
+        assert!(current.import_failed);
+        assert!(current.error_message.unwrap().contains("structure changed"));
+        assert_eq!(
+            issues::count_issues_by_series(&pool, first.series_id)
+                .await
+                .unwrap(),
+            3
+        );
+
+        {
+            let mut scenario = scenario.write().unwrap();
+            scenario.issue_list_error = None;
+            scenario
+                .issues
+                .extend([3, 4].map(|number| (number, issue(number))));
+        }
+        import().await;
+        assert!(
+            warning().await.is_none(),
+            "a complete source ends the warning"
+        );
+
+        remove_fixture().await;
+        sqlx::query("DELETE FROM users WHERE id = ?")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("user fixture must be deleted");
+        let _ = tokio::fs::remove_dir_all(media_path).await;
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
     async fn full_sync_is_idempotent_updates_old_records_and_preserves_valid_data() {
         let Ok(database_url) = std::env::var("DATABASE_URL") else {
             return;
@@ -2861,7 +2974,20 @@ mod tests {
         let first_errors = import_jobs::find_import_errors(&pool, first.id, 1, 50)
             .await
             .unwrap();
-        assert_eq!(first_errors.len(), 2);
+        let completeness = first_errors
+            .iter()
+            .filter(|error| error.stage == COMPLETENESS_STAGE)
+            .map(|error| (error.code.as_str(), error.severity.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            completeness,
+            [
+                ("gap", "warning"),
+                ("malformed_value", "blocking"),
+                ("missing_date", "blocking"),
+            ]
+        );
+        assert_eq!(first_errors.len() - completeness.len(), 2);
         let validation_error = first_errors
             .iter()
             .find(|error| error.stage == "validate")

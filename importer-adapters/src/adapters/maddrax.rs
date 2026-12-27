@@ -6,8 +6,8 @@ use crate::cover_image::{CoverReference, cover_reference_from_page, download_cov
 use crate::http::{parse_json, validate_mediawiki_response};
 use crate::series_media::BASTEI_LUEBBE;
 use lilly_importer_core::{
-    AdapterError, CoverFetchResult, IssueData, SeriesData, SeriesStatus, SourceDescriptor,
-    SourceReference, WikiAdapter,
+    AdapterError, CoverFetchResult, IssueData, PublicationLine, SeriesData, SeriesStatus,
+    SourceDescriptor, SourceReference, WikiAdapter,
 };
 
 const MADDRAXIKON_BASE: &str = "https://de.maddraxikon.com";
@@ -254,6 +254,14 @@ impl WikiAdapter for MaddraxAdapter {
 
     fn covers_permitted(&self) -> bool {
         true
+    }
+
+    // Supported before the audit required dates (DI-012): the wiki still lacks some of them.
+    fn publication_line(&self) -> PublicationLine {
+        PublicationLine {
+            requires_dates: false,
+            ..PublicationLine::REGULAR
+        }
     }
 
     fn reference_records(&self) -> Vec<lilly_importer_core::ReferenceRecord> {

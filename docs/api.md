@@ -4,7 +4,8 @@ Die PWA und andere Clients verwenden dieselbe API unter `/api/v1`. Der verbindli
 maschinenlesbare Vertrag steht in [openapi.json](openapi.json) (OpenAPI 3.1). Er beschreibt
 die implementierten Operationen für Anmeldung/OAuth, Kontolöschung, Serien und Hefte,
 Sammlung und Offline-Abgleich, Profile und Medien, Tausch, Nachrichten,
-Benachrichtigungen, öffentliche Community-Ansichten sowie administrative Importe und Freigaben.
+Benachrichtigungen, öffentliche Community-Ansichten, Feedback sowie administrative Importe,
+Freigaben und Hinweise.
 Zusätzlich umfasst er Sammlungsimport/-export und persönliche ZIP-Datenauskünfte.
 
 ## Sammlung übertragen und persönliche Auskunft
@@ -62,13 +63,35 @@ nennen sie zusätzlich die eigene Bewertung (`my_score`) und die eigenen Komment
 Kommentare sind reiner Text: Clients dürfen `content` nicht als HTML oder Markdown ausgeben.
 Berechnung, Sichtbarkeit und Fehlercodes stehen unter [Community](community.md).
 
+## Feedback und Hinweise für Admins
+
+`POST /feedback` nimmt eine Nachricht an die Admins entgegen, mit und ohne Anmeldung. Pflicht sind
+`message` (höchstens 4.000 Zeichen) und `submission_id`, eine zufällige UUID je Nachricht. Eine
+Wiederholung mit derselben Kennung ist unschädlich und versendet nichts doppelt.
+
+- `category` ist `bug`, `idea`, `usability` oder `other`.
+- `route` ist ein Routenmuster wie `/series/[slug]`, nie die tatsächliche Adresse. Werte mit
+  Suchparametern werden abgelehnt.
+- `contact_email` ist nur ohne Anmeldung erlaubt. Angemeldete setzen stattdessen `reply_to_account`,
+  wenn Admins an ihre bestätigte Adresse antworten dürfen.
+- `website` bleibt immer leer.
+
+Die Antwort `202` bedeutet: angenommen, die Zustellung läuft im Hintergrund. Sie nennt weder Empfänger
+noch deren Anzahl. `FEEDBACK_UNAVAILABLE` (`503`) bedeutet, dass derzeit niemand Nachrichten empfangen
+kann. Unbekannte Felder werden hier abgelehnt.
+
+`GET /admin/warnings` liefert fehlgeschlagene Zustellungen ohne Inhalt der Nachricht und
+veröffentlichte Serien, deren letzter Import scheiterte oder eine unvollständige Quelle fand.
+`POST /admin/feedback-deliveries/{id}/retry` reiht eine Zustellung erneut ein. Ist der Text bereits
+gelöscht, antwortet die Operation mit `FEEDBACK_NOT_RETRYABLE`.
+
 ## Nur Tausch, keine Preise
 
 LILLY ist nicht kommerziell. Die API kennt keine Preise, Währungen, Gebote, Käufe oder
 Zahlungen, weder als Feld noch als Endpunkt. Für unbekannte Felder gilt:
 
 - JSON-Anfragen ignorieren unbekannte Felder wie `price` oder `currency`. Sie werden weder
-  gespeichert noch in Antworten zurückgegeben.
+  gespeichert noch in Antworten zurückgegeben. Nur `POST /feedback` lehnt sie ab.
 - Importdateien der Sammlung lehnen unbekannte Felder und Spalten ab, siehe
   [Übertragungsvertrag](collection-transfer-format.md).
 
@@ -131,6 +154,16 @@ Operationen verändern echte Daten der angesprochenen Umgebung.
   Der Vorgang beginnt dann neu. `PASSKEYS_UNAVAILABLE` meldet abgeschaltete Passkeys, die
   auch `GET /auth/options` mit `passkeys: false` nennt. Passkeys funktionieren nur in einem Browser
   unter dem konfigurierten Origin.
+- Hat ein Konto einen zweiten Faktor, setzt `POST /auth/login` keine Sitzung. Die Antwort enthält
+  `two_factor_required: true`, dazu kommt das HttpOnly-Cookie `two_factor_challenge`.
+  `POST /auth/login/two-factor` mit `code` schließt die Anmeldung im selben Browser ab. Der Code
+  stammt aus der Authenticator-App oder ist ein Wiederherstellungscode.
+  `TWO_FACTOR_CODE_INVALID` erlaubt einen neuen Versuch, `TWO_FACTOR_CHALLENGE_INVALID` verlangt
+  wieder das Passwort. `POST /auth/reauth/password` erwartet den Code im Feld `code` und meldet einen
+  fehlenden mit `TWO_FACTOR_CODE_REQUIRED`.
+- `/me/two-factor` und die Pfade darunter verwalten den zweiten Faktor. `setup` liefert das Geheimnis als
+  Text, URI und QR-Code; aktiv wird es erst mit `confirm`. Die Wiederherstellungscodes stehen nur in der
+  Antwort auf `confirm` und `recovery-codes`.
 - Die Kontolöschung verlangt eine frische Anmeldung. Zur Wiederherstellung dient der
   gesondert dokumentierte Recovery-Cookie. Die Operationen definieren ihre jeweiligen
   Cookie-Anforderungen im OpenAPI-Vertrag.

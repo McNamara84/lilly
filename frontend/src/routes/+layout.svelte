@@ -3,6 +3,7 @@
 	import { initAuth, getAuthState, performLogout } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import FeedbackDialog from '#lib/components/feedback/FeedbackDialog.svelte';
 	import NavigationLink from '#lib/components/navigation/NavigationLink.svelte';
 	import NotificationBell from '#lib/components/notifications/NotificationBell.svelte';
 	import OfflineStatus from '#lib/components/offline/OfflineStatus.svelte';
@@ -98,13 +99,16 @@
 	<header class="fixed top-0 left-0 right-0 z-50 h-14 flex items-center justify-between px-4">
 		<!-- A blur on the header itself would tie the fixed bottom bar to the header, not the screen. -->
 		<div class="glass-nav absolute inset-0 -z-10"></div>
-		<a
-			href={resolve('/')}
-			class="text-xl font-bold tracking-tight"
-			style="color: var(--color-brand-700);"
-		>
-			LILLY
-		</a>
+		<div class="flex flex-col items-start">
+			<a
+				href={resolve('/')}
+				class="text-xl font-bold tracking-tight"
+				style="color: var(--color-brand-700);"
+			>
+				LILLY
+			</a>
+			<FeedbackDialog />
+		</div>
 		<div class="flex items-center gap-1 md:gap-3">
 			{#if auth.isAuthenticated && auth.user}
 				<nav

@@ -27,7 +27,7 @@ what a change needs before it can be merged. For running LILLY, start with the
 | `backend/` | Axum REST API: handlers in `src/routes/`, business logic in `src/services/`, SQL in `src/db/`, DTOs in `src/models/`, migrations in `migrations/` |
 | `importer-core/` | Source-independent adapter contract, validation, and shared contract tests |
 | `importer-adapters/` | Built-in adapters for Maddraxikon and Gruselroman-Wiki with offline fixtures |
-| `importer/` | Placeholder for a standalone importer CLI; imports currently run inside the backend |
+| `importer/` | Command that audits whether a source lists a series completely; imports run inside the backend |
 | `deploy/` | Production Compose stack, deployment, backup, and restore scripts |
 | `scripts/` | Repository tools (OpenAPI export, performance and operations acceptance) and their tests |
 | `docs/` | Requirements, architecture, and guides |
@@ -106,7 +106,7 @@ npm run check
 | Level | Location | Command |
 | --- | --- | --- |
 | Backend unit and integration | `#[cfg(test)]` modules next to the code | `cargo test --locked --workspace` |
-| Importer contract and fixtures | `importer-core/`, `importer-adapters/` | `cargo test --locked -p lilly-importer-core -p lilly-importer-adapters` |
+| Importer contract and fixtures | `importer-core/`, `importer-adapters/`, `importer/` | `cargo test --locked -p lilly-importer-core -p lilly-importer-adapters -p lilly-importer` |
 | Frontend unit and component | `frontend/tests/` | `npm run test` |
 | Browser, all layers | `frontend/e2e/` | see the [README](README.md#frontend-e2e-tests-playwright) |
 | Repository, deployment, and documentation | `scripts/tests/` | `python -m unittest discover -s scripts/tests -p "test_*.py"` |
@@ -160,6 +160,9 @@ Changes to them always need tests, and these existing ones must stay:
 | --- | --- |
 | Sessions, password reset, OAuth | `backend/src/routes/auth.rs`, `backend/src/routes/oauth.rs`, `frontend/e2e/password-reset.spec.ts` |
 | Passkeys | `backend/src/services/webauthn.rs`, `backend/src/services/passkey_tests.rs`, `frontend/tests/account-security-page.test.ts`, `frontend/e2e/passkeys.spec.ts` |
+| Second factor | `backend/src/auth/totp.rs`, `backend/src/services/two_factor_tests.rs`, `frontend/tests/two-factor-settings.test.ts`, `frontend/e2e/two-factor.spec.ts` |
+| Feedback delivery | `backend/src/services/feedback_tests.rs`, `frontend/tests/feedback-dialog.test.ts`, `frontend/e2e/feedback.spec.ts` |
+| Complete series | `importer-core/src/completeness.rs`, `every_adapter_has_a_passed_audit` in `importer-adapters/src/lib.rs`, `incomplete_sources_block_a_new_series_and_warn_about_a_published_one` in `backend/src/services/import.rs` |
 | Roles and admin operations | `every_registered_admin_operation_enforces_roles_and_documented_errors` in `backend/src/openapi.rs` |
 | Cross-origin requests and headers | `backend/src/services/browser_security.rs` |
 | Private photos and visibility | `photo_routes_enforce_ownership_privacy_limits_and_cleanup` in `backend/src/routes/media.rs`, `profile_avatar_and_public_statistics_work_end_to_end` in `backend/src/routes/profiles.rs` |
@@ -210,6 +213,10 @@ working template. Backend, `importer-core`, and frontend must not name a support
 `scripts/tests/test_import_modules.py` checks this. Covers need a
 [documented publisher permission](docs/media-permissions.md) first.
 
+Every adapter needs a passed completeness audit in `docs/import-audits/`; a test enforces it.
+[Prove completeness](docs/adding-import-adapter.md#5-vollständigkeit-nachweisen) describes the
+command and the criteria.
+
 The MVP contains only Maddrax and John Sinclair. Please open an issue before you start on
 another series.
 
@@ -249,6 +256,14 @@ only place that holds them. Add an entry with `version`, `title`, `date` (`YYYY-
 `summary` for every release, and optionally `notes` for details that stay collapsed. Write for
 users and in German. Entries are sorted by date, unusable ones are ignored, and a release counts
 as planned until its date. If a release is postponed, correct the date.
+
+Before a feature release, repeat the completeness audit of every supported series and commit the
+reports. If a series no longer passes, clarify the cause first:
+
+```bash
+cargo run --locked --release -p lilly-importer -- audit maddrax
+cargo run --locked --release -p lilly-importer -- audit john-sinclair
+```
 
 ## Contribution workflow
 

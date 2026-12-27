@@ -53,11 +53,13 @@ fn add_module<A: WikiAdapter + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
     use std::time::Duration;
 
     use lilly_importer_core::{
-        AdapterError, AdapterRegistry, CoverFetchResult, WikiAdapter, normalize_and_validate_issue,
-        verify_adapter_contract,
+        AdapterError, AdapterRegistry, CompletenessReport, CoverFetchResult, FindingSeverity,
+        WikiAdapter, normalize_and_validate_issue, verify_adapter_contract,
     };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -258,6 +260,69 @@ mod tests {
             .into_iter()
             .map(|(name, _, _, _)| name)
             .collect()
+    }
+
+    /// No series without a passed audit of its source (DI-012). `lilly-importer audit <adapter>`
+    /// writes the reports; `docs/adding-import-adapter.md` explains when to repeat it.
+    #[test]
+    fn every_adapter_has_a_passed_audit() {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/import-audits");
+        let read = |file: &str| {
+            let path = directory.join(file);
+            std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("Run the audit for {}: {error}", path.display()))
+                .replace("\r\n", "\n")
+        };
+        let registry = super::builtin_registry();
+        let mut expected_files = BTreeSet::new();
+        for name in names(&registry) {
+            let adapter = registry.get(name).unwrap();
+            let descriptor = adapter.source_descriptor();
+            let line = adapter.publication_line();
+            let slug = descriptor.series_slug;
+            let report: CompletenessReport =
+                serde_json::from_str(&read(&format!("{slug}.json"))).unwrap();
+
+            assert!(report.passed, "{name}: {:?}", report.findings);
+            assert!(
+                report
+                    .findings
+                    .iter()
+                    .all(|finding| finding.severity != FindingSeverity::Blocking),
+                "{name}"
+            );
+            assert!(report.published_issues > 0, "{name}");
+            // A changed source or publication line needs a new audit.
+            assert_eq!(report.source_key, descriptor.source_key);
+            assert_eq!(report.source_record_id, descriptor.series_record_id);
+            assert_eq!(report.source_url, descriptor.series_url);
+            assert_eq!(report.series_slug, slug);
+            assert_eq!(report.publication_line, line.name);
+            assert_eq!(report.numbering, line.numbering);
+            assert_eq!(report.first_issue, line.first_issue);
+            assert_eq!(
+                report
+                    .explained_gaps
+                    .iter()
+                    .map(|gap| (gap.first, gap.last, gap.reason.as_str()))
+                    .collect::<Vec<_>>(),
+                line.explained_gaps
+                    .iter()
+                    .map(|gap| (gap.first, gap.last, gap.reason))
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                read(&format!("{slug}.md")),
+                report.to_markdown(),
+                "{name}: both reports must come from the same audit"
+            );
+            expected_files.extend([format!("{slug}.json"), format!("{slug}.md")]);
+        }
+        let files = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(files, expected_files, "reports without an adapter");
     }
 
     #[test]

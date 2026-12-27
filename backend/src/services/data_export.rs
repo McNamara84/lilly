@@ -41,6 +41,14 @@ const DATASETS: &[(&str, &str)] = &[
         "SELECT JSON_OBJECT('id', id, 'name', name, 'created_at', created_at, 'last_used_at', last_used_at) FROM passkey_credentials WHERE user_id = ? ORDER BY id",
     ),
     (
+        "two_factor",
+        "SELECT JSON_OBJECT('enabled_at', enabled_at, 'recovery_codes_left', (SELECT COUNT(*) FROM two_factor_recovery_codes rc WHERE rc.user_id = tf.user_id AND rc.used_at IS NULL)) FROM two_factor_credentials tf WHERE tf.user_id = ?",
+    ),
+    (
+        "feedback",
+        "SELECT JSON_OBJECT('category', category, 'message', message, 'created_at', created_at) FROM feedback_submissions WHERE user_id = ? ORDER BY id",
+    ),
+    (
         "security_events",
         "SELECT JSON_OBJECT('action', action, 'created_at', created_at) FROM security_events WHERE user_id = ? ORDER BY id",
     ),

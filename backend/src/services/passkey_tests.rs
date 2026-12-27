@@ -20,10 +20,10 @@ use crate::services::rate_limit::RequestSecurity;
 use crate::services::transfer_tests::{Fixture, value};
 use crate::services::webauthn_test_support::{SoftAuthenticator, USER_PRESENT, encode};
 
-const PASSWORD: &str = "Sehr-langes-Heftroman-Passwort-42";
+pub(super) const PASSWORD: &str = "Sehr-langes-Heftroman-Passwort-42";
 
-/// Create a fixture whose passkey limits do not interfere, or `None` without a test database.
-async fn fixture() -> Option<Fixture> {
+/// Create a fixture whose sign-in limits do not interfere, or `None` without a test database.
+pub(super) async fn fixture() -> Option<Fixture> {
     std::env::var("DATABASE_URL").ok()?;
     let mut fixture = Fixture::new().await;
     let generous = RateLimitRule::new(10_000, 60);
@@ -35,6 +35,10 @@ async fn fixture() -> Option<Fixture> {
             passkey_login: generous,
             passkey_manage: generous,
             passkey_recovery: generous,
+            two_factor: generous,
+            feedback: generous,
+            login_client: generous,
+            login_account: generous,
             ..RateLimitConfig::default()
         },
         Vec::new(),
@@ -45,20 +49,25 @@ async fn fixture() -> Option<Fixture> {
 
 /// A browser with its own cookie jar.
 #[derive(Clone)]
-struct Browser {
+pub(super) struct Browser {
     state: AppState,
-    cookies: BTreeMap<String, String>,
+    pub(super) cookies: BTreeMap<String, String>,
 }
 
 impl Browser {
-    fn new(fixture: &Fixture) -> Self {
+    pub(super) fn new(fixture: &Fixture) -> Self {
         Self {
             state: fixture.state.clone(),
             cookies: BTreeMap::new(),
         }
     }
 
-    async fn send(&mut self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    pub(super) async fn send(
+        &mut self,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
@@ -99,7 +108,7 @@ impl Browser {
         (status, value(response).await)
     }
 
-    async fn post(&mut self, uri: &str, body: Value) -> (StatusCode, Value) {
+    pub(super) async fn post(&mut self, uri: &str, body: Value) -> (StatusCode, Value) {
         self.send("POST", uri, Some(body)).await
     }
 
@@ -120,7 +129,10 @@ impl Browser {
         body
     }
 
-    async fn login_with(&mut self, authenticator: &SoftAuthenticator) -> (StatusCode, Value) {
+    pub(super) async fn login_with(
+        &mut self,
+        authenticator: &SoftAuthenticator,
+    ) -> (StatusCode, Value) {
         let ceremony = self.start("/api/v1/auth/passkeys/login/start").await;
         self.post(
             "/api/v1/auth/passkeys/login/finish",
@@ -130,7 +142,7 @@ impl Browser {
     }
 
     /// Sign in with the password of a prepared account.
-    async fn login_with_password(&mut self, email: &str) {
+    pub(super) async fn login_with_password(&mut self, email: &str) {
         let (status, body) = self
             .post(
                 "/api/v1/auth/login",
@@ -140,7 +152,10 @@ impl Browser {
         assert_eq!(status, StatusCode::OK, "{body}");
     }
 
-    async fn add(&mut self, authenticator: &mut SoftAuthenticator) -> (StatusCode, Value) {
+    pub(super) async fn add(
+        &mut self,
+        authenticator: &mut SoftAuthenticator,
+    ) -> (StatusCode, Value) {
         let ceremony = self.start("/api/v1/me/passkeys/start").await;
         self.post(
             "/api/v1/me/passkeys/finish",
@@ -155,12 +170,12 @@ impl Browser {
         body
     }
 
-    async fn is_signed_in(&mut self) -> bool {
+    pub(super) async fn is_signed_in(&mut self) -> bool {
         self.send("GET", "/api/v1/auth/me", None).await.0 == StatusCode::OK
     }
 
     /// Age the credential check of the session beyond the limit for sensitive actions.
-    async fn make_session_stale(&mut self, user_id: u32) {
+    pub(super) async fn make_session_stale(&mut self, user_id: u32) {
         let version: u32 = sqlx::query_scalar("SELECT session_version FROM users WHERE id = ?")
             .bind(user_id)
             .fetch_one(&self.state.inner.pool)
@@ -218,7 +233,7 @@ async fn verify_email(fixture: &Fixture, email: &str) -> u32 {
     id
 }
 
-async fn delete_user(fixture: &Fixture, id: u32) {
+pub(super) async fn delete_user(fixture: &Fixture, id: u32) {
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(id)
         .execute(&fixture.state.inner.pool)
@@ -226,7 +241,7 @@ async fn delete_user(fixture: &Fixture, id: u32) {
         .unwrap();
 }
 
-async fn events(fixture: &Fixture, id: u32) -> Vec<String> {
+pub(super) async fn events(fixture: &Fixture, id: u32) -> Vec<String> {
     sqlx::query_scalar("SELECT action FROM security_events WHERE user_id = ? ORDER BY id")
         .bind(id)
         .fetch_all(&fixture.state.inner.pool)
@@ -235,7 +250,7 @@ async fn events(fixture: &Fixture, id: u32) -> Vec<String> {
 }
 
 /// Give a fixture account a password and return its address.
-async fn with_password(fixture: &Fixture, id: u32) -> String {
+pub(super) async fn with_password(fixture: &Fixture, id: u32) -> String {
     let hash = crate::auth::password::hash_password(PASSWORD).unwrap();
     sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
         .bind(hash)
@@ -251,7 +266,10 @@ async fn with_password(fixture: &Fixture, id: u32) -> String {
 }
 
 /// Register and verify a new account that has nothing but a passkey.
-async fn passkey_account(fixture: &Fixture, label: &str) -> (u32, String, SoftAuthenticator) {
+pub(super) async fn passkey_account(
+    fixture: &Fixture,
+    label: &str,
+) -> (u32, String, SoftAuthenticator) {
     let email = unique_email(label);
     let mut browser = Browser::new(fixture);
     let mut authenticator = SoftAuthenticator::new();

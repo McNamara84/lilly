@@ -23,6 +23,7 @@ use crate::models::user::{
     VerifyQuery, normalize_email,
 };
 use crate::services::rate_limit::{PeerAddress, RateLimitPolicy};
+use crate::services::two_factor;
 
 #[cfg(test)]
 #[allow(dead_code)]
@@ -397,7 +398,7 @@ async fn upgrade_password_hash(state: &AppState, user_id: u32, current_hash: &st
     operation_id = "auth_login",
     tag = "auth",
     summary = "Login",
-    description = "Login.",
+    description = "Sign in with a password. If the account uses two-factor authentication, the response has two_factor_required and a short-lived cookie instead of a session; finish the sign-in at /api/v1/auth/login/two-factor.",
     security(),
     request_body = LoginRequest,
     responses(
@@ -459,6 +460,18 @@ async fn login(
 
     upgrade_password_hash(&state, user.id, password_hash, &payload.password).await;
 
+    if two_factor::is_enabled(&state.inner, user.id).await? {
+        let token = two_factor::start_challenge(&state.inner, &user).await?;
+        return Ok((
+            jar.add(super::two_factor::challenge_cookie(&state, token)),
+            Json(LoginResponse {
+                message: "Second factor required".to_string(),
+                two_factor_required: true,
+                account_state: None,
+                scheduled_for: None,
+            }),
+        ));
+    }
     complete_sign_in(&state, jar, &user).await
 }
 
@@ -500,6 +513,7 @@ pub(super) async fn complete_sign_in(
             jar,
             Json(LoginResponse {
                 message: "Account deletion is pending".to_string(),
+                two_factor_required: false,
                 account_state: Some("pending_deletion".to_string()),
                 scheduled_for: Some(scheduled_for),
             }),
@@ -512,6 +526,7 @@ pub(super) async fn complete_sign_in(
         jar,
         Json(LoginResponse {
             message: "Login successful".to_string(),
+            two_factor_required: false,
             account_state: None,
             scheduled_for: None,
         }),

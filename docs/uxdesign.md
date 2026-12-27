@@ -240,6 +240,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 /admin/series             Serien-Verwaltung: alle Serien inkl. inaktive (admin)
 /admin/import             Import starten + Import-Historie (admin)
 /admin/import/[id]        Import-Detail: Fortschritt + Prüfansicht (admin)
+/admin/warnings           Hinweise: Feedback-Zustellung + unvollständige Serien (admin)
 /login                    Anmeldung
 /register                 Registrierung
 /privacy                  Datenschutzerklärung
@@ -259,15 +260,17 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Nachrichten (`/messages`):** Responsive Inbox aller tauschbezogenen Threads. Ein Eintrag öffnet `/messages/[id]`; derselbe Thread bleibt zusätzlich in `/trades/[id]` erreichbar. Neue Nachrichten werden während eines geöffneten Threads regelmäßig nachgeladen.
 
-**Anmelden (`/login`):** Zentrierte Glassmorphism-Karte auf animiertem Gradient-Mesh-Hintergrund. E-Mail/Passwort-Formular, „Mit Passkey anmelden“ und OAuth-Buttons (Google, GitHub). Unterstützte Browser bieten Passkeys zusätzlich als Autofill im E-Mail-Feld an, ohne ungefragt ein Fenster zu öffnen. Darunter folgt dasselbe Modul „Neuigkeiten“ wie auf dem Dashboard.
+**Anmelden (`/login`):** Zentrierte Glassmorphism-Karte auf animiertem Gradient-Mesh-Hintergrund. E-Mail/Passwort-Formular, „Mit Passkey anmelden“ und OAuth-Buttons (Google, GitHub). Unterstützte Browser bieten Passkeys zusätzlich als Autofill im E-Mail-Feld an, ohne ungefragt ein Fenster zu öffnen. Darunter folgt dasselbe Modul „Neuigkeiten“ wie auf dem Dashboard. Bei Konten mit zweitem Faktor ersetzt nach dem richtigen Passwort ein Feld für den Code das Formular; ein Link wechselt zum Wiederherstellungscode, ein weiterer zurück zum Passwort.
 
-**Anmeldung und Sicherheit (`/account/security`):** Vom Profil aus erreichbar. Liste der eigenen Passkeys mit Name, Erstellung und letzter Nutzung, dazu Umbenennen, Entfernen mit Bestätigungsdialog, Hinzufügen und „Andere Sitzungen beenden“. Liegt die Anmeldung länger als zehn Minuten zurück, bestätigt die Person sie direkt auf der Seite. Abbrüche am Gerät erscheinen als neutraler Hinweis, nicht als Fehler.
+**Anmeldung und Sicherheit (`/account/security`):** Vom Profil aus erreichbar. Liste der eigenen Passkeys mit Name, Erstellung und letzter Nutzung, dazu Umbenennen, Entfernen mit Bestätigungsdialog, Hinzufügen und „Andere Sitzungen beenden“. Liegt die Anmeldung länger als zehn Minuten zurück, bestätigt die Person sie direkt auf der Seite. Abbrüche am Gerät erscheinen als neutraler Hinweis, nicht als Fehler. Darunter steht der zweite Faktor: einrichten mit QR-Code oder Text, Wiederherstellungscodes einmal anzeigen, kopieren und speichern, ersetzen und abschalten.
 
 **Konto wiederherstellen (`/recover-account`):** Ziel des Links aus der E-Mail. Neuer Passkey als erster Weg, ein Passwort als zweiter. Danach folgt die normale Anmeldung.
 
 **Serien-Übersicht (`/series`):** Cards pro aktive Serie mit Cover des ersten Hefts, Name, Genre, Heftanzahl und Status-Badge. Öffentlich zugänglich, keine Auth nötig.
 
 **Serien-Detail (`/series/[slug]`):** Header mit Serien-Metadaten (Name, Verlag, Genre, Frequency, Status). Darunter paginiertes CoverGrid aller Hefte der Serie.
+
+**Feedback (alle Seiten):** Ein beschrifteter Auslöser „Feedback“ ist ohne Scrollen sichtbar und bleibt optisch zurückhaltend: unterhalb von 1280 px als kleine Schaltfläche im Kopfbereich, darüber als senkrechter Reiter am rechten Rand. Er verdeckt weder Navigation noch Inhalte. Der modale Dialog enthält Textfeld, optionale Kategorie und freiwillige Rückfrage, dazu den Hinweis auf die Datenschutzerklärung. Versand, Erfolg und Fehler erscheinen im Dialog; ein Entwurf bleibt nach Abbruch oder Fehler erhalten, und die Seite dahinter behält ihre Eingaben. Fokus, `Escape`, dunkles und helles Farbschema sowie reduzierte Bewegung werden unterstützt.
 
 ### 6.3 Admin-Screens
 
@@ -281,6 +284,8 @@ Der Admin-Bereich ist unter `/admin/` als eigener Routenpräfix vom Nutzer-Berei
 
 - _Während Import läuft:_ Fortschrittsbalken mit „243 / 620 Hefte importiert", Status-Badge (pending → running → completed/failed). Automatisches Polling alle 3 Sekunden.
 - _Nach Abschluss:_ Zusammenfassung (Gesamtzahl, Dauer, Fehler). Paginierte Liste der importierten Hefte (Nummer, Titel, Autor, Datum). Klick auf ein Heft öffnet Detail mit Cover-Vorschau, allen Metadaten und Link zum Wiki-Quelleneintrag. Button „Serie aktivieren" (wenn Serie noch inaktiv).
+
+**Hinweise (`/admin/warnings`):** Feedback-E-Mails, die nicht zugestellt wurden, mit Fehlerart und „Erneut senden“, dazu freigegebene Serien mit fehlgeschlagener oder unvollständiger Prüfung und Link zum Import. Die Admin-Navigation zeigt die Zahl der offenen Hinweise.
 
 ---
 
