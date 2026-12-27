@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import re
 import secrets
 import statistics
 import subprocess
@@ -35,6 +36,13 @@ BACKEND_IMAGE = "lilly-backend:collection-performance"
 COMPARISON_BLOCKS = 10
 BLOCK_SAMPLES = 40
 CPU_TOLERANCE = 1.15
+DATABASE = "lilly_performance"
+# Receives the schema of the released version, without any data.
+RELEASE_DATABASE = "lilly_release"
+# Every table the collection search reads; the query capture enforces this in each run.
+# Keep a table until no released version reads it any more. The session check also reads
+# one row of users by its primary key, which is too cheap to matter.
+SEARCH_TABLES = ("series", "issues", "persons", "issue_persons", "collection_entries")
 # EX_TEMPFAIL: the runner was too slow to judge the change. This is never a success.
 EXIT_CODES = {"passed": 0, "inconclusive": 75}
 SMOKE_SCENARIOS = (
@@ -289,14 +297,47 @@ class Stack:
         if self.sql("SELECT COUNT(*) FROM users;").strip() != "0":
             raise ValueError("Refusing to seed a nonempty database")
 
-    def start_release(self):
+    def table_definitions(self, database):
+        """Complete definitions of the search tables that exist in one of the two databases."""
+        existing = self.sql("SELECT table_name FROM information_schema.tables "
+                            f"WHERE table_schema='{database}';").split()
+        # The counter depends on the inserted rows, not on the schema.
+        return {table: re.sub(r" AUTO_INCREMENT=\d+", "", self.sql(f"SHOW CREATE TABLE {database}.{table};"))
+                for table in SEARCH_TABLES if table in existing}
+
+    def admit_release(self):
+        """Let the released version start on the shared database despite newer migrations.
+
+        It refuses to start only because it does not know their records. Removing these
+        records is safe here: the comparison ends the run and the database is discarded.
+        The released version is a fair baseline only if it finds the tables it searches
+        exactly as released, because a migration that slows them down would slow down both
+        versions and look like a slow machine. Its own schema therefore comes from a start
+        on an empty database. Returns the versions of the newer migrations.
+        """
+        self.sql(f"CREATE DATABASE {RELEASE_DATABASE}; "
+                 f"GRANT ALL PRIVILEGES ON {RELEASE_DATABASE}.* TO '{DATABASE}'@'%';")
+        self.start_release(RELEASE_DATABASE)
+        released, shared = (self.table_definitions(name) for name in (RELEASE_DATABASE, DATABASE))
+        changed = [table for table in SEARCH_TABLES if table in released and released[table] != shared.get(table)]
+        if changed or not released:
+            raise ValueError("the released version is no fair baseline because migrations changed tables of the "
+                             "collection search: " + (", ".join(changed) or "all"))
+        unknown = (f"FROM {DATABASE}._sqlx_migrations WHERE version NOT IN "
+                   f"(SELECT version FROM {RELEASE_DATABASE}._sqlx_migrations)")
+        versions = [int(version) for version in self.sql(f"SELECT version {unknown} ORDER BY version;").split()]
+        self.sql(f"DELETE {unknown};")
+        return versions
+
+    def start_release(self, database=DATABASE):
         # Pulls the image if necessary. The running database and backend stay untouched.
+        # Another database replaces the container, so only one released backend ever runs.
+        self.environment["PERF_RELEASE_DATABASE"] = database
         try:
             self.compose("--profile", "release", "up", "--detach", "--no-build", "--wait",
                          "--wait-timeout", "180", "release", timeout=600)
         except subprocess.CalledProcessError as error:
-            failure = ValueError("the released version did not start on the shared database, "
-                                 "for example because this change contains new migrations")
+            failure = ValueError(f"the released version did not start on the database {database}")
             failure.stderr = (error.stderr or "") + self.compose(
                 "--profile", "release", "logs", "--no-color", "--tail", "20", "release")
             raise failure from error
@@ -341,7 +382,7 @@ class Stack:
         actual = self.sql("SELECT COUNT(*), SUM(user_id=1), SUM(user_id<>1) FROM collection_entries;").strip()
         if actual != f"{fixture.OWN_ENTRIES + foreign}\t{fixture.OWN_ENTRIES}\t{foreign}":
             raise ValueError("Fixture row counts do not match the reference profile")
-        self.sql("ANALYZE TABLE users, series, issues, persons, issue_persons, collection_entries;")
+        self.sql(f"ANALYZE TABLE users, {', '.join(SEARCH_TABLES)};")
 
     def plans(self, cookie, references, scenarios=None):
         scenarios = fixture.scenarios() if scenarios is None else scenarios
@@ -376,6 +417,11 @@ class Stack:
         for query in queries:
             if not query.lstrip().upper().startswith("SELECT ") or ";" in query:
                 raise ValueError("Unexpected SQL in read-only query capture")
+            # \b skips STRAIGHT_JOIN, which is followed by the selected columns.
+            unlisted = set(re.findall(r"\b(?:FROM|JOIN)\s+`?(\w+)", query, re.IGNORECASE)) - set(SEARCH_TABLES)
+            if unlisted:
+                raise ValueError("The collection search reads tables missing from SEARCH_TABLES: "
+                                 + ", ".join(sorted(unlisted)))
             statements += [f"EXPLAIN FORMAT=JSON {query};", f"ANALYZE FORMAT=JSON {query};"]
         values = decode_json_stream(self.sql(statements))
         if len(values) != len(queries) * 2:
@@ -478,15 +524,17 @@ def compare_with_release(stack, password, params, reference, concurrency):
     """Measure one missed scenario against the released version on the same machine and database.
 
     A second database would not do: separately loaded copies of the same data differ
-    enough in CPU time to hide a slower change. The released version cannot start on a
-    database with newer migrations; the missed limit then counts like any other failure.
+    enough in CPU time to hide a slower change. If new migrations change the tables of the
+    search, there is no fair baseline; the missed limit then counts like any other failure.
     """
     try:
+        new_migrations = stack.admit_release()
         port = stack.start_release()
         sides = {"backend": (stack.port, stack.login(password)), "release": (port, stack.login(password, port))}
         result = alternating_blocks(stack, sides, params, reference, concurrency)
         result["cpu_ratio"] = result["backend"]["cpu_ms_per_request"] / result["release"]["cpu_ms_per_request"]
         result["runner_too_slow"] = runner_is_too_slow(result)
+        result["new_migrations"] = new_migrations
         return result
     except Exception as error:
         details = failure_details(error, stack.secret_values)
@@ -544,6 +592,9 @@ def write_report(output, report):
                       *(f"| {label} | {comparison[name]['p95_ms']:.3f} | {comparison[name]['cpu_ms_per_request']:.1f} |"
                         for name, label in (("backend", "This change"), ("release", "Released version"))),
                       "", f"CPU time ratio: {comparison['cpu_ratio']:.2f} (tolerance {CPU_TOLERANCE:.2f})"]
+            if comparison.get("new_migrations"):
+                lines += ["", "New migrations, none of which changes a table of the search: "
+                          + ", ".join(map(str, comparison["new_migrations"]))]
     if report.get("failure"):
         lines += ["", "Failure: " + report["failure"]]
     (output / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

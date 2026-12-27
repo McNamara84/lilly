@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -497,6 +498,7 @@ class ComparisonTests(unittest.TestCase):
 
     def compare(self, blocks=None, **stack_changes):
         stack = MagicMock(port=1, secret_values={"private-password"})
+        stack.admit_release.return_value = []
         stack.start_release.return_value = 2
         stack.login.side_effect = lambda password, port=None: f"cookie-{port}"
         stack.configure_mock(**stack_changes)
@@ -510,9 +512,28 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(measure.call_args.args[1], {"backend": (1, "cookie-None"), "release": (2, "cookie-2")})
         # The shared database must not be loaded again.
         stack.seed.assert_not_called()
+        # The released version may join it only after its schema was checked.
+        self.assertEqual([call[0] for call in stack.method_calls[:2]], ["admit_release", "start_release"])
         result, _, _ = self.compare(blocks=comparison(ratio=1.3))
         self.assertFalse(result["runner_too_slow"])
         self.assertAlmostEqual(result["cpu_ratio"], 1.3)
+
+    def test_new_migrations_keep_both_verdicts_possible(self):
+        for blocks, too_slow in [(comparison(), True), (comparison(ratio=1.3), False),
+                                 (comparison(release_p95=400), False)]:
+            with self.subTest(too_slow=too_slow, blocks=blocks):
+                result, _, measure = self.compare(blocks=blocks, **{"admit_release.return_value": [20261226000006]})
+                measure.assert_called_once()
+                self.assertIs(result["runner_too_slow"], too_slow)
+                self.assertEqual(result["new_migrations"], [20261226000006])
+
+    def test_changed_search_tables_are_never_blamed_on_the_runner(self):
+        error = ValueError("migrations changed tables of the collection search: issues")
+        result, stack, measure = self.compare(**{"admit_release.side_effect": error})
+        self.assertFalse(result["runner_too_slow"])
+        self.assertEqual(result["error"], str(error))
+        stack.start_release.assert_not_called()
+        measure.assert_not_called()
 
     def test_failed_comparison_never_excuses_the_missed_limit(self):
         for error, message in [
@@ -556,10 +577,20 @@ class ComparisonTests(unittest.TestCase):
         # The run stops at the missed limit and can therefore never pass as complete.
         self.assertEqual(report["measurements"][-1]["scenario"], "sort-author-asc")
         self.assertIn("| Released version | 600.000 | 50.0 |", summary)
+        self.assertNotIn("New migrations", summary)
         self.assertEqual(compare.call_args.args[2:], (report["measurements"][-1]["params"], REFERENCE, 5))
+
+    def test_slow_runner_is_recognised_for_a_change_with_new_migrations(self):
+        code, report, summary, _ = self.run_with_missed_limit(
+            comparison(runner_too_slow=True, new_migrations=[20261226000006, 20261226000007]))
+        self.assertEqual((code, report["status"]), (75, "inconclusive"))
+        self.assertEqual(report["comparison"]["new_migrations"], [20261226000006, 20261226000007])
+        self.assertIn("none of which changes a table of the search: 20261226000006, 20261226000007", summary)
 
     def test_slower_change_and_failed_comparison_keep_the_original_failure(self):
         for outcome, text in [(comparison(ratio=1.3, runner_too_slow=False), "CPU time ratio: 1.30"),
+                              (comparison(ratio=1.3, runner_too_slow=False, new_migrations=[20261226000006]),
+                               "CPU time ratio: 1.30"),
                               (dict(error="TimeoutExpired", runner_too_slow=False), "missed limit counts: TimeoutExpired")]:
             code, report, summary, _ = self.run_with_missed_limit(outcome)
             with self.subTest(text=text):
@@ -582,11 +613,13 @@ class ComparisonTests(unittest.TestCase):
             self.assertNotIn("released", stack.secret_values)
             with patch.object(stack, "compose", side_effect=["", "127.0.0.1:1234"]) as compose:
                 self.assertEqual(stack.start_release(), 1234)
+            self.assertEqual(stack.environment["PERF_RELEASE_DATABASE"], perf.DATABASE)
             self.assertIsNone(stack.port)
             refused = subprocess.CalledProcessError(1, "secret-command", stderr="exited (101)\n")
             with patch.object(stack, "compose", side_effect=[refused, "migration was previously applied"]), \
-                    self.assertRaisesRegex(ValueError, "new migrations") as failure:
-                stack.start_release()
+                    self.assertRaisesRegex(ValueError, "did not start on the database lilly_release") as failure:
+                stack.start_release(perf.RELEASE_DATABASE)
+            self.assertEqual(stack.environment["PERF_RELEASE_DATABASE"], perf.RELEASE_DATABASE)
             self.assertEqual(failure.exception.stderr, "exited (101)\nmigration was previously applied")
             self.assertIn("--no-build", compose.call_args_list[0].args)
             self.assertEqual(compose.call_args_list[0].args[-1], "release")
@@ -600,6 +633,64 @@ class ComparisonTests(unittest.TestCase):
             stack = perf.Stack()
         self.assertEqual(stack.environment["PERF_RELEASE_IMAGE"], perf.BACKEND_IMAGE)
         stack.directory.cleanup()
+
+    def admit(self, released, shared, unknown=""):
+        """Run the schema check against two fake databases, given as {table: definition}."""
+        databases = {perf.RELEASE_DATABASE: released, perf.DATABASE: shared}
+        self.statements = statements = []
+        def sql(statement):
+            statements.append(statement)
+            if statement.startswith("SELECT table_name"):
+                return "\n".join(databases[re.search(r"table_schema='(\w+)'", statement)[1]])
+            if statement.startswith("SHOW CREATE TABLE"):
+                database, table = re.fullmatch(r"SHOW CREATE TABLE (\w+)\.(\w+);", statement).groups()
+                return databases[database][table]
+            return unknown if statement.startswith("SELECT version") else ""
+        stack = perf.Stack("released")
+        try:
+            with patch.object(stack, "sql", side_effect=sql), patch.object(stack, "start_release") as start:
+                try:
+                    return stack.admit_release()
+                finally:
+                    start.assert_called_once_with(perf.RELEASE_DATABASE)
+                    self.assertIn("CREATE DATABASE lilly_release", statements[0])
+        finally:
+            stack.directory.cleanup()
+
+    def test_unknown_migrations_are_hidden_if_the_search_tables_are_unchanged(self):
+        released = {table: f"{table}\tCREATE TABLE `{table}` (id INT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+                    for table in (*perf.SEARCH_TABLES, "users")}
+        # The shared database holds rows, a new table and a changed table outside the search.
+        shared = {table: text.replace("InnoDB", "InnoDB AUTO_INCREMENT=10001") for table, text in released.items()}
+        shared |= {"two_factor_setups": "new", "users": "changed"}
+        self.assertEqual(self.admit(released, shared, "20261226000006\n20261226000007\n"),
+                         [20261226000006, 20261226000007])
+        self.assertEqual(self.statements[-1], "DELETE FROM lilly_performance._sqlx_migrations WHERE version NOT IN "
+                                              "(SELECT version FROM lilly_release._sqlx_migrations);")
+        # Without new migrations nothing is unknown, and the comparison works as before.
+        self.assertEqual(self.admit(released, released), [])
+        # A search table that the released version does not know yet cannot distort its result.
+        newer = dict(released)
+        del newer["persons"]
+        self.assertEqual(self.admit(newer, released), [])
+
+    def test_changed_search_tables_leave_the_migration_records_untouched(self):
+        released = {table: f"CREATE TABLE `{table}` (id INT, KEY k (id))" for table in perf.SEARCH_TABLES}
+        for table in perf.SEARCH_TABLES:
+            without_index = {**released, table: f"CREATE TABLE `{table}` (id INT)"}
+            dropped = {name: text for name, text in released.items() if name != table}
+            for shared in (without_index, dropped):
+                with self.subTest(table=table, shared=shared):
+                    with self.assertRaisesRegex(ValueError, f"tables of the collection search: {table}$"):
+                        self.admit(released, shared)
+                    self.assertFalse([text for text in self.statements if "_sqlx_migrations" in text])
+        with self.assertRaisesRegex(ValueError, "collection search: all"):
+            self.admit({}, released)
+
+    def test_compose_starts_the_release_on_the_selected_database_only(self):
+        text = (perf.ROOT / "docker-compose.performance.yml").read_text(encoding="utf-8")
+        self.assertEqual(text.count("@db:3306/lilly_performance #"), 1)
+        self.assertEqual(text.count("@db:3306/${PERF_RELEASE_DATABASE:-lilly_performance} #"), 1)
 
     def test_cpu_time_covers_the_database_and_only_the_measured_backend(self):
         stack = perf.Stack()
@@ -694,7 +785,13 @@ class StackTests(unittest.TestCase):
         executed = json.dumps({"query_block": {"table": {"table_name": "ce", "r_rows": 1, "r_loops": 1}}})
         for queries, plans, valid in [([query, query], "\n".join([executed] * 4), True),
                                      ([], "", False), ([query + "; DROP TABLE t", query], "", False),
-                                     (["UPDATE t SET x=1", query], "", False), ([query, query], "{}", False)]:
+                                     (["UPDATE t SET x=1", query], "", False), ([query, query], "{}", False),
+                                     # A table missing from SEARCH_TABLES would escape the schema comparison.
+                                     ([query, "SELECT STRAIGHT_JOIN ce.id FROM collection_entries ce\n"
+                                              "LEFT JOIN issue_ratings r ON r.issue_id=ce.issue_id"],
+                                      "\n".join([executed] * 4), False),
+                                     ([query, "SELECT STRAIGHT_JOIN ce.id FROM (SELECT 1) x JOIN collection_entries ce"],
+                                      "\n".join([executed] * 4), True)]:
             with self.subTest(queries=queries, valid=valid):
                 stack = perf.Stack()
                 try:
