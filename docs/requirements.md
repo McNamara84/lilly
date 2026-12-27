@@ -112,6 +112,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | TA-005 | Ein Tausch kann von beiden Seiten als „Abgeschlossen“ markiert werden. Abgeschlossene Tausche aktualisieren automatisch die jeweiligen Sammlungen.                                 | SOLL | TA   |
 | TA-006 | LILLY ist ausdrücklich eine Tausch-Plattform. Es gibt keine Kauf-/Verkaufsfunktion, keine Preisangaben und kein Zahlungssystem. Der finanzielle Aspekt wird bewusst ausgeklammert. | MUSS | TA   |
 | TA-007 | Nutzer können ein optionales Bewertungssystem für Tauschpartner nutzen (z. B. Zuverlässigkeit, Zustandsangaben korrekt).                                                           | KANN | TA   |
+| TA-008 | Mitglieder können eine erhaltene Tauschbewertung melden. Admins entfernen sie oder weisen die Meldung zurück; das bewertete Mitglied erfährt das Ergebnis.                         | SOLL | TA   |
 
 ### 3.4 Benutzerverwaltung und Authentifizierung
 
@@ -128,6 +129,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | BN-007 | Nutzer können ihren Account und alle zugeordneten Daten vollständig löschen (Recht auf Löschung gemäß DSGVO).                                                                                                                                                                                        | MUSS | BN   |
 | BN-010 | Registrierung und Anmeldung sind mit einem Passkey möglich, ohne ein Passwort anzulegen. E-Mail-Bestätigung und Datenschutz-Einwilligung gelten unverändert; Passwort, Google und GitHub bleiben gleichwertige Wege.                                                                                 | MUSS | BN   |
 | BN-011 | Nutzer können mehrere Passkeys hinzufügen, benennen und entfernen, andere Sitzungen beenden und den Zugang nach Verlust aller Passkeys per E-Mail-Link wiederherstellen. Die letzte Anmeldemethode lässt sich nicht entfernen.                                                                       | MUSS | BN   |
+| BN-012 | Betreiber können für genau ein Konto einen verlorenen zweiten Faktor über die Kommandozeile des Servers zurücksetzen. Das Mitglied wird per E-Mail informiert; einen Weg über die Oberfläche oder API gibt es nicht.                                                                                 | SOLL | BN   |
 
 ### 3.5 Foto- und Medienverwaltung
 
@@ -148,6 +150,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | CO-003 | Wunschlisten (gesuchte Hefte) und Tausch-Listen (doppelte Hefte) können öffentlich geteilt werden, optional als direkter Link.                   | MUSS | CO   |
 | CO-004 | Nutzer können die öffentlichen Sammlungen anderer Nutzer durchsuchen und einsehen.                                                               | SOLL | CO   |
 | CO-005 | Eine übergreifende Statistik-Seite zeigt aggregierte Daten: beliebteste Serien, aktivste Tauscher, am häufigsten gesuchte Hefte.                 | KANN | CO   |
+| CO-006 | Mitglieder können fremde Kommentare zu Heften melden. Admins entfernen den Kommentar oder weisen die Meldung zurück.                             | SOLL | CO   |
 
 ---
 

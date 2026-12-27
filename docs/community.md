@@ -1,9 +1,9 @@
 # Community: Sammlungen entdecken, Statistik, Kommentare und Bewertungen
 
-Dieses Dokument beschreibt CO-002, CO-004, CO-005 und TA-007 (Issues #52, #54, #55 und #36). Die
-Endpunkte stehen im [API-Vertrag](openapi.json), die Umsetzung in
-`backend/src/services/community.rs`, `backend/src/services/issue_reviews.rs` und
-`backend/src/services/trade_ratings.rs`.
+Dieses Dokument beschreibt CO-002, CO-004, CO-005, CO-006, TA-007 und TA-008 (Issues #52, #54, #55,
+#168, #36 und #170). Die Endpunkte stehen im [API-Vertrag](openapi.json), die Umsetzung in
+`backend/src/services/community.rs`, `backend/src/services/issue_reviews.rs`,
+`backend/src/services/trade_ratings.rs` und `backend/src/services/reports.rs`.
 
 ## Öffentliche Sammlungen entdecken
 
@@ -94,9 +94,8 @@ es abgegeben hat, bleiben ohne Bezug zum Konto erhalten, damit sich die Durchsch
 nicht ändern. Durchschnitte werden nie gespeichert, sondern immer aus den vorhandenen Bewertungen
 berechnet. Eine zurückgezogene Bewertung fehlt daher sofort.
 
-**Moderation:** Bewertungen enthalten keinen Freitext. Eine Moderationsoberfläche gibt es deshalb
-nicht. Entfernt ein Betreiber eine missbräuchliche Zeile aus `trade_ratings`, stimmen die
-Durchschnitte ohne weitere Schritte.
+**Moderation:** Das bewertete Mitglied kann eine Bewertung beim Tausch melden, Admins entscheiden
+darüber. Der Ablauf steht unter [Meldungen und Moderation](#meldungen-und-moderation).
 
 ## Kommentare und Bewertungen zu Heften
 
@@ -136,5 +135,56 @@ Konten berechnet, und bleiben dadurch richtig.
 
 **Moderation:** Admins entfernen fremde Kommentare direkt auf der Heftseite
 (`DELETE /api/v1/admin/issue-comments/{id}`). Der Text wird endgültig gelöscht, das Protokoll nennt
-nur die IDs von Admin und Kommentar. Fremde Texte ändern können auch Admins nicht. Eine Meldefunktion
-gibt es nicht. Sterne bleiben von der Moderation unberührt.
+nur die IDs von Admin und Kommentar. Fremde Texte ändern können auch Admins nicht. Sterne bleiben von
+der Moderation unberührt. Mitglieder können fremde Kommentare melden, siehe
+[Meldungen und Moderation](#meldungen-und-moderation).
+
+## Meldungen und Moderation
+
+| | Kommentar | Tauschbewertung |
+| --- | --- | --- |
+| Wer meldet? | jedes angemeldete Mitglied, außer beim eigenen Kommentar | nur das bewertete Mitglied |
+| Wo? | auf der Heftseite | beim Tausch |
+| Gründe | `insult`, `spam`, `personal_data`, `illegal`, `spoiler`, `other` | `unrelated`, `retaliation`, `pressure`, `mistake`, `other` |
+| Endpunkt | `POST /api/v1/issue-comments/{id}/reports` | `POST /api/v1/me/trades/{trade_id}/rating/reports` |
+
+- Eine Erläuterung mit höchstens 500 Zeichen ist freiwillig. Sie wird nur als reiner Text angezeigt.
+- Je Mitglied und Inhalt gibt es höchstens eine offene Meldung, sonst antwortet die API mit
+  `409 already_reported`. `RATE_LIMIT_REPORT` begrenzt beide Arten zusammen je Konto.
+- Ausgeblendete, gelöschte und unbekannte Kommentare antworten gleich mit `404`, ebenso fremde Tausche
+  und Tausche ohne erhaltene Bewertung.
+- Gemeldete Inhalte bleiben sichtbar und zählen weiter, bis ein Admin entscheidet.
+
+**Prüfung:** Unter `/admin/reports` stehen die offenen Meldungen, die ältesten zuerst, mehrere
+Meldungen zum selben Kommentar zusammen. Die Admin-Navigation nennt die Anzahl.
+
+- Bei einem Kommentar sehen Admins Text, Heft, Gründe, Erläuterungen und Zeitpunkte. Wer gemeldet hat,
+  steht nicht dabei. Auch wer den Kommentar geschrieben hat, wird hier nicht genannt.
+- Bei einer Tauschbewertung sehen sie beide Werte, die Namen beider Beteiligten, Status und
+  Abschluss des Tauschs. Private Nachrichten sehen sie nicht.
+- Eine schlechte, aber ehrliche Bewertung ist kein Grund zum Entfernen. Werte ändern können Admins
+  nicht.
+- Betrifft eine Meldung den eigenen Kommentar oder die eigene Bewertung eines Admins, sollte ein anderer
+  Admin entscheiden. Das ist eine Absprache, LILLY erzwingt sie nicht.
+
+**Entscheidung:** „Entfernen“ löscht den Inhalt, „Inhalt behalten“ weist die Meldung zurück. Beides
+schließt alle offenen Meldungen zum selben Inhalt. Das direkte Entfernen auf der Heftseite schließt
+sie ebenfalls. War ein anderer Admin schneller, antwortet die API mit `409 report_closed`.
+
+- **Kommentar:** Niemand wird benachrichtigt. Wer ihn geschrieben hat, erfährt nicht, wer ihn gemeldet
+  hat.
+- **Tauschbewertung:** Das bewertete Mitglied erhält eine Benachrichtigung und sieht das Ergebnis beim
+  Tausch. Nach dem Entfernen stimmen Anzahl und Durchschnitte sofort. Das andere Mitglied kann diesen
+  Tausch nicht noch einmal bewerten (`409 trade_rating_removed`) und sieht beim Tausch den Grund dafür.
+
+**Änderungen nach der Meldung:** LILLY speichert keinen früheren Text, sondern nur eine Prüfsumme.
+Admins sehen damit, dass der Inhalt seit der Meldung geändert wurde. Löscht das Mitglied den Kommentar
+oder zieht es die Bewertung zurück, bleibt die Meldung offen und lässt sich nur noch abschließen.
+Bewertungen eines gelöschten Kontos lassen sich weiterhin melden.
+
+**Aufbewahrung:** Die Erläuterung wird mit der Entscheidung gelöscht, die übrige Meldung 180 Tage
+danach. Offene Meldungen bleiben bis zur Entscheidung. Der Vermerk über eine entfernte Bewertung
+(`trade_rating_removals`) mit den IDs von Admin, Tausch und bewertetem Mitglied bleibt, solange Tausch
+und Konto bestehen. Eine Bewertung hat keine eigene ID, sondern gehört eindeutig zu Tausch und
+bewertetem Mitglied. Protokolle nennen nur IDs, nie Texte oder das meldende Mitglied. Löschung und
+Auskunft stehen im [Dateninventar](privacy-data-inventory.md).

@@ -353,7 +353,7 @@ Rollenbeförderungen werden separat in `role_change_events` gespeichert. Das Aud
 vorherige und neue Rolle, Methode (`admin_email_bootstrap` oder `cli`) und Zeitpunkt. Es
 entsteht nur bei einer echten Rollenänderung und bleibt nach einer Accountlöschung erhalten.
 
-### 4.7 Tabellen: trades, messages, issue_ratings, issue_comments
+### 4.7 Tabellen: trades, messages, issue_ratings, issue_comments, content_reports
 
 Die verbleibenden Tabellen folgen demselben Muster. Hier eine kompakte Übersicht der Kernfelder:
 
@@ -386,6 +386,14 @@ Die verbleibenden Tabellen folgen demselben Muster. Hier eine kompakte Übersich
 - `id`, `issue_id` (FK issues), `user_id` (FK users), `client_comment_id` (eindeutig je Mitglied), `content` TEXT, `created_at`, `edited_at` (NULL ohne Änderung)
 
 Beide Tabellen werden mit Konto oder Heft gelöscht. Regeln: [Community](community.md#kommentare-und-bewertungen-zu-heften).
+
+**content_reports**
+
+- `id`, `reporter_id` (FK users), entweder `comment_id`, `comment_author_id` und `comment_issue_id` oder `trade_id`, `reason`, `note` (NULL nach der Entscheidung), `content_hash`, `created_at`, `outcome` ENUM('removed', 'dismissed') (NULL bei offenen Meldungen), `closed_at`, `closed_by`. `comment_id` hat bewusst keinen Fremdschlüssel, damit die Meldung einen gelöschten Kommentar überdauert. Die berechnete Spalte `open_marker` sichert höchstens eine offene Meldung je Mitglied und Inhalt.
+
+**trade_rating_removals**
+
+- `trade_id`, `rated_user_id`, `removed_by` (NULL nach Löschung des Admins), `removed_at`; vermerkt entfernte Bewertungen und verhindert eine neue Bewertung desselben Tauschs. Regeln: [Community](community.md#meldungen-und-moderation).
 
 ---
 
@@ -440,6 +448,7 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **GET**             | `/api/v1/issues/{id}/comments`                    | Optional     | Kommentare eines Hefts, neueste zuerst (paginiert)                                      |
 | **POST**            | `/api/v1/issues/{id}/comments`                    | Ja           | Kommentar idempotent anlegen                                                            |
 | **PUT/DELETE**      | `/api/v1/me/issue-comments/{id}`                  | Ja           | Eigenen Kommentar ändern oder löschen                                                   |
+| **POST**            | `/api/v1/issue-comments/{id}/reports`             | Ja           | Fremden Kommentar melden                                                                |
 | **GET**             | `/api/v1/me/collection`                           | Ja           | Eigene Sammlung (Filter, Paginierung)                                                   |
 | **POST**            | `/api/v1/me/collection`                           | Ja           | Heft zur Sammlung hinzufügen                                                            |
 | **PATCH**           | `/api/v1/me/collection/{id}`                      | Ja           | Eintrag ändern (Zustand, Status, Edition, Notizen)                                      |
@@ -466,6 +475,7 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **POST**            | `/api/v1/me/trades/{trade_id}/complete`           | Ja           | Erhalt bestätigen; zweite Bestätigung überträgt die Sammlung atomar                     |
 | **POST**            | `/api/v1/me/trades/{trade_id}/cancel`             | Ja           | Offenen Tausch als Teilnehmer abbrechen                                                 |
 | **PUT/DELETE**      | `/api/v1/me/trades/{trade_id}/rating`             | Ja           | Eigene Bewertung des Tauschpartners speichern oder zurückziehen                         |
+| **POST**            | `/api/v1/me/trades/{trade_id}/rating/reports`     | Ja           | Erhaltene Bewertung melden                                                              |
 | **GET**             | `/api/v1/me/messages`                             | Ja           | Thread-Inbox mit Vorschau und Ungelesen-Zähler                                          |
 | **GET/POST**        | `/api/v1/me/messages/{thread_id}`                 | Ja           | Nachrichten lesen oder idempotent senden                                                |
 | **PATCH**           | `/api/v1/me/messages/{thread_id}/read`            | Ja           | Empfangene Nachrichten bis zu einer ID gelesen markieren                                |
@@ -515,6 +525,9 @@ Alle Admin-Endpunkte erfordern einen authentifizierten Nutzer mit der Rolle `adm
 | **DELETE** | `/api/v1/admin/issue-comments/{id}`      | Admin | Fremden Kommentar endgültig entfernen                                                           |
 | **GET**  | `/api/v1/admin/warnings`                   | Admin | Nicht zugestelltes Feedback und Serien mit unvollständiger Quelle                               |
 | **POST** | `/api/v1/admin/feedback-deliveries/{id}/retry` | Admin | Fehlgeschlagene Feedback-Mail erneut einreihen                                              |
+| **GET**  | `/api/v1/admin/reports`                        | Admin | Offene Meldungen zu Kommentaren und Tauschbewertungen                                       |
+| **POST** | `/api/v1/admin/reports/{id}/remove-content`    | Admin | Gemeldeten Inhalt entfernen und Meldungen schließen                                         |
+| **POST** | `/api/v1/admin/reports/{id}/dismiss`           | Admin | Meldungen zum Inhalt zurückweisen                                                           |
 
 Veröffentlichungsereignisse bleiben als append-only Historie erhalten: Serien mit vorhandenen Auditereignissen können nicht gelöscht werden. Wird ein Benutzerkonto gelöscht, wird lediglich der Akteursbezug des Ereignisses entfernt; die historische Freigabeentscheidung selbst bleibt bestehen.
 
@@ -698,7 +711,14 @@ prüft die Codes, `services/two_factor.rs` enthält Abläufe und Regeln.
 - **Passwort-Reset:** Er schaltet den zweiten Faktor nicht ab, damit der Zugriff auf das Postfach allein
   nicht genügt. Wer App und Wiederherstellungscodes verliert, kommt nur über einen eingerichteten
   Passkey, Google oder GitHub in das Konto und kann den zweiten Faktor auch dann nicht selbst
-  abschalten. Einen Weg über Admins gibt es bewusst nicht.
+  abschalten.
+- **Zurücksetzen durch den Betrieb:** `lilly-backend admin reset-two-factor --email …` entfernt auf dem
+  Server für genau ein Konto Geheimnis, begonnene Einrichtungen, Wiederherstellungscodes und offene
+  Anmeldungen und beendet alle Sitzungen. Passwort, Passkeys, Google und GitHub bleiben. Das Mitglied
+  erhält eine E-Mail, `security_events` vermerkt `two_factor_reset_by_operator`. Einen Weg über
+  Oberfläche oder API gibt es bewusst nicht, auch nicht für Admins: Ein übernommenes Admin-Konto
+  könnte sonst fremde Konten schwächen. Vorher ist die Identität zu prüfen, siehe
+  [Betriebshandbuch](server-deployment.md#reset-a-lost-second-factor).
 
 ### 5.5 Feedback
 
@@ -934,7 +954,9 @@ Sensible Konfigurationswerte werden über eine `.env`-Datei injiziert:
 Weitere Admins werden ohne Passwortübergabe über denselben transaktionalen Rollenservice
 befördert: `lilly-backend admin promote --email user@example.org`. Eine Beförderung liefert
 Exitcode 0, eine bereits bestehende Adminrolle 4, ungültige Eingaben 2, unbekannte Konten 3
-und Datenbankfehler 1.
+und Datenbankfehler 1. `lilly-backend admin reset-two-factor --email user@example.org` setzt einen
+verlorenen zweiten Faktor zurück und nutzt zusätzlich 5 für Konten ohne zweiten Faktor, 6 für Konten in
+der Löschfrist und 7, wenn das Zurücksetzen gelang, die E-Mail an das Mitglied aber nicht.
 
 ### 8.4 Backup-Strategie
 

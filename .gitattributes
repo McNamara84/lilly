@@ -17,3 +17,4 @@ backend/migrations/20261226000004_add_issue_reviews.sql text eol=lf
 backend/migrations/20261226000005_add_passkeys.sql text eol=lf
 backend/migrations/20261226000006_add_two_factor.sql text eol=lf
 backend/migrations/20261226000007_add_feedback.sql text eol=lf
+backend/migrations/20261227000001_add_content_reports.sql text eol=lf

@@ -10,7 +10,8 @@ export type NotificationKind =
 	| 'trade_cancelled'
 	| 'trade_message'
 	| 'trade_completion_confirmed'
-	| 'trade_completed';
+	| 'trade_completed'
+	| 'trade_rating_report_closed';
 
 export interface AppNotification {
 	id: number;

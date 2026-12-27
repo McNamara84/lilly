@@ -1,4 +1,4 @@
-use sqlx::MySqlPool;
+use sqlx::{MySqlConnection, MySqlPool};
 
 use crate::models::issue_reviews::{CommentPageParams, IssueCommentRow, IssueRatingRow};
 
@@ -187,10 +187,13 @@ pub async fn delete_own_comment(
     Ok(result.rows_affected() == 1)
 }
 
-pub async fn delete_any_comment(pool: &MySqlPool, comment_id: u32) -> Result<bool, sqlx::Error> {
+pub async fn delete_any_comment(
+    connection: &mut MySqlConnection,
+    comment_id: u32,
+) -> Result<bool, sqlx::Error> {
     let result = sqlx::query("DELETE FROM issue_comments WHERE id = ?")
         .bind(comment_id)
-        .execute(pool)
+        .execute(connection)
         .await?;
     Ok(result.rows_affected() == 1)
 }

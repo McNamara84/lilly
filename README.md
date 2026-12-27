@@ -118,7 +118,8 @@ Publication dates may be unknown and are backfilled by later imports. Invalid su
 
 - Editable collector profiles with privacy-aware avatars, locations, and per-series statistics
 - Upload your own photos per issue (condition documentation, special features)
-- Rate issues with one to five stars and comment on them; names appear only with a public profile, and admins can remove comments
+- Rate issues with one to five stars and comment on them; names appear only with a public profile
+- Report comments and unfair trade ratings; admins review the reports and remove content where needed
 
 ### User Management
 
@@ -349,7 +350,7 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 GITHUB_OAUTH_CLIENT_ID=
 GITHUB_OAUTH_CLIENT_SECRET=
-PRIVACY_POLICY_VERSION=2026-12-30
+PRIVACY_POLICY_VERSION=2026-12-31
 ```
 
 Google uses `openid email profile`; GitHub uses `read:user user:email`. LILLY accepts only a
@@ -383,8 +384,9 @@ addresses, or origins without HTTPS. See the
 
 People with a password can add an authenticator app under `/account/security`. No setting is needed.
 **The app secrets are encrypted with a key derived from `JWT_SECRET`**, so codes stop working when that
-value changes; recovery codes stay valid. Neither a password reset nor an administrator can turn the
-second factor off. See the [deployment runbook](docs/server-deployment.md#second-factor) and the
+value changes; recovery codes stay valid. A password reset does not turn the second factor off. Only
+operators with access to the server can reset it, after checking the identity of the member. See the
+[deployment runbook](docs/server-deployment.md#reset-a-lost-second-factor) and the
 [architecture document](docs/architecture.md#542-zweiter-faktor).
 
 ### Feedback
@@ -420,6 +422,7 @@ RATE_LIMIT_PASSKEY_MANAGE=30/900
 RATE_LIMIT_PASSKEY_RECOVERY=10/900
 RATE_LIMIT_TWO_FACTOR=10/900
 RATE_LIMIT_FEEDBACK=5/3600
+RATE_LIMIT_REPORT=10/3600
 RATE_LIMIT_PUBLIC_API=120/60
 RATE_LIMIT_AUTHENTICATED_API=600/60
 ```
@@ -441,6 +444,10 @@ The command is idempotent. Its exit codes are 0 for a promotion, 4 when the acco
 is an admin, 2 for invalid input, 3 for an unknown account and 1 for database failures.
 Existing access tokens keep their embedded role until expiry;
 refreshing a session loads the current role from MariaDB and issues an updated access token.
+
+`cargo run -- admin reset-two-factor --email user@example.org` resets a lost second factor. Check the
+identity of the member first; the [deployment runbook](docs/server-deployment.md#reset-a-lost-second-factor)
+describes how and lists the exit codes.
 
 ### Automatic wiki imports
 

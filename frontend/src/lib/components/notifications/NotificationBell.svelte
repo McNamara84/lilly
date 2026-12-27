@@ -19,7 +19,7 @@
 	let triggerButton = $state<HTMLButtonElement>();
 	let popover = $state<HTMLDivElement>();
 
-	function label(kind: AppNotification['kind']): string {
+	function label({ kind, payload }: AppNotification): string {
 		return {
 			trade_match: 'Neuer Tausch-Match',
 			trade_match_updated: 'Tausch-Match aktualisiert',
@@ -28,7 +28,11 @@
 			trade_cancelled: 'Tausch abgebrochen',
 			trade_message: 'Neue Nachricht',
 			trade_completion_confirmed: 'Tauscherhalt bestätigt',
-			trade_completed: 'Tausch abgeschlossen'
+			trade_completed: 'Tausch abgeschlossen',
+			trade_rating_report_closed:
+				payload.outcome === 'removed'
+					? 'Gemeldete Bewertung entfernt'
+					: 'Meldung zu einer Bewertung geprüft'
 		}[kind];
 	}
 
@@ -168,7 +172,7 @@
 							class="w-full cursor-pointer rounded-lg p-3 text-left text-sm"
 							style={notification.read_at ? '' : 'background: var(--glass);'}
 						>
-							<span class="block font-medium">{label(notification.kind)}</span>
+							<span class="block font-medium">{label(notification)}</span>
 							<span class="block text-xs" style="color: var(--text-tertiary);">
 								{parseApiTimestamp(notification.created_at).toLocaleString('de-DE')}
 							</span>

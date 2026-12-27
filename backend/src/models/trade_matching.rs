@@ -387,6 +387,11 @@ pub struct TradeResponse {
     pub my_rating: Option<TradeRatingResponse>,
     /// Rating the caller received for this trade.
     pub received_rating: Option<TradeRatingResponse>,
+    /// An administrator removed the caller's rating. It cannot be given again.
+    pub my_rating_removed: bool,
+    /// State of the caller's latest report about the received rating; null without a report.
+    #[schema(pattern = "^(open|dismissed|removed)$")]
+    pub received_rating_report: Option<String>,
     pub my_offers: Vec<TradeItemResponse>,
     pub partner_offers: Vec<TradeItemResponse>,
     pub thread_id: u32,

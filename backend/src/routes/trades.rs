@@ -314,7 +314,7 @@ async fn complete_trade(
         (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
         (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
         (status = 404, description = "Resource not found or not visible", body = crate::openapi::ApiError),
-        (status = 409, description = "The trade is not completed or the other account was deleted", body = crate::openapi::ApiError),
+        (status = 409, description = "The trade is not completed, the other account was deleted or an administrator removed the rating", body = crate::openapi::ApiError),
         (status = 413, description = "Request too large", body = crate::openapi::ApiError),
         (status = 415, description = "Unsupported content type", body = crate::openapi::ApiError),
         (status = 422, description = "Invalid request shape", body = crate::openapi::ApiError),

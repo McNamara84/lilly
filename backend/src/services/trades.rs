@@ -4,8 +4,11 @@ use serde_json::json;
 use sqlx::MySqlPool;
 
 use super::transaction_retry::retry_transaction;
-use crate::db::{collection, media, notifications, trade_matching, trade_ratings, trade_workflow};
+use crate::db::{
+    collection, media, notifications, reports, trade_matching, trade_ratings, trade_workflow,
+};
 use crate::error::AppError;
+use crate::models::reports::RatingModeration;
 use crate::models::trade_matching::{
     CreateTradeProposalRequest, PaginatedTradesResponse, TradeItemResponse, TradeListRow,
     TradePageParams, TradePartnerResponse, TradeResponse,
@@ -481,11 +484,13 @@ pub async fn list_trades(
         .into_iter()
         .collect::<Vec<_>>();
     let summaries = trade_ratings::find_summaries(pool, &partner_ids).await?;
+    let mut moderation = reports::find_rating_moderation(pool, user_id, &trade_ids).await?;
     let data = rows
         .into_iter()
         .map(|row| {
             let items = items_by_trade.remove(&row.id).unwrap_or_default();
-            build_trade(user_id, row, &items, &ratings, &summaries)
+            let moderation = moderation.remove(&row.id).unwrap_or_default();
+            build_trade(user_id, row, &items, &ratings, &summaries, moderation)
         })
         .collect();
     Ok(PaginatedTradesResponse {
@@ -508,7 +513,13 @@ pub async fn get_trade(
     let ratings = trade_ratings::find_for_trades(pool, &[row.id]).await?;
     let partner_ids = row.partner_id.into_iter().collect::<Vec<_>>();
     let summaries = trade_ratings::find_summaries(pool, &partner_ids).await?;
-    Ok(build_trade(user_id, row, &items, &ratings, &summaries))
+    let moderation = reports::find_rating_moderation(pool, user_id, &[row.id])
+        .await?
+        .remove(&row.id)
+        .unwrap_or_default();
+    Ok(build_trade(
+        user_id, row, &items, &ratings, &summaries, moderation,
+    ))
 }
 
 fn build_trade(
@@ -517,6 +528,7 @@ fn build_trade(
     items: &[crate::models::trade_matching::TradeItemViewRow],
     ratings: &[TradeRatingRow],
     summaries: &HashMap<u32, RatingSummary>,
+    moderation: RatingModeration,
 ) -> TradeResponse {
     // A trade has two participants: a rating of the caller comes from the partner and vice versa.
     let rating = |of_caller: bool| {
@@ -574,6 +586,8 @@ fn build_trade(
         partner_rating_summary,
         my_rating,
         received_rating,
+        my_rating_removed: moderation.given_removed,
+        received_rating_report: moderation.received_report,
         my_offers,
         partner_offers,
         thread_id: row.thread_id,

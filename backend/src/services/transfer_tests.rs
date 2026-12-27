@@ -528,6 +528,67 @@ async fn export_covers_given_and_received_trade_ratings() {
 }
 
 #[tokio::test]
+async fn export_covers_own_reports_and_decisions_but_not_reports_of_others() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let pool = &fixture.state.inner.pool;
+    for (id, reporter, author, note) in [
+        (1, fixture.owner, fixture.other, "Eigene Meldung"),
+        (
+            2,
+            fixture.other,
+            fixture.owner,
+            "PRIVATE report of somebody else",
+        ),
+    ] {
+        sqlx::query("INSERT INTO content_reports (reporter_id, comment_id, comment_author_id, comment_issue_id, reason, note, content_hash, created_at) VALUES (?, ?, ?, ?, 'spam', ?, 'INTERNAL-hash', UTC_TIMESTAMP(6))")
+            .bind(reporter).bind(id).bind(author).bind(fixture.issues[0]).bind(note)
+            .execute(pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO content_reports (reporter_id, comment_id, comment_author_id, comment_issue_id, reason, content_hash, created_at, outcome, closed_at, closed_by) VALUES (?, 3, ?, ?, 'other', 'INTERNAL-hash', UTC_TIMESTAMP(6), 'dismissed', UTC_TIMESTAMP(6), ?)")
+        .bind(fixture.other).bind(fixture.admin).bind(fixture.issues[0]).bind(fixture.owner)
+        .execute(pool).await.unwrap();
+    for (rated, removed_by) in [
+        (fixture.other, fixture.owner),
+        (fixture.owner, fixture.admin),
+    ] {
+        let trade = sqlx::query("INSERT INTO trades (initiator_id, responder_id, status, completed_at) VALUES (?, ?, 'completed', CURRENT_TIMESTAMP)")
+            .bind(fixture.owner).bind(fixture.other).execute(pool).await.unwrap().last_insert_id();
+        sqlx::query("INSERT INTO trade_rating_removals (trade_id, rated_user_id, removed_by, removed_at) VALUES (?, ?, ?, UTC_TIMESTAMP(6))")
+            .bind(trade).bind(rated).bind(removed_by).execute(pool).await.unwrap();
+    }
+    let job = fixture.export().await;
+    let read = |name: &str| archive_json(&fixture, &job.id, &format!("data/{name}.json"));
+    let reports = read("reports");
+    assert_eq!(reports.as_array().unwrap().len(), 1);
+    assert_eq!(reports[0]["kind"], "issue_comment");
+    assert_eq!(reports[0]["note"], "Eigene Meldung");
+    assert_eq!(reports[0]["outcome"], Value::Null);
+    let removed = read("removed_trade_ratings");
+    let mine = removed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["is_mine"].as_bool())
+        .collect::<Vec<_>>();
+    assert_eq!(mine, [Some(true), Some(false)]);
+    let activity = read("moderation_activity");
+    let mut actions = activity
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["action"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    actions.sort_unstable();
+    assert_eq!(actions, ["report_closed", "trade_rating_removed"]);
+    for data in [reports, removed, activity] {
+        assert!(!data.to_string().contains("PRIVATE"));
+        assert!(!data.to_string().contains("INTERNAL"));
+    }
+    fixture.finish().await;
+}
+
+#[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;

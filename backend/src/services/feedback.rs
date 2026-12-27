@@ -98,7 +98,7 @@ pub fn validate(request: FeedbackRequest, authenticated: bool) -> Result<Feedbac
 }
 
 /// Uniform line breaks and no control characters that could confuse a mail program.
-fn clean_text(text: &str) -> String {
+pub(super) fn clean_text(text: &str) -> String {
     text.replace("\r\n", "\n")
         .replace('\r', "\n")
         .chars()

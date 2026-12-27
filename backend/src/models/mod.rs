@@ -14,6 +14,7 @@ pub mod oauth;
 pub mod passkey;
 pub mod profile;
 pub mod reading;
+pub mod reports;
 pub mod serde_datetime;
 pub mod series;
 pub mod trade_matching;

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import TradeDetailPage from '../src/routes/trades/[id]/+page.svelte';
+import { stubDialogs } from './fixtures/dialog';
 import { noRatings } from './fixtures/ratings';
 
 const mockPage = writable({ params: { id: '8' } });
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 	completeTrade: vi.fn(),
 	rateTrade: vi.fn(),
 	withdrawTradeRating: vi.fn(),
+	reportReceivedRating: vi.fn(),
 	fetchMessages: vi.fn(),
 	markThreadRead: vi.fn(),
 	sendMessage: vi.fn(),
@@ -38,6 +40,10 @@ vi.mock('#lib/api/trades.js', () => ({
 	completeTrade: (...args: unknown[]) => mocks.completeTrade(...args),
 	rateTrade: (...args: unknown[]) => mocks.rateTrade(...args),
 	withdrawTradeRating: (...args: unknown[]) => mocks.withdrawTradeRating(...args)
+}));
+vi.mock('#lib/api/reports.js', async (original) => ({
+	...(await original<typeof import('#lib/api/reports.js')>()),
+	reportReceivedRating: mocks.reportReceivedRating
 }));
 vi.mock('#lib/api/messages.js', () => ({
 	fetchMessages: (...args: unknown[]) => mocks.fetchMessages(...args),
@@ -71,6 +77,8 @@ const proposedTrade = {
 	partner_rating_summary: noRatings,
 	my_rating: null,
 	received_rating: null,
+	my_rating_removed: false,
+	received_rating_report: null,
 	my_offers: [item],
 	partner_offers: [{ ...item, entry_id: 11, issue_id: 7, issue_number: 7, title: 'Die Gruft' }],
 	thread_id: 12,
@@ -473,5 +481,63 @@ describe('Trade partner rating', () => {
 		expect(await screen.findByRole('alert')).toHaveTextContent(expected);
 		expect(screen.getByTestId('withdraw-rating')).toBeEnabled();
 		expect(screen.getByTestId('reliability-4')).toBeChecked();
+	});
+
+	it('reports the received rating and shows that it is being checked', async () => {
+		stubDialogs();
+		const rated = { ...completedTrade, received_rating: rating };
+		mocks.fetchTrade.mockResolvedValue(rated);
+		mocks.reportReceivedRating.mockResolvedValue({ ...rated, received_rating_report: 'open' });
+		render(TradeDetailPage);
+
+		const trigger = await screen.findByRole('button', { name: 'Bewertung melden' });
+		await userEvent.click(trigger);
+		const dialog = within(screen.getByRole('dialog', { name: 'Bewertung melden' }));
+		expect(dialog.getByText(/schlechte, aber ehrliche Bewertung/)).toBeInTheDocument();
+		await userEvent.click(dialog.getByTestId('report-cancel'));
+		await waitFor(() => expect(trigger).toHaveFocus());
+
+		await userEvent.click(trigger);
+		await userEvent.click(screen.getByLabelText('Wurde als Druckmittel benutzt'));
+		await userEvent.click(screen.getByTestId('report-submit'));
+		expect(mocks.reportReceivedRating).toHaveBeenCalledExactlyOnceWith(8, 'pressure', null);
+		await userEvent.click(await screen.findByTestId('report-close'));
+		await waitFor(() => expect(screen.getByTestId('report-state')).toHaveFocus());
+		expect(screen.getByTestId('report-state')).toHaveTextContent('Die Administration prüft sie.');
+		expect(screen.queryByTestId('report-rating')).not.toBeInTheDocument();
+	});
+
+	it.each([
+		['removed', null, 'hat die Bewertung nach deiner Meldung entfernt', false],
+		['dismissed', rating, 'Die Bewertung bleibt bestehen.', true],
+		['dismissed', null, 'Die Bewertung wurde zurückgezogen.', false]
+	])(
+		'explains the outcome "%s" of a report',
+		async (received_rating_report, received_rating, text, canReport) => {
+			mocks.fetchTrade.mockResolvedValue({
+				...completedTrade,
+				received_rating,
+				received_rating_report
+			});
+			render(TradeDetailPage);
+			expect(await screen.findByTestId('report-state')).toHaveTextContent(text);
+			expect(screen.queryAllByTestId('report-rating')).toHaveLength(canReport ? 1 : 0);
+		}
+	);
+
+	it('explains that a removed rating cannot be given again', async () => {
+		mocks.fetchTrade.mockResolvedValue({ ...completedTrade, my_rating: rating });
+		mocks.rateTrade.mockRejectedValue(
+			Object.assign(new Error('Rating removed'), { code: 'trade_rating_removed' })
+		);
+		render(TradeDetailPage);
+
+		await userEvent.click(await screen.findByTestId('save-rating'));
+		await waitFor(() => expect(screen.getByTestId('own-rating-removed')).toHaveFocus());
+		expect(screen.getByTestId('own-rating-removed')).toHaveTextContent(
+			'kannst du keine neue Bewertung abgeben'
+		);
+		expect(screen.queryByTestId('save-rating')).not.toBeInTheDocument();
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 });

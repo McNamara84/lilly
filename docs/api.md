@@ -63,6 +63,17 @@ nennen sie zusätzlich die eigene Bewertung (`my_score`) und die eigenen Komment
 Kommentare sind reiner Text: Clients dürfen `content` nicht als HTML oder Markdown ausgeben.
 Berechnung, Sichtbarkeit und Fehlercodes stehen unter [Community](community.md).
 
+`POST /issue-comments/{id}/reports` meldet einen fremden Kommentar, `POST
+/me/trades/{trade_id}/rating/reports` die erhaltene Bewertung eines Tauschs. Beide erwarten `reason` und
+optional `note` und lehnen unbekannte Felder ab. Ein Tausch nennt mit `received_rating_report` den Stand
+der eigenen Meldung (`open`, `dismissed` oder `removed`) und mit `my_rating_removed`, dass die eigene
+Bewertung entfernt wurde.
+
+`GET /admin/reports` liefert die offenen Meldungen, höchstens die 100 ältesten je Art; `total` zählt
+alle. `kind` unterscheidet `issue_comment` und `trade_rating`. `POST /admin/reports/{id}/remove-content`
+und `/dismiss` entscheiden über alle offenen Meldungen zum selben Inhalt. `text` und `note` sind reiner
+Text.
+
 ## Feedback und Hinweise für Admins
 
 `POST /feedback` nimmt eine Nachricht an die Admins entgegen, mit und ohne Anmeldung. Pflicht sind
@@ -91,7 +102,7 @@ LILLY ist nicht kommerziell. Die API kennt keine Preise, Währungen, Gebote, Kä
 Zahlungen, weder als Feld noch als Endpunkt. Für unbekannte Felder gilt:
 
 - JSON-Anfragen ignorieren unbekannte Felder wie `price` oder `currency`. Sie werden weder
-  gespeichert noch in Antworten zurückgegeben. Nur `POST /feedback` lehnt sie ab.
+  gespeichert noch in Antworten zurückgegeben. Nur `POST /feedback` und die Meldungen lehnen sie ab.
 - Importdateien der Sammlung lehnen unbekannte Felder und Spalten ab, siehe
   [Übertragungsvertrag](collection-transfer-format.md).
 

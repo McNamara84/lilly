@@ -160,10 +160,10 @@ Preserve database and original media volumes. Keep the additive migration and it
 key trigger; do not apply a destructive down migration. Verify health and persistent
 data before resuming public access.
 
-The privacy-text revision is `2026-12-30`. New environments use this default.
-Existing production files must update `PRIVACY_POLICY_VERSION=2026-12-30` when
+The privacy-text revision is `2026-12-31`. New environments use this default.
+Existing production files must update `PRIVACY_POLICY_VERSION=2026-12-31` when
 adopting the revised text; historical consent records retain the original version.
-The current revision adds the second factor and feedback by mail.
+The current revision adds reports about comments and trade ratings.
 See [collection transfer](collection-transfer-format.md) and
 [personal export](personal-data-export.md) for data and access rules.
 
@@ -308,12 +308,54 @@ optional for every account.
   rejected and the backend logs `Second factor is unusable`. Recovery codes, passkeys, Google and
   GitHub still work. Restore the database together with the private configuration from the same backup.
   If the value has to change, ask people beforehand to turn the second factor off.
-- **Lost app and lost recovery codes:** there is no reset by administrators or on the command line, and
-  a password reset does not turn the second factor off. The person can still sign in with a passkey,
-  Google or GitHub if one was set up before.
+- **Lost app and lost recovery codes:** a password reset does not turn the second factor off, and there
+  is no reset in the admin area or the API. The person can still sign in with a passkey, Google or
+  GitHub if one was set up before. Otherwise, see
+  [Reset a lost second factor](#reset-a-lost-second-factor).
 - **Server clock:** codes depend on the time. LILLY accepts a difference of 30 seconds, so keep the time
   synchronisation of the host active.
 - **Limit:** `RATE_LIMIT_TWO_FACTOR=10/900` per account is the default.
+
+#### Reset a lost second factor
+
+**Check the identity first.** After the reset the password alone opens the account, and a password reset
+only needs access to the mailbox. A request from the right mailbox is therefore **not** sufficient: the
+second factor exists to protect people whose mailbox was taken over.
+
+1. Ask whether a recovery code, a passkey, Google or GitHub still works. Then no reset is needed.
+2. Confirm the identity on a second channel that you knew before the request, for example in person, by
+   calling a known phone number, or through another club member who knows the person. Do not use contact
+   details from the request itself.
+3. Knowledge about the account, such as details of a private collection, can support this check but
+   never replaces it. If you cannot confirm the identity, do not reset the second factor.
+4. Run the command for exactly this account:
+
+```bash
+docker compose --project-name lilly \
+  --env-file /opt/lilly/shared/.env.production \
+  --env-file /opt/lilly/shared/.deployment.env \
+  --file /opt/lilly/infrastructure/docker-compose.production.yml \
+  exec -T backend ./lilly-backend admin reset-two-factor --email user@example.org
+```
+
+The command removes the app secret, started setups, recovery codes and unfinished sign-ins, and ends all
+sessions. The password, passkeys, Google and GitHub stay as they are. The member receives a mail that
+also explains what to do if they did not ask for it. Recommend setting up a new second factor right
+after the next sign-in.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Reset, notice accepted by the mail server |
+| 1 | Database failure, nothing was changed |
+| 2 | Invalid input |
+| 3 | No registered account with this address |
+| 5 | The account has no second factor |
+| 6 | The account is about to be deleted |
+| 7 | **Reset, but the notice was not sent.** Tell the member yourself and check the SMTP settings |
+
+The output names the account by its ID only. `security_events` keeps the entry
+`two_factor_reset_by_operator` for 180 days; it differs from `two_factor_disabled`, which members do
+themselves.
 
 ### Feedback
 
@@ -332,6 +374,18 @@ administrators with a verified address, through the same SMTP access as the othe
   default.
 - **Rollback:** the second factor and feedback add tables only. As with every migration, an older
   release does not start afterwards (`Failed to run migrations`). Prefer a corrected newer release.
+
+### Reports about comments and trade ratings
+
+Members can report comments of others and trade ratings they received. Administrators decide under
+`/admin/reports`; the admin navigation shows the number of open reports. LILLY sends no mail about new
+reports, so look there regularly. See the [process](community.md#meldungen-und-moderation).
+
+- **Limit:** `RATE_LIMIT_REPORT=10/3600` per account is the default and covers both kinds.
+- **Retention:** the explanation is erased with the decision, the rest of a closed report after 180 days.
+  Open reports wait for a decision.
+- **Rollback:** the migration adds two tables and one notification kind. As with every migration, an
+  older release does not start afterwards (`Failed to run migrations`). Prefer a corrected newer release.
 
 ### Legal notice and privacy policy
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
@@ -16,6 +17,9 @@
 		countCommentCharacters
 	} from '#lib/community/comments.js';
 	import MemberAvatar from './MemberAvatar.svelte';
+	import { reportComment } from '#lib/api/reports.js';
+	import ReportDialog from '#lib/components/reports/ReportDialog.svelte';
+	import { COMMENT_REASONS } from '#lib/reports/reasons.js';
 	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
@@ -43,6 +47,8 @@
 	// Kept after a failure, so that a repeated attempt cannot publish the same text twice.
 	let attempt: { content: string; key: string } | null = null;
 	let heading: HTMLHeadingElement | undefined;
+	let reporting = $state<number | null>(null);
+	const reported = new SvelteSet<number>();
 
 	const isAdmin = $derived(auth.user?.role === 'admin');
 	const totalPages = $derived(Math.max(1, Math.ceil(total / PER_PAGE)));
@@ -148,6 +154,12 @@
 			'Kommentar gelöscht.',
 			'Kommentar konnte nicht gelöscht werden.'
 		);
+	}
+
+	async function closeReport(commentId: number) {
+		reporting = null;
+		await tick();
+		document.getElementById(`report-comment-${commentId}`)?.focus();
 	}
 
 	function formatTime(value: string): string {
@@ -311,7 +323,7 @@
 							>
 								{comment.content}
 							</p>
-							{#if offline.online && (comment.is_mine || isAdmin)}
+							{#if offline.online && auth.isAuthenticated}
 								<div
 									class="mt-2 flex flex-wrap items-center gap-4 text-xs"
 									style="color: var(--text-secondary);"
@@ -327,14 +339,35 @@
 											Bearbeiten
 										</button>
 									{/if}
-									<button
-										type="button"
-										class="cursor-pointer underline"
-										onclick={() => remove(comment)}
-										data-testid="delete-comment"
-									>
-										{comment.is_mine ? 'Löschen' : 'Als Admin entfernen'}
-									</button>
+									{#if comment.is_mine || isAdmin}
+										<button
+											type="button"
+											class="cursor-pointer underline"
+											onclick={() => remove(comment)}
+											data-testid="delete-comment"
+										>
+											{comment.is_mine ? 'Löschen' : 'Als Admin entfernen'}
+										</button>
+									{:else if reported.has(comment.id)}
+										<span
+											id="report-comment-{comment.id}"
+											tabindex="-1"
+											data-testid="comment-reported"
+										>
+											Gemeldet
+										</span>
+									{:else}
+										<button
+											type="button"
+											id="report-comment-{comment.id}"
+											class="cursor-pointer underline"
+											aria-haspopup="dialog"
+											onclick={() => (reporting = comment.id)}
+											data-testid="report-comment"
+										>
+											Melden
+										</button>
+									{/if}
 								</div>
 							{/if}
 						{/if}
@@ -351,3 +384,18 @@
 		/>
 	{/if}
 </section>
+
+{#if reporting !== null}
+	{@const commentId = reporting}
+	<ReportDialog
+		heading="Kommentar melden"
+		hint="Admins prüfen den Kommentar. Bis dahin bleibt er sichtbar. Wer ihn geschrieben hat, erfährt nicht, dass du ihn gemeldet hast."
+		done="Danke, deine Meldung ist angekommen. Wir prüfen den Kommentar. Eine Antwort bekommst du nicht."
+		reasons={COMMENT_REASONS}
+		send={async (reason, note) => {
+			await reportComment(commentId, reason, note);
+			reported.add(commentId);
+		}}
+		onclose={() => closeReport(commentId)}
+	/>
+{/if}
