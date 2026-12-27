@@ -189,9 +189,9 @@ Animierter Fortschrittsbalken mit Cyan-zu-Blue-Gradient. Zeigt "437 von 620 — 
 
 #### Lesestatus und Lesefortschritt
 
-Der Lesefortschritt (`ReadingProgressBar`) steht immer unter einer eigenen Überschrift und nennt „12 von 620 gelesen — 1.9%“. Ein gestreifter grüner Balken und das Wort „gelesen“ trennen ihn ohne Farbabhängigkeit vom Sammlungsfortschritt. Ohne erschienene Hefte ersetzt ein erklärender Text den Balken.
+Der Lesefortschritt (`ReadingProgressBar`) steht immer unter einer eigenen Überschrift und nennt „12 von 620 gelesen — 1.9%“. Ein gestreifter grüner Balken und das Wort „gelesen“ trennen ihn ohne Farbabhängigkeit vom Sammlungsfortschritt. Er zählt Romane der Hauptauflage. Ohne erschienene Romane ersetzt ein erklärender Text den Balken.
 
-Gelesene Hefte tragen ein ✓ im Serienraster und „✓ Gelesen“ auf der CoverCard. Der Schalter „Gelesen“ (`ReadingToggle`) in den Heftdetails speichert sofort und unabhängig vom Sammlungsformular. Offline ist er deaktiviert und nennt den Grund.
+Gelesene Hefte tragen ein ✓ im Serienraster und „✓ Gelesen“ auf der CoverCard. Der Schalter „Gelesen“ (`ReadingToggle`) in den Heftdetails speichert sofort und unabhängig vom Sammlungsformular. Offline ist er deaktiviert und nennt den Grund. Enthält ein Heft mehrere Romane, zeigt `ReadingStatus` je Roman einen Schalter mit dessen Titel; das ✓ erscheint, sobald alle gelesen sind.
 
 #### Referenzcover
 

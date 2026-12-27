@@ -21,7 +21,7 @@ describe('reports API', () => {
 	it('sends reports about comments and received ratings', async () => {
 		mockFetch.mockResolvedValueOnce(answer(204));
 		await reportComment(5, 'spam', null);
-		expect(mockFetch).toHaveBeenLastCalledWith('/api/v1/issue-comments/5/reports', {
+		expect(mockFetch).toHaveBeenLastCalledWith('/api/v1/novel-comments/5/reports', {
 			method: 'POST',
 			credentials: 'same-origin',
 			headers: { 'Content-Type': 'application/json' },

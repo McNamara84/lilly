@@ -1,21 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-	createIssueComment,
-	deleteIssueComment,
-	fetchIssueComments,
-	fetchIssueRating,
-	moderateIssueComment,
-	rateIssue,
-	updateIssueComment,
-	withdrawIssueRating
-} from '../src/lib/api/issue-reviews';
+	createNovelComment,
+	deleteNovelComment,
+	fetchNovelComments,
+	fetchNovelRating,
+	moderateNovelComment,
+	rateNovel,
+	updateNovelComment,
+	withdrawNovelRating
+} from '../src/lib/api/novel-reviews';
 import {
 	MAX_COMMENT_LENGTH,
 	commentProblem,
 	countCommentCharacters
 } from '../src/lib/community/comments';
 import { seriesStatusLabel } from '../src/lib/collection/series-status';
-import { commentPage, issueComment, issueRating } from './fixtures/reviews';
+import { commentPage, novelComment, novelRating } from './fixtures/reviews';
 
 const mockFetch = vi.fn();
 globalThis.fetch = mockFetch;
@@ -29,58 +29,58 @@ function sentRequest() {
 	return [init.method, url, init.body === undefined ? undefined : JSON.parse(String(init.body))];
 }
 
-describe('issue review API', () => {
+describe('novel review API', () => {
 	beforeEach(() => vi.clearAllMocks());
 
 	it('reads, saves and withdraws a rating', async () => {
-		const rating = issueRating({ count: 1, average: 4, my_score: 4 });
+		const rating = novelRating({ count: 1, average: 4, my_score: 4 });
 		mockFetch.mockResolvedValue(jsonResponse(rating));
 
-		await expect(fetchIssueRating(42)).resolves.toEqual(rating);
-		expect(sentRequest()).toEqual(['GET', '/api/v1/issues/42/rating', undefined]);
-		await expect(rateIssue(42, 4)).resolves.toEqual(rating);
-		expect(sentRequest()).toEqual(['PUT', '/api/v1/me/issue-ratings/42', { score: 4 }]);
-		await expect(withdrawIssueRating(42)).resolves.toEqual(rating);
-		expect(sentRequest()).toEqual(['DELETE', '/api/v1/me/issue-ratings/42', undefined]);
+		await expect(fetchNovelRating(42)).resolves.toEqual(rating);
+		expect(sentRequest()).toEqual(['GET', '/api/v1/novels/42/rating', undefined]);
+		await expect(rateNovel(42, 4)).resolves.toEqual(rating);
+		expect(sentRequest()).toEqual(['PUT', '/api/v1/me/novel-ratings/42', { score: 4 }]);
+		await expect(withdrawNovelRating(42)).resolves.toEqual(rating);
+		expect(sentRequest()).toEqual(['DELETE', '/api/v1/me/novel-ratings/42', undefined]);
 	});
 
 	it('reads, creates and changes comments', async () => {
-		mockFetch.mockResolvedValueOnce(jsonResponse(commentPage([issueComment()])));
-		await expect(fetchIssueComments(42, 2, 20)).resolves.toEqual(commentPage([issueComment()]));
+		mockFetch.mockResolvedValueOnce(jsonResponse(commentPage([novelComment()])));
+		await expect(fetchNovelComments(42, 2, 20)).resolves.toEqual(commentPage([novelComment()]));
 		expect(sentRequest()).toEqual([
 			'GET',
-			'/api/v1/issues/42/comments?page=2&per_page=20',
+			'/api/v1/novels/42/comments?page=2&per_page=20',
 			undefined
 		]);
 
-		mockFetch.mockResolvedValue(jsonResponse(issueComment(), 201));
-		await expect(createIssueComment(42, 'Text', 'key')).resolves.toEqual(issueComment());
+		mockFetch.mockResolvedValue(jsonResponse(novelComment(), 201));
+		await expect(createNovelComment(42, 'Text', 'key')).resolves.toEqual(novelComment());
 		expect(sentRequest()).toEqual([
 			'POST',
-			'/api/v1/issues/42/comments',
+			'/api/v1/novels/42/comments',
 			{ client_comment_id: 'key', content: 'Text' }
 		]);
-		await updateIssueComment(9, 'Neu');
-		expect(sentRequest()).toEqual(['PUT', '/api/v1/me/issue-comments/9', { content: 'Neu' }]);
+		await updateNovelComment(9, 'Neu');
+		expect(sentRequest()).toEqual(['PUT', '/api/v1/me/novel-comments/9', { content: 'Neu' }]);
 	});
 
 	it('uses separate operations for own and moderated comments', async () => {
 		mockFetch.mockResolvedValue({ ok: true, status: 204 });
-		await deleteIssueComment(9);
-		expect(sentRequest()).toEqual(['DELETE', '/api/v1/me/issue-comments/9', undefined]);
-		await moderateIssueComment(9);
-		expect(sentRequest()).toEqual(['DELETE', '/api/v1/admin/issue-comments/9', undefined]);
+		await deleteNovelComment(9);
+		expect(sentRequest()).toEqual(['DELETE', '/api/v1/me/novel-comments/9', undefined]);
+		await moderateNovelComment(9);
+		expect(sentRequest()).toEqual(['DELETE', '/api/v1/admin/novel-comments/9', undefined]);
 	});
 
 	it('reports server messages and falls back for unreadable answers', async () => {
-		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Issue 42 not found' }, 404));
-		await expect(fetchIssueRating(42)).rejects.toThrow('Issue 42 not found');
+		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Novel 42 not found' }, 404));
+		await expect(fetchNovelRating(42)).rejects.toThrow('Novel 42 not found');
 		mockFetch.mockResolvedValueOnce({
 			ok: false,
 			status: 502,
 			json: () => Promise.reject(new SyntaxError('no JSON'))
 		});
-		await expect(deleteIssueComment(9)).rejects.toThrow('Ein Fehler ist aufgetreten.');
+		await expect(deleteNovelComment(9)).rejects.toThrow('Ein Fehler ist aufgetreten.');
 	});
 });
 

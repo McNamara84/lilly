@@ -20,11 +20,12 @@ const report = (overrides: Partial<OpenReport> = {}): OpenReport => ({
 	...overrides
 });
 const comment = {
-	kind: 'issue_comment' as const,
+	kind: 'novel_comment' as const,
 	comment_id: 5,
+	novel_id: 4201,
+	novel_title: 'Dunkle Zukunft',
 	issue_id: 42,
 	issue_number: 7,
-	issue_title: 'Dunkle Zukunft',
 	series_name: 'Maddrax',
 	text: '<b>Gemeldeter Text</b>',
 	hidden: false

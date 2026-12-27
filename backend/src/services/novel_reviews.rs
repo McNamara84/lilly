@@ -1,4 +1,5 @@
-//! Ratings and comments on single issues. The rules are documented in docs/community.md.
+//! Ratings and comments on novels, shared by all editions (SV-012). The rules are documented in
+//! docs/community.md.
 //!
 //! Everything a member writes belongs to the caller of the request. Only the separate admin
 //! operation can remove a comment of someone else, and nobody can change one.
@@ -6,66 +7,66 @@
 use chrono::Utc;
 use sqlx::MySqlPool;
 
-use crate::db::{issue_reviews, reading, reports};
+use crate::db::{novel_reviews, novels, reports};
 use crate::error::AppError;
-use crate::models::issue_reviews::{
-    CommentPageParams, CreateCommentRequest, IssueCommentResponse, IssueRatingResponse,
-    PaginatedCommentsResponse, RateIssueRequest, UpdateCommentRequest,
+use crate::models::novel_reviews::{
+    CommentPageParams, CreateCommentRequest, NovelCommentResponse, NovelRatingResponse,
+    PaginatedCommentsResponse, RateNovelRequest, UpdateCommentRequest,
 };
 use crate::models::reports::Outcome;
 use crate::services::transaction_retry::retry_transaction;
 
 pub async fn get_rating(
     pool: &MySqlPool,
-    issue_id: u32,
+    novel_id: u32,
     viewer_id: Option<u32>,
-) -> Result<IssueRatingResponse, AppError> {
-    require_active_issue(pool, issue_id).await?;
-    let summary = issue_reviews::find_rating_summary(pool, issue_id).await?;
+) -> Result<NovelRatingResponse, AppError> {
+    require_visible_novel(pool, novel_id).await?;
+    let summary = novel_reviews::find_rating_summary(pool, novel_id).await?;
     let my_score = match viewer_id {
-        Some(viewer_id) => issue_reviews::find_score(pool, issue_id, viewer_id).await?,
+        Some(viewer_id) => novel_reviews::find_score(pool, novel_id, viewer_id).await?,
         None => None,
     };
-    Ok(IssueRatingResponse::new(issue_id, &summary, my_score))
+    Ok(NovelRatingResponse::new(novel_id, &summary, my_score))
 }
 
-pub async fn rate_issue(
+pub async fn rate_novel(
     pool: &MySqlPool,
     user_id: u32,
-    issue_id: u32,
-    rating: RateIssueRequest,
-) -> Result<IssueRatingResponse, AppError> {
+    novel_id: u32,
+    rating: RateNovelRequest,
+) -> Result<NovelRatingResponse, AppError> {
     let score = rating
         .validate()
         .map_err(|fields| AppError::Validation { fields })?;
-    require_active_issue(pool, issue_id).await?;
-    issue_reviews::save_rating(pool, issue_id, user_id, score).await?;
-    get_rating(pool, issue_id, Some(user_id)).await
+    require_visible_novel(pool, novel_id).await?;
+    novel_reviews::save_rating(pool, novel_id, user_id, score).await?;
+    get_rating(pool, novel_id, Some(user_id)).await
 }
 
 /// Remove the caller's own rating. Repeating the request is harmless.
 pub async fn withdraw_rating(
     pool: &MySqlPool,
     user_id: u32,
-    issue_id: u32,
-) -> Result<IssueRatingResponse, AppError> {
-    require_active_issue(pool, issue_id).await?;
-    issue_reviews::delete_rating(pool, issue_id, user_id).await?;
-    get_rating(pool, issue_id, Some(user_id)).await
+    novel_id: u32,
+) -> Result<NovelRatingResponse, AppError> {
+    require_visible_novel(pool, novel_id).await?;
+    novel_reviews::delete_rating(pool, novel_id, user_id).await?;
+    get_rating(pool, novel_id, Some(user_id)).await
 }
 
 pub async fn list_comments(
     pool: &MySqlPool,
-    issue_id: u32,
+    novel_id: u32,
     viewer_id: Option<u32>,
     params: &CommentPageParams,
 ) -> Result<PaginatedCommentsResponse, AppError> {
-    require_active_issue(pool, issue_id).await?;
-    let total = issue_reviews::count_comments(pool, issue_id).await?;
-    let data = issue_reviews::find_comments(pool, issue_id, params)
+    require_visible_novel(pool, novel_id).await?;
+    let total = novel_reviews::count_comments(pool, novel_id).await?;
+    let data = novel_reviews::find_comments(pool, novel_id, params)
         .await?
         .into_iter()
-        .map(|row| IssueCommentResponse::new(row, viewer_id))
+        .map(|row| NovelCommentResponse::new(row, viewer_id))
         .collect();
     Ok(PaginatedCommentsResponse {
         data,
@@ -79,25 +80,25 @@ pub async fn list_comments(
 pub async fn create_comment(
     pool: &MySqlPool,
     user_id: u32,
-    issue_id: u32,
+    novel_id: u32,
     request: &CreateCommentRequest,
-) -> Result<(IssueCommentResponse, bool), AppError> {
+) -> Result<(NovelCommentResponse, bool), AppError> {
     let content = request
         .validate()
         .map_err(|fields| AppError::Validation { fields })?;
-    require_active_issue(pool, issue_id).await?;
+    require_visible_novel(pool, novel_id).await?;
     let key = &request.client_comment_id;
     let (comment_id, created) =
-        match issue_reviews::insert_comment(pool, issue_id, user_id, key, content).await {
+        match novel_reviews::insert_comment(pool, novel_id, user_id, key, content).await {
             Ok(comment_id) => (comment_id, true),
             Err(sqlx::Error::Database(error))
                 if error.kind() == sqlx::error::ErrorKind::UniqueViolation =>
             {
                 let existing =
-                    issue_reviews::find_comment_id_by_client_id(pool, issue_id, user_id, key)
+                    novel_reviews::find_comment_id_by_client_id(pool, novel_id, user_id, key)
                         .await?
                         .ok_or_else(|| AppError::ConflictWithCode {
-                            message: "client_comment_id was already used for another issue"
+                            message: "client_comment_id was already used for another novel"
                                 .to_string(),
                             code: "comment_key_reused".to_string(),
                         })?;
@@ -113,12 +114,12 @@ pub async fn update_comment(
     user_id: u32,
     comment_id: u32,
     request: &UpdateCommentRequest,
-) -> Result<IssueCommentResponse, AppError> {
+) -> Result<NovelCommentResponse, AppError> {
     let content = request
         .validate()
         .map_err(|fields| AppError::Validation { fields })?;
     own_comment(pool, user_id, comment_id).await?;
-    issue_reviews::update_comment(pool, comment_id, user_id, content).await?;
+    novel_reviews::update_comment(pool, comment_id, user_id, content).await?;
     own_comment(pool, user_id, comment_id).await
 }
 
@@ -128,7 +129,7 @@ pub async fn delete_comment(
     user_id: u32,
     comment_id: u32,
 ) -> Result<(), AppError> {
-    if issue_reviews::delete_own_comment(pool, comment_id, user_id).await? {
+    if novel_reviews::delete_own_comment(pool, comment_id, user_id).await? {
         Ok(())
     } else {
         Err(comment_not_found())
@@ -144,7 +145,7 @@ pub async fn moderate_comment(
 ) -> Result<(), AppError> {
     retry_transaction("remove comment", || async {
         let mut transaction = pool.begin().await?;
-        if !issue_reviews::delete_any_comment(&mut transaction, comment_id).await? {
+        if !novel_reviews::delete_any_comment(&mut transaction, comment_id).await? {
             return Err(comment_not_found());
         }
         reports::close_open(
@@ -159,7 +160,7 @@ pub async fn moderate_comment(
         Ok(())
     })
     .await?;
-    tracing::info!(admin_id, comment_id, "Issue comment removed by an admin");
+    tracing::info!(admin_id, comment_id, "Comment removed by an admin");
     Ok(())
 }
 
@@ -167,18 +168,19 @@ async fn own_comment(
     pool: &MySqlPool,
     user_id: u32,
     comment_id: u32,
-) -> Result<IssueCommentResponse, AppError> {
-    issue_reviews::find_own_comment(pool, comment_id, user_id)
+) -> Result<NovelCommentResponse, AppError> {
+    novel_reviews::find_own_comment(pool, comment_id, user_id)
         .await?
-        .map(|row| IssueCommentResponse::new(row, Some(user_id)))
+        .map(|row| NovelCommentResponse::new(row, Some(user_id)))
         .ok_or_else(comment_not_found)
 }
 
-async fn require_active_issue(pool: &MySqlPool, issue_id: u32) -> Result<(), AppError> {
-    reading::find_active_series_id(pool, issue_id)
-        .await?
-        .map(|_| ())
-        .ok_or_else(|| AppError::NotFound(format!("Issue {issue_id} not found")))
+async fn require_visible_novel(pool: &MySqlPool, novel_id: u32) -> Result<(), AppError> {
+    if novels::is_visible(pool, novel_id).await? {
+        Ok(())
+    } else {
+        Err(AppError::NotFound(format!("Novel {novel_id} not found")))
+    }
 }
 
 fn comment_not_found() -> AppError {
@@ -234,16 +236,16 @@ mod tests {
     async fn each_member_has_one_rating_that_can_be_changed_and_withdrawn() {
         let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
         let fixture = Fixture::new().await;
-        let issue = fixture.issues[0];
-        let public = format!("/api/v1/issues/{issue}/rating");
-        let own = format!("/api/v1/me/issue-ratings/{issue}");
+        let novel = fixture.novels[0];
+        let public = format!("/api/v1/novels/{novel}/rating");
+        let own = format!("/api/v1/me/novel-ratings/{novel}");
         let score = |score: u8| Some(json!({ "score": score }));
 
         let (status, empty) = call(&fixture, None, "GET", &public, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             empty,
-            json!({ "issue_id": issue, "count": 0, "average": null, "my_score": null })
+            json!({ "novel_id": novel, "count": 0, "average": null, "my_score": null })
         );
 
         for (user, stars) in [
@@ -259,7 +261,7 @@ mod tests {
         let (_, visitor) = call(&fixture, None, "GET", &public, None).await;
         assert_eq!(
             visitor,
-            json!({ "issue_id": issue, "count": 3, "average": 4.3, "my_score": null })
+            json!({ "novel_id": novel, "count": 3, "average": 4.3, "my_score": null })
         );
 
         // Deactivated accounts do not count, and their rating returns with them.
@@ -286,13 +288,62 @@ mod tests {
             assert_eq!(status, StatusCode::OK);
             assert_eq!(
                 left,
-                json!({ "issue_id": issue, "count": 2, "average": 4.5, "my_score": null })
+                json!({ "novel_id": novel, "count": 2, "average": 4.5, "my_score": null })
             );
         }
-        // Ratings belong to one issue.
-        let elsewhere = format!("/api/v1/issues/{}/rating", fixture.issues[1]);
+        // Ratings belong to one novel.
+        let elsewhere = format!("/api/v1/novels/{}/rating", fixture.novels[1]);
         let (_, elsewhere) = call(&fixture, None, "GET", &elsewhere, None).await;
         assert_eq!(elsewhere["count"], 0);
+        fixture.finish().await;
+    }
+
+    #[tokio::test]
+    async fn every_edition_of_a_novel_shares_its_ratings_and_comments() {
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let second = fixture.add_second_edition().await;
+        let original = fixture.novels_of_issue(fixture.issues[0]).await;
+        assert_eq!(original, fixture.novels_of_issue(second.issues[0]).await);
+        let double = fixture.novels_of_issue(second.issues[1]).await;
+        assert_eq!(double, fixture.novels[1..3]);
+
+        // The novels of the double issue keep separate ratings and comments.
+        for (key, (novel, score)) in (1..).zip([(double[0], 2), (double[1], 5)]) {
+            let own = format!("/api/v1/me/novel-ratings/{novel}");
+            let body = Some(json!({ "score": score }));
+            let (status, _) = call(&fixture, Some(fixture.owner), "PUT", &own, body).await;
+            assert_eq!(status, StatusCode::OK);
+            let list = format!("/api/v1/novels/{novel}/comments");
+            let body = Some(comment(key, &format!("{score} Sterne")));
+            let (status, _) = call(&fixture, Some(fixture.owner), "POST", &list, body).await;
+            assert_eq!(status, StatusCode::CREATED);
+        }
+        // Whoever opens the original issue finds the same.
+        for (issue, score) in [(fixture.issues[1], 2), (fixture.issues[2], 5)] {
+            let novel = fixture.novels_of_issue(issue).await[0];
+            let uri = format!("/api/v1/novels/{novel}/rating");
+            let (_, rating) = call(&fixture, Some(fixture.owner), "GET", &uri, None).await;
+            assert_eq!(rating["my_score"], score);
+            assert_eq!(rating["average"], f64::from(score));
+            let uri = format!("/api/v1/novels/{novel}/comments");
+            let (_, comments) = call(&fixture, None, "GET", &uri, None).await;
+            assert_eq!(comments["total"], 1);
+            assert_eq!(
+                comments["data"][0]["content"],
+                format!("{score} Sterne").as_str()
+            );
+        }
+
+        // A hidden edition hides only the novels that appear nowhere else.
+        let uri = |novel: u32| format!("/api/v1/novels/{novel}/comments");
+        for (active, expected) in [(true, StatusCode::OK), (false, StatusCode::NOT_FOUND)] {
+            fixture.set_edition_active(second.id, active).await;
+            let (status, _) = call(&fixture, None, "GET", &uri(second.own_novel), None).await;
+            assert_eq!(status, expected);
+            let (status, _) = call(&fixture, None, "GET", &uri(double[0]), None).await;
+            assert_eq!(status, StatusCode::OK);
+        }
         fixture.finish().await;
     }
 
@@ -300,7 +351,7 @@ mod tests {
     async fn comments_are_plain_text_and_name_only_public_profiles() {
         let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
         let fixture = Fixture::new().await;
-        let uri = format!("/api/v1/issues/{}/comments", fixture.issues[0]);
+        let uri = format!("/api/v1/novels/{}/comments", fixture.novels[0]);
         let markup = "<script>alert('x')</script> & <b>fett</b>";
 
         let (status, first) = call(
@@ -327,7 +378,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(repeated, first);
-        let elsewhere = format!("/api/v1/issues/{}/comments", fixture.issues[1]);
+        let elsewhere = format!("/api/v1/novels/{}/comments", fixture.novels[1]);
         let (status, reused) = call(
             &fixture,
             Some(fixture.owner),
@@ -399,7 +450,7 @@ mod tests {
     async fn only_authors_edit_comments_and_only_admins_remove_foreign_ones() {
         let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
         let fixture = Fixture::new().await;
-        let list = format!("/api/v1/issues/{}/comments", fixture.issues[0]);
+        let list = format!("/api/v1/novels/{}/comments", fixture.novels[0]);
         let mut ids = Vec::new();
         for key in 1..=2 {
             let (_, created) = call(
@@ -412,8 +463,8 @@ mod tests {
             .await;
             ids.push(created["id"].as_u64().unwrap());
         }
-        let own = format!("/api/v1/me/issue-comments/{}", ids[0]);
-        let moderated = format!("/api/v1/admin/issue-comments/{}", ids[1]);
+        let own = format!("/api/v1/me/novel-comments/{}", ids[0]);
+        let moderated = format!("/api/v1/admin/novel-comments/{}", ids[1]);
         let text = |content: &str| Some(json!({ "content": content }));
 
         // Neither another member nor an admin can change the text or use the member's operation.
@@ -459,9 +510,9 @@ mod tests {
     async fn visitors_invalid_values_and_hidden_series_are_rejected() {
         let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
         let fixture = Fixture::new().await;
-        let issue = fixture.issues[0];
-        let rating = format!("/api/v1/me/issue-ratings/{issue}");
-        let comments = format!("/api/v1/issues/{issue}/comments");
+        let novel = fixture.novels[0];
+        let rating = format!("/api/v1/me/novel-ratings/{novel}");
+        let comments = format!("/api/v1/novels/{novel}/comments");
         let owner = Some(fixture.owner);
 
         for (method, uri, body) in [
@@ -499,13 +550,13 @@ mod tests {
             Some(comment(1, "Hallo")),
         )
         .await;
-        let own = format!("/api/v1/me/issue-comments/{}", created["id"]);
+        let own = format!("/api/v1/me/novel-comments/{}", created["id"]);
         sqlx::query("UPDATE series SET active = FALSE WHERE id = ?")
             .bind(fixture.series)
             .execute(&fixture.state.inner.pool)
             .await
             .unwrap();
-        let public_rating = format!("/api/v1/issues/{issue}/rating");
+        let public_rating = format!("/api/v1/novels/{novel}/rating");
         for (method, uri, body) in [
             ("GET", comments.as_str(), None),
             ("GET", public_rating.as_str(), None),

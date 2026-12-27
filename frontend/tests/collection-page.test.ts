@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import CollectionPage from '../src/routes/collection/+page.svelte';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
-import { readingStatus } from './fixtures/reading';
+import { novelsOf, readingStatus } from './fixtures/reading';
 import { setCollectionTestURL } from '../test-support/collection-navigation.svelte.js';
 
 vi.mock('$app/state', async () => {
@@ -40,7 +40,7 @@ vi.mock('#lib/api/series.js', () => ({
 }));
 
 const mockReading = vi.hoisted(() => ({
-	fetchReadIssueIds: vi.fn(),
+	fetchReadNovelIds: vi.fn(),
 	fetchReadingStatus: vi.fn(),
 	fetchReadingProgress: vi.fn(),
 	setReadingStatus: vi.fn()
@@ -75,6 +75,7 @@ const sampleEntry = {
 	issue_id: 42,
 	issue_number: 42,
 	title: 'Dunkle Zukunft',
+	novels: novelsOf(42),
 	series_id: 1,
 	series_name: 'Maddrax',
 	series_slug: 'maddrax',
@@ -94,6 +95,7 @@ const sampleIssue = {
 	series_id: 1,
 	issue_number: 42,
 	title: 'Dunkle Zukunft',
+	novels: novelsOf(42),
 	cover_url: null,
 	cover_local_path: null,
 	source_wiki_url: null,
@@ -141,7 +143,7 @@ describe('Collection Page', () => {
 		mockFetchSeries.mockResolvedValue([]);
 		mockFetchCollection.mockResolvedValue({ data: [], page: 1, per_page: 20, total: 0 });
 		mockFetchCollectionEntriesByIssue.mockResolvedValue([sampleEntry]);
-		mockReading.fetchReadIssueIds.mockResolvedValue(new Set());
+		mockReading.fetchReadNovelIds.mockResolvedValue(new Set());
 	});
 
 	it('sets the page title', () => {
@@ -538,8 +540,8 @@ describe('Collection Page', () => {
 			total: 2
 		});
 		mockFetchIssue.mockResolvedValue(sampleIssue);
-		mockReading.fetchReadIssueIds.mockResolvedValue(new Set([42]));
-		mockReading.setReadingStatus.mockResolvedValue(readingStatus(42, 'unread'));
+		mockReading.fetchReadNovelIds.mockResolvedValue(new Set([4201]));
+		mockReading.setReadingStatus.mockResolvedValue(readingStatus(4201, 'unread'));
 		render(CollectionPage);
 
 		expect(await screen.findAllByTestId('read-badge')).toHaveLength(2);
@@ -549,7 +551,7 @@ describe('Collection Page', () => {
 		await fireEvent.click(toggle);
 
 		await waitFor(() => expect(screen.queryAllByTestId('read-badge')).toHaveLength(0));
-		expect(mockReading.setReadingStatus).toHaveBeenCalledWith(42, 'unread');
+		expect(mockReading.setReadingStatus).toHaveBeenCalledWith(4201, 'unread');
 		expect(mockUpdateCollectionEntry).not.toHaveBeenCalled();
 		expect(mockDeleteCollectionEntry).not.toHaveBeenCalled();
 	});
@@ -563,7 +565,7 @@ describe('Collection Page', () => {
 			total: 1
 		});
 		mockFetchIssue.mockResolvedValue(sampleIssue);
-		mockReading.fetchReadIssueIds.mockRejectedValue(new Error('offline'));
+		mockReading.fetchReadNovelIds.mockRejectedValue(new Error('offline'));
 		render(CollectionPage);
 
 		await fireEvent.click(await screen.findByTestId('cover-card'));

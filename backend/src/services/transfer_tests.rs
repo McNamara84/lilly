@@ -13,6 +13,12 @@ use crate::routes::{AppState, AppStateInner};
 use crate::services::transaction_retry::retry_transaction;
 use crate::services::{collection_transfer as format, data_transfer as transfer};
 
+pub(crate) struct SecondEdition {
+    pub(crate) id: u32,
+    pub(crate) issues: Vec<u32>,
+    pub(crate) own_novel: u32,
+}
+
 pub(crate) struct Fixture {
     pub(crate) state: AppState,
     pub(crate) owner: u32,
@@ -20,6 +26,8 @@ pub(crate) struct Fixture {
     pub(crate) admin: u32,
     pub(crate) series: u32,
     pub(crate) issues: Vec<u32>,
+    /// The only novel of each issue.
+    pub(crate) novels: Vec<u32>,
     pub(crate) slug: String,
     root: PathBuf,
 }
@@ -59,6 +67,10 @@ impl Fixture {
             let title = format!("Transfer issue {number}");
             issues
                 .push(crate::db::test_fixtures::insert_issue(&pool, series, number, &title).await);
+        }
+        let mut novels = Vec::new();
+        for issue in &issues {
+            novels.push(crate::db::test_fixtures::first_novel(&pool, *issue).await);
         }
         let root = std::env::temp_dir().join(format!("lilly-transfer-integration-{suffix}"));
         transfer::private_directory(&root).await.unwrap();
@@ -108,9 +120,66 @@ impl Fixture {
             admin: users[2],
             series,
             issues,
+            novels,
             slug,
             root,
         }
+    }
+
+    /// Adds a second edition. Its issue 11 contains the novel of issue 1, the double issue 12 those
+    /// of issues 2 and 3, and issue 13 a novel that the main edition lacks.
+    pub(crate) async fn add_second_edition(&self) -> SecondEdition {
+        use crate::db::test_fixtures::{add_novels, insert_edition, insert_empty_issue};
+        let pool = &self.state.inner.pool;
+        let own_novel: u32 = sqlx::query("INSERT INTO novels (title) VALUES ('Second only')")
+            .execute(pool)
+            .await
+            .unwrap()
+            .last_insert_id()
+            .try_into()
+            .unwrap();
+        let id = insert_edition(pool, self.series, "2").await;
+        let mut issues = Vec::new();
+        for (number, novels) in [
+            (11, vec![self.novels[0]]),
+            (12, vec![self.novels[1], self.novels[2]]),
+            (13, vec![own_novel]),
+        ] {
+            let issue = insert_empty_issue(pool, self.series, id, number, "Reprint")
+                .await
+                .unwrap();
+            add_novels(pool, issue, &novels).await;
+            issues.push(issue);
+        }
+        SecondEdition {
+            id,
+            issues,
+            own_novel,
+        }
+    }
+
+    pub(crate) async fn set_edition_active(&self, edition: u32, active: bool) {
+        sqlx::query("UPDATE editions SET active = ? WHERE id = ?")
+            .bind(active)
+            .bind(edition)
+            .execute(&self.state.inner.pool)
+            .await
+            .unwrap();
+    }
+
+    /// IDs of the novels that the public response of an issue names.
+    pub(crate) async fn novels_of_issue(&self, issue: u32) -> Vec<u32> {
+        let uri = format!("/api/v1/issues/{issue}");
+        let response = self
+            .request(None, "GET", &uri, Body::empty(), false, None)
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        value(response).await["novels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|novel| u32::try_from(novel["id"].as_u64().unwrap()).unwrap())
+            .collect()
     }
 
     fn entry(&self, key: &str, number: u32) -> TransferEntry {
@@ -410,19 +479,20 @@ async fn all_visible_messages_and_audit_data_export_without_other_accounts_priva
 async fn export_contains_only_the_own_reading_status() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let fixture = Fixture::new().await;
-    sqlx::query("INSERT INTO issue_reading_status (user_id, issue_id) VALUES (?, ?), (?, ?)")
+    sqlx::query("INSERT INTO novel_reading_status (user_id, novel_id) VALUES (?, ?), (?, ?)")
         .bind(fixture.owner)
-        .bind(fixture.issues[3])
+        .bind(fixture.novels[3])
         .bind(fixture.other)
-        .bind(fixture.issues[2])
+        .bind(fixture.novels[2])
         .execute(&fixture.state.inner.pool)
         .await
         .unwrap();
     let job = fixture.export().await;
     let reading_status = archive_json(&fixture, &job.id, "data/reading_status.json");
     assert_eq!(reading_status.as_array().unwrap().len(), 1);
-    assert_eq!(reading_status[0]["issue_id"], fixture.issues[3]);
+    assert_eq!(reading_status[0]["novel_id"], fixture.novels[3]);
     assert_eq!(reading_status[0]["series_slug"], fixture.slug);
+    assert_eq!(reading_status[0]["edition"], "1. Auflage");
     assert_eq!(reading_status[0]["issue_number"], 4);
     assert!(reading_status[0]["read_at"].is_string());
     fixture.finish().await;
@@ -452,7 +522,7 @@ async fn export_contains_the_own_list_shares_without_their_links() {
 }
 
 #[tokio::test]
-async fn export_contains_the_own_issue_ratings_and_comments() {
+async fn export_contains_the_own_ratings_and_comments_on_novels() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let fixture = Fixture::new().await;
     let pool = &fixture.state.inner.pool;
@@ -460,14 +530,14 @@ async fn export_contains_the_own_issue_ratings_and_comments() {
         (fixture.owner, "Eigener Text"),
         (fixture.other, "Fremder Text"),
     ] {
-        sqlx::query("INSERT INTO issue_ratings (issue_id, user_id, score) VALUES (?, ?, 4)")
-            .bind(fixture.issues[1])
+        sqlx::query("INSERT INTO novel_ratings (novel_id, user_id, score) VALUES (?, ?, 4)")
+            .bind(fixture.novels[1])
             .bind(user)
             .execute(pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO issue_comments (issue_id, user_id, client_comment_id, content) VALUES (?, ?, '00000000-0000-4000-8000-000000000001', ?)")
-            .bind(fixture.issues[1]).bind(user).bind(text).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO novel_comments (novel_id, user_id, client_comment_id, content) VALUES (?, ?, '00000000-0000-4000-8000-000000000001', ?)")
+            .bind(fixture.novels[1]).bind(user).bind(text).execute(pool).await.unwrap();
     }
     let job = fixture.export().await;
     let ratings = archive_json(&fixture, &job.id, "data/ratings.json");
@@ -478,11 +548,67 @@ async fn export_contains_the_own_issue_ratings_and_comments() {
     let comments = archive_json(&fixture, &job.id, "data/comments.json");
     assert_eq!(comments.as_array().unwrap().len(), 1);
     assert_eq!(comments[0]["content"], "Eigener Text");
-    assert_eq!(comments[0]["issue_id"], fixture.issues[1]);
+    assert_eq!(comments[0]["novel_id"], fixture.novels[1]);
     assert_eq!(comments[0]["edited_at"], Value::Null);
     let manifest = archive_json(&fixture, &job.id, "manifest.json");
     assert_eq!(manifest["counts"]["comments"], 1);
     assert_eq!(manifest["counts"]["ratings"], 1);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn export_names_the_main_edition_and_keeps_data_without_an_issue() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let pool = &fixture.state.inner.pool;
+    let second = fixture.add_second_edition().await;
+    fixture.set_edition_active(second.id, false).await;
+    let unused: u32 = sqlx::query("INSERT INTO novels (title) VALUES ('Without issue')")
+        .execute(pool)
+        .await
+        .unwrap()
+        .last_insert_id()
+        .try_into()
+        .unwrap();
+    for novel in [fixture.novels[2], second.own_novel, unused] {
+        for sql in [
+            "INSERT INTO novel_reading_status (user_id, novel_id) VALUES (?, ?)",
+            "INSERT INTO novel_ratings (user_id, novel_id, score) VALUES (?, ?, 5)",
+            "INSERT INTO novel_comments (user_id, novel_id, client_comment_id, content) VALUES (?, ?, UUID(), 'Text')",
+        ] {
+            sqlx::query(sql)
+                .bind(fixture.owner)
+                .bind(novel)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+    }
+    let job = fixture.export().await;
+    for name in ["reading_status", "ratings", "comments"] {
+        let data = archive_json(&fixture, &job.id, &format!("data/{name}.json"));
+        let places = data
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                (
+                    entry["title"].as_str().unwrap(),
+                    entry["edition"].as_str(),
+                    entry["issue_number"].as_u64(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            places,
+            [
+                ("Transfer issue 3", Some("1. Auflage"), Some(3)),
+                ("Second only", Some("2. Auflage"), Some(13)),
+                ("Without issue", None, None),
+            ],
+            "{name}"
+        );
+    }
     fixture.finish().await;
 }
 
@@ -534,12 +660,12 @@ async fn export_covers_own_reports_and_decisions_but_not_reports_of_others() {
             "PRIVATE report of somebody else",
         ),
     ] {
-        sqlx::query("INSERT INTO content_reports (reporter_id, comment_id, comment_author_id, comment_issue_id, reason, note, content_hash, created_at) VALUES (?, ?, ?, ?, 'spam', ?, 'INTERNAL-hash', UTC_TIMESTAMP(6))")
-            .bind(reporter).bind(id).bind(author).bind(fixture.issues[0]).bind(note)
+        sqlx::query("INSERT INTO content_reports (reporter_id, comment_id, comment_author_id, comment_novel_id, reason, note, content_hash, created_at) VALUES (?, ?, ?, ?, 'spam', ?, 'INTERNAL-hash', UTC_TIMESTAMP(6))")
+            .bind(reporter).bind(id).bind(author).bind(fixture.novels[0]).bind(note)
             .execute(pool).await.unwrap();
     }
-    sqlx::query("INSERT INTO content_reports (reporter_id, comment_id, comment_author_id, comment_issue_id, reason, content_hash, created_at, outcome, closed_at, closed_by) VALUES (?, 3, ?, ?, 'other', 'INTERNAL-hash', UTC_TIMESTAMP(6), 'dismissed', UTC_TIMESTAMP(6), ?)")
-        .bind(fixture.other).bind(fixture.admin).bind(fixture.issues[0]).bind(fixture.owner)
+    sqlx::query("INSERT INTO content_reports (reporter_id, comment_id, comment_author_id, comment_novel_id, reason, content_hash, created_at, outcome, closed_at, closed_by) VALUES (?, 3, ?, ?, 'other', 'INTERNAL-hash', UTC_TIMESTAMP(6), 'dismissed', UTC_TIMESTAMP(6), ?)")
+        .bind(fixture.other).bind(fixture.admin).bind(fixture.novels[0]).bind(fixture.owner)
         .execute(pool).await.unwrap();
     for (rated, removed_by) in [
         (fixture.other, fixture.owner),
@@ -554,7 +680,7 @@ async fn export_covers_own_reports_and_decisions_but_not_reports_of_others() {
     let read = |name: &str| archive_json(&fixture, &job.id, &format!("data/{name}.json"));
     let reports = read("reports");
     assert_eq!(reports.as_array().unwrap().len(), 1);
-    assert_eq!(reports[0]["kind"], "issue_comment");
+    assert_eq!(reports[0]["kind"], "novel_comment");
     assert_eq!(reports[0]["note"], "Eigene Meldung");
     assert_eq!(reports[0]["outcome"], Value::Null);
     let removed = read("removed_trade_ratings");

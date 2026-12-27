@@ -4,13 +4,13 @@
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
-		createIssueComment,
-		deleteIssueComment,
-		fetchIssueComments,
-		moderateIssueComment,
-		updateIssueComment,
-		type IssueComment
-	} from '#lib/api/issue-reviews.js';
+		createNovelComment,
+		deleteNovelComment,
+		fetchNovelComments,
+		moderateNovelComment,
+		updateNovelComment,
+		type NovelComment
+	} from '#lib/api/novel-reviews.js';
 	import {
 		MAX_COMMENT_LENGTH,
 		commentProblem,
@@ -26,13 +26,19 @@
 
 	const PER_PAGE = 20;
 
-	/** Mount one instance per issue. */
-	let { issue_id }: { issue_id: number } = $props();
+	interface Props {
+		novel_id: number;
+		/** Names the novel in the heading if the page shows several. */
+		title?: string | null;
+	}
+
+	/** Mount one instance per novel. */
+	let { novel_id, title = null }: Props = $props();
 
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
 
-	let comments = $state<IssueComment[] | null>(null);
+	let comments = $state<NovelComment[] | null>(null);
 	let total = $state(0);
 	let page = $state(1);
 	let loading = $state(false);
@@ -58,10 +64,10 @@
 		loading = true;
 		loadError = null;
 		try {
-			let result = await fetchIssueComments(issue_id, target, PER_PAGE);
+			let result = await fetchNovelComments(novel_id, target, PER_PAGE);
 			// The last comment of a page may have been removed in the meantime.
 			if (result.data.length === 0 && result.total > 0) {
-				result = await fetchIssueComments(issue_id, Math.ceil(result.total / PER_PAGE), PER_PAGE);
+				result = await fetchNovelComments(novel_id, Math.ceil(result.total / PER_PAGE), PER_PAGE);
 			}
 			if (current !== request) return;
 			comments = result.data;
@@ -107,7 +113,7 @@
 		const { key } = attempt;
 		await run(
 			async () => {
-				await createIssueComment(issue_id, content, key);
+				await createNovelComment(novel_id, content, key);
 				// Keep what was typed while the request was running.
 				if (draft.trim() === content) draft = '';
 				attempt = null;
@@ -133,7 +139,7 @@
 		if (error) return;
 		await run(
 			async () => {
-				await updateIssueComment(id, content.trim());
+				await updateNovelComment(id, content.trim());
 				await closeEdit(id);
 			},
 			page,
@@ -142,11 +148,11 @@
 		);
 	}
 
-	async function remove(comment: IssueComment) {
+	async function remove(comment: NovelComment) {
 		if (!window.confirm('Diesen Kommentar endgültig löschen?')) return;
 		await run(
 			async () => {
-				await (comment.is_mine ? deleteIssueComment : moderateIssueComment)(comment.id);
+				await (comment.is_mine ? deleteNovelComment : moderateNovelComment)(comment.id);
 				// The button that had the focus disappears together with the comment.
 				heading?.focus();
 			},
@@ -178,17 +184,17 @@
 
 <section
 	class="glass-elevated mb-6 rounded-lg p-6"
-	aria-labelledby="issue-comments-heading"
-	data-testid="issue-comments"
+	aria-labelledby="novel-comments-{novel_id}-heading"
+	data-testid="novel-comments"
 >
 	<h2
-		id="issue-comments-heading"
+		id="novel-comments-{novel_id}-heading"
 		bind:this={heading}
 		tabindex="-1"
 		class="mb-3 text-lg font-semibold"
 		style="color: var(--text-primary);"
 	>
-		Kommentare{comments && total > 0 ? ` (${total})` : ''}
+		Kommentare{title ? ` zu „${title}“` : ''}{comments && total > 0 ? ` (${total})` : ''}
 	</h2>
 
 	{#if !offline.online}
@@ -197,17 +203,23 @@
 		</p>
 	{:else if auth.isAuthenticated}
 		<form class="mb-6" onsubmit={publish} novalidate>
-			<label for="issue-comment" class="mb-1 block text-sm font-medium">Dein Kommentar</label>
+			<label for="novel-comment-{novel_id}" class="mb-1 block text-sm font-medium">
+				Dein Kommentar
+			</label>
 			<textarea
-				id="issue-comment"
+				id="novel-comment-{novel_id}"
 				bind:value={draft}
 				rows="3"
-				aria-describedby="issue-comment-hint issue-comment-length"
+				aria-describedby="novel-comment-{novel_id}-hint novel-comment-{novel_id}-length"
 				class="w-full resize-y rounded-lg p-3 text-sm"
 				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
 				data-testid="comment-input"></textarea>
-			{@render lengthHint('issue-comment-length', draft)}
-			<p id="issue-comment-hint" class="mt-1 text-xs" style="color: var(--text-secondary);">
+			{@render lengthHint(`novel-comment-${novel_id}-length`, draft)}
+			<p
+				id="novel-comment-{novel_id}-hint"
+				class="mt-1 text-xs"
+				style="color: var(--text-secondary);"
+			>
 				Alle können deinen Kommentar lesen. Dein Name steht nur dabei, wenn dein Profil öffentlich
 				ist.
 			</p>
@@ -223,7 +235,7 @@
 		</form>
 	{:else}
 		<p class="mb-4 text-sm" style="color: var(--text-secondary);">
-			<a class="underline" href={resolve('login')}>Melde dich an</a>, um das Heft zu bewerten oder
+			<a class="underline" href={resolve('login')}>Melde dich an</a>, um den Roman zu bewerten oder
 			zu kommentieren.
 		</p>
 	{/if}
@@ -253,7 +265,7 @@
 	{#if comments && comments.length > 0}
 		<ul class="mt-2 space-y-5" aria-busy={loading}>
 			{#each comments as comment (comment.id)}
-				<li class="flex gap-3" data-testid="issue-comment">
+				<li class="flex gap-3" data-testid="novel-comment">
 					<MemberAvatar
 						name={comment.author?.display_name ?? '?'}
 						src={comment.author?.avatar_url ?? null}

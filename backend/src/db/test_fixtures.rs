@@ -19,6 +19,15 @@ pub async fn insert_issue(pool: &MySqlPool, series_id: u32, number: u32, title: 
     issue_id
 }
 
+/// The first novel of an issue.
+pub async fn first_novel(pool: &MySqlPool, issue_id: u32) -> u32 {
+    sqlx::query_scalar("SELECT novel_id FROM issue_novels WHERE issue_id = ? AND position = 1")
+        .bind(issue_id)
+        .fetch_one(pool)
+        .await
+        .expect("an issue fixture must contain a novel")
+}
+
 /// Inserts an active edition besides the main edition.
 pub async fn insert_edition(pool: &MySqlPool, series_id: u32, key: &str) -> u32 {
     sqlx::query(

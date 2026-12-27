@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use chrono::NaiveDateTime;
 use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder};
 
+use super::novels::{is_visible_novel, preferred_issue_id};
 use crate::models::reports::{Outcome, RatingModeration};
 
 /// The reported content. A rating belongs to the trade and the member who received it.
@@ -19,13 +20,12 @@ pub async fn find_visible_comment_author(
     pool: &MySqlPool,
     comment_id: u32,
 ) -> Result<Option<u32>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT c.user_id FROM issue_comments c
+    sqlx::query_scalar(concat!(
+        "SELECT c.user_id FROM novel_comments c
          JOIN users u ON u.id = c.user_id AND u.account_state = 'active'
-         JOIN issues i ON i.id = c.issue_id
-         JOIN series s ON s.id = i.series_id AND s.active = TRUE
-         WHERE c.id = ?",
-    )
+         WHERE c.id = ? AND ",
+        is_visible_novel!("c.novel_id")
+    ))
     .bind(comment_id)
     .fetch_optional(pool)
     .await
@@ -42,10 +42,10 @@ pub async fn insert_comment_report(
 ) -> Result<Option<u32>, sqlx::Error> {
     let result = sqlx::query(
         "INSERT INTO content_reports
-             (reporter_id, comment_id, comment_author_id, comment_issue_id,
+             (reporter_id, comment_id, comment_author_id, comment_novel_id,
               reason, note, content_hash, created_at)
-         SELECT ?, id, user_id, issue_id, ?, ?, SHA2(content, 256), ?
-         FROM issue_comments WHERE id = ? AND user_id <> ?",
+         SELECT ?, id, user_id, novel_id, ?, ?, SHA2(content, 256), ?
+         FROM novel_comments WHERE id = ? AND user_id <> ?",
     )
     .bind(reporter_id)
     .bind(reason)
@@ -112,9 +112,10 @@ pub struct CommentReportRow {
     #[sqlx(flatten)]
     pub report: ReportRow,
     pub comment_id: u32,
+    pub novel_id: u32,
+    pub novel_title: String,
     pub issue_id: u32,
     pub issue_number: u32,
-    pub issue_title: String,
     pub series_name: String,
     pub text: Option<String>,
     pub hidden: bool,
@@ -125,20 +126,26 @@ pub async fn find_open_comment_reports(
     pool: &MySqlPool,
     limit: u32,
 ) -> Result<Vec<CommentReportRow>, sqlx::Error> {
-    sqlx::query_as(
+    sqlx::query_as(concat!(
         "SELECT r.id, r.reason, r.note, r.created_at,
                 COALESCE(SHA2(c.content, 256) <> r.content_hash, FALSE) AS content_changed,
-                r.comment_id, i.id AS issue_id, i.issue_number, i.title AS issue_title,
-                s.name AS series_name, c.content AS text,
-                (author.account_state <> 'active' OR s.active = FALSE) AS hidden
-         FROM content_reports r
-         JOIN issues i ON i.id = r.comment_issue_id
+                r.comment_id, n.id AS novel_id, n.title AS novel_title,
+                i.id AS issue_id, i.issue_number, s.name AS series_name, c.content AS text,
+                (author.account_state <> 'active' OR NOT s.active OR NOT e.active) AS hidden
+         FROM (SELECT *, ",
+        preferred_issue_id!("content_reports.comment_novel_id"),
+        " AS issue_id
+               FROM content_reports
+               WHERE open_marker = 1 AND comment_id IS NOT NULL
+               ORDER BY id LIMIT ?) r
+         JOIN novels n ON n.id = r.comment_novel_id
+         JOIN issues i ON i.id = r.issue_id
+         JOIN editions e ON e.id = i.edition_id
          JOIN series s ON s.id = i.series_id
          JOIN users author ON author.id = r.comment_author_id
-         LEFT JOIN issue_comments c ON c.id = r.comment_id
-         WHERE r.open_marker = 1 AND r.comment_id IS NOT NULL
-         ORDER BY r.id LIMIT ?",
-    )
+         LEFT JOIN novel_comments c ON c.id = r.comment_id
+         ORDER BY r.id"
+    ))
     .bind(limit)
     .fetch_all(pool)
     .await

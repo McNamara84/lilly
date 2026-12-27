@@ -1,17 +1,17 @@
 import type {
-	IssueComment,
-	IssueRating,
-	PaginatedIssueComments
-} from '../../src/lib/api/issue-reviews';
+	NovelComment,
+	NovelRating,
+	PaginatedNovelComments
+} from '../../src/lib/api/novel-reviews';
 
-export function issueRating(overrides: Partial<IssueRating> = {}): IssueRating {
-	return { issue_id: 42, count: 0, average: null, my_score: null, ...overrides };
+export function novelRating(overrides: Partial<NovelRating> = {}): NovelRating {
+	return { novel_id: 42, count: 0, average: null, my_score: null, ...overrides };
 }
 
-export function issueComment(overrides: Partial<IssueComment> = {}): IssueComment {
+export function novelComment(overrides: Partial<NovelComment> = {}): NovelComment {
 	return {
 		id: 1,
-		issue_id: 42,
+		novel_id: 42,
 		author: { id: 7, display_name: 'Mira Muster', avatar_url: null },
 		is_mine: false,
 		content: 'Spannend!',
@@ -22,8 +22,8 @@ export function issueComment(overrides: Partial<IssueComment> = {}): IssueCommen
 }
 
 export function commentPage(
-	data: IssueComment[] = [],
-	overrides: Partial<PaginatedIssueComments> = {}
-): PaginatedIssueComments {
+	data: NovelComment[] = [],
+	overrides: Partial<PaginatedNovelComments> = {}
+): PaginatedNovelComments {
 	return { data, page: 1, per_page: 20, total: data.length, ...overrides };
 }

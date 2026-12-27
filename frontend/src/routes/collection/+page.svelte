@@ -15,7 +15,7 @@
 		type PersistedCollectionStatus
 	} from '#lib/api/collection.js';
 	import type { ConditionGrade } from '#lib/collection/conditions.js';
-	import { fetchReadIssueIds, type IssueReadingStatus } from '#lib/api/reading.js';
+	import { fetchReadNovelIds, type NovelReadingStatus } from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
 	import { fetchSeries } from '#lib/api/series.js';
 	import CollectionFilterBar from '#lib/components/collection/CollectionFilterBar.svelte';
@@ -39,7 +39,7 @@
 	let currentParams = $state<CollectionQueryParams>({});
 	let collectionRequest: AbortController | null = null;
 	let seriesLoaded = false;
-	let readIssueIds = $state.raw<ReadonlySet<number> | null>(null);
+	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
 
 	// Detail sheet state
 	let selectedIssue = $state<Issue | null>(null);
@@ -58,7 +58,7 @@
 			if (!seriesLoaded) {
 				seriesLoaded = true;
 				loadSeries();
-				loadReadIssues();
+				loadReadNovels();
 			}
 			const currentUrl = page.url ?? new URL('http://localhost/collection');
 			const params = parseCollectionQuery(currentUrl.searchParams);
@@ -84,16 +84,16 @@
 		}
 	}
 
-	async function loadReadIssues() {
+	async function loadReadNovels() {
 		try {
-			readIssueIds = await fetchReadIssueIds();
+			readNovelIds = await fetchReadNovelIds();
 		} catch {
 			// The collection stays usable; the detail sheet explains the missing status.
 		}
 	}
 
-	function handleReadingSaved(saved: IssueReadingStatus) {
-		readIssueIds = applyReadingStatus(readIssueIds, saved);
+	function handleReadingSaved(saved: NovelReadingStatus) {
+		readNovelIds = applyReadingStatus(readNovelIds, saved);
 	}
 
 	function navigateToCollection(params: CollectionQueryParams, replaceState = false) {
@@ -247,7 +247,7 @@
 	/>
 
 	<div class="px-4 py-6 sm:px-6 lg:px-8">
-		<CoverGrid items={entries} {loading} read_issue_ids={readIssueIds} onselect={handleSelect} />
+		<CoverGrid items={entries} {loading} read_novel_ids={readNovelIds} onselect={handleSelect} />
 
 		{#if !loading && total > 0}
 			<p class="text-center text-xs mt-4" style="color: var(--text-tertiary);">
@@ -260,7 +260,7 @@
 <IssueDetailSheet
 	issue={selectedIssue}
 	series_name={selectedSeriesName}
-	read={selectedIssue ? (readIssueIds?.has(selectedIssue.id) ?? null) : null}
+	read_novel_ids={readNovelIds}
 	onreadingsaved={handleReadingSaved}
 	collection_entry={selectedEntry}
 	collection_entries={selectedEntries}

@@ -3,8 +3,9 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueCover from '../src/lib/components/collection/IssueCover.svelte';
 import ReadingProgressBar from '../src/lib/components/collection/ReadingProgressBar.svelte';
+import ReadingStatus from '../src/lib/components/collection/ReadingStatus.svelte';
 import ReadingToggle from '../src/lib/components/collection/ReadingToggle.svelte';
-import { readingProgress, readingStatus } from './fixtures/reading';
+import { novelsOf, readingProgress, readingStatus } from './fixtures/reading';
 
 const mocks = vi.hoisted(() => ({ online: true, setReadingStatus: vi.fn() }));
 
@@ -26,7 +27,7 @@ describe('ReadingToggle', () => {
 		const saved = readingStatus(42, next);
 		mocks.setReadingStatus.mockResolvedValue(saved);
 		const onsaved = vi.fn();
-		render(ReadingToggle, { props: { issue_id: 42, read, onsaved } });
+		render(ReadingToggle, { props: { novel_id: 42, read, onsaved } });
 
 		const toggle = screen.getByRole('switch', { name: 'Gelesen' });
 		expect(toggle).toHaveAttribute('aria-checked', String(read));
@@ -40,7 +41,7 @@ describe('ReadingToggle', () => {
 		const pending = Promise.withResolvers<ReturnType<typeof readingStatus>>();
 		mocks.setReadingStatus.mockReturnValue(pending.promise);
 		const onsaved = vi.fn();
-		render(ReadingToggle, { props: { issue_id: 42, read: false, onsaved } });
+		render(ReadingToggle, { props: { novel_id: 42, read: false, onsaved } });
 		const toggle = screen.getByTestId('reading-toggle');
 
 		await userEvent.click(toggle);
@@ -55,13 +56,13 @@ describe('ReadingToggle', () => {
 	});
 
 	it.each([
-		[new Error('Issue 42 not found'), 'Issue 42 not found'],
+		[new Error('Novel 42 not found'), 'Novel 42 not found'],
 		[new TypeError('Failed to fetch'), 'Der Lesestatus konnte nicht gespeichert werden.'],
 		['untyped', 'Der Lesestatus konnte nicht gespeichert werden.']
 	])('reports a failed change without changing the status', async (cause, message) => {
 		mocks.setReadingStatus.mockRejectedValue(cause);
 		const onsaved = vi.fn();
-		render(ReadingToggle, { props: { issue_id: 42, read: false, onsaved } });
+		render(ReadingToggle, { props: { novel_id: 42, read: false, onsaved } });
 
 		await userEvent.click(screen.getByTestId('reading-toggle'));
 
@@ -69,13 +70,44 @@ describe('ReadingToggle', () => {
 		expect(screen.getByTestId('reading-toggle')).toHaveAttribute('aria-checked', 'false');
 		expect(onsaved).not.toHaveBeenCalled();
 	});
+});
+
+describe('ReadingStatus', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mocks.online = true;
+	});
+
+	it('names each novel of an issue that contains several', async () => {
+		mocks.setReadingStatus.mockResolvedValue(readingStatus(4202, 'read'));
+		const onsaved = vi.fn();
+		const novels = novelsOf(42, 'Das Leichenhaus der Lady L.', 'Die Töchter der Hölle');
+		render(ReadingStatus, { props: { novels, read_novel_ids: new Set([4201]), onsaved } });
+
+		const first = screen.getByRole('switch', { name: 'Gelesen: Das Leichenhaus der Lady L.' });
+		const second = screen.getByRole('switch', { name: 'Gelesen: Die Töchter der Hölle' });
+		expect(first).toBeChecked();
+		expect(second).not.toBeChecked();
+		expect(second).toHaveAccessibleDescription(/sobald du alle Romane gelesen hast/);
+		await userEvent.click(second);
+
+		expect(mocks.setReadingStatus).toHaveBeenCalledExactlyOnceWith(4202, 'read');
+		expect(onsaved).toHaveBeenCalledOnce();
+	});
+
+	it('explains missing novels of an issue that an earlier version stored', () => {
+		render(ReadingStatus, { props: { read_novel_ids: new Set<number>(), onsaved: vi.fn() } });
+
+		expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+		expect(screen.getByTestId('reading-hint')).toHaveTextContent('gerade nicht verfügbar');
+	});
 
 	it.each([
-		[false, true, 'Der Lesestatus benötigt eine Internetverbindung.'],
+		[false, new Set([4201]), 'Der Lesestatus benötigt eine Internetverbindung.'],
 		[true, null, 'Der Lesestatus ist gerade nicht verfügbar.']
-	])('explains why it is unavailable (online: %s)', async (online, read, hint) => {
+	])('explains why it is unavailable (online: %s)', async (online, read_novel_ids, hint) => {
 		mocks.online = online;
-		render(ReadingToggle, { props: { issue_id: 42, read, onsaved: vi.fn() } });
+		render(ReadingStatus, { props: { novels: novelsOf(42), read_novel_ids, onsaved: vi.fn() } });
 
 		const toggle = screen.getByTestId('reading-toggle');
 		expect(toggle).toHaveAccessibleDescription(hint);
@@ -90,17 +122,17 @@ describe('ReadingProgressBar', () => {
 
 		expect(screen.getByText('0 von 4 gelesen — 0.0%')).toBeInTheDocument();
 		const bar = screen.getByRole('progressbar', {
-			name: 'Lesefortschritt Maddrax: 0 von 4 erschienenen Heften, 0.0% gelesen'
+			name: 'Lesefortschritt Maddrax: 0 von 4 erschienenen Romanen, 0.0% gelesen'
 		});
 		expect(bar).toHaveAttribute('aria-valuenow', '0');
 	});
 
-	it('explains a series without published issues instead of calculating a percentage', () => {
+	it('explains a series without published novels instead of calculating a percentage', () => {
 		render(ReadingProgressBar, {
 			props: readingProgress({ read_count: 0, published_count: 0, progress_percent: null })
 		});
 
-		expect(screen.getByText('Noch keine erschienenen Hefte bekannt')).toBeInTheDocument();
+		expect(screen.getByText('Noch keine erschienenen Romane bekannt')).toBeInTheDocument();
 		expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 	});
 });

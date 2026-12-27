@@ -5,6 +5,7 @@ import SeriesStatusGrid from '#lib/components/collection/SeriesStatusGrid.svelte
 import CollectionNote from '#lib/components/collection/CollectionNote.svelte';
 import type { CollectionEntry } from '#lib/api/collection.js';
 import type { Issue } from '#lib/api/series.js';
+import { novelsOf } from './fixtures/reading';
 
 function issue(id: number, issueNumber: number, title = `Heft ${issueNumber}`): Issue {
 	return {
@@ -108,13 +109,17 @@ describe('SeriesStatusGrid', () => {
 		expect(onselect).toHaveBeenCalledTimes(2);
 	});
 
-	it('marks read issues with a symbol, an accessible name and a legend entry', () => {
-		const props = { issues: [issue(1, 1), issue(2, 2)], entries: [], onselect: vi.fn() };
+	it('marks completely read issues with a symbol, an accessible name and a legend entry', () => {
+		const issues = [
+			{ ...issue(1, 1), novels: novelsOf(1) },
+			{ ...issue(2, 2), novels: novelsOf(2, 'Eins', 'Zwei') }
+		];
+		const props = { issues, entries: [], onselect: vi.fn() };
 		const view = render(SeriesStatusGrid, { props });
 		expect(screen.queryByTestId('legend-read')).not.toBeInTheDocument();
 		view.unmount();
 
-		render(SeriesStatusGrid, { props: { ...props, read_issue_ids: new Set([1]) } });
+		render(SeriesStatusGrid, { props: { ...props, read_novel_ids: new Set([101, 201]) } });
 
 		const [read, unread] = screen.getAllByTestId('series-status-cell');
 		expect(read).toHaveAccessibleName(

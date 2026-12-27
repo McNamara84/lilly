@@ -33,11 +33,19 @@ export interface Series {
 	logo?: SeriesLogo | null;
 }
 
+/** A story. All of its editions share reading status, ratings and comments. */
+export interface Novel {
+	id: number;
+	title: string;
+}
+
 export interface Issue {
 	id: number;
 	series_id: number;
 	issue_number: number;
 	title: string;
+	/** In printed order. Absent in catalogues stored offline by an earlier version. */
+	novels?: Novel[];
 	authors: string[];
 	published_at: string | null;
 	part_number: number | null;

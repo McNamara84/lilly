@@ -58,19 +58,25 @@ Ohne Anmeldung liefert `GET /users` Mitglieder mit öffentlichem Profil und öff
 und `GET /community/statistics` die Community-Statistik. `PUT` und `DELETE` auf
 `/me/trades/{trade_id}/rating` verwalten die eigene Bewertung nach einem abgeschlossenen Tausch.
 
-`GET /issues/{id}/rating` und `GET /issues/{id}/comments` sind ohne Anmeldung lesbar. Angemeldet
+Lesestatus, Sterne und Kommentare gehören zum Roman und sind in jeder Auflage gleich. Die Endpunkte erwarten
+deshalb die ID des Romans; Heft- und Sammlungsantworten nennen sie unter `novels`. `PUT
+/me/reading-status/{novel_id}` liefert unter `series_progress` den neuen Fortschritt aller Serien, in denen der
+Roman erscheint. Ein Heft gilt als gelesen, wenn `GET /me/reading-status` alle seine Romane nennt.
+
+`GET /novels/{id}/rating` und `GET /novels/{id}/comments` sind ohne Anmeldung lesbar. Angemeldet
 nennen sie zusätzlich die eigene Bewertung (`my_score`) und die eigenen Kommentare (`is_mine`).
 Kommentare sind reiner Text: Clients dürfen `content` nicht als HTML oder Markdown ausgeben.
 Berechnung, Sichtbarkeit und Fehlercodes stehen unter [Community](community.md).
 
-`POST /issue-comments/{id}/reports` meldet einen fremden Kommentar, `POST
+`POST /novel-comments/{id}/reports` meldet einen fremden Kommentar, `POST
 /me/trades/{trade_id}/rating/reports` die erhaltene Bewertung eines Tauschs. Beide erwarten `reason` und
 optional `note` und lehnen unbekannte Felder ab. Ein Tausch nennt mit `received_rating_report` den Stand
 der eigenen Meldung (`open`, `dismissed` oder `removed`) und mit `my_rating_removed`, dass die eigene
 Bewertung entfernt wurde.
 
 `GET /admin/reports` liefert die offenen Meldungen, höchstens die 100 ältesten je Art; `total` zählt
-alle. `kind` unterscheidet `issue_comment` und `trade_rating`. `POST /admin/reports/{id}/remove-content`
+alle. `kind` unterscheidet `novel_comment` und `trade_rating`. Ein gemeldeter Kommentar nennt Roman und
+ein Heft, das ihn enthält. `POST /admin/reports/{id}/remove-content`
 und `/dismiss` entscheiden über alle offenen Meldungen zum selben Inhalt. `text` und `note` sind reiner
 Text.
 

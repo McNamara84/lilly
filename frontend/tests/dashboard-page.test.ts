@@ -23,7 +23,7 @@ vi.mock('#lib/api/trades.js', () => ({
 }));
 
 const mockReading = vi.hoisted(() => ({
-	fetchReadIssueIds: vi.fn(),
+	fetchReadNovelIds: vi.fn(),
 	fetchReadingStatus: vi.fn(),
 	fetchReadingProgress: vi.fn(),
 	setReadingStatus: vi.fn()

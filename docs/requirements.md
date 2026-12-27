@@ -79,8 +79,9 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | SV-007 | Eine Rasteransicht zeigt alle Hefte einer Serie als Grid mit Kennzeichnung der vier Zustände „Vorhanden“, „Doppelt/Tauschbar“, „Gesucht“ und „Fehlend“. Die Kennzeichnung erfolgt nicht ausschließlich durch Farbe.                                         | SOLL | SV   |
 | SV-008 | Import und Export der Sammlungsdaten im CSV- und JSON-Format.                                                                                                                                                                                               | SOLL | SV   |
 | SV-009 | Nutzer können mehrere Auflagen desselben Heftes getrennt erfassen.                                                                                                                                                                                          | KANN | SV   |
-| SV-010 | Nutzer können jedes Heft einer aktiven Serie als gelesen oder ungelesen markieren. Der Lesestatus ist privat und unabhängig vom Besitz; mehrere Exemplare zählen als ein Heft.                                                                              | SOLL | SV   |
-| SV-011 | Serienübersichten zeigen den Lesefortschritt als gelesene von bisher erschienenen Heften mit Prozentwert und Balken, deutlich getrennt vom Sammlungsfortschritt.                                                                                            | SOLL | SV   |
+| SV-010 | Nutzer können jeden Roman einer aktiven Serie als gelesen oder ungelesen markieren. Der Lesestatus ist privat und unabhängig vom Besitz; mehrere Exemplare und Auflagen zählen als ein Roman.                                                               | SOLL | SV   |
+| SV-011 | Serienübersichten zeigen den Lesefortschritt als gelesene von bisher erschienenen Romanen der Hauptauflage mit Prozentwert und Balken, deutlich getrennt vom Sammlungsfortschritt.                                                                          | SOLL | SV   |
+| SV-012 | Lesestatus, Bewertung und Kommentare gelten für einen Roman und sind in allen Auflagen gleich. Ein Heft mit mehreren Romanen zeigt sie je Roman getrennt und gilt als gelesen, sobald alle seine Romane gelesen sind.                                       | SOLL | SV   |
 | UX-002 | Jede Seite bietet einen zurückhaltenden, zugänglichen Feedback-Dialog. Die Nachricht geht per E-Mail an alle aktiven Admins mit bestätigter Adresse. Kontaktangaben sind freiwillig; Empfänger werden nicht offengelegt.                                    | SOLL | UX   |
 | UX-003 | Die Serienauswahl zeigt je Serie eine kompakte Karte mit lokal gespeichertem Logo oder Monogramm. Serienname, Heftzahl und Status bleiben immer als Text lesbar.                                                                                            | SOLL | SV   |
 
@@ -147,11 +148,11 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | ID     | Beschreibung                                                                                                                                     | Prio | Kat. |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ---- |
 | CO-001 | Öffentliche Sammler-Profile zeigen Statistiken an: Sammlungsfortschritt pro Serie (absolut und prozentual), Gesamtzahl der Hefte, Mitglied seit. | MUSS | CO   |
-| CO-002 | Nutzer können Kommentare und Bewertungen (z. B. 1–5 Sterne) zu einzelnen Heften abgeben.                                                         | SOLL | CO   |
+| CO-002 | Nutzer können Kommentare und Bewertungen (z. B. 1–5 Sterne) zu einzelnen Romanen abgeben.                                                        | SOLL | CO   |
 | CO-003 | Wunschlisten (gesuchte Hefte) und Tausch-Listen (doppelte Hefte) können öffentlich geteilt werden, optional als direkter Link.                   | MUSS | CO   |
 | CO-004 | Nutzer können die öffentlichen Sammlungen anderer Nutzer durchsuchen und einsehen.                                                               | SOLL | CO   |
 | CO-005 | Eine übergreifende Statistik-Seite zeigt aggregierte Daten: beliebteste Serien, aktivste Tauscher, am häufigsten gesuchte Hefte.                 | KANN | CO   |
-| CO-006 | Mitglieder können fremde Kommentare zu Heften melden. Admins entfernen den Kommentar oder weisen die Meldung zurück.                             | SOLL | CO   |
+| CO-006 | Mitglieder können fremde Kommentare zu Romanen melden. Admins entfernen den Kommentar oder weisen die Meldung zurück.                            | SOLL | CO   |
 
 ---
 
@@ -221,11 +222,13 @@ Die folgenden Kernentitäten bilden das Datenmodell von LILLY. Das detaillierte 
 
 - **Serie (Series):** Serienname, Verlag, Genre, Erscheinungsrhythmus, Status, Datenquelle-URL, Gesamtzahl Hefte.
 - **Heft (Issue):** Heftnummer, Titel, Autor(en), Ersterscheinungsdatum, Serienzugehörigkeit, Cover-URL, Zyklus/Handlungsabschnitt.
+- **Roman (Novel):** Titel. Lesestatus, Bewertungen und Kommentare gehören zum Roman und gelten für jedes Heft, das ihn enthält.
 - **Nutzer (User):** Anzeigename, E-Mail (verschlüsselt), Passwort-Hash, OAuth-Referenzen, Passkeys (nur öffentliche Prüfdaten), optionaler zweiter Faktor (verschlüsselt), Avatar, Standort (optional), Profil- und Sammlungssichtbarkeit.
 - **Sammlungseintrag (CollectionEntry):** Nutzer-Referenz, Heft-Referenz, Exemplarnummer, optionale Editionsbezeichnung, Zustand (Z0–Z4), Status (vorhanden/doppelt/gesucht), Notizen, eigene Fotos.
 - **Tausch (Trade):** Anbieter, Nachfrager, angebotene Hefte, gesuchte Hefte, Status (offen/akzeptiert/abgeschlossen/abgebrochen), Nachrichten-Thread.
 - **Nachricht (Message):** Absender, Empfänger, Tausch-Referenz (optional), Inhalt, Zeitstempel, Gelesen-Status.
-- **Kommentar (Comment):** Nutzer-Referenz, Heft-Referenz, Text, Bewertung (1–5 Sterne), Zeitstempel.
+- **Kommentar (Comment):** Nutzer-Referenz, Roman-Referenz, Text, Zeitstempel.
+- **Bewertung (Rating):** Nutzer-Referenz, Roman-Referenz, 1–5 Sterne, Zeitstempel.
 
 ---
 

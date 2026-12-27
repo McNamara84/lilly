@@ -6,7 +6,7 @@
 		countCollectionNoteCharacters,
 		limitCollectionNote
 	} from '#lib/collection/notes.js';
-	import type { IssueReadingStatus } from '#lib/api/reading.js';
+	import type { NovelReadingStatus } from '#lib/api/reading.js';
 	import type { Issue } from '#lib/api/series.js';
 	import {
 		MAX_EDITION_LABEL_LENGTH,
@@ -15,7 +15,7 @@
 	} from '#lib/collection/editions.js';
 	import ConditionChips from './ConditionChips.svelte';
 	import IssueCover from './IssueCover.svelte';
-	import ReadingToggle from './ReadingToggle.svelte';
+	import ReadingStatus from './ReadingStatus.svelte';
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
 
@@ -23,8 +23,8 @@
 		issue: Issue | null;
 		series_name?: string | null;
 		/** Null while the reading status is unknown. */
-		read?: boolean | null;
-		onreadingsaved?: (saved: IssueReadingStatus) => void;
+		read_novel_ids?: ReadonlySet<number> | null;
+		onreadingsaved?: (saved: NovelReadingStatus) => void;
 		collection_entry: CollectionEntry | null;
 		collection_entries?: CollectionEntry[];
 		onclose: () => void;
@@ -44,7 +44,7 @@
 	let {
 		issue,
 		series_name = null,
-		read = null,
+		read_novel_ids = null,
 		onreadingsaved,
 		collection_entry,
 		collection_entries = [],
@@ -178,9 +178,7 @@
 					>
 						Lesestatus
 					</h3>
-					{#key issue.id}
-						<ReadingToggle issue_id={issue.id} {read} onsaved={onreadingsaved} />
-					{/key}
+					<ReadingStatus novels={issue.novels} {read_novel_ids} onsaved={onreadingsaved} />
 				</section>
 			{/if}
 

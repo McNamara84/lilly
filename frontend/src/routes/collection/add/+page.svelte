@@ -11,8 +11,8 @@
 	} from '#lib/api/collection.js';
 	import {
 		fetchReadingProgress,
-		fetchReadIssueIds,
-		type IssueReadingStatus,
+		fetchReadNovelIds,
+		type NovelReadingStatus,
 		type SeriesReadingProgress
 	} from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
@@ -41,7 +41,7 @@
 	let toastTimeoutId: ReturnType<typeof setTimeout> | null = null;
 	let detailTrigger: HTMLButtonElement | null = null;
 	let seriesRequested = false;
-	let readIssueIds = $state.raw<ReadonlySet<number> | null>(null);
+	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
 	let readingProgress = $state.raw<SeriesReadingProgress[]>([]);
 	const selectedProgress = $derived(progressOf(selectedSeries));
 
@@ -86,25 +86,24 @@
 		}
 	}
 
-	async function loadReadIssues(series: Series) {
-		readIssueIds = null;
-		const loaded = await fetchReadIssueIds(series.slug).catch(() => null);
-		if (selectedSeries?.id === series.id) readIssueIds = loaded;
+	async function loadReadNovels(series: Series) {
+		readNovelIds = null;
+		const loaded = await fetchReadNovelIds(series.slug).catch(() => null);
+		if (selectedSeries?.id === series.id) readNovelIds = loaded;
 	}
 
-	function handleReadingSaved(saved: IssueReadingStatus) {
-		readIssueIds = applyReadingStatus(readIssueIds, saved);
+	function handleReadingSaved(saved: NovelReadingStatus) {
+		readNovelIds = applyReadingStatus(readNovelIds, saved);
+		const changed = saved.series_progress.map((progress) => progress.series_id);
 		readingProgress = [
-			...readingProgress.filter(
-				(progress) => progress.series_id !== saved.series_progress.series_id
-			),
-			saved.series_progress
+			...readingProgress.filter((progress) => !changed.includes(progress.series_id)),
+			...saved.series_progress
 		];
 	}
 
 	async function selectSeries(series: Series) {
 		selectedSeries = series;
-		void loadReadIssues(series);
+		void loadReadNovels(series);
 		gridLoading = true;
 		error = null;
 		try {
@@ -271,14 +270,14 @@
 			</section>
 		{/if}
 
-		<SeriesStatusGrid {issues} {entries} read_issue_ids={readIssueIds} onselect={openDetails} />
+		<SeriesStatusGrid {issues} {entries} read_novel_ids={readNovelIds} onselect={openDetails} />
 	{/if}
 </div>
 
 <IssueDetailSheet
 	issue={selectedIssue}
 	series_name={selectedSeries?.name}
-	read={selectedIssue ? (readIssueIds?.has(selectedIssue.id) ?? null) : null}
+	read_novel_ids={readNovelIds}
 	onreadingsaved={handleReadingSaved}
 	collection_entry={selectedEntry}
 	collection_entries={selectedEntries}

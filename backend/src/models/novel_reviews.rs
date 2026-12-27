@@ -10,14 +10,14 @@ use crate::models::trade_ratings::{MAX_SCORE, MIN_SCORE, one_decimal};
 pub const MAX_COMMENT_LENGTH: usize = 2_000;
 
 #[derive(Debug, Clone, Copy, Deserialize, utoipa::ToSchema)]
-#[schema(as = issue_reviews::RateIssueRequest)]
-pub struct RateIssueRequest {
+#[schema(as = novel_reviews::RateNovelRequest)]
+pub struct RateNovelRequest {
     /// 1 is the worst and 5 the best value.
     #[schema(minimum = 1, maximum = 5)]
     pub score: u8,
 }
 
-impl RateIssueRequest {
+impl RateNovelRequest {
     pub fn validate(self) -> Result<u8, BTreeMap<String, String>> {
         if (MIN_SCORE..=MAX_SCORE).contains(&self.score) {
             Ok(self.score)
@@ -31,16 +31,16 @@ impl RateIssueRequest {
 }
 
 #[derive(Debug, sqlx::FromRow)]
-pub struct IssueRatingRow {
+pub struct NovelRatingRow {
     pub rating_count: i64,
     pub average: Option<f64>,
 }
 
-/// Current ratings of one issue by active members.
+/// Current ratings of one novel by active members. Every edition shows the same.
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
-#[schema(as = issue_reviews::IssueRatingResponse)]
-pub struct IssueRatingResponse {
-    pub issue_id: u32,
+#[schema(as = novel_reviews::NovelRatingResponse)]
+pub struct NovelRatingResponse {
+    pub novel_id: u32,
     pub count: u32,
     /// Rounded to one decimal place; null while there is no rating.
     pub average: Option<f64>,
@@ -49,10 +49,10 @@ pub struct IssueRatingResponse {
     pub my_score: Option<u8>,
 }
 
-impl IssueRatingResponse {
-    pub fn new(issue_id: u32, row: &IssueRatingRow, my_score: Option<u8>) -> Self {
+impl NovelRatingResponse {
+    pub fn new(novel_id: u32, row: &NovelRatingRow, my_score: Option<u8>) -> Self {
         Self {
-            issue_id,
+            novel_id,
             count: u32::try_from(row.rating_count).unwrap_or(u32::MAX),
             average: row.average.map(one_decimal),
             my_score,
@@ -95,7 +95,7 @@ impl CommentPageParams {
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
-#[schema(as = issue_reviews::CreateCommentRequest)]
+#[schema(as = novel_reviews::CreateCommentRequest)]
 pub struct CreateCommentRequest {
     /// UUID-shaped idempotency key; repeat requests with this key do not create duplicates.
     #[schema(
@@ -122,7 +122,7 @@ impl CreateCommentRequest {
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
-#[schema(as = issue_reviews::UpdateCommentRequest)]
+#[schema(as = novel_reviews::UpdateCommentRequest)]
 pub struct UpdateCommentRequest {
     /// Plain text. Trimmed; requires 1 to 2000 Unicode characters after trimming.
     pub content: String,
@@ -147,9 +147,9 @@ fn validate_content(content: &str) -> Result<&str, BTreeMap<String, String>> {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-pub struct IssueCommentRow {
+pub struct NovelCommentRow {
     pub id: u32,
-    pub issue_id: u32,
+    pub novel_id: u32,
     pub user_id: u32,
     pub content: String,
     pub created_at: NaiveDateTime,
@@ -161,7 +161,7 @@ pub struct IssueCommentRow {
 
 /// A member with a public profile.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
-#[schema(as = issue_reviews::CommentAuthor)]
+#[schema(as = novel_reviews::CommentAuthor)]
 pub struct CommentAuthor {
     pub id: u32,
     pub display_name: String,
@@ -169,10 +169,10 @@ pub struct CommentAuthor {
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
-#[schema(as = issue_reviews::IssueCommentResponse)]
-pub struct IssueCommentResponse {
+#[schema(as = novel_reviews::NovelCommentResponse)]
+pub struct NovelCommentResponse {
     pub id: u32,
-    pub issue_id: u32,
+    pub novel_id: u32,
     /// Null while the profile of the author is private, also in the author's own view.
     pub author: Option<CommentAuthor>,
     /// Whether the caller wrote the comment and may change it.
@@ -186,11 +186,11 @@ pub struct IssueCommentResponse {
     pub edited_at: Option<NaiveDateTime>,
 }
 
-impl IssueCommentResponse {
-    pub fn new(row: IssueCommentRow, viewer_id: Option<u32>) -> Self {
+impl NovelCommentResponse {
+    pub fn new(row: NovelCommentRow, viewer_id: Option<u32>) -> Self {
         Self {
             id: row.id,
-            issue_id: row.issue_id,
+            novel_id: row.novel_id,
             is_mine: viewer_id == Some(row.user_id),
             author: row.profile_public.then(|| CommentAuthor {
                 id: row.user_id,
@@ -205,10 +205,10 @@ impl IssueCommentResponse {
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
-#[schema(as = issue_reviews::PaginatedCommentsResponse)]
+#[schema(as = novel_reviews::PaginatedCommentsResponse)]
 pub struct PaginatedCommentsResponse {
     /// Newest comment first.
-    pub data: Vec<IssueCommentResponse>,
+    pub data: Vec<NovelCommentResponse>,
     pub page: u32,
     pub per_page: u32,
     pub total: u32,
@@ -230,13 +230,13 @@ mod tests {
     #[test]
     fn only_whole_stars_of_the_documented_scale_are_accepted() {
         for score in 1..=5 {
-            assert_eq!(RateIssueRequest { score }.validate(), Ok(score));
+            assert_eq!(RateNovelRequest { score }.validate(), Ok(score));
         }
         for score in [0, 6, 255] {
-            let fields = RateIssueRequest { score }.validate().unwrap_err();
+            let fields = RateNovelRequest { score }.validate().unwrap_err();
             assert_eq!(fields.keys().collect::<Vec<_>>(), ["score"]);
         }
-        assert!(serde_json::from_str::<RateIssueRequest>(r#"{"score": 4.5}"#).is_err());
+        assert!(serde_json::from_str::<RateNovelRequest>(r#"{"score": 4.5}"#).is_err());
     }
 
     #[test]
@@ -278,9 +278,9 @@ mod tests {
     #[test]
     fn averages_are_rounded_and_absent_without_ratings() {
         let rating = |rating_count, average| {
-            IssueRatingResponse::new(
+            NovelRatingResponse::new(
                 7,
-                &IssueRatingRow {
+                &NovelRatingRow {
                     rating_count,
                     average,
                 },

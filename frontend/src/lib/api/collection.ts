@@ -13,6 +13,7 @@ import {
 	synchronizeCollection
 } from '#lib/offline/collection.js';
 import { isNetworkFailure } from '#lib/offline/network.js';
+import type { Novel } from '#lib/api/series.js';
 import { offlineSessionVersion, isCurrentOfflineSession } from '#lib/offline/session.js';
 import type { CollectionSyncResponse, OfflineSnapshot } from '#lib/offline/types.js';
 
@@ -27,6 +28,8 @@ export interface CollectionEntry {
 	issue_id: number;
 	issue_number: number;
 	title: string;
+	/** In printed order. Absent in entries stored offline by an earlier version. */
+	novels?: Novel[];
 	series_id: number;
 	series_name: string;
 	series_slug: string;

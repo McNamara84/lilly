@@ -315,15 +315,15 @@ Alle Fremdschlüssel beider Abschnitte auf `users` kaskadieren bei der Kontolös
 
 _Unique Index: `(user_id, issue_id, copy_number)` – ein Nutzer kann dasselbe Heft mehrfach erfassen, aber jedes physische Exemplar ist unabhängig von seiner optionalen Editionsbezeichnung eindeutig identifiziert. Der zusätzliche Index `(status, issue_id, user_id)` beschleunigt Angebots-, Wunsch- und Matching-Abfragen._
 
-#### 4.4.1 Tabelle: `issue_reading_status`
+#### 4.4.1 Tabelle: `novel_reading_status`
 
 | Spalte     | Typ          | Constraint   | Beschreibung                                                      |
 | ---------- | ------------ | ------------ | ----------------------------------------------------------------- |
 | `user_id`  | INT UNSIGNED | PK, FK       | Fremdschlüssel auf users.id (ON DELETE CASCADE)                   |
-| `issue_id` | INT UNSIGNED | PK, FK, IDX  | Fremdschlüssel auf issues.id (ON DELETE CASCADE)                  |
+| `novel_id` | INT UNSIGNED | PK, FK, IDX  | Fremdschlüssel auf novels.id (ON DELETE CASCADE)                  |
 | `read_at`  | DATETIME     | NOT NULL     | Zeitpunkt der ersten Markierung; Wiederholungen ändern ihn nicht  |
 
-_Eine Zeile bedeutet „gelesen“, eine fehlende Zeile „ungelesen“. Die Tabelle verweist bewusst nicht auf `collection_entries`: Geliehene Hefte können gelesen sein, und das Entfernen eines Exemplars löscht den Lesestatus nicht._
+_Eine Zeile bedeutet „gelesen“, eine fehlende Zeile „ungelesen“. Der Status gilt in jeder Auflage; ein Heft gilt als gelesen, sobald alle seine Romane gelesen sind. Die Tabelle verweist bewusst nicht auf `collection_entries`: Geliehene Hefte können gelesen sein, und das Entfernen eines Exemplars löscht den Lesestatus nicht._
 
 #### 4.4.2 Tabelle: `list_shares`
 
@@ -387,7 +387,7 @@ Rollenbeförderungen werden separat in `role_change_events` gespeichert. Das Aud
 vorherige und neue Rolle, Methode (`admin_email_bootstrap` oder `cli`) und Zeitpunkt. Es
 entsteht nur bei einer echten Rollenänderung und bleibt nach einer Accountlöschung erhalten.
 
-### 4.7 Tabellen: trades, messages, issue_ratings, issue_comments, content_reports
+### 4.7 Tabellen: trades, messages, novel_ratings, novel_comments, content_reports
 
 Die verbleibenden Tabellen folgen demselben Muster. Hier eine kompakte Übersicht der Kernfelder:
 
@@ -411,19 +411,19 @@ Die verbleibenden Tabellen folgen demselben Muster. Hier eine kompakte Übersich
 
 - `id`, `sender_id` (FK users), `recipient_id` (FK users), `trade_id` (FK trades, NULL), `content` TEXT, `is_read` BOOLEAN, `created_at`
 
-**issue_ratings**
+**novel_ratings**
 
-- `issue_id` (FK issues), `user_id` (FK users), `score` TINYINT (1–5), `created_at`, `updated_at`; der zusammengesetzte Primärschlüssel erlaubt genau eine Bewertung je Mitglied und Heft.
+- `novel_id` (FK novels), `user_id` (FK users), `score` TINYINT (1–5), `created_at`, `updated_at`; der zusammengesetzte Primärschlüssel erlaubt genau eine Bewertung je Mitglied und Roman.
 
-**issue_comments**
+**novel_comments**
 
-- `id`, `issue_id` (FK issues), `user_id` (FK users), `client_comment_id` (eindeutig je Mitglied), `content` TEXT, `created_at`, `edited_at` (NULL ohne Änderung)
+- `id`, `novel_id` (FK novels), `user_id` (FK users), `client_comment_id` (eindeutig je Mitglied), `content` TEXT, `created_at`, `edited_at` (NULL ohne Änderung)
 
-Beide Tabellen werden mit Konto oder Heft gelöscht. Regeln: [Community](community.md#kommentare-und-bewertungen-zu-heften).
+Beide Tabellen werden mit Konto oder Roman gelöscht. Regeln: [Community](community.md#kommentare-und-bewertungen-zu-romanen).
 
 **content_reports**
 
-- `id`, `reporter_id` (FK users), entweder `comment_id`, `comment_author_id` und `comment_issue_id` oder `trade_id`, `reason`, `note` (NULL nach der Entscheidung), `content_hash`, `created_at`, `outcome` ENUM('removed', 'dismissed') (NULL bei offenen Meldungen), `closed_at`, `closed_by`. `comment_id` hat bewusst keinen Fremdschlüssel, damit die Meldung einen gelöschten Kommentar überdauert. Die berechnete Spalte `open_marker` sichert höchstens eine offene Meldung je Mitglied und Inhalt.
+- `id`, `reporter_id` (FK users), entweder `comment_id`, `comment_author_id` und `comment_novel_id` oder `trade_id`, `reason`, `note` (NULL nach der Entscheidung), `content_hash`, `created_at`, `outcome` ENUM('removed', 'dismissed') (NULL bei offenen Meldungen), `closed_at`, `closed_by`. `comment_id` hat bewusst keinen Fremdschlüssel, damit die Meldung einen gelöschten Kommentar überdauert. Die berechnete Spalte `open_marker` sichert höchstens eine offene Meldung je Mitglied und Inhalt.
 
 **trade_rating_removals**
 
@@ -477,12 +477,12 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **GET**             | `/api/v1/series`                                  | Nein         | Alle **aktiven** Serien auflisten                                                       |
 | **GET**             | `/api/v1/series/{slug}/issues`                    | Nein         | Alle Hefte einer aktiven Serie (paginiert)                                              |
 | **GET**             | `/api/v1/issues/{id}`                             | Nein         | Heft-Details                                                                            |
-| **GET**             | `/api/v1/issues/{id}/rating`                      | Optional     | Anzahl und Durchschnitt der Sterne, angemeldet mit eigener Bewertung                    |
-| **PUT/DELETE**      | `/api/v1/me/issue-ratings/{id}`                   | Ja           | Eigene Sterne zu einem Heft speichern oder entfernen                                    |
-| **GET**             | `/api/v1/issues/{id}/comments`                    | Optional     | Kommentare eines Hefts, neueste zuerst (paginiert)                                      |
-| **POST**            | `/api/v1/issues/{id}/comments`                    | Ja           | Kommentar idempotent anlegen                                                            |
-| **PUT/DELETE**      | `/api/v1/me/issue-comments/{id}`                  | Ja           | Eigenen Kommentar ändern oder löschen                                                   |
-| **POST**            | `/api/v1/issue-comments/{id}/reports`             | Ja           | Fremden Kommentar melden                                                                |
+| **GET**             | `/api/v1/novels/{id}/rating`                      | Optional     | Anzahl und Durchschnitt der Sterne, angemeldet mit eigener Bewertung                    |
+| **PUT/DELETE**      | `/api/v1/me/novel-ratings/{id}`                   | Ja           | Eigene Sterne zu einem Roman speichern oder entfernen                                   |
+| **GET**             | `/api/v1/novels/{id}/comments`                    | Optional     | Kommentare eines Romans, neueste zuerst (paginiert)                                     |
+| **POST**            | `/api/v1/novels/{id}/comments`                    | Ja           | Kommentar idempotent anlegen                                                            |
+| **PUT/DELETE**      | `/api/v1/me/novel-comments/{id}`                  | Ja           | Eigenen Kommentar ändern oder löschen                                                   |
+| **POST**            | `/api/v1/novel-comments/{id}/reports`             | Ja           | Fremden Kommentar melden                                                                |
 | **GET**             | `/api/v1/me/collection`                           | Ja           | Eigene Sammlung (Filter, Paginierung)                                                   |
 | **POST**            | `/api/v1/me/collection`                           | Ja           | Heft zur Sammlung hinzufügen                                                            |
 | **PATCH**           | `/api/v1/me/collection/{id}`                      | Ja           | Eintrag ändern (Zustand, Status, Edition, Notizen)                                      |
@@ -518,8 +518,8 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **PATCH**           | `/api/v1/me/notifications/{notification_id}/read` | Ja           | Einzelne Benachrichtigung gelesen markieren                                             |
 | **POST**            | `/api/v1/me/notifications/read-all`               | Ja           | Alle eigenen Benachrichtigungen gelesen markieren                                       |
 | **GET**             | `/api/v1/me/collection/stats`                     | Ja           | Sammlungsstatistiken (Gesamt, pro Serie, Doppelte, Gesuchte)                            |
-| **GET**             | `/api/v1/me/reading-status`                       | Ja           | IDs der eigenen gelesenen Hefte, optional je Serie (`series_slug`)                      |
-| **GET/PUT**         | `/api/v1/me/reading-status/{issue_id}`            | Ja           | Eigenen Lesestatus eines Hefts lesen oder setzen (`read`/`unread`)                      |
+| **GET**             | `/api/v1/me/reading-status`                       | Ja           | IDs der eigenen gelesenen Romane, optional je Serie (`series_slug`)                     |
+| **GET/PUT**         | `/api/v1/me/reading-status/{novel_id}`            | Ja           | Eigenen Lesestatus eines Romans lesen oder setzen (`read`/`unread`)                     |
 | **GET**             | `/api/v1/me/reading-progress`                     | Ja           | Lesefortschritt aller aktiven Serien                                                    |
 | **GET**             | `/api/v1/me/activity`                             | Ja           | Letzte Aktivitäten des Nutzers (Timeline)                                               |
 | **GET**             | `/api/v1/me/profile`                              | Ja           | Eigenes Profil + Sichtbarkeitseinstellungen                                             |
@@ -556,7 +556,7 @@ Alle Admin-Endpunkte erfordern einen authentifizierten Nutzer mit der Rolle `adm
 | **GET**  | `/api/v1/admin/import/{id}/series-issues`  | Admin | Aktuellen Serienbestand paginiert lesen (Legacy-/Diagnoseendpunkt, nicht freigaberelevant)      |
 | **GET**  | `/api/v1/admin/import/history`             | Admin | Import-Historie aller Jobs                                                                      |
 | **GET**  | `/api/v1/admin/account-erasure-jobs`       | Admin | Nur technische Stati offener oder fehlgeschlagener Kontolöschjobs                               |
-| **DELETE** | `/api/v1/admin/issue-comments/{id}`      | Admin | Fremden Kommentar endgültig entfernen                                                           |
+| **DELETE** | `/api/v1/admin/novel-comments/{id}`      | Admin | Fremden Kommentar endgültig entfernen                                                           |
 | **GET**  | `/api/v1/admin/warnings`                   | Admin | Nicht zugestelltes Feedback und Serien mit unvollständiger Quelle                               |
 | **POST** | `/api/v1/admin/feedback-deliveries/{id}/retry` | Admin | Fehlgeschlagene Feedback-Mail erneut einreihen                                              |
 | **GET**  | `/api/v1/admin/reports`                        | Admin | Offene Meldungen zu Kommentaren und Tauschbewertungen                                       |
@@ -602,12 +602,13 @@ berücksichtigt sowohl Sammlungsfotos als auch aktive Avatare.
 
 #### 5.2.2 Zählregeln für den Lesefortschritt
 
-- `read_count` zählt unterschiedliche als gelesen markierte Hefte der Hauptauflage. Besitz, Doppelexemplare und
-  Wunschliste haben keinen Einfluss.
-- `published_count` zählt die Hefte der Hauptauflage, deren Erscheinungsdatum heute (Europe/Berlin) oder
+- `read_count` zählt unterschiedliche als gelesen markierte Romane der Hauptauflage, gleich in welcher Auflage
+  sie gelesen wurden. Besitz, Doppelexemplare und Wunschliste haben keinen Einfluss.
+- `published_count` zählt die Romane in Heften der Hauptauflage, deren Erscheinungsdatum heute (Europe/Berlin) oder
   früher liegt. Angekündigte Hefte zählen ab ihrem Erscheinungstag. Hefte ohne bekanntes Datum
   gelten als erschienen, weil die Importe angekündigte Hefte bereits ausschließen.
-- Zähler und Nenner verwenden dieselbe Heftmenge. Ohne erschienene Hefte ist `progress_percent`
+- Zähler und Nenner verwenden dieselben Romane. Romane, die nur in einer weiteren Auflage stehen, zählen
+  nicht. Ohne erschienene Romane ist `progress_percent`
   `null`; die Oberfläche erklärt den Zustand.
 - Nur aktive Serien erscheinen. Wird eine Serie ausgeblendet, bleibt der gespeicherte Lesestatus
   erhalten.

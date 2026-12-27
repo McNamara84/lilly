@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { tick } from 'svelte';
 import AddPage from '../src/routes/collection/add/+page.svelte';
-import { readingProgress, readingStatus, settle } from './fixtures/reading';
+import { novelsOf, readingProgress, readingStatus, settle } from './fixtures/reading';
 
 const mockGetAuthState = vi.fn();
 
@@ -32,7 +32,7 @@ vi.mock('#lib/api/collection.js', () => ({
 }));
 
 const mockReading = vi.hoisted(() => ({
-	fetchReadIssueIds: vi.fn(),
+	fetchReadNovelIds: vi.fn(),
 	fetchReadingStatus: vi.fn(),
 	fetchReadingProgress: vi.fn(),
 	setReadingStatus: vi.fn()
@@ -81,6 +81,7 @@ const mockIssues = [
 		series_id: 1,
 		issue_number: 1,
 		title: 'Dunkle Zukunft',
+		novels: novelsOf(100),
 		cover_url: null,
 		cover_local_path: null,
 		source_wiki_url: null,
@@ -92,6 +93,7 @@ const mockIssues = [
 		series_id: 1,
 		issue_number: 2,
 		title: 'Der Gott der Lava',
+		novels: novelsOf(101),
 		cover_url: null,
 		cover_local_path: null,
 		source_wiki_url: null,
@@ -150,7 +152,7 @@ describe('Collection Add Page', () => {
 		mockFetchSeries.mockResolvedValue(mockSeries);
 		mockFetchAllSeriesIssues.mockResolvedValue(mockIssues);
 		mockFetchAllCollectionEntries.mockResolvedValue([]);
-		mockReading.fetchReadIssueIds.mockResolvedValue(new Set());
+		mockReading.fetchReadNovelIds.mockResolvedValue(new Set());
 		mockReading.fetchReadingProgress.mockResolvedValue([]);
 	});
 
@@ -497,7 +499,7 @@ describe('Collection Add Page', () => {
 	});
 
 	it('marks an issue as read without adding it and updates the progress immediately', async () => {
-		mockReading.fetchReadIssueIds.mockResolvedValue(new Set([101]));
+		mockReading.fetchReadNovelIds.mockResolvedValue(new Set([10101]));
 		mockReading.fetchReadingProgress.mockResolvedValue([
 			readingProgress({ published_count: 2, progress_percent: 50 }),
 			readingProgress({
@@ -508,9 +510,14 @@ describe('Collection Add Page', () => {
 				progress_percent: null
 			})
 		]);
-		mockReading.setReadingStatus.mockResolvedValue(
-			readingStatus(100, 'read', { read_count: 2, published_count: 2, progress_percent: 100 })
-		);
+		mockReading.setReadingStatus.mockResolvedValue({
+			...readingStatus(10001, 'read'),
+			// The other series reprints the novel.
+			series_progress: [
+				readingProgress({ read_count: 2, published_count: 2, progress_percent: 100 }),
+				readingProgress({ series_id: 2, series_name: 'Perry Rhodan' })
+			]
+		});
 		render(AddPage);
 		const user = userEvent.setup();
 		await waitFor(() => expect(screen.getAllByTestId('series-card-reading')).toHaveLength(2));
@@ -518,11 +525,11 @@ describe('Collection Add Page', () => {
 			'1 von 2 gelesen (50.0%)'
 		);
 		expect(screen.getAllByTestId('series-card-reading')[1]).toHaveTextContent(
-			'Noch keine erschienenen Hefte bekannt'
+			'Noch keine erschienenen Romane bekannt'
 		);
 		await selectMaddrax(user);
 
-		expect(mockReading.fetchReadIssueIds).toHaveBeenCalledWith('maddrax');
+		expect(mockReading.fetchReadNovelIds).toHaveBeenCalledWith('maddrax');
 		const [first, second] = screen.getAllByTestId('series-status-cell');
 		await waitFor(() => expect(second).toHaveAttribute('data-read', 'true'));
 		expect(first).toHaveAttribute('data-read', 'false');
@@ -534,11 +541,17 @@ describe('Collection Add Page', () => {
 		expect(screen.getByRole('switch', { name: 'Gelesen' })).toBeChecked();
 		expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
 		expect(first).toHaveAttribute('data-status', 'missing');
+		expect(mockReading.setReadingStatus).toHaveBeenCalledWith(10001, 'read');
 		expect(mockAddToCollection).not.toHaveBeenCalled();
+
+		await user.click(screen.getByTestId('back-button'));
+		const [maddrax, perryRhodan] = screen.getAllByTestId('series-card-reading');
+		expect(maddrax).toHaveTextContent('2 von 2 gelesen (100.0%)');
+		expect(perryRhodan).toHaveTextContent('1 von 4 gelesen (25.0%)');
 	});
 
 	it('keeps the collection grid usable when reading data cannot be loaded', async () => {
-		mockReading.fetchReadIssueIds.mockRejectedValue(new Error('offline'));
+		mockReading.fetchReadNovelIds.mockRejectedValue(new Error('offline'));
 		mockReading.fetchReadingProgress.mockRejectedValue(new Error('offline'));
 		render(AddPage);
 		const user = userEvent.setup();
@@ -555,8 +568,8 @@ describe('Collection Add Page', () => {
 
 	it('ignores read issues of a series that was left in the meantime', async () => {
 		const lateIds = Promise.withResolvers<Set<number>>();
-		mockReading.fetchReadIssueIds.mockImplementation((slug: string) =>
-			slug === 'maddrax' ? lateIds.promise : Promise.resolve(new Set([100]))
+		mockReading.fetchReadNovelIds.mockImplementation((slug: string) =>
+			slug === 'maddrax' ? lateIds.promise : Promise.resolve(new Set([10001]))
 		);
 		render(AddPage);
 		const user = userEvent.setup();
@@ -567,7 +580,7 @@ describe('Collection Add Page', () => {
 			expect(screen.getAllByTestId('series-status-cell')[0]).toHaveAttribute('data-read', 'true')
 		);
 
-		lateIds.resolve(new Set([101]));
+		lateIds.resolve(new Set([10101]));
 		await settle();
 
 		const [first, second] = screen.getAllByTestId('series-status-cell');

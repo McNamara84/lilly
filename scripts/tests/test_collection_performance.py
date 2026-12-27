@@ -788,7 +788,7 @@ class StackTests(unittest.TestCase):
                                      (["UPDATE t SET x=1", query], "", False), ([query, query], "{}", False),
                                      # A table missing from SEARCH_TABLES would escape the schema comparison.
                                      ([query, "SELECT STRAIGHT_JOIN ce.id FROM collection_entries ce\n"
-                                              "LEFT JOIN issue_ratings r ON r.issue_id=ce.issue_id"],
+                                              "LEFT JOIN novel_ratings r ON r.novel_id=ce.issue_id"],
                                       "\n".join([executed] * 4), False),
                                      ([query, "SELECT STRAIGHT_JOIN ce.id FROM (SELECT 1) x JOIN collection_entries ce"],
                                       "\n".join([executed] * 4), True)]:

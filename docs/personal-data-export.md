@@ -40,7 +40,7 @@ vor dem Upload vorhandenen, entfernten EXIF-Metadaten können nicht rekonstruier
 | `feedback` | Noch gespeichertes Feedback mit Kategorie, Text und Zeitpunkt, sofern Rückfragen an das Konto erlaubt waren. Anderes Feedback hat keinen Kontobezug. |
 | `security_events` | Sicherheitsrelevante Aktionen der letzten 180 Tage mit Zeitpunkt, zum Beispiel hinzugefügte oder entfernte Passkeys. |
 | `collection`, `collection_metadata`, `copy_keys` | Alle eigenen Exemplare einschließlich Edition, Zustand, Notiz, Status, Zeiten, Revisionen und dauerhaften Kennungen/Löschmarkierungen. Inaktive Serien bleiben enthalten. |
-| `reading_status` | Als gelesen markierte Hefte mit Serie, Nummer, Titel und Zeitpunkt der Markierung, unabhängig von der Sammlung. |
+| `reading_status` | Als gelesen markierte Romane mit Titel und Zeitpunkt der Markierung, unabhängig von der Sammlung. Serie, Auflage und Nummer nennen ein Heft mit dem Roman, vorrangig in der Hauptauflage. |
 | `list_shares` | Freigaben der eigenen Wunsch- und Tauschliste mit gewählten Details und Zeitpunkten. Der öffentliche Link steht nicht im Export, weil er selbst den Zugriff eröffnet; er ist unter `/trades/wanted` und `/trades/offers` sichtbar. |
 | `offline_receipts` | Eigene bestätigte Offline-Mutationen und ihre Ergebnisse ohne interne Anforderungs-Fingerprints. Noch nicht synchronisierte lokale Änderungen sind nicht auf dem Server vorhanden. |
 | `matches`, `match_items`, `trades`, `trade_items`, `confirmations` | Eigene Tauschbeziehungen und der für die Teilnahme berechtigte vereinbarte Kontext. |
@@ -52,7 +52,7 @@ vor dem Upload vorhandenen, entfernten EXIF-Metadaten können nicht rekonstruier
 | `photos`, `avatar` | Eigene Dateimetadaten und relative Verweise auf enthaltene Dateien. |
 | `role_changes`, `wiki_import_activity`, `publication_activity`, `moderation_activity` | Eigene administrative beziehungsweise historische Aktionen, soweit gespeichert. |
 | `transfer_jobs`, `import_results`, `account_deletion` | Noch gespeicherte eigene Auftragsdaten und Ergebnisse. Aufbewahrungsgrenzen gelten auch für diese Bestände. |
-| `comments`, `ratings` | Eigene Kommentare und Sterne zu Heften mit Serie, Nummer, Titel und Zeitpunkten, auch bei ausgeblendeten Serien. Im Manifest ist `not_implemented` seitdem leer. |
+| `comments`, `ratings` | Eigene Kommentare und Sterne zu Romanen mit Titel, Zeitpunkten und einem Heft wie bei `reading_status`, auch bei ausgeblendeten Serien. Im Manifest ist `not_implemented` seitdem leer. |
 
 Eigene Fotos liegen unter `files/photos/`, der Avatar unter `files/avatar.jpg`.
 Noch aktive gespeicherte Importdateien werden unter `files/imports/` beigelegt.

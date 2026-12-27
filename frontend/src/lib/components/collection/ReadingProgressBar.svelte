@@ -21,7 +21,7 @@
 		<span class="text-sm font-medium" style="color: var(--text-primary);">{series_name}</span>
 		<span class="text-right text-xs" style="color: var(--text-tertiary);">
 			{#if progress === null}
-				Noch keine erschienenen Hefte bekannt
+				Noch keine erschienenen Romane bekannt
 			{:else}
 				{read_count} von {published_count} gelesen — {progress.toFixed(1)}%
 			{/if}
@@ -36,7 +36,7 @@
 			aria-valuenow={progress}
 			aria-valuemin={0}
 			aria-valuemax={100}
-			aria-label="Lesefortschritt {series_name}: {read_count} von {published_count} erschienenen Heften, {progress.toFixed(
+			aria-label="Lesefortschritt {series_name}: {read_count} von {published_count} erschienenen Romanen, {progress.toFixed(
 				1
 			)}% gelesen"
 		>

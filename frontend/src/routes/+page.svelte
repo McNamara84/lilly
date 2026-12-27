@@ -145,7 +145,7 @@
 					</p>
 				{:else}
 					<p class="mb-4 mt-1 text-xs" style="color: var(--text-tertiary);">
-						Gelesene von bisher erschienenen Heften, unabhängig von deiner Sammlung.
+						Gelesene von bisher erschienenen Romanen, unabhängig von deiner Sammlung.
 					</p>
 					{#each shownReadingProgress as progress (progress.series_id)}
 						<ReadingProgressBar {...progress} />

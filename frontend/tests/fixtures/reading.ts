@@ -1,6 +1,7 @@
 import { tick } from 'svelte';
+import type { Novel } from '../../src/lib/api/series';
 import type {
-	IssueReadingStatus,
+	NovelReadingStatus,
 	ReadingStatus,
 	SeriesReadingProgress
 } from '../../src/lib/api/reading';
@@ -20,16 +21,24 @@ export function readingProgress(
 }
 
 export function readingStatus(
-	issueId: number,
+	novelId: number,
 	status: ReadingStatus,
 	progress: Partial<SeriesReadingProgress> = {}
-): IssueReadingStatus {
+): NovelReadingStatus {
 	return {
-		issue_id: issueId,
+		novel_id: novelId,
 		status,
 		read_at: status === 'read' ? '2026-12-26T10:00:00' : null,
-		series_progress: readingProgress(progress)
+		series_progress: [readingProgress(progress)]
 	};
+}
+
+/** Novels of an issue. Their IDs differ from the issue ID, so that a mix-up is noticed. */
+export function novelsOf(issueId: number, ...titles: string[]): Novel[] {
+	return (titles.length > 0 ? titles : ['Dunkle Zukunft']).map((title, index) => ({
+		id: issueId * 100 + index + 1,
+		title
+	}));
 }
 
 /** Lets already resolved requests and the resulting Svelte updates finish. */

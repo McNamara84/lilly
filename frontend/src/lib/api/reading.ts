@@ -8,15 +8,16 @@ export interface SeriesReadingProgress {
 	series_slug: string;
 	read_count: number;
 	published_count: number;
-	/** Null while a series has no published issue. */
+	/** Null while a series has no published novel. */
 	progress_percent: number | null;
 }
 
-export interface IssueReadingStatus {
-	issue_id: number;
+export interface NovelReadingStatus {
+	novel_id: number;
 	status: ReadingStatus;
 	read_at: string | null;
-	series_progress: SeriesReadingProgress;
+	/** Every active series in which the novel appears. */
+	series_progress: SeriesReadingProgress[];
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
@@ -27,36 +28,36 @@ async function handleResponse<T>(response: Response): Promise<T> {
 	return response.json();
 }
 
-/** Issues of active series that the signed-in user has read, optionally of one series. */
-export async function fetchReadIssueIds(seriesSlug?: string): Promise<ReadonlySet<number>> {
+/** Novels in active series that the signed-in user has read, optionally of one series. */
+export async function fetchReadNovelIds(seriesSlug?: string): Promise<ReadonlySet<number>> {
 	const query = seriesSlug ? `?${new URLSearchParams({ series_slug: seriesSlug })}` : '';
 	const response = await fetch(`${API_BASE}/me/reading-status${query}`, {
 		credentials: 'same-origin'
 	});
-	return new Set((await handleResponse<{ read_issue_ids: number[] }>(response)).read_issue_ids);
+	return new Set((await handleResponse<{ read_novel_ids: number[] }>(response)).read_novel_ids);
 }
 
-export async function fetchReadingStatus(issueId: number): Promise<IssueReadingStatus> {
-	const response = await fetch(`${API_BASE}/me/reading-status/${issueId}`, {
+export async function fetchReadingStatus(novelId: number): Promise<NovelReadingStatus> {
+	const response = await fetch(`${API_BASE}/me/reading-status/${novelId}`, {
 		credentials: 'same-origin'
 	});
-	return handleResponse<IssueReadingStatus>(response);
+	return handleResponse<NovelReadingStatus>(response);
 }
 
 export async function setReadingStatus(
-	issueId: number,
+	novelId: number,
 	status: ReadingStatus
-): Promise<IssueReadingStatus> {
-	const response = await fetch(`${API_BASE}/me/reading-status/${issueId}`, {
+): Promise<NovelReadingStatus> {
+	const response = await fetch(`${API_BASE}/me/reading-status/${novelId}`, {
 		method: 'PUT',
 		credentials: 'same-origin',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ status })
 	});
-	return handleResponse<IssueReadingStatus>(response);
+	return handleResponse<NovelReadingStatus>(response);
 }
 
-/** Reading progress of every active series, including series without a read issue. */
+/** Reading progress of every active series, including series without a read novel. */
 export async function fetchReadingProgress(): Promise<SeriesReadingProgress[]> {
 	const response = await fetch(`${API_BASE}/me/reading-progress`, { credentials: 'same-origin' });
 	return (await handleResponse<{ series: SeriesReadingProgress[] }>(response)).series;

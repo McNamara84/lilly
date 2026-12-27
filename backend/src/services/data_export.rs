@@ -8,11 +8,29 @@ use sha2::{Digest, Sha256};
 use sqlx::{Connection, MySqlConnection};
 
 use crate::db::collection_transfer as db;
+use crate::db::novels::preferred_issue_id;
 use crate::error::AppError;
 use crate::models::collection_transfer::{EXPORT_SECONDS, TransferJob};
 use crate::routes::AppStateInner;
 use crate::services::collection_transfer::encode_document;
 use crate::services::data_transfer::{private_directory, write_private};
+
+/// Data about novels, each with one issue that contains it. Nothing is left out, not even without
+/// such an issue.
+macro_rules! own_novel_data {
+    ($table:literal, $fields:literal, $order:literal) => {
+        concat!(
+            "SELECT JSON_OBJECT('novel_id', own.novel_id, 'title', n.title, 'series_slug', s.slug, 'edition', e.name, 'issue_number', i.issue_number, ",
+            $fields,
+            ") FROM (SELECT data.*, ",
+            preferred_issue_id!("data.novel_id"),
+            " AS issue_id FROM ",
+            $table,
+            " data WHERE data.user_id = ?) own JOIN novels n ON n.id = own.novel_id LEFT JOIN issues i ON i.id = own.issue_id LEFT JOIN editions e ON e.id = i.edition_id LEFT JOIN series s ON s.id = i.series_id ORDER BY ",
+            $order
+        )
+    };
+}
 
 // Every projection is an explicit field allowlist. Never serialize SELECT * rows.
 const DATASETS: &[(&str, &str)] = &[
@@ -66,15 +84,27 @@ const DATASETS: &[(&str, &str)] = &[
     ),
     (
         "reading_status",
-        "SELECT JSON_OBJECT('issue_id', rs.issue_id, 'series_slug', s.slug, 'issue_number', i.issue_number, 'title', i.title, 'read_at', rs.read_at) FROM issue_reading_status rs JOIN issues i ON i.id = rs.issue_id JOIN series s ON s.id = i.series_id WHERE rs.user_id = ? ORDER BY rs.issue_id",
+        own_novel_data!(
+            "novel_reading_status",
+            "'read_at', own.read_at",
+            "own.novel_id"
+        ),
     ),
     (
         "ratings",
-        "SELECT JSON_OBJECT('issue_id', r.issue_id, 'series_slug', s.slug, 'issue_number', i.issue_number, 'title', i.title, 'score', r.score, 'created_at', r.created_at, 'updated_at', r.updated_at) FROM issue_ratings r JOIN issues i ON i.id = r.issue_id JOIN series s ON s.id = i.series_id WHERE r.user_id = ? ORDER BY r.issue_id",
+        own_novel_data!(
+            "novel_ratings",
+            "'score', own.score, 'created_at', own.created_at, 'updated_at', own.updated_at",
+            "own.novel_id"
+        ),
     ),
     (
         "comments",
-        "SELECT JSON_OBJECT('id', c.id, 'issue_id', c.issue_id, 'series_slug', s.slug, 'issue_number', i.issue_number, 'title', i.title, 'content', c.content, 'created_at', c.created_at, 'edited_at', c.edited_at) FROM issue_comments c JOIN issues i ON i.id = c.issue_id JOIN series s ON s.id = i.series_id WHERE c.user_id = ? ORDER BY c.id",
+        own_novel_data!(
+            "novel_comments",
+            "'id', own.id, 'content', own.content, 'created_at', own.created_at, 'edited_at', own.edited_at",
+            "own.id"
+        ),
     ),
     (
         "list_shares",
@@ -127,7 +157,7 @@ const DATASETS: &[(&str, &str)] = &[
     ),
     (
         "reports",
-        "SELECT JSON_OBJECT('kind', IF(comment_id IS NULL, 'trade_rating', 'issue_comment'), 'comment_id', comment_id, 'issue_id', comment_issue_id, 'trade_id', trade_id, 'reason', reason, 'note', note, 'created_at', created_at, 'outcome', outcome, 'closed_at', closed_at) FROM content_reports WHERE reporter_id = ? ORDER BY id",
+        "SELECT JSON_OBJECT('kind', IF(comment_id IS NULL, 'trade_rating', 'novel_comment'), 'comment_id', comment_id, 'novel_id', comment_novel_id, 'trade_id', trade_id, 'reason', reason, 'note', note, 'created_at', created_at, 'outcome', outcome, 'closed_at', closed_at) FROM content_reports WHERE reporter_id = ? ORDER BY id",
     ),
     (
         "removed_trade_ratings",
