@@ -16,7 +16,8 @@ use crate::models::trade_ratings::RateTradeRequest;
 use crate::models::trades::{
     BulkWantedRequest, BulkWantedResponse, PaginatedTradeOffersResponse,
     PaginatedWantedCandidatesResponse, PaginatedWantedResponse, TradeListQueryParams,
-    TradeOfferResponse, WantedCandidateResponse, WantedEntryResponse, normalize_bulk_issue_ids,
+    TradeOfferResponse, WantedCandidateEditionParams, WantedCandidateResponse, WantedEntryResponse,
+    normalize_bulk_issue_ids,
 };
 use crate::services::{
     trade_matching as matching_service, trade_ratings as rating_service, trades as trade_service,
@@ -454,12 +455,13 @@ async fn list_wanted_entries(
     summary = "List wanted candidates",
     description = "List wanted candidates. Requires an active account; resource ownership and visibility are checked by the backend.",
     security(("accessCookie" = [])),
-    params(TradeListQueryParams),
+    params(TradeListQueryParams, WantedCandidateEditionParams),
     responses(
         (status = 200, description = "Successful operation", body = PaginatedWantedCandidatesResponse),
         (status = 400, description = "Invalid request", body = crate::openapi::ApiError),
         (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
         (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
+        (status = 404, description = "Resource not found or not visible", body = crate::openapi::ApiError),
         (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
         (status = 500, description = "Internal server error", body = crate::openapi::ApiError)
     )
@@ -468,16 +470,22 @@ async fn list_wanted_candidates(
     State(state): State<AppState>,
     auth: AuthUser,
     Query(params): Query<TradeListQueryParams>,
+    Query(WantedCandidateEditionParams { edition }): Query<WantedCandidateEditionParams>,
 ) -> Result<Json<PaginatedWantedCandidatesResponse>, AppError> {
     params.validate().map_err(AppError::BadRequest)?;
-    if params.series_slug().is_none() {
+    let Some(series_slug) = params.series_slug() else {
         return Err(AppError::BadRequest(
             "series_slug is required for wanted candidates".to_string(),
         ));
+    };
+    let pool = &state.inner.pool;
+    let edition = edition.as_deref();
+    if let Some(edition) = edition {
+        super::series::find_edition_id(pool, series_slug, edition).await?;
     }
 
-    let total = trades::count_wanted_candidates(&state.inner.pool, auth.user_id, &params).await?;
-    let rows = trades::find_wanted_candidates(&state.inner.pool, auth.user_id, &params).await?;
+    let total = trades::count_wanted_candidates(pool, auth.user_id, &params, edition).await?;
+    let rows = trades::find_wanted_candidates(pool, auth.user_id, &params, edition).await?;
 
     Ok(Json(PaginatedWantedCandidatesResponse {
         data: rows.iter().map(WantedCandidateResponse::from).collect(),
@@ -521,9 +529,13 @@ async fn add_wanted_entries(
         &issue_ids,
     )
     .await?;
-    let result =
-        trades::add_wanted_entries_in_transaction(&mut transaction, auth.user_id, &issue_ids)
-            .await?;
+    let result = trades::add_wanted_entries_in_transaction(
+        &mut transaction,
+        auth.user_id,
+        &issue_ids,
+        body.edition_specified,
+    )
+    .await?;
     if !result.created.is_empty() {
         crate::db::trade_matching::reconcile_user_matches(&mut transaction, auth.user_id).await?;
     }

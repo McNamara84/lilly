@@ -3,9 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SeriesSlugPage from '../src/routes/series/[slug]/+page.svelte';
+import { firstSkulls, secondDouble, secondSkulls, sinclair } from './fixtures/editions';
 import { novelsOf, readingProgress, settle } from './fixtures/reading';
 
-const mockPage = writable({ params: { slug: 'maddrax' } });
+const address = (slug: string, query = '') => ({
+	params: { slug },
+	url: new URL(`http://localhost/series/${slug}${query}`)
+});
+const mockPage = writable(address('maddrax'));
 const pageState = fromStore(mockPage);
 
 vi.mock('$app/state', () => ({
@@ -15,6 +20,8 @@ vi.mock('$app/state', () => ({
 }));
 
 const mockAuth = vi.hoisted(() => ({ isAuthenticated: false }));
+
+vi.mock('$app/paths', () => ({ resolve: (path: string) => `/${path}` }));
 
 vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: () => mockAuth }));
 
@@ -91,7 +98,7 @@ const mockIssues = [
 describe('Series Slug Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mockPage.set({ params: { slug: 'maddrax' } });
+		mockPage.set(address('maddrax'));
 		mockAuth.isAuthenticated = false;
 	});
 
@@ -241,7 +248,7 @@ describe('Series Slug Page', () => {
 	});
 
 	it('shows error when slug is empty', async () => {
-		mockPage.set({ params: { slug: '' } });
+		mockPage.set(address(''));
 
 		render(SeriesSlugPage);
 
@@ -317,7 +324,7 @@ describe('Series Slug Page', () => {
 		const page2Button = screen.getByRole('button', { name: '2' });
 		await user.click(page2Button);
 
-		expect(fetchSeriesIssues).toHaveBeenCalledWith('maddrax', 2);
+		expect(fetchSeriesIssues).toHaveBeenCalledWith('maddrax', 2, undefined, undefined);
 	});
 
 	it('handles series without optional metadata fields', async () => {
@@ -415,7 +422,7 @@ describe('Series Slug Page', () => {
 		render(SeriesSlugPage);
 		await screen.findByRole('heading', { name: 'Maddrax' });
 
-		mockPage.set({ params: { slug: 'perry-rhodan' } });
+		mockPage.set(address('perry-rhodan'));
 		expect(await screen.findByTestId('series-reading-progress')).toHaveTextContent('0 von 4');
 
 		lateIds.resolve(new Set([mockIssues[0].novels[0].id]));
@@ -423,5 +430,83 @@ describe('Series Slug Page', () => {
 
 		expect(screen.getByTestId('series-reading-progress')).toHaveTextContent('0 von 4');
 		expect(screen.queryByTestId('issue-read')).not.toBeInTheDocument();
+	});
+
+	describe('with several editions', () => {
+		const pageOf = (...data: (typeof firstSkulls)[]) => ({
+			data,
+			page: 1,
+			per_page: 50,
+			total: data.length
+		});
+
+		beforeEach(() => {
+			vi.mocked(fetchSeries).mockResolvedValue([sinclair]);
+			vi.mocked(fetchSeriesIssues).mockImplementation(async (_slug, _page, _perPage, edition) =>
+				edition === '2' ? pageOf(secondSkulls, secondDouble) : pageOf(firstSkulls)
+			);
+		});
+
+		it('shows the main edition by default and the one in the address after a switch', async () => {
+			mockPage.set(address('john-sinclair'));
+			render(SeriesSlugPage);
+
+			expect(await screen.findByText('Nr. 58 · 1. Auflage')).toBeInTheDocument();
+			expect(screen.getByRole('link', { name: '1. Auflage' })).toHaveAttribute('aria-current');
+			const second = screen.getByRole('link', { name: '2. Auflage' });
+			expect(second).toHaveAttribute('href', '/series/john-sinclair?edition=2');
+			expect(document.title).toBe('John Sinclair – LILLY');
+
+			mockPage.set(address('john-sinclair', '?edition=2'));
+			expect(await screen.findByText('Nr. 13/14 · 2. Auflage')).toBeInTheDocument();
+			expect(screen.queryByText('Nr. 58 · 1. Auflage')).not.toBeInTheDocument();
+			expect(fetchSeriesIssues).toHaveBeenLastCalledWith('john-sinclair', 1, undefined, '2');
+			// The switch stays in place, so that the focus is not lost.
+			expect(second).toBeInTheDocument();
+			expect(second).toHaveAttribute('aria-current', 'true');
+			expect(screen.getByTestId('edition-hint')).toHaveTextContent(
+				'2. Auflage (grüner Rand): 2 Hefte'
+			);
+			expect(document.title).toBe('John Sinclair, 2. Auflage – LILLY');
+		});
+
+		it('explains unknown and empty editions', async () => {
+			mockPage.set(address('john-sinclair', '?edition=9'));
+			render(SeriesSlugPage);
+			expect(await screen.findByTestId('edition-unknown')).toHaveTextContent(
+				'Diese Auflage ist nicht verfügbar. 1. Auflage anzeigen'
+			);
+			expect(fetchSeriesIssues).not.toHaveBeenCalled();
+			expect(screen.queryByTestId('empty-issues')).not.toBeInTheDocument();
+
+			vi.mocked(fetchSeriesIssues).mockResolvedValue(pageOf());
+			mockPage.set(address('john-sinclair', '?edition=3'));
+			expect(await screen.findByTestId('empty-issues')).toHaveTextContent(
+				'Für die Ausgabe „3. Auflage“ sind noch keine Hefte verfügbar.'
+			);
+		});
+
+		it('keeps the switch usable when the issues of an edition cannot be loaded', async () => {
+			vi.mocked(fetchSeriesIssues).mockRejectedValueOnce(new Error('Nicht erreichbar'));
+			mockPage.set(address('john-sinclair', '?edition=2'));
+			render(SeriesSlugPage);
+			expect(await screen.findByTestId('error-message')).toHaveTextContent('Nicht erreichbar');
+
+			mockPage.set(address('john-sinclair'));
+			expect(await screen.findByText('Nr. 58 · 1. Auflage')).toBeInTheDocument();
+			expect(screen.queryByTestId('error-message')).not.toBeInTheDocument();
+		});
+
+		it('offers no switch for a series with a single active edition', async () => {
+			vi.mocked(fetchSeries).mockResolvedValue([
+				{ ...sinclair, active_editions: sinclair.active_editions!.slice(0, 1) }
+			]);
+			mockPage.set(address('john-sinclair'));
+			render(SeriesSlugPage);
+
+			await screen.findByTestId('issues-grid');
+			expect(screen.queryByTestId('edition-switch')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('edition-hint')).not.toBeInTheDocument();
+		});
 	});
 });

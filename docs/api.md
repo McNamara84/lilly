@@ -54,6 +54,23 @@ nichts aus.
 - `cover_edition` nennt die Auflage, zu der ein ersatzweise gezeigtes Cover gehört. Fehlt der Wert, ist
   `cover_local_path` das eigene Cover des Hefts.
 - `GET /me/collection?issue_id={id}&any_edition=true` liefert die Einträge aller Auflagen mit einem Roman des Hefts.
+- `GET /series` nennt je Serie unter `active_editions` die freigegebenen Auflagen, die Hauptauflage zuerst.
+
+Vier Abfragen lassen sich mit `edition={key}` auf eine Auflage begrenzen. Der Schlüssel steht in `active_editions`:
+
+| Abfrage | Ohne `edition` | Mit `edition` |
+| --- | --- | --- |
+| `GET /series/{slug}/issues` | Hefte der Hauptauflage | Hefte der Auflage |
+| `GET /me/collection` | Einträge aller Auflagen | Einträge, deren Auflage feststeht |
+| `GET /me/collection?status=missing` | Hefte der Hauptauflage, deren Romane in jeder Auflage fehlen | Hefte der Auflage, zu denen Exemplar und passender Wunsch fehlen |
+| `GET /me/wanted/candidates` | Hefte der Hauptauflage, deren Romane in jeder Auflage fehlen | Hefte der Auflage ohne eigenes Exemplar |
+
+Eine unbekannte oder ausgeblendete Auflage ergibt `404`. In der Sammlung ist zusätzlich `series_slug` nötig, sonst
+antwortet die API mit `400`. `POST /me/wanted/bulk` legt Wünsche für jede Auflage an, mit `edition_specified: true`
+nur für die genannten Hefte. `issue_number` findet Doppelbände unter beiden Nummern.
+
+`GET /me/collection/stats` und die Statistik öffentlicher Profile enthalten je Serie unter `editions` den Fortschritt
+der Auflagen, von denen ein Exemplar vorhanden ist. `unknown_edition_copies` zählt Exemplare unbekannter Auflage.
 
 Das frühere Freitextfeld `edition_label` gibt es nicht mehr. Welche Angebote zu welchem Wunsch passen, steht unter
 [Matching-Regel](trading.md#matching-regel).

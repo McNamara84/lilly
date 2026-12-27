@@ -3,8 +3,6 @@ import type { EditionSummary, Issue, IssueEdition, Novel, Series } from '#lib/ap
 import type { OfflineSnapshot } from '#lib/offline/types.js';
 import { entry, issue, series, snapshot } from './offline';
 
-export const sinclair: Series = { ...series, id: 50, name: 'John Sinclair', slug: 'john-sinclair' };
-
 const [first, second, third]: EditionSummary[] = ['1', '2', '3'].map((key, index) => ({
 	id: 51 + index,
 	key,
@@ -12,6 +10,19 @@ const [first, second, third]: EditionSummary[] = ['1', '2', '3'].map((key, index
 	is_main: index === 0,
 	is_only: false
 }));
+
+export const sinclair: Series = {
+	...series,
+	id: 50,
+	name: 'John Sinclair',
+	slug: 'john-sinclair',
+	active_editions: [first, second, third].map(({ key, name, is_main }) => ({
+		key,
+		name,
+		is_main,
+		identification: key === '2' ? 'grüner Rand' : null
+	}))
+};
 
 const skulls: Novel = { id: 1, title: 'Die teuflischen Schädel' };
 const dragons: Novel = { id: 2, title: 'Das Drachenpaar' };

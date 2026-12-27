@@ -41,6 +41,22 @@ pub struct SeriesResponse {
     pub source_url: Option<String>,
     /// Locally stored brand logo; `null` when the series has none.
     pub logo: Option<SeriesLogoResponse>,
+    /// Published editions, starting with the main edition. Most series have only this one.
+    pub active_editions: Vec<SeriesEdition>,
+}
+
+/// An edition whose issues everybody can browse.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = series::SeriesEdition)]
+pub struct SeriesEdition {
+    /// Stable identity within the series and value of the `edition` query parameter.
+    #[sqlx(rename = "edition_key")]
+    pub key: String,
+    pub name: String,
+    /// The edition that defines the size of the series.
+    pub is_main: bool,
+    /// How collectors recognise the edition, for example a green border.
+    pub identification: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -292,8 +308,8 @@ pub struct ImportJobError {
     pub created_at: chrono::NaiveDateTime,
 }
 
-impl From<&Series> for SeriesResponse {
-    fn from(s: &Series) -> Self {
+impl SeriesResponse {
+    pub fn new(s: &Series, active_editions: Vec<SeriesEdition>) -> Self {
         Self {
             id: s.id,
             name: s.name.clone(),
@@ -308,6 +324,7 @@ impl From<&Series> for SeriesResponse {
             source_record_id: s.source_record_id.clone(),
             source_url: s.source_url.clone(),
             logo: series_logo(&s.slug).map(SeriesLogoResponse::from),
+            active_editions,
         }
     }
 }
@@ -403,7 +420,7 @@ mod tests {
             created_at: chrono::NaiveDateTime::default(),
             updated_at: chrono::NaiveDateTime::default(),
         };
-        let resp = SeriesResponse::from(&series);
+        let resp = SeriesResponse::new(&series, Vec::new());
         assert_eq!(resp.id, 1);
         assert_eq!(resp.name, "Maddrax");
         assert_eq!(resp.slug, "maddrax");
@@ -523,6 +540,7 @@ mod tests {
             source_record_id: None,
             source_url: None,
             logo: None,
+            active_editions: Vec::new(),
         };
         let json = serde_json::to_value(&resp).unwrap();
         assert_eq!(json["id"], 1);

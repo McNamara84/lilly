@@ -178,6 +178,51 @@ describe('SeriesProgressBar', () => {
 		expect(screen.getByTestId('progress-unavailable')).toBeInTheDocument();
 	});
 
+	it('adds the progress of each edition with a copy and explains copies of unknown edition', () => {
+		const view = render(SeriesProgressBar, {
+			props: {
+				series_name: 'John Sinclair',
+				owned_count: 3,
+				total_count: 4,
+				editions: [
+					{
+						key: '2',
+						name: '2. Auflage',
+						is_main: false,
+						total_in_edition: 3,
+						owned_count: 1,
+						progress_percent: 100 / 3
+					}
+				],
+				unknown_edition_copies: 2
+			}
+		});
+
+		expect(
+			screen.getByRole('progressbar', {
+				name: 'John Sinclair, 2. Auflage: 1 von 3 Heften, 33.3% gesammelt'
+			})
+		).toBeInTheDocument();
+		expect(screen.getByTestId('edition-progress-list')).toHaveTextContent('1 von 3 — 33.3%');
+		expect(screen.getByTestId('edition-progress-note')).toHaveTextContent(
+			'2 Exemplare unbekannter Auflage zählen nur dort und zu keiner einzelnen Auflage.'
+		);
+		view.unmount();
+
+		render(SeriesProgressBar, {
+			props: {
+				series_name: 'John Sinclair',
+				owned_count: 1,
+				total_count: 4,
+				unknown_edition_copies: 1
+			}
+		});
+		expect(screen.queryByTestId('edition-progress-list')).not.toBeInTheDocument();
+		expect(screen.getByTestId('edition-progress-note')).toHaveTextContent(
+			'Ein Exemplar unbekannter Auflage zählt nur dort'
+		);
+	});
+
 	it('distinguishes an unknown total from a known zero total', () => {
 		render(SeriesProgressBar, {
 			props: { series_name: 'Unknown', owned_count: 3, total_count: null }
@@ -335,11 +380,25 @@ describe('CoverCard', () => {
 		expect(card).toHaveAccessibleName(/^#42 Kein Cover #42 Z2/);
 	});
 
-	it('applies reduced opacity for missing entries', () => {
-		render(CoverCard, { props: { entry: makeEntry({ status: 'missing' }) } });
+	it('pales only the cover of missing entries, so that their text stays readable', async () => {
+		const entry = makeEntry({ status: 'missing', cover_local_path: '/media/42.webp' });
+		render(CoverCard, { props: { entry } });
 
 		const card = screen.getByTestId('cover-card');
-		expect(card.classList.contains('opacity-40')).toBe(true);
+		const cover = within(card).getByAltText(/Cover von Maddrax #42/);
+		expect(cover).toHaveClass('opacity-40');
+		expect(card.querySelectorAll('.opacity-40')).toHaveLength(1);
+
+		await fireEvent.error(cover);
+		expect(within(card).getByText('Kein Cover')).toBeInTheDocument();
+		expect(card.querySelector('.opacity-40')).toBeNull();
+	});
+
+	it('shows the cover of an owned copy in full', () => {
+		const entry = makeEntry({ status: 'owned', cover_local_path: '/media/42.webp' });
+		render(CoverCard, { props: { entry } });
+
+		expect(screen.getByAltText(/Cover von Maddrax #42/)).not.toHaveClass('opacity-40');
 	});
 
 	it('renders with button role when interactive', () => {
@@ -391,7 +450,7 @@ describe('CoverCard', () => {
 		});
 
 		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(
-			'#42 Kein Cover #42 Gelesen Z2 Doppelt Ausstehend Dunkle Zukunft 2. Auflage, Exemplar 1 Status: Doppelt Maddrax'
+			'#42 Kein Cover #42 Gelesen Z2 Doppelt Ausstehend Dunkle Zukunft 2. Auflage · Exemplar 1 Status: Doppelt Maddrax'
 		);
 	});
 
@@ -403,8 +462,8 @@ describe('CoverCard', () => {
 		render(CoverGrid, { props: { items: entries, loading: false } });
 
 		const cards = screen.getAllByTestId('cover-card');
-		expect(cards[0]).toHaveAccessibleName(/2\. Auflage, Exemplar 1/);
-		expect(cards[1]).toHaveAccessibleName(/2\. Auflage, Exemplar 2/);
+		expect(cards[0]).toHaveAccessibleName(/2\. Auflage · Exemplar 1/);
+		expect(cards[1]).toHaveAccessibleName(/2\. Auflage · Exemplar 2/);
 	});
 
 	it.each([
@@ -423,9 +482,16 @@ describe('CoverCard', () => {
 		});
 
 		const edition = screen.getByTestId('edition-label');
-		expect(edition).toHaveTextContent(`${label} · Exemplar –`);
-		expect(edition).toHaveAttribute('title', `${label} · Exemplar –`);
+		expect(edition).toHaveTextContent(`${label} (Nr. der 2. Auflage) · Exemplar –`);
 		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(new RegExp(label));
+	});
+
+	it('names the edition of a missing issue without a copy', () => {
+		render(CoverCard, {
+			props: { entry: makeEntry({ id: 0, edition: secondSkulls.edition, status: 'missing' }) }
+		});
+
+		expect(screen.getByTestId('edition-label').textContent?.trim()).toBe('2. Auflage');
 	});
 
 	it('shows both numbers of a double issue', () => {

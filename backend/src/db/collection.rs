@@ -1,6 +1,9 @@
 use sqlx::{MySqlConnection, MySqlPool};
 
-use crate::db::editions::{EntryTarget, cover_columns, edition_columns, join_main_cover};
+use crate::db::editions::{
+    EntryTarget, cover_columns, edition_columns, has_other_edition, is_owned_in_edition,
+    join_main_cover, wish_for_edition,
+};
 use crate::db::novels::{
     find_novels_by_issues, is_covered_by_entries, issue_novels_json, related_issue_ids,
 };
@@ -37,7 +40,18 @@ macro_rules! entry_columns {
 const ISSUE_COLUMNS: &str = issue_columns!();
 const ENTRY_COLUMNS: &str = entry_columns!();
 const JOIN_MAIN_COVER: &str = join_main_cover!();
+const COVER_COLUMNS: &str = cover_columns!();
+/// A double issue is found under both of its numbers.
+const HAS_NUMBER: &str =
+    "AND ? BETWEEN i.issue_number AND COALESCE(i.issue_number_end, i.issue_number)";
 const IS_COVERED: &str = is_covered_by_entries!("");
+const IS_COVERED_IN_EDITION: &str = concat!(
+    "(",
+    is_owned_in_edition!(),
+    " OR ",
+    wish_for_edition!(),
+    " IS NOT NULL)"
+);
 
 /// Bind filter parameters to any sqlx query type.
 macro_rules! bind_filters {
@@ -48,6 +62,9 @@ macro_rules! bind_filters {
         }
         if let Some(issue_id) = $params.issue_id {
             q = q.bind(issue_id);
+        }
+        if let Some(ref edition) = $params.edition {
+            q = q.bind(edition.as_str());
         }
         if let Some(ref status) = $params.status {
             if status != "missing" {
@@ -620,8 +637,20 @@ pub async fn count_collection_entries(
 // Missing issues (virtual "missing" status)
 // ---------------------------------------------------------------------------
 
-/// Only the main edition is searched for gaps, because further editions mostly repeat its novels.
-/// An entry in any edition fills the gap.
+/// Which edition is searched for gaps, and what fills them. Both conditions refer to the joined
+/// edition `e` and issue `i`; the second one binds the user twice.
+///
+/// Without a choice, this is the main edition, because further editions mostly repeat its novels.
+/// An entry in any edition fills the gap then. A chosen edition needs its own copy, or a wish that
+/// such a copy would fulfil.
+fn missing_issue_conditions(params: &CollectionQueryParams) -> (&'static str, &'static str) {
+    if params.edition.is_some() {
+        ("e.active AND e.edition_key = ?", IS_COVERED_IN_EDITION)
+    } else {
+        ("e.is_main", IS_COVERED)
+    }
+}
+
 pub async fn find_missing_issues(
     pool: &MySqlPool,
     user_id: u32,
@@ -634,17 +663,23 @@ pub async fn find_missing_issues(
         .min(1_000_000);
 
     let (where_clause, order_clause) = build_missing_filter_clauses(params);
+    let (is_searched, is_covered) = missing_issue_conditions(params);
     let sql = format!(
-        "SELECT i.id AS issue_id, {ISSUE_COLUMNS}, i.cover_url, i.cover_local_path
+        "SELECT i.id AS issue_id, {ISSUE_COLUMNS}, {COVER_COLUMNS}
          FROM issues i
-         JOIN editions e ON e.id = i.edition_id AND e.is_main
+         JOIN editions e ON e.id = i.edition_id AND {is_searched}
          JOIN series s ON i.series_id = s.id
-         WHERE s.slug = ? AND s.active = TRUE AND NOT {IS_COVERED} {where_clause}
+         {JOIN_MAIN_COVER}
+         WHERE s.slug = ? AND s.active = TRUE AND NOT {is_covered} {where_clause}
          ORDER BY {order_clause}
          LIMIT ? OFFSET ?"
     );
 
-    let query = sqlx::query_as::<_, MissingIssueRow>(sqlx::AssertSqlSafe(sql))
+    let mut query = sqlx::query_as::<_, MissingIssueRow>(sqlx::AssertSqlSafe(sql));
+    if let Some(edition) = params.edition.as_deref() {
+        query = query.bind(edition);
+    }
+    let query = query
         .bind(params.series_slug.as_deref().unwrap_or_default())
         .bind(user_id)
         .bind(user_id);
@@ -666,15 +701,20 @@ pub async fn count_missing_issues(
     params: &CollectionQueryParams,
 ) -> Result<u32, sqlx::Error> {
     let (where_clause, _) = build_missing_filter_clauses(params);
+    let (is_searched, is_covered) = missing_issue_conditions(params);
     let sql = format!(
         "SELECT COUNT(*)
          FROM issues i
-         JOIN editions e ON e.id = i.edition_id AND e.is_main
+         JOIN editions e ON e.id = i.edition_id AND {is_searched}
          JOIN series s ON i.series_id = s.id
-         WHERE s.slug = ? AND s.active = TRUE AND NOT {IS_COVERED} {where_clause}"
+         WHERE s.slug = ? AND s.active = TRUE AND NOT {is_covered} {where_clause}"
     );
 
-    let query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
+    let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
+    if let Some(edition) = params.edition.as_deref() {
+        query = query.bind(edition);
+    }
+    let query = query
         .bind(params.series_slug.as_deref().unwrap_or_default())
         .bind(user_id)
         .bind(user_id);
@@ -697,6 +737,7 @@ pub struct MissingIssueRow {
     pub novels: Vec<NovelSummary>,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    pub cover_edition: Option<String>,
     pub series_id: u32,
     pub series_name: String,
     pub series_slug: String,
@@ -822,6 +863,41 @@ pub async fn get_series_stats(
     .await
 }
 
+#[derive(Debug, sqlx::FromRow)]
+pub struct EditionStatsRow {
+    pub series_id: u32,
+    pub edition_key: String,
+    pub name: String,
+    pub is_main: bool,
+    pub issue_count: i64,
+    pub owned_count: i64,
+    /// Copies that refer to this edition only because their own one is unknown.
+    pub unknown_copies: i64,
+}
+
+/// Copies per edition, for series with several active editions only.
+pub async fn get_edition_stats(
+    pool: &MySqlPool,
+    user_id: u32,
+) -> Result<Vec<EditionStatsRow>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        "SELECT e.series_id, e.edition_key, e.name, e.is_main,
+                (SELECT COUNT(*) FROM issues i WHERE i.edition_id = e.id) AS issue_count,
+                COUNT(DISTINCT IF(ce.edition_specified, ce.issue_id, NULL)) AS owned_count,
+                CAST(SUM(NOT ce.edition_specified) AS SIGNED) AS unknown_copies
+         FROM collection_entries ce FORCE INDEX (idx_collection_user_issue_copy)
+         JOIN issues i ON i.id = ce.issue_id
+         JOIN editions e ON e.id = i.edition_id AND e.active
+         WHERE ce.user_id = ? AND ce.status IN ('owned', 'duplicate') AND ",
+        has_other_edition!(),
+        " GROUP BY e.id, e.series_id, e.edition_key, e.name, e.is_main, e.sort_order
+         ORDER BY e.series_id, e.is_main DESC, e.sort_order, e.edition_key"
+    ))
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+}
+
 #[allow(dead_code)]
 pub async fn issue_exists(pool: &MySqlPool, issue_id: u32) -> Result<bool, sqlx::Error> {
     let count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM issues WHERE id = ?")
@@ -846,6 +922,10 @@ fn build_filter_clauses(params: &CollectionQueryParams) -> (String, String) {
         where_parts.push(issue_filter("ce.issue_id", params));
     }
 
+    if params.edition.is_some() {
+        where_parts.push("AND e.edition_key = ? AND ce.edition_specified".to_string());
+    }
+
     if let Some(ref status) = params.status
         && status != "missing"
     {
@@ -853,7 +933,7 @@ fn build_filter_clauses(params: &CollectionQueryParams) -> (String, String) {
     }
 
     if params.issue_number.is_some() {
-        where_parts.push("AND i.issue_number = ?".to_string());
+        where_parts.push(HAS_NUMBER.to_string());
     }
 
     if params.condition.is_some() {
@@ -946,7 +1026,7 @@ fn build_missing_filter_clauses(params: &CollectionQueryParams) -> (String, Stri
     }
 
     if params.issue_number.is_some() {
-        where_parts.push("AND i.issue_number = ?".to_string());
+        where_parts.push(HAS_NUMBER.to_string());
     }
 
     if params
@@ -1499,7 +1579,7 @@ mod tests {
         assert!(where_clause.contains("s.slug = ?"));
         assert!(where_clause.contains("ce.issue_id = ?"));
         assert!(where_clause.contains("ce.status = ?"));
-        assert!(where_clause.contains("i.issue_number = ?"));
+        assert!(where_clause.contains(HAS_NUMBER));
         assert!(where_clause.contains("ce.condition_grade = ?"));
         assert!(where_clause.contains("i.title LIKE"));
         assert!(where_clause.contains("ip.role = 'author'"));
@@ -1600,7 +1680,7 @@ mod tests {
 
         let (where_clause, order_clause) = build_missing_filter_clauses(&params);
         assert!(where_clause.contains("i.id = ?"));
-        assert!(where_clause.contains("i.issue_number = ?"));
+        assert!(where_clause.contains(HAS_NUMBER));
         assert!(where_clause.contains("i.title LIKE"));
         assert!(where_clause.contains("ip.role = 'author'"));
         assert!(!where_clause.contains("condition_grade"));

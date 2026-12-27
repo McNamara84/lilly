@@ -7,6 +7,8 @@ import {
 import { isNetworkFailure } from '#lib/offline/network.js';
 
 const API_BASE = '/api/v1';
+/** Page size of the server without a request for another one. */
+const DEFAULT_PAGE_SIZE = 50;
 
 /** Logo on LILLY's own origin, prepared on a 640×256 canvas. */
 export interface SeriesLogo {
@@ -31,6 +33,20 @@ export interface Series {
 	source_url: string | null;
 	/** Absent in catalogues stored offline by an earlier version. */
 	logo?: SeriesLogo | null;
+	/**
+	 * Published editions, starting with the main edition. Absent in catalogues stored offline by an
+	 * earlier version.
+	 */
+	active_editions?: SeriesEdition[];
+}
+
+export interface SeriesEdition {
+	/** Stable identifier within the series, for example in addresses. */
+	key: string;
+	name: string;
+	is_main: boolean;
+	/** How collectors recognise the edition, for example a green border. */
+	identification: string | null;
 }
 
 /** A story. All of its editions share reading status, ratings and comments. */
@@ -126,13 +142,51 @@ export async function fetchSeries(): Promise<Series[]> {
 	}
 }
 
+/** Issues from the offline catalogue, or null without one. */
+async function storedSeriesIssues(slug: string, edition?: string): Promise<Issue[] | null> {
+	const profile = await getCachedProfile().catch(() => null);
+	if (!profile) return null;
+	const series = (await listStoredSeries(profile.id)).find((item) => item.slug === slug);
+	if (!series) return [];
+	return (await listStoredIssues(profile.id, series.id)).filter((issue) =>
+		edition === undefined ? issue.edition?.is_main !== false : issue.edition?.key === edition
+	);
+}
+
+/** Issues of the edition with this key, by default those of the main edition. */
 export async function fetchSeriesIssues(
 	slug: string,
 	page: number = 1,
-	per_page?: number
+	per_page?: number,
+	edition?: string
+): Promise<PaginatedIssues> {
+	try {
+		return await requestSeriesIssues(slug, page, per_page, edition);
+	} catch (error) {
+		if (!isNetworkFailure(error)) throw error;
+		const issues = await storedSeriesIssues(slug, edition);
+		if (!issues) throw error;
+		const size = per_page ?? DEFAULT_PAGE_SIZE;
+		return {
+			data: issues
+				.sort((left, right) => left.issue_number - right.issue_number)
+				.slice((page - 1) * size, page * size),
+			page,
+			per_page: size,
+			total: issues.length
+		};
+	}
+}
+
+async function requestSeriesIssues(
+	slug: string,
+	page: number,
+	per_page?: number,
+	edition?: string
 ): Promise<PaginatedIssues> {
 	const params = new URLSearchParams({ page: String(page) });
 	if (per_page !== undefined) params.set('per_page', String(per_page));
+	if (edition !== undefined) params.set('edition', edition);
 	const response = await fetch(
 		`${API_BASE}/series/${encodeURIComponent(slug)}/issues?${params.toString()}`,
 		{
@@ -142,15 +196,15 @@ export async function fetchSeriesIssues(
 	return handleResponse<PaginatedIssues>(response);
 }
 
-/** Issues of the main edition. */
-export async function fetchAllSeriesIssues(slug: string): Promise<Issue[]> {
+/** All issues of the edition with this key, by default those of the main edition. */
+export async function fetchAllSeriesIssues(slug: string, edition?: string): Promise<Issue[]> {
 	try {
 		const allIssues: Issue[] = [];
 		let page = 1;
 		let total = Infinity;
 
 		while (allIssues.length < total) {
-			const result = await fetchSeriesIssues(slug, page, 100);
+			const result = await requestSeriesIssues(slug, page, 100, edition);
 			allIssues.push(...result.data);
 			total = result.total;
 			if (result.data.length === 0) break;
@@ -160,13 +214,9 @@ export async function fetchAllSeriesIssues(slug: string): Promise<Issue[]> {
 		return allIssues;
 	} catch (error) {
 		if (!isNetworkFailure(error)) throw error;
-		const profile = await getCachedProfile().catch(() => null);
-		if (!profile) throw error;
-		const series = (await listStoredSeries(profile.id)).find((item) => item.slug === slug);
-		if (!series) return [];
-		return (await listStoredIssues(profile.id, series.id)).filter(
-			(issue) => issue.edition?.is_main !== false
-		);
+		const issues = await storedSeriesIssues(slug, edition);
+		if (!issues) throw error;
+		return issues;
 	}
 }
 

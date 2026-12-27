@@ -120,6 +120,10 @@ pub struct CollectionQueryParams {
     /// Extends `issue_id` to the issues of all editions that share a novel with it.
     #[serde(default)]
     pub any_edition: bool,
+    /// Key of a published edition of the series in `series_slug`. Keeps the entries that certainly
+    /// belong to this edition. Together with `status=missing`, it lists the issues of this edition
+    /// without a copy of their own; otherwise a copy of any edition is enough.
+    pub edition: Option<String>,
     pub status: Option<String>,
     pub issue_number: Option<u32>,
     pub condition: Option<String>,
@@ -171,7 +175,7 @@ pub struct CollectionEntryResponse {
     pub cover_edition: Option<String>,
     pub copy_number: Option<u8>,
     /// False when the edition of a copy is unknown, a wish accepts any edition, or an issue is
-    /// missing in every edition.
+    /// missing in every edition. True for an issue that is missing in the requested edition.
     #[serde(default = "true_by_default")]
     #[schema(required = true)]
     pub edition_specified: bool,
@@ -254,6 +258,24 @@ pub struct SeriesStatsEntry {
     pub owned_count: u32,
     pub duplicate_count: u32,
     pub wanted_count: u32,
+    pub progress_percent: Option<f64>,
+    /// Editions of which the user owns at least one copy. Always empty for a series with a single
+    /// published edition.
+    pub editions: Vec<EditionStatsEntry>,
+    /// Copies of unknown edition. They count towards the series, but not towards an edition.
+    pub unknown_edition_copies: u32,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = collection::EditionStatsEntry)]
+pub struct EditionStatsEntry {
+    /// Stable identity within the series and value of the `edition` query parameter.
+    pub key: String,
+    pub name: String,
+    pub is_main: bool,
+    pub total_in_edition: u32,
+    /// Issues of this edition with at least one copy that certainly belongs to it.
+    pub owned_count: u32,
     pub progress_percent: Option<f64>,
 }
 

@@ -201,7 +201,7 @@
             "owned": "Subtle cyan bottom border glow",
             "duplicate": "Purple badge with 'Doppelt' label",
             "wanted": "Amber pulsing dot indicator",
-            "missing": "No indicator, cover shown at 40% opacity with dashed border"
+            "missing": "No indicator, cover shown at 40% opacity with dashed border; number, title and edition stay fully opaque"
           }
         },
         "issue_number": {
@@ -247,6 +247,7 @@
         "cover_edition": { "type": "string | null", "default": null, "description": "Edition of a cover that stands in for a missing one; shown as 'Cover der {cover_edition}' at the bottom of the image" },
         "issue_number": { "type": "number", "required": true },
         "title": { "type": "string", "required": true },
+        "faded": { "type": "boolean", "default": false, "description": "Shows the image at 40% opacity because the issue is missing" },
         "series_name": { "type": "string | null", "default": null },
         "class": { "type": "string", "required": true, "description": "Must define the size or aspect ratio" },
         "priority": { "type": "boolean", "default": false }
@@ -323,7 +324,9 @@
         "series_name": { "type": "string", "required": true },
         "owned_count": { "type": "number", "required": true },
         "total_count": { "type": "number", "required": true },
-        "duplicate_count": { "type": "number", "default": 0 }
+        "duplicate_count": { "type": "number", "default": 0 },
+        "editions": { "type": "EditionStats[]", "default": [], "description": "Editions with at least one copy; one thin bar each below the series" },
+        "unknown_edition_copies": { "type": "number", "default": 0, "description": "Copies that count towards the series only; explained in a sentence" }
       },
       "visual": {
         "bar_height": "8px",
@@ -436,8 +439,26 @@
       }
     },
 
+    "EditionSwitch": {
+      "description": "Links between the active editions of a series, with a sentence about the selection. Renders nothing for a single edition and explains an unknown one.",
+      "file": "src/lib/components/collection/EditionSwitch.svelte",
+      "props": {
+        "series": { "type": "Pick<Series, 'active_editions'>", "required": true },
+        "selected": { "type": "string | null", "required": true, "description": "Edition in the address, null without one" },
+        "href": { "type": "(edition: string | undefined) => string", "required": true },
+        "any_label": { "type": "string", "required": false, "description": "Adds a choice for all editions together, which an address without an edition stands for" },
+        "children": { "type": "Snippet", "required": false, "description": "Sentence about the selection, announced politely" }
+      },
+      "accessibility": "Navigation landmark 'Auflage' with links of at least 44px height; aria-current and a check mark show the selection. Focus stays on the link."
+    },
+
+    "OtherEditionIcon": {
+      "description": "Two overlapping issues: the novel is there, but only in another or an unknown edition. Decorative; the surrounding text names the meaning.",
+      "file": "src/lib/components/collection/OtherEditionIcon.svelte"
+    },
+
     "SeriesStatusGrid": {
-      "description": "Responsive grid that joins every issue in a series with collection entries and renders four deterministic states.",
+      "description": "Responsive grid that joins the issues of one edition with collection entries and renders one deterministic state each. With several editions, a sentence above it states the progress of the edition.",
       "file": "src/lib/components/collection/SeriesStatusGrid.svelte",
       "props": {
         "issues": { "type": "Issue[]", "required": true },
@@ -450,16 +471,21 @@
       "states": [
         { "value": "owned", "label": "Vorhanden", "marker": "V" },
         { "value": "duplicate", "label": "Doppelt/Tauschbar", "marker": "D" },
+        { "value": "other_edition", "label": "Nur in anderer oder unbekannter Auflage", "marker": "A" },
         { "value": "wanted", "label": "Gesucht", "marker": "G" },
         { "value": "missing", "label": "Fehlend", "marker": "F" }
       ],
-      "priority": ["duplicate", "owned", "wanted", "missing"],
+      "priority": ["duplicate", "owned", "wanted for this edition", "other_edition", "wanted", "missing"],
       "accessibility": "Every cell is a native button with issue, status and action in its accessible name; status is never conveyed by color alone."
     },
 
     "CollectionStatusLegend": {
-      "description": "Legend for all four grid states with visible markers and labels.",
-      "file": "src/lib/components/collection/CollectionStatusLegend.svelte"
+      "description": "Legend for all grid states with visible markers and labels.",
+      "file": "src/lib/components/collection/CollectionStatusLegend.svelte",
+      "props": {
+        "show_reading": { "type": "boolean", "default": false },
+        "show_other_editions": { "type": "boolean", "default": false, "description": "Only for series with several editions" }
+      }
     },
 
     "CollectionNote": {

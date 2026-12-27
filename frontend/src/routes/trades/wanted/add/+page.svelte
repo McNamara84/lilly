@@ -1,17 +1,19 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page as currentPage } from '$app/state';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchSeries, type Series } from '#lib/api/series.js';
 	import { addWantedBulk, fetchWantedCandidates, type WantedCandidate } from '#lib/api/trades.js';
-	import { onDestroy } from 'svelte';
+	import { editionLabel, findEdition, issueNumberLabel } from '#lib/collection/editions.js';
+	import EditionSwitch from '#lib/components/collection/EditionSwitch.svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
 	const auth = getAuthState();
 	const PER_PAGE = 50;
 
-	let seriesList = $state<Series[]>([]);
-	let selectedSeriesSlug = $state('');
+	let seriesList = $state.raw<Series[]>([]);
 	let candidates = $state<WantedCandidate[]>([]);
 	let selectedIds = new SvelteSet<number>();
 	let search = $state('');
@@ -25,6 +27,16 @@
 	let loaded = false;
 	let candidateRequest: AbortController | null = null;
 
+	// The address holds the selection, so that it survives a reload and going back.
+	const seriesSlug = $derived(currentPage.url.searchParams.get('series'));
+	const editionKey = $derived(currentPage.url.searchParams.get('edition'));
+	const selectedSeries = $derived(seriesList.find((series) => series.slug === seriesSlug) ?? null);
+	const selectedSeriesSlug = $derived(selectedSeries?.slug ?? '');
+	/** Null while wishes accept any edition, or if the address names an unavailable one. */
+	const edition = $derived(
+		selectedSeries && editionKey !== null ? findEdition(selectedSeries, editionKey) : null
+	);
+	const canSearch = $derived(selectedSeries !== null && (editionKey === null || edition !== null));
 	const availableCandidates = $derived(candidates.filter((candidate) => !candidate.is_wanted));
 
 	$effect(() => {
@@ -34,6 +46,20 @@
 			loaded = true;
 			void loadSeries();
 		}
+	});
+
+	$effect(() => {
+		void selectedSeries;
+		void editionKey;
+		untrack(() => {
+			cancelCandidateRequest();
+			selectedIds.clear();
+			candidates = [];
+			page = 1;
+			total = 0;
+			announcement = '';
+			void loadCandidates(1);
+		});
 	});
 
 	async function loadSeries() {
@@ -48,35 +74,35 @@
 		}
 	}
 
-	async function selectSeries(slug: string) {
-		cancelCandidateRequest();
-		selectedSeriesSlug = slug;
-		selectedIds.clear();
-		candidates = [];
-		page = 1;
-		total = 0;
-		if (slug) await loadCandidates(1);
+	function selectionHref(series: string, key?: string): string {
+		const query = new URLSearchParams({ series, ...(key ? { edition: key } : {}) });
+		return resolve(series ? `trades/wanted/add?${query}` : 'trades/wanted/add');
+	}
+
+	function selectSeries(slug: string) {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- selectionHref resolves the address
+		void goto(selectionHref(slug), { reset: false });
 	}
 
 	async function loadCandidates(nextPage: number) {
-		if (!selectedSeriesSlug) return;
+		if (!canSearch) return;
 		cancelCandidateRequest();
 		const controller = new AbortController();
-		const requestedSeriesSlug = selectedSeriesSlug;
 		candidateRequest = controller;
 		loadingCandidates = true;
 		error = null;
 		try {
 			const result = await fetchWantedCandidates(
 				{
-					series_slug: requestedSeriesSlug,
+					series_slug: selectedSeriesSlug,
+					edition: edition?.key,
 					q: search.trim() || undefined,
 					page: nextPage,
 					per_page: PER_PAGE
 				},
 				controller.signal
 			);
-			if (candidateRequest !== controller || selectedSeriesSlug !== requestedSeriesSlug) return;
+			if (candidateRequest !== controller) return;
 			candidates = result.data;
 			page = result.page;
 			total = result.total;
@@ -119,7 +145,7 @@
 		saving = true;
 		error = null;
 		try {
-			const result = await addWantedBulk([...selectedIds]);
+			const result = await addWantedBulk([...selectedIds], edition !== null);
 			const entryIds = new Map(
 				[...result.created, ...result.unchanged].map((item) => [item.issue_id, item.entry_id])
 			);
@@ -168,7 +194,7 @@
 
 	{#if error}
 		<div class="glass-elevated mb-4 rounded-lg p-4" role="alert" data-testid="wanted-add-error">
-			<p style="color: var(--color-error);">{error}</p>
+			<p style="color: var(--color-error-foreground);">{error}</p>
 		</div>
 	{/if}
 
@@ -183,13 +209,13 @@
 	{:else}
 		<section class="glass-elevated mb-6 rounded-lg p-4" aria-labelledby="series-selection-title">
 			<h2 id="series-selection-title" class="mb-3 text-lg font-semibold">Serie und Suche</h2>
-			<div class="grid gap-4 md:grid-cols-[minmax(12rem,20rem)_1fr]">
+			<div class="grid grid-cols-1 gap-4 md:grid-cols-[minmax(12rem,20rem)_1fr]">
 				<div>
 					<label for="wanted-series" class="mb-1 block text-sm">Serie</label>
 					<select
 						id="wanted-series"
 						value={selectedSeriesSlug}
-						onchange={(event) => selectSeries((event.currentTarget as HTMLSelectElement).value)}
+						onchange={(event) => selectSeries(event.currentTarget.value)}
 						class="w-full rounded-lg p-2"
 						style="background: var(--surface-raised); border: 1px solid var(--glass-border);"
 						data-testid="series-select"
@@ -206,14 +232,14 @@
 						<input
 							id="wanted-search"
 							bind:value={search}
-							disabled={!selectedSeriesSlug}
+							disabled={!canSearch}
 							maxlength="200"
 							class="min-w-0 flex-1 rounded-lg p-2"
 							style="background: var(--surface-raised); border: 1px solid var(--glass-border);"
 						/>
 						<button
 							type="submit"
-							disabled={!selectedSeriesSlug || loadingCandidates}
+							disabled={!canSearch || loadingCandidates}
 							class="rounded-lg px-4 py-2 disabled:opacity-50"
 							style="background: var(--color-brand-500); color: #000;"
 						>
@@ -223,11 +249,32 @@
 				</form>
 			</div>
 		</section>
+
+		{#if seriesSlug && !selectedSeries}
+			<p class="glass-elevated mb-6 rounded-lg p-4" role="alert" data-testid="series-unknown">
+				Diese Serie ist nicht verfügbar. Wähle eine andere aus.
+			</p>
+		{/if}
+		{#if selectedSeries}
+			<EditionSwitch
+				series={selectedSeries}
+				selected={editionKey}
+				href={(key) => selectionHref(selectedSeriesSlug, key)}
+				any_label="Jede Auflage"
+			>
+				{#if edition}
+					Fehlende Hefte der {edition.name}. Deine Wünsche gelten nur für diese Auflage. In der
+					Sammlung kannst du sie später auf jede Auflage erweitern.
+				{:else}
+					Romane, die dir in jeder Auflage fehlen. Deine Wünsche gelten für jede Auflage.
+				{/if}
+			</EditionSwitch>
+		{/if}
 	{/if}
 
 	{#if loadingCandidates}
 		<p data-testid="candidates-loading">Lade fehlende Hefte …</p>
-	{:else if selectedSeriesSlug && candidates.length === 0}
+	{:else if canSearch && !error && candidates.length === 0}
 		<div class="glass-elevated rounded-lg p-8 text-center" data-testid="candidates-empty">
 			Keine fehlenden Hefte für diese Auswahl gefunden.
 		</div>
@@ -272,7 +319,13 @@
 						/>
 						<span>
 							<span class="block text-xs" style="color: var(--text-tertiary);">
-								{candidate.series_name} · #{candidate.issue_number}
+								{[
+									candidate.series_name,
+									editionLabel(candidate, 'missing'),
+									`#${issueNumberLabel(candidate)}`
+								]
+									.filter(Boolean)
+									.join(' · ')}
 							</span>
 							<span class="block font-semibold">{candidate.title}</span>
 							{#if candidate.is_wanted}

@@ -75,6 +75,7 @@ While generic book managers and general-purpose collector software exist, there 
 - Collection progress per series as progress bar and percentage
 - Private reading status per issue, independent of ownership, with reading progress per series
 - Grid view of all issues in a series with color-coded ownership status
+- Browse series with several editions one edition at a time, with missing issues, wishes, and progress for each
 - Filter and sort by series, issue number, condition, title, and author
 - Import/export collection data (CSV, JSON)
 - Preview additive imports, preserve existing entries on conflicts, and recognise repeated files and removed copies through stable copy keys

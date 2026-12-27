@@ -59,7 +59,7 @@
           "id": "series_progress",
           "component": "SeriesProgressBar",
           "repeat": { "kind": "dynamic", "per": "series" },
-          "description": "One progress bar per series the user collects. Ordered by completion percentage descending.",
+          "description": "One progress bar per series the user collects. Ordered by completion percentage descending. Series with several editions add one bar per edition with at least one copy.",
           "data_source": "GET /api/v1/me/collection/stats (grouped by series)"
         },
         {
@@ -101,12 +101,12 @@
           "id": "filter_bar",
           "component": "CollectionFilterBar",
           "position": "Sticky below TopBar",
-          "description": "Series selector, status chips, condition range, sort, inline search"
+          "description": "Series selector, edition selector for series with several editions, status chips, condition range, sort, inline search"
         },
         {
           "id": "collection_grid",
           "component": "CoverGrid",
-          "data_source": "GET /api/v1/me/collection?series={slug}&status={status}&condition_min={condition_min}&condition_max={condition_max}&sort={field}&q={search}&page={n}",
+          "data_source": "GET /api/v1/me/collection?series_slug={slug}&edition={edition_key}&status={status}&condition_min={condition_min}&condition_max={condition_max}&sort={field}&q={search}&page={n}",
           "pagination": "Infinite scroll with Intersection Observer",
           "interactions": {
             "tap_card": "Opens IssueDetailSheet for the tapped issue",
@@ -139,12 +139,17 @@
         {
           "id": "series_selector",
           "component": "SeriesCard",
-          "description": "Centred, compact cards with a local series logo or monogram, name, issue count, publication status and reading progress."
+          "description": "Centred, compact cards with a local series logo or monogram, name, issue count, publication status and reading progress. The selected series is part of the address (?series={slug})."
+        },
+        {
+          "id": "edition_switch",
+          "component": "EditionSwitch",
+          "description": "Only for series with several active editions. The selection is part of the address (?edition={edition_key}); without it, the main edition is shown."
         },
         {
           "id": "number_grid",
           "component": "SeriesStatusGrid",
-          "description": "After selecting a series: grid of all issue numbers. Color and text/pattern distinguish owned, duplicate, wanted, and missing. Selecting a cell opens the detail sheet.",
+          "description": "After selecting a series: grid of all issue numbers. Color and text/pattern distinguish owned, duplicate, only in another or unknown edition, wanted, and missing. Selecting a cell opens the detail sheet.",
           "visual": {
             "cell_size": "48x48px on mobile, 56x56px on desktop",
             "cell_style": "Rounded square with issue number centered. Uses collection_status colors.",
@@ -179,9 +184,14 @@
           "auth_required": true
         },
         {
+          "id": "edition_switch",
+          "component": "EditionSwitch",
+          "description": "Only for series with several active editions; the selection is part of the address (?edition={edition_key})."
+        },
+        {
           "id": "issues_grid",
           "component": "CoverGrid",
-          "data_source": "GET /api/v1/series/{slug}/issues?page={n}",
+          "data_source": "GET /api/v1/series/{slug}/issues?page={n}&edition={edition_key}",
           "description": "All issues in the series. If user is logged in, overlays show owned/wanted/duplicate status."
         }
       ]
@@ -198,6 +208,11 @@
           "id": "issue_header",
           "component": null,
           "description": "Large cover image (left on desktop, top on mobile), issue metadata (number, title, author, date, cycle), series breadcrumb link"
+        },
+        {
+          "id": "other_editions",
+          "component": null,
+          "description": "'Auch erschienen als': links to the issues of other active editions with the same novels, their numbers and identifying features. Absent if there are none."
         },
         {
           "id": "collection_panel",
@@ -309,12 +324,17 @@
         {
           "id": "candidate_filters",
           "component": null,
-          "description": "Required active-series selector and optional title/author search. Changing either reloads the first candidate page."
+          "description": "Required active-series selector and optional title/author search. Changing either reloads the first candidate page. The series is part of the address (?series={slug})."
+        },
+        {
+          "id": "edition_switch",
+          "component": "EditionSwitch",
+          "description": "Only for series with several active editions. Starts with 'Jede Auflage'; a chosen edition (?edition={edition_key}) limits candidates and new wishes to it."
         },
         {
           "id": "candidate_list",
           "component": null,
-          "data_source": "GET /api/v1/me/wanted/candidates?series_slug={slug}&q={search}&page={n}",
+          "data_source": "GET /api/v1/me/wanted/candidates?series_slug={slug}&edition={edition_key}&q={search}&page={n}",
           "description": "Paginated candidates exclude owned and duplicate issues. Existing wishes stay visible, checked and disabled.",
           "interactions": {
             "select_one": "Toggles an available issue.",

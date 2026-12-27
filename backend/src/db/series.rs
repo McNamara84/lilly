@@ -1,7 +1,20 @@
 #![allow(dead_code)]
 
-use crate::models::series::Series;
+use crate::db::editions;
+use crate::models::series::{Series, SeriesResponse};
 use sqlx::MySqlPool;
+
+/// Builds the responses for several series with a single query for their editions.
+pub async fn build_series_responses(
+    pool: &MySqlPool,
+    all_series: &[Series],
+) -> Result<Vec<SeriesResponse>, sqlx::Error> {
+    let mut editions = editions::find_active_editions_by_series(pool).await?;
+    Ok(all_series
+        .iter()
+        .map(|series| SeriesResponse::new(series, editions.remove(&series.id).unwrap_or_default()))
+        .collect())
+}
 
 pub async fn find_all_series(
     pool: &MySqlPool,

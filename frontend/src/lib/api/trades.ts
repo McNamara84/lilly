@@ -55,8 +55,8 @@ export interface WantedCandidate {
 	series_slug: string;
 	cover_url: string | null;
 	cover_local_path: string | null;
-	/** Edition of a cover that replaces the missing cover of this issue. */
-	cover_edition?: string | null;
+	/** Edition of the issue and its number. */
+	edition?: EditionSummary | null;
 	is_wanted: boolean;
 	wanted_entry_id: number | null;
 }
@@ -76,6 +76,12 @@ export interface TradeListParams {
 	per_page?: number;
 }
 
+export interface WantedCandidateParams extends TradeListParams {
+	series_slug: string;
+	/** Key of an edition: issues without a copy of their own instead of one of any edition. */
+	edition?: string;
+}
+
 export interface WantedMutationResult {
 	issue_id: number;
 	entry_id: number;
@@ -83,7 +89,7 @@ export interface WantedMutationResult {
 
 export interface WantedRejection {
 	issue_id: number;
-	reason: 'already_owned' | 'issue_not_found';
+	reason: 'already_owned' | 'issue_not_found' | 'collection_capacity_exceeded';
 }
 
 export interface BulkWantedResult {
@@ -267,7 +273,7 @@ export async function fetchWantedEntries(
 }
 
 export async function fetchWantedCandidates(
-	params: TradeListParams & { series_slug: string },
+	params: WantedCandidateParams,
 	signal?: AbortSignal
 ): Promise<PaginatedResponse<WantedCandidate>> {
 	const response = await fetch(
@@ -277,12 +283,16 @@ export async function fetchWantedCandidates(
 	return handleResponse<PaginatedResponse<WantedCandidate>>(response);
 }
 
-export async function addWantedBulk(issueIds: number[]): Promise<BulkWantedResult> {
+/** By default, the wishes accept any edition. */
+export async function addWantedBulk(
+	issueIds: number[],
+	editionSpecified = false
+): Promise<BulkWantedResult> {
 	const response = await fetch(`${API_BASE}/me/wanted/bulk`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
-		body: JSON.stringify({ issue_ids: issueIds })
+		body: JSON.stringify({ issue_ids: issueIds, edition_specified: editionSpecified })
 	});
 	return handleResponse<BulkWantedResult>(response);
 }

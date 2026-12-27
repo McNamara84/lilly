@@ -56,6 +56,9 @@ function timestamp(state: OfflineWriteState, userId: number): string {
 	return new Date(value).toISOString();
 }
 
+/** The stored catalogue lacks an issue, which the server can still know. */
+export class IncompleteCatalogueError extends Error {}
+
 interface LocalEdition {
 	issue: Issue;
 	edition_specified: boolean;
@@ -71,7 +74,9 @@ function resolveEdition(
 	editionSpecified: boolean
 ): LocalEdition {
 	const requested = issues.get(issueId);
-	if (!requested) throw new Error('Dieses Heft ist offline noch nicht verfügbar.');
+	if (!requested) {
+		throw new IncompleteCatalogueError('Dieses Heft ist offline noch nicht verfügbar.');
+	}
 	if (editionSpecified || requested.edition?.is_only !== false)
 		return { issue: requested, edition_specified: true };
 	const novelIds = new Set(requested.novels?.map((novel) => novel.id));
@@ -161,7 +166,9 @@ export async function queueCollectionCreate(
 		request.edition_specified ?? status !== 'wanted'
 	);
 	const itemSeries = series.find((item) => item.id === issue.series_id);
-	if (!itemSeries) throw new Error('Die Serie ist offline noch nicht verfügbar.');
+	if (!itemSeries) {
+		throw new IncompleteCatalogueError('Die Serie ist offline noch nicht verfügbar.');
+	}
 	const result = await editOfflineState(userId, (state) => {
 		const key = `temporary-id:${userId}`;
 		const temporaryId = Math.min(-Date.now(), Number(state.metadata.get(key)?.value ?? 0) - 1);

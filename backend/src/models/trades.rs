@@ -17,6 +17,14 @@ pub struct TradeListQueryParams {
     pub per_page: u32,
 }
 
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct WantedCandidateEditionParams {
+    /// Key of a published edition of the series. Lists the issues of this edition without a copy
+    /// of their own; otherwise a copy of any edition is enough.
+    pub edition: Option<String>,
+}
+
 const fn default_page() -> u32 {
     1
 }
@@ -228,6 +236,8 @@ pub struct WantedCandidateRow {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    #[sqlx(flatten)]
+    pub edition: EditionSummary,
     pub wanted_entry_id: Option<u32>,
 }
 
@@ -244,6 +254,7 @@ pub struct WantedCandidateResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    pub edition: EditionSummary,
     pub is_wanted: bool,
     pub wanted_entry_id: Option<u32>,
 }
@@ -260,6 +271,7 @@ impl From<&WantedCandidateRow> for WantedCandidateResponse {
             series_slug: row.series_slug.clone(),
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
+            edition: row.edition.clone(),
             is_wanted: row.wanted_entry_id.is_some(),
             wanted_entry_id: row.wanted_entry_id,
         }
@@ -279,6 +291,10 @@ pub struct PaginatedWantedCandidatesResponse {
 #[schema(as = trades::BulkWantedRequest)]
 pub struct BulkWantedRequest {
     pub issue_ids: Vec<u32>,
+    /// True for wishes that only accept the edition of the given issue. By default, they accept
+    /// any edition.
+    #[serde(default)]
+    pub edition_specified: bool,
 }
 
 pub fn normalize_bulk_issue_ids(issue_ids: &[u32]) -> Result<Vec<u32>, String> {
@@ -413,6 +429,7 @@ mod tests {
             series_slug: "series".to_string(),
             cover_url: None,
             cover_local_path: None,
+            edition: EditionSummary::only(),
             wanted_entry_id: Some(88),
         };
         let response = WantedCandidateResponse::from(&row);

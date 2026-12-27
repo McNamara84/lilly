@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
+import { setTestURL } from '../test-support/navigation.svelte.js';
 import WantedAddPage from '../src/routes/trades/wanted/add/+page.svelte';
+import { secondDouble, secondSkulls, sinclair } from './fixtures/editions';
 
 const mocks = vi.hoisted(() => ({
 	getAuthState: vi.fn(),
@@ -23,7 +25,12 @@ vi.mock('#lib/api/trades.js', () => ({
 	addWantedBulk: (...args: unknown[]) => mocks.addWantedBulk(...args)
 }));
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/state', async () => {
+	const { testPage } = await import('../test-support/navigation.svelte.js');
+	return { page: testPage };
+});
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn((path: string) => setTestURL(path)) }));
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
 }));
@@ -95,6 +102,7 @@ function deferred<T>() {
 describe('Wanted add page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		setTestURL('/trades/wanted/add');
 		mocks.getAuthState.mockReturnValue(authenticatedState());
 		mocks.fetchSeries.mockResolvedValue([series]);
 		mocks.fetchWantedCandidates.mockResolvedValue({
@@ -233,7 +241,7 @@ describe('Wanted add page', () => {
 		await user.click(screen.getByRole('checkbox', { name: /Neuer Wunsch/ }));
 		await user.click(screen.getByTestId('add-selection'));
 
-		await waitFor(() => expect(mocks.addWantedBulk).toHaveBeenCalledWith([1]));
+		await waitFor(() => expect(mocks.addWantedBulk).toHaveBeenCalledWith([1], false));
 		expect(screen.getByRole('checkbox', { name: /Neuer Wunsch/ })).toBeDisabled();
 		expect(screen.getByText(/1 Hefte zur Wunschliste hinzugefügt/)).toBeInTheDocument();
 	});
@@ -481,6 +489,86 @@ describe('Wanted add page', () => {
 			)
 		);
 		expect(screen.getByTestId('add-selection')).toHaveTextContent('1 ausgewählte hinzufügen');
+	});
+
+	describe('with several editions', () => {
+		const candidate = (from: typeof secondSkulls) => ({
+			...newCandidate,
+			issue_id: from.id,
+			edition: from.edition,
+			issue_number: from.issue_number,
+			issue_number_end: from.issue_number_end,
+			title: from.title,
+			series_name: sinclair.name
+		});
+
+		beforeEach(() => {
+			mocks.fetchSeries.mockResolvedValue([sinclair]);
+			mocks.fetchWantedCandidates.mockResolvedValue({
+				data: [candidate(secondSkulls), candidate(secondDouble)],
+				page: 1,
+				per_page: 50,
+				total: 2
+			});
+			mocks.addWantedBulk.mockResolvedValue({ created: [], unchanged: [], rejected: [] });
+		});
+
+		it('starts with wishes for any edition', async () => {
+			setTestURL('/trades/wanted/add?series=john-sinclair');
+			render(WantedAddPage);
+			const user = userEvent.setup();
+
+			await user.click(await screen.findByTestId('toggle-all'));
+			await user.click(screen.getByTestId('add-selection'));
+
+			expect(screen.getByLabelText('Serie')).toHaveValue('john-sinclair');
+			expect(screen.getByRole('link', { name: 'Jede Auflage' })).toHaveAttribute('aria-current');
+			expect(screen.getByTestId('edition-hint')).toHaveTextContent('gelten für jede Auflage');
+			expect(mocks.fetchWantedCandidates.mock.calls[0][0]).toMatchObject({
+				series_slug: 'john-sinclair',
+				edition: undefined
+			});
+			expect(mocks.addWantedBulk).toHaveBeenCalledWith([secondSkulls.id, secondDouble.id], false);
+		});
+
+		it('limits candidates and wishes to the edition in the address', async () => {
+			setTestURL('/trades/wanted/add?series=john-sinclair&edition=2');
+			render(WantedAddPage);
+			const user = userEvent.setup();
+
+			const items = await screen.findAllByTestId('candidate-item');
+			expect(items[0]).toHaveTextContent('John Sinclair · 2. Auflage · #12');
+			expect(items[1]).toHaveTextContent('John Sinclair · 2. Auflage · #13/14');
+			expect(screen.getByTestId('edition-hint')).toHaveTextContent('gelten nur für diese Auflage');
+			expect(mocks.fetchWantedCandidates.mock.calls[0][0]).toMatchObject({ edition: '2' });
+			await user.click(screen.getByRole('checkbox', { name: /Die teuflischen Schädel/ }));
+			await user.click(screen.getByTestId('add-selection'));
+			expect(mocks.addWantedBulk).toHaveBeenCalledWith([secondSkulls.id], true);
+
+			// The main edition can also be meant on its own.
+			expect(screen.getByRole('link', { name: '1. Auflage' })).toHaveAttribute(
+				'href',
+				'/trades/wanted/add?series=john-sinclair&edition=1'
+			);
+			await user.selectOptions(screen.getByLabelText('Serie'), '');
+			expect(screen.queryByTestId('edition-switch')).not.toBeInTheDocument();
+		});
+
+		it('explains an unknown edition or series instead of searching', async () => {
+			setTestURL('/trades/wanted/add?series=john-sinclair&edition=9');
+			render(WantedAddPage);
+
+			expect(await screen.findByRole('link', { name: 'Jede Auflage anzeigen' })).toHaveAttribute(
+				'href',
+				'/trades/wanted/add?series=john-sinclair'
+			);
+			expect(screen.getByRole('button', { name: 'Suchen' })).toBeDisabled();
+			expect(screen.queryByTestId('candidates-empty')).not.toBeInTheDocument();
+
+			setTestURL('/trades/wanted/add?series=unknown');
+			expect(await screen.findByTestId('series-unknown')).toHaveTextContent('nicht verfügbar');
+			expect(mocks.fetchWantedCandidates).not.toHaveBeenCalled();
+		});
 	});
 
 	it('redirects unauthenticated users without loading series', async () => {

@@ -12,6 +12,7 @@ import {
 	deleteStoredCollectionEntry,
 	listMutations,
 	listStoredCollectionEntries,
+	mergeCollectionEntries,
 	replaceOfflineSnapshot,
 	resetOfflineDatabaseForTests,
 	saveConfirmedProfile
@@ -129,6 +130,45 @@ describe('collection API offline integration', () => {
 		await replaceOfflineSnapshot(snapshot(1));
 		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Sync ungültig' }, 400));
 		await expect(addToCollection({ issue_id: 20 })).rejects.toThrow('Sync ungültig');
+	});
+
+	// The server can know an issue that was released after the catalogue had been stored.
+	it.each([
+		['a new entry', () => addToCollection({ issue_id: 999, status: 'owned' })],
+		[
+			'a changed edition',
+			async () => {
+				await mergeCollectionEntries(1, [{ ...entry, sync_state: 'synced' }]);
+				return updateCollectionEntry(entry.id, { issue_id: 999 });
+			}
+		]
+	])('saves %s online if the stored catalogue lacks the issue', async (_name, save) => {
+		const online = { ...entry, issue_id: 999, revision: 2 };
+		mockFetch.mockResolvedValueOnce(jsonResponse(online));
+
+		await expect(save()).resolves.toEqual(online);
+
+		expect(mockFetch).toHaveBeenCalledOnce();
+		expect(await listMutations(1)).toEqual([]);
+		await vi.waitFor(async () =>
+			expect(await listStoredCollectionEntries(1)).toEqual([
+				expect.objectContaining({ id: entry.id, issue_id: 999 })
+			])
+		);
+
+		mockFetch.mockRejectedValueOnce(new TypeError('Network unavailable'));
+		await expect(addToCollection({ issue_id: 998 })).rejects.toThrow('offline noch nicht');
+	});
+
+	it('does not overtake unsent changes to change an edition', async () => {
+		mockFetch.mockRejectedValue(new TypeError('Network unavailable'));
+		await updateCollectionEntry(entry.id, { notes: 'offline' });
+		mockFetch.mockClear();
+
+		await expect(updateCollectionEntry(entry.id, { issue_id: 999 })).rejects.toThrow(
+			'offline noch nicht'
+		);
+		expect(mockFetch).not.toHaveBeenCalled();
 	});
 
 	it('updates a non-cached entry online and stores the response', async () => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
+	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { page } from '$app/state';
 	import { fetchPublicCollection, type PublicCollectionEntry } from '#lib/api/profile.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
@@ -80,7 +80,7 @@
 				</p>
 			</section>
 		{:else if error}
-			<p role="alert" style="color: var(--color-error);">{error}</p>
+			<p role="alert" style="color: var(--color-error-foreground);">{error}</p>
 		{:else if entries.length === 0}
 			<p data-testid="public-collection-empty">Diese öffentliche Sammlung ist noch leer.</p>
 		{:else}
@@ -112,7 +112,7 @@
 										: ''}
 								</p>
 								<p class="mt-1 text-xs" style="color: var(--text-secondary);">
-									{[editionLabel(entry, entry.status), `Exemplar ${entry.copy_number}`]
+									{[numberedEditionLabel(entry, entry.status), `Exemplar ${entry.copy_number}`]
 										.filter(Boolean)
 										.join(' · ')}
 								</p>

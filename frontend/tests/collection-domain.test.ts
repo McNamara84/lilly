@@ -17,26 +17,36 @@ import {
 	countCollectionNoteCharacters,
 	limitCollectionNote
 } from '#lib/collection/notes.js';
+import type { SeriesGridStatus } from '#lib/collection/series-grid.js';
 import {
+	activeEditions,
 	changedEntryEdition,
 	editionLabel,
 	editionOptionLabel,
 	editionOptions,
+	editionParameter,
 	entriesForNovels,
+	findEdition,
 	initialEditionChoice,
 	issueNumberLabel,
-	newEntryEdition
+	newEntryEdition,
+	numberedEditionLabel
 } from '#lib/collection/editions.js';
 import {
 	firstDragons,
 	firstSkulls,
 	secondDouble,
 	secondSkulls,
+	sinclair,
 	sinclairEntry,
 	thirdMurderer,
 	thirdSkulls
 } from './fixtures/editions';
-import { entry as onlyEditionEntry, issue as onlyEditionIssue } from './fixtures/offline';
+import {
+	entry as onlyEditionEntry,
+	issue as onlyEditionIssue,
+	series as storedEarlier
+} from './fixtures/offline';
 
 function issue(id: number, issueNumber: number): Issue {
 	return {
@@ -132,7 +142,17 @@ describe('edition labels', () => {
 		expect(editionLabel(onlyEditionEntry, 'owned')).toBeNull();
 		expect(editionLabel({ edition: null, edition_specified: null }, 'owned')).toBeNull();
 		expect(editionLabel({}, 'owned')).toBeNull();
-		expect(editionLabel(sinclairEntry(1, firstSkulls), 'missing')).toBeNull();
+	});
+
+	it('names the edition of a missing issue and the one that an uncertain number belongs to', () => {
+		const uncertain = sinclairEntry(1, firstSkulls, { edition_specified: false });
+
+		expect(editionLabel(uncertain, 'missing')).toBe('1. Auflage');
+		expect(numberedEditionLabel(uncertain, 'missing')).toBe('1. Auflage');
+		expect(numberedEditionLabel(uncertain, 'owned')).toBe('Auflage unbekannt (Nr. der 1. Auflage)');
+		expect(numberedEditionLabel(uncertain, 'wanted')).toBe('Jede Auflage (Nr. der 1. Auflage)');
+		expect(numberedEditionLabel(sinclairEntry(1, secondSkulls), 'owned')).toBe('2. Auflage');
+		expect(numberedEditionLabel(onlyEditionEntry, 'owned')).toBeNull();
 	});
 
 	it('describes every option with its name, issue number and identifying feature', () => {
@@ -152,6 +172,24 @@ describe('edition labels', () => {
 		expect(issueNumberLabel({ issue_number: 7, issue_number_end: null })).toBe('7');
 		expect(issueNumberLabel({ issue_number: 750, issue_number_end: 751 })).toBe('750/751');
 		expect(issueNumberLabel({ issue_number: 1, issue_number_end: 3 })).toBe('1–3');
+	});
+});
+
+describe('edition in the address', () => {
+	it('stands for the main edition if it is absent', () => {
+		expect(findEdition(sinclair, null)?.key).toBe('1');
+		expect(editionParameter(findEdition(sinclair, '1')!)).toBeUndefined();
+		expect(editionParameter(findEdition(sinclair, '2')!)).toBe('2');
+	});
+
+	it('is unknown if the series does not offer it', () => {
+		for (const key of ['', '9', '1. Auflage']) expect(findEdition(sinclair, key)).toBeNull();
+		expect(findEdition(storedEarlier, '2')).toBeNull();
+	});
+
+	it('knows only the main edition of a catalogue stored by an earlier version', () => {
+		expect(activeEditions(storedEarlier)).toHaveLength(1);
+		expect(findEdition(storedEarlier, null)).toMatchObject({ key: '1', is_main: true });
 	});
 });
 
@@ -273,16 +311,66 @@ describe('series grid domain', () => {
 		expect(result[0]).toMatchObject({ status: 'duplicate', entry: { id: 2 } });
 	});
 
-	it('shows an entry of another edition at every issue with one of its novels', () => {
-		const other = sinclairEntry(1, thirdSkulls, { status: 'wanted' });
+	const states = (issues: Issue[], entries: CollectionEntry[]) =>
+		buildSeriesGridItems(issues, entries).map(({ status, entry: shown }) => [
+			status,
+			shown?.id ?? null
+		]) as [SeriesGridStatus, number | null][];
+
+	it('marks a novel that is only there in another edition', () => {
 		const double = sinclairEntry(2, secondDouble);
 
-		const result = buildSeriesGridItems([firstSkulls, firstDragons], [other, double]);
-
-		expect(result.map(({ status, entry: shown }) => [status, shown?.id])).toEqual([
-			['wanted', 1],
+		expect(states([firstSkulls, firstDragons], [double])).toEqual([
+			['missing', null],
+			['other_edition', null]
+		]);
+		expect(states([secondSkulls, secondDouble], [double])).toEqual([
+			['missing', null],
 			['owned', 2]
 		]);
+		// One of two novels is not enough, but two issues together are.
+		const dragons = sinclairEntry(3, firstDragons);
+		expect(states([secondDouble], [dragons])).toEqual([['missing', null]]);
+		expect(states([secondDouble], [dragons, sinclairEntry(4, thirdMurderer)])).toEqual([
+			['other_edition', null]
+		]);
+	});
+
+	it('opens a copy of unknown edition where its number belongs', () => {
+		const unknown = sinclairEntry(1, firstSkulls, { edition_specified: false });
+
+		expect(states([firstSkulls], [unknown])).toEqual([['other_edition', 1]]);
+		expect(states([secondSkulls], [unknown])).toEqual([['other_edition', null]]);
+		// The only edition is always certain.
+		const only = { ...onlyEditionEntry, edition_specified: false };
+		expect(states([onlyEditionIssue], [only])).toEqual([['owned', only.id]]);
+	});
+
+	it('shows a wish at the issues that would fulfil it', () => {
+		const any = sinclairEntry(1, firstSkulls, { status: 'wanted', edition_specified: false });
+		const third = sinclairEntry(2, thirdSkulls, { status: 'wanted' });
+
+		expect(states([firstSkulls], [any])).toEqual([['wanted', 1]]);
+		expect(states([secondSkulls], [any])).toEqual([['wanted', 1]]);
+		expect(states([secondSkulls], [third])).toEqual([['missing', null]]);
+		expect(states([thirdSkulls], [any, third])).toEqual([['wanted', 2]]);
+		// The main edition stands for the whole series.
+		expect(states([firstSkulls], [third])).toEqual([['wanted', 2]]);
+	});
+
+	it('shows a wish for an issue of a novel that is there in another edition', () => {
+		const copy = sinclairEntry(1, firstSkulls);
+		const wish = sinclairEntry(2, secondSkulls, { status: 'wanted' });
+
+		expect(buildSeriesGridItems([secondSkulls], [copy, wish])[0]).toMatchObject({
+			status: 'wanted',
+			entry: wish,
+			owned_elsewhere: true
+		});
+		expect(buildSeriesGridItems([firstSkulls], [copy, wish])[0]).toMatchObject({
+			status: 'owned',
+			owned_elsewhere: false
+		});
 	});
 
 	it('uses the issue id to order equal issue numbers deterministically', () => {
@@ -295,6 +383,7 @@ describe('series grid domain', () => {
 		expect(COLLECTION_STATUS_PRESENTATION).toEqual({
 			owned: { label: 'Vorhanden', abbreviation: 'V' },
 			duplicate: { label: 'Doppelt/Tauschbar', abbreviation: 'D' },
+			other_edition: { label: 'Nur in anderer oder unbekannter Auflage', abbreviation: 'A' },
 			wanted: { label: 'Gesucht', abbreviation: 'G' },
 			missing: { label: 'Fehlend', abbreviation: 'F' }
 		});

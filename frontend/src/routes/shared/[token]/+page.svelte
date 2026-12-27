@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
+	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { fetchSharedList, type SharedList } from '#lib/api/list-shares.js';
@@ -114,8 +114,8 @@
 								{entry.series_name} #{issueNumberLabel(entry)}
 							</p>
 							<h2 class="font-semibold break-words">{entry.title}</h2>
-							{#if editionLabel(entry, entryStatus)}
-								<p class="mt-2 text-xs break-words">{editionLabel(entry, entryStatus)}</p>
+							{#if numberedEditionLabel(entry, entryStatus)}
+								<p class="mt-2 text-xs break-words">{numberedEditionLabel(entry, entryStatus)}</p>
 							{/if}
 							{#if entry.condition_grade}
 								<p class="mt-1 text-xs">

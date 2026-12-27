@@ -1,15 +1,14 @@
 <script lang="ts">
 	import type { CollectionQueryParams } from '#lib/api/collection.js';
+	import type { Series } from '#lib/api/series.js';
+	import { activeEditions } from '#lib/collection/editions.js';
 	import {
 		CONDITION_GRADES,
 		countActiveCollectionFilters,
 		normalizeCollectionQuery
 	} from '#lib/utils/collection-query.js';
 
-	interface SeriesOption {
-		slug: string;
-		name: string;
-	}
+	type SeriesOption = Pick<Series, 'slug' | 'name' | 'active_editions'>;
 
 	interface Props {
 		series_options: SeriesOption[];
@@ -20,6 +19,7 @@
 	let { series_options, value = {}, onfilterchange }: Props = $props();
 
 	let selectedSeries = $state('');
+	let selectedEdition = $state('');
 	let selectedStatus = $state('');
 	let selectedCondition = $state('');
 	let selectedSort = $state('issue_number');
@@ -30,9 +30,14 @@
 	let advancedOpen = $state(false);
 	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+	const editions = $derived.by(() => {
+		const series = series_options.find((option) => option.slug === selectedSeries);
+		return series ? activeEditions(series) : [];
+	});
 	const activeFilterCount = $derived(
 		[
 			selectedSeries,
+			selectedEdition,
 			selectedStatus,
 			issueNumber,
 			selectedCondition,
@@ -47,6 +52,7 @@
 
 	$effect(() => {
 		selectedSeries = value.series_slug ?? '';
+		selectedEdition = value.edition ?? '';
 		selectedStatus = value.status ?? '';
 		selectedCondition = value.condition ?? '';
 		selectedSort = value.sort ?? 'issue_number';
@@ -92,6 +98,7 @@
 		const parsedIssueNumber = Number(issueNumber);
 		const params = normalizeCollectionQuery({
 			series_slug: selectedSeries || undefined,
+			edition: selectedEdition || undefined,
 			status: selectedStatus || undefined,
 			issue_number:
 				issueNumber && Number.isSafeInteger(parsedIssueNumber) && parsedIssueNumber > 0
@@ -110,6 +117,7 @@
 	function resetAll() {
 		if (debounceTimer) clearTimeout(debounceTimer);
 		selectedSeries = '';
+		selectedEdition = '';
 		selectedStatus = '';
 		selectedCondition = '';
 		selectedSort = 'issue_number';
@@ -127,7 +135,10 @@
 		<select
 			id="filter-series"
 			bind:value={selectedSeries}
-			onchange={emitChange}
+			onchange={() => {
+				selectedEdition = '';
+				emitChange();
+			}}
 			class="rounded-lg px-3 py-1.5 text-sm"
 			style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
 		>
@@ -136,6 +147,23 @@
 				<option value={series.slug}>{series.name}</option>
 			{/each}
 		</select>
+
+		{#if editions.length > 1}
+			<label class="sr-only" for="filter-edition">Auflage</label>
+			<select
+				id="filter-edition"
+				bind:value={selectedEdition}
+				onchange={emitChange}
+				class="rounded-lg px-3 py-1.5 text-sm"
+				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+				data-testid="edition-filter"
+			>
+				<option value="">Alle Auflagen</option>
+				{#each editions as edition (edition.key)}
+					<option value={edition.key}>{edition.name}</option>
+				{/each}
+			</select>
+		{/if}
 
 		<div class="flex gap-1 overflow-x-auto" role="radiogroup" aria-label="Status-Filter">
 			{#each STATUS_OPTIONS as option (option.value)}
@@ -208,8 +236,8 @@
 		{#if hasCustomState}
 			<button
 				type="button"
-				class="px-3 py-1.5 rounded-lg text-xs cursor-pointer"
-				style="color: var(--color-brand-500);"
+				class="px-3 py-1.5 rounded-lg text-xs cursor-pointer underline"
+				style="color: var(--text-secondary);"
 				onclick={resetAll}
 				data-testid="reset-filters"
 			>

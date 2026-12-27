@@ -16,11 +16,11 @@
 	} from '#lib/api/collection.js';
 	import { fetchReadNovelIds, type NovelReadingStatus } from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
-	import { fetchSeries } from '#lib/api/series.js';
 	import CollectionFilterBar from '#lib/components/collection/CollectionFilterBar.svelte';
 	import CoverGrid from '#lib/components/collection/CoverGrid.svelte';
 	import IssueDetailSheet from '#lib/components/collection/IssueDetailSheet.svelte';
-	import { fetchIssue, type Issue } from '#lib/api/series.js';
+	import { fetchIssue, fetchSeries, type Issue, type Series } from '#lib/api/series.js';
+	import { findEdition } from '#lib/collection/editions.js';
 	import {
 		normalizeCollectionQuery,
 		parseCollectionQuery,
@@ -34,8 +34,14 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let sheetError = $state<string | null>(null);
-	let seriesOptions = $state<{ slug: string; name: string }[]>([]);
+	let seriesOptions = $state.raw<Series[]>([]);
 	let currentParams = $state<CollectionQueryParams>({});
+	/** Undefined without a chosen edition, null if it is not available. */
+	const selectedEdition = $derived.by(() => {
+		const { series_slug, edition } = currentParams;
+		const series = seriesOptions.find((option) => option.slug === series_slug);
+		return series && edition ? findEdition(series, edition) : undefined;
+	});
 	let collectionRequest: AbortController | null = null;
 	let seriesLoaded = false;
 	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
@@ -76,8 +82,7 @@
 
 	async function loadSeries() {
 		try {
-			const all = await fetchSeries();
-			seriesOptions = all.map((s) => ({ slug: s.slug, name: s.name }));
+			seriesOptions = await fetchSeries();
 		} catch {
 			// Non-critical; filter dropdown will be empty
 		}
@@ -118,6 +123,8 @@
 		} catch (e) {
 			if (e instanceof DOMException && e.name === 'AbortError') return;
 			if (collectionRequest !== request) return;
+			entries = [];
+			total = 0;
 			error = e instanceof Error ? e.message : 'Fehler beim Laden der Sammlung';
 		} finally {
 			if (collectionRequest === request) loading = false;
@@ -210,14 +217,29 @@
 			</a>
 		</div>
 
-		{#if error}
+		{#if selectedEdition === null}
+			<p
+				class="glass-elevated mb-4 rounded-lg p-4 text-sm"
+				role="alert"
+				data-testid="edition-unknown"
+			>
+				Diese Auflage ist nicht verfügbar.
+				<button
+					type="button"
+					class="cursor-pointer underline"
+					onclick={() => navigateToCollection({ ...currentParams, edition: undefined, page: 1 })}
+				>
+					Alle Auflagen anzeigen
+				</button>
+			</p>
+		{:else if error}
 			<div
 				class="glass-elevated p-4 rounded-lg mb-4"
 				role="alert"
 				style="border-color: var(--color-error);"
 				data-testid="collection-error"
 			>
-				<p style="color: var(--color-error);">{error}</p>
+				<p style="color: var(--color-error-foreground);">{error}</p>
 			</div>
 		{/if}
 	</div>
@@ -229,6 +251,13 @@
 	/>
 
 	<div class="px-4 py-6 sm:px-6 lg:px-8">
+		{#if selectedEdition}
+			<p class="mb-4 text-sm" style="color: var(--text-secondary);" data-testid="edition-hint">
+				{currentParams.status === 'missing'
+					? `Hefte, die dir in der Ausgabe „${selectedEdition.name}“ fehlen. Exemplare anderer oder unbekannter Auflage zählen hier nicht.`
+					: `Einträge der Ausgabe „${selectedEdition.name}“. Einträge für jede oder eine unbekannte Auflage findest du unter „Alle Auflagen“.`}
+			</p>
+		{/if}
 		<CoverGrid items={entries} {loading} read_novel_ids={readNovelIds} onselect={handleSelect} />
 
 		{#if !loading && total > 0}

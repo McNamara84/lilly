@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
-	import { fetchIssue, fetchSeries, type Issue } from '#lib/api/series.js';
+	import { fetchIssue, fetchSeries, type Issue, type IssueEdition } from '#lib/api/series.js';
 	import { fetchReadingStatus } from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
 	import {
@@ -57,6 +58,11 @@
 
 	const issueId = $derived(Number(page.params.id));
 	const severalNovels = $derived((issue?.novels?.length ?? 0) > 1);
+	const otherEditions = $derived(
+		(issue?.editions ?? [])
+			.filter((other) => other.issue_id !== issue?.id)
+			.map((other) => ({ ...other, titles: sharedTitles(other) }))
+	);
 	const isInCollection = $derived(entry !== null && entry.id > 0);
 	const needsCondition = $derived(status !== 'wanted' || entry?.condition_grade != null);
 	const noteLength = $derived(countCollectionNoteCharacters(notes));
@@ -64,6 +70,15 @@
 	const edition = $derived(
 		chosenEdition ?? (issue ? initialEditionChoice(issue, entry, status) : 'any')
 	);
+
+	/** Titles that the other issue shares with this one, unless it contains all of them. */
+	function sharedTitles(other: IssueEdition): string | null {
+		const novels = issue?.novels ?? [];
+		const shared = novels.filter((novel) => other.novel_ids.includes(novel.id));
+		return shared.length < novels.length
+			? shared.map((novel) => `„${novel.title}“`).join(', ')
+			: null;
+	}
 
 	function selectEntry(selected: CollectionEntry | null) {
 		entry = selected;
@@ -211,7 +226,7 @@
 		<p data-testid="loading-indicator">Lade Heft...</p>
 	{:else if error}
 		<div role="alert" data-testid="error-message">
-			<p style="color: var(--color-error);">{error}</p>
+			<p style="color: var(--color-error-foreground);">{error}</p>
 		</div>
 	{:else if issue}
 		<div class="max-w-4xl mx-auto">
@@ -267,6 +282,37 @@
 					{/if}
 				</div>
 			</header>
+
+			{#if otherEditions.length > 0}
+				<section
+					class="glass-elevated mb-6 rounded-lg p-6"
+					aria-labelledby="other-editions-heading"
+					data-testid="other-editions"
+				>
+					<h2
+						id="other-editions-heading"
+						class="mb-3 text-lg font-semibold"
+						style="color: var(--text-primary);"
+					>
+						Auch erschienen als
+					</h2>
+					<ul class="space-y-1 text-sm">
+						{#each otherEditions as other (other.issue_id)}
+							<li style="color: var(--text-secondary);">
+								<a
+									href={resolve(`issues/${other.issue_id}`)}
+									class="inline-block py-1 underline"
+									style="color: var(--text-primary);"
+								>
+									{other.edition.name}, Band {issueNumberLabel(other)}
+								</a>
+								{other.identification ? `(${other.identification})` : ''}
+								{other.titles ? `mit ${other.titles}` : ''}
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
 
 			<!-- Collection panel (only when authenticated) -->
 			{#if auth.isAuthenticated}
@@ -422,7 +468,7 @@
 							<button
 								type="button"
 								class="rounded-lg px-4 py-2.5 text-sm cursor-pointer"
-								style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error);"
+								style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error-foreground);"
 								disabled={saving}
 								onclick={handleRemove}
 							>

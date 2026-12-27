@@ -1,14 +1,24 @@
 <script lang="ts">
-	import { COLLECTION_STATUS_PRESENTATION } from '#lib/collection/series-grid.js';
-	import type { CollectionStatus } from '#lib/api/collection.js';
+	import {
+		COLLECTION_STATUS_PRESENTATION,
+		type SeriesGridStatus
+	} from '#lib/collection/series-grid.js';
+	import OtherEditionIcon from './OtherEditionIcon.svelte';
 
 	interface Props {
 		show_reading?: boolean;
+		show_other_editions?: boolean;
 	}
 
-	let { show_reading = false }: Props = $props();
+	let { show_reading = false, show_other_editions = false }: Props = $props();
 
-	const STATUSES: CollectionStatus[] = ['owned', 'duplicate', 'wanted', 'missing'];
+	const statuses = $derived<SeriesGridStatus[]>([
+		'owned',
+		'duplicate',
+		...(show_other_editions ? (['other_edition'] as const) : []),
+		'wanted',
+		'missing'
+	]);
 </script>
 
 <ul
@@ -19,7 +29,7 @@
 		: 'Legende der Sammlungszustände'}
 	data-testid="collection-status-legend"
 >
-	{#each STATUSES as status (status)}
+	{#each statuses as status (status)}
 		<li class="flex items-center gap-1.5" data-testid={`legend-${status}`}>
 			<span
 				class="inline-flex h-5 w-5 items-center justify-center rounded text-[9px] font-bold"
@@ -27,11 +37,14 @@
 				class:border-dashed={status === 'missing'}
 				style={status === 'missing'
 					? 'border-color: var(--glass-border); color: var(--text-secondary);'
-					: `background: var(--color-status-${status}); color: #000;`}
+					: status === 'other_edition'
+						? 'background: var(--surface-raised); border: 2px solid var(--color-status-owned); color: var(--text-primary);'
+						: `background: var(--color-status-${status}); color: #000;`}
 				aria-hidden="true"
 			>
 				{COLLECTION_STATUS_PRESENTATION[status].abbreviation}
 			</span>
+			{#if status === 'other_edition'}<OtherEditionIcon />{/if}
 			{COLLECTION_STATUS_PRESENTATION[status].label}
 		</li>
 	{/each}
