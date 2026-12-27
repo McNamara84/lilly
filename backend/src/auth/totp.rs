@@ -222,9 +222,11 @@ mod tests {
     fn the_setup_uri_escapes_the_account() {
         assert_eq!(
             setup_uri(RFC_SECRET, "LILLY", "a+b&c@example.test"),
-            "otpauth://totp/LILLY:a%2Bb%26c%40example.test\
-             ?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=LILLY\
-             &algorithm=SHA1&digits=6&period=30"
+            format!(
+                "otpauth://totp/LILLY:a%2Bb%26c%40example.test\
+                 ?secret={}&issuer=LILLY&algorithm=SHA1&digits=6&period=30",
+                base32(RFC_SECRET)
+            )
         );
     }
 
