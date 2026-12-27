@@ -1,6 +1,9 @@
 use sqlx::{MySqlConnection, MySqlPool};
 
-use crate::db::novels::{find_novels_by_issues, issue_novels_json};
+use crate::db::editions::{EntryTarget, edition_columns};
+use crate::db::novels::{
+    find_novels_by_issues, is_covered_by_entries, issue_novels_json, related_issue_ids,
+};
 use crate::models::collection::{
     CollectionEntry, CollectionEntryRow, CollectionQueryParams, CollectionSyncResult,
 };
@@ -9,9 +12,11 @@ use crate::models::series::{EditionSummary, NovelSummary};
 /// Columns that describe the joined issue `i`, its edition `e`, and its series `s`.
 macro_rules! issue_columns {
     () => {
-        "i.issue_number, i.issue_number_end, i.title, i.cover_url, i.cover_local_path,
-         e.id AS edition_id, e.edition_key, e.name AS edition_name,
-         s.id AS series_id, s.name AS series_name, s.slug AS series_slug"
+        concat!(
+            "i.issue_number, i.issue_number_end, i.title, i.cover_url, i.cover_local_path,
+             s.id AS series_id, s.name AS series_name, s.slug AS series_slug, ",
+            edition_columns!()
+        )
     };
 }
 
@@ -19,7 +24,7 @@ macro_rules! issue_columns {
 macro_rules! entry_columns {
     () => {
         concat!(
-            "ce.id, ce.user_id, ce.issue_id, ce.copy_number, ce.edition_label,
+            "ce.id, ce.user_id, ce.issue_id, ce.copy_number, ce.edition_specified,
              ce.condition_grade, ce.status, ce.notes, ce.revision, ce.created_at, ce.updated_at, ",
             issue_columns!(),
             ", ",
@@ -30,6 +35,7 @@ macro_rules! entry_columns {
 }
 const ISSUE_COLUMNS: &str = issue_columns!();
 const ENTRY_COLUMNS: &str = entry_columns!();
+const IS_COVERED: &str = is_covered_by_entries!("");
 
 /// Bind filter parameters to any sqlx query type.
 macro_rules! bind_filters {
@@ -118,7 +124,17 @@ pub struct NewCollectionEntry<'a> {
     pub condition_grade: Option<&'a str>,
     pub status: &'a str,
     pub notes: Option<&'a str>,
-    pub edition_label: Option<&'a str>,
+    pub edition_specified: bool,
+}
+
+/// Values of an entry that change; everything else stays as it is.
+#[allow(clippy::option_option)]
+pub struct CollectionEntryChanges<'a> {
+    pub condition_grade: Option<&'a str>,
+    pub status: Option<&'a str>,
+    pub notes: Option<Option<&'a str>>,
+    /// Another edition together with a copy number that is free there.
+    pub target: Option<(EntryTarget, u8)>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -143,13 +159,13 @@ pub async fn add_entry_on_connection(
 ) -> Result<u32, sqlx::Error> {
     let result = sqlx::query(
         "INSERT INTO collection_entries
-            (user_id, issue_id, copy_number, edition_label, condition_grade, status, notes)
+            (user_id, issue_id, copy_number, edition_specified, condition_grade, status, notes)
          VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(entry.user_id)
     .bind(entry.issue_id)
     .bind(entry.copy_number)
-    .bind(entry.edition_label)
+    .bind(entry.edition_specified)
     .bind(entry.condition_grade)
     .bind(entry.status)
     .bind(entry.notes)
@@ -193,7 +209,7 @@ pub async fn find_entry_by_id(
     entry_id: u32,
 ) -> Result<Option<CollectionEntry>, sqlx::Error> {
     sqlx::query_as::<_, CollectionEntry>(
-        "SELECT id, user_id, issue_id, copy_number, edition_label, condition_grade,
+        "SELECT id, user_id, issue_id, copy_number, edition_specified, condition_grade,
                 status, notes, revision, created_at, updated_at
          FROM collection_entries WHERE id = ?",
     )
@@ -208,7 +224,7 @@ pub async fn find_entry_by_id_and_user(
     user_id: u32,
 ) -> Result<Option<CollectionEntry>, sqlx::Error> {
     sqlx::query_as::<_, CollectionEntry>(
-        "SELECT id, user_id, issue_id, copy_number, edition_label, condition_grade,
+        "SELECT id, user_id, issue_id, copy_number, edition_specified, condition_grade,
                 status, notes, revision, created_at, updated_at
          FROM collection_entries WHERE id = ? AND user_id = ?",
     )
@@ -224,7 +240,7 @@ pub async fn find_entry_by_id_and_user_on_connection(
     user_id: u32,
 ) -> Result<Option<CollectionEntry>, sqlx::Error> {
     sqlx::query_as::<_, CollectionEntry>(
-        "SELECT id, user_id, issue_id, copy_number, edition_label, condition_grade,
+        "SELECT id, user_id, issue_id, copy_number, edition_specified, condition_grade,
                 status, notes, revision, created_at, updated_at
          FROM collection_entries WHERE id = ? AND user_id = ? FOR UPDATE",
     )
@@ -285,53 +301,25 @@ pub async fn find_entry_row_by_issue_and_user(
     .await
 }
 
-#[allow(clippy::option_option)]
-#[allow(dead_code)]
-pub async fn update_entry(
-    pool: &MySqlPool,
-    entry_id: u32,
-    user_id: u32,
-    condition_grade: Option<&str>,
-    status: Option<&str>,
-    notes: Option<Option<&str>>,
-    edition_label: Option<Option<&str>>,
-) -> Result<bool, sqlx::Error> {
-    let mut connection = pool.acquire().await?;
-    update_entry_on_connection(
-        &mut connection,
-        entry_id,
-        user_id,
-        condition_grade,
-        status,
-        notes,
-        edition_label,
-    )
-    .await
-}
-
-#[allow(clippy::option_option)]
 pub async fn update_entry_on_connection(
     connection: &mut MySqlConnection,
     entry_id: u32,
     user_id: u32,
-    condition_grade: Option<&str>,
-    status: Option<&str>,
-    notes: Option<Option<&str>>,
-    edition_label: Option<Option<&str>>,
+    changes: &CollectionEntryChanges<'_>,
 ) -> Result<bool, sqlx::Error> {
     let mut set_clauses = Vec::new();
 
-    if condition_grade.is_some() {
+    if changes.condition_grade.is_some() {
         set_clauses.push("condition_grade = ?");
     }
-    if status.is_some() {
+    if changes.status.is_some() {
         set_clauses.push("status = ?");
     }
-    if notes.is_some() {
+    if changes.notes.is_some() {
         set_clauses.push("notes = ?");
     }
-    if edition_label.is_some() {
-        set_clauses.push("edition_label = ?");
+    if changes.target.is_some() {
+        set_clauses.push("issue_id = ?, copy_number = ?, edition_specified = ?");
     }
 
     if set_clauses.is_empty() {
@@ -345,17 +333,20 @@ pub async fn update_entry_on_connection(
 
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
 
-    if let Some(grade) = condition_grade {
+    if let Some(grade) = changes.condition_grade {
         query = query.bind(grade);
     }
-    if let Some(s) = status {
+    if let Some(s) = changes.status {
         query = query.bind(s);
     }
-    if let Some(n) = notes {
+    if let Some(n) = changes.notes {
         query = query.bind(n);
     }
-    if let Some(label) = edition_label {
-        query = query.bind(label);
+    if let Some((target, copy_number)) = changes.target {
+        query = query
+            .bind(target.issue_id)
+            .bind(copy_number)
+            .bind(target.edition_specified);
     }
 
     query = query.bind(entry_id).bind(user_id);
@@ -616,6 +607,7 @@ pub async fn count_collection_entries(
 // ---------------------------------------------------------------------------
 
 /// Only the main edition is searched for gaps, because further editions mostly repeat its novels.
+/// An entry in any edition fills the gap.
 pub async fn find_missing_issues(
     pool: &MySqlPool,
     user_id: u32,
@@ -633,15 +625,14 @@ pub async fn find_missing_issues(
          FROM issues i
          JOIN editions e ON e.id = i.edition_id AND e.is_main
          JOIN series s ON i.series_id = s.id
-         LEFT JOIN collection_entries ce ON ce.issue_id = i.id AND ce.user_id = ?
-         WHERE s.slug = ? AND s.active = TRUE AND ce.id IS NULL {where_clause}
+         WHERE s.slug = ? AND s.active = TRUE AND NOT {IS_COVERED} {where_clause}
          ORDER BY {order_clause}
          LIMIT ? OFFSET ?"
     );
 
     let query = sqlx::query_as::<_, MissingIssueRow>(sqlx::AssertSqlSafe(sql))
-        .bind(user_id)
-        .bind(params.series_slug.as_deref().unwrap_or_default());
+        .bind(params.series_slug.as_deref().unwrap_or_default())
+        .bind(user_id);
     let query = bind_missing_filters!(query, params);
     let mut rows = query.bind(per_page).bind(offset).fetch_all(pool).await?;
 
@@ -665,13 +656,12 @@ pub async fn count_missing_issues(
          FROM issues i
          JOIN editions e ON e.id = i.edition_id AND e.is_main
          JOIN series s ON i.series_id = s.id
-         LEFT JOIN collection_entries ce ON ce.issue_id = i.id AND ce.user_id = ?
-         WHERE s.slug = ? AND s.active = TRUE AND ce.id IS NULL {where_clause}"
+         WHERE s.slug = ? AND s.active = TRUE AND NOT {IS_COVERED} {where_clause}"
     );
 
     let query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
-        .bind(user_id)
-        .bind(params.series_slug.as_deref().unwrap_or_default());
+        .bind(params.series_slug.as_deref().unwrap_or_default())
+        .bind(user_id);
     let query = bind_missing_filters!(query, params);
     let count = query.fetch_one(pool).await?;
 
@@ -700,6 +690,35 @@ pub struct MissingIssueRow {
 // Statistics
 // ---------------------------------------------------------------------------
 
+/// Issues of the main edition with at least one novel in the entries of the bound user, and
+/// whether the entries of a status contain all of them. The edition of an entry does not matter,
+/// so the counts stay comparable with the size of the series.
+macro_rules! main_edition_progress {
+    () => {
+        "SELECT i.id AS issue_id, i.series_id,
+                SUM(held.is_owned) = (SELECT COUNT(*) FROM issue_novels own
+                                      WHERE own.issue_id = i.id) AS is_owned,
+                SUM(held.is_duplicate) = (SELECT COUNT(*) FROM issue_novels own
+                                          WHERE own.issue_id = i.id) AS is_duplicate,
+                SUM(held.is_wanted) = (SELECT COUNT(*) FROM issue_novels own
+                                       WHERE own.issue_id = i.id) AS is_wanted
+         FROM (
+             SELECT entry_novels.novel_id,
+                    MAX(entry.status IN ('owned', 'duplicate')) AS is_owned,
+                    MAX(entry.status = 'duplicate') AS is_duplicate,
+                    MAX(entry.status = 'wanted') AS is_wanted
+             FROM collection_entries entry
+             JOIN issue_novels entry_novels ON entry_novels.issue_id = entry.issue_id
+             WHERE entry.user_id = ?
+             GROUP BY entry_novels.novel_id
+         ) held
+         JOIN issue_novels contents ON contents.novel_id = held.novel_id
+         JOIN issues i ON i.id = contents.issue_id
+         JOIN editions e ON e.id = i.edition_id AND e.is_main
+         GROUP BY i.id, i.series_id"
+    };
+}
+
 #[derive(Debug, sqlx::FromRow)]
 #[allow(dead_code, clippy::struct_field_names)]
 pub struct CollectionStatsRow {
@@ -710,27 +729,30 @@ pub struct CollectionStatsRow {
     pub total_wanted: i64,
 }
 
-/// Physical copies count in every edition, distinct issues only in the main edition. That keeps the
-/// distinct counts comparable with the series progress below.
+/// Physical copies count one by one, whereas the other numbers count issues of the main edition
+/// whose novels the user has in any edition.
 pub async fn get_collection_stats(
     pool: &MySqlPool,
     user_id: u32,
 ) -> Result<CollectionStatsRow, sqlx::Error> {
-    sqlx::query_as::<_, CollectionStatsRow>(
+    sqlx::query_as::<_, CollectionStatsRow>(concat!(
         "SELECT
-            COUNT(ce.id) AS total_entries,
+            (SELECT COUNT(*) FROM collection_entries ce
+             JOIN issues i ON i.id = ce.issue_id
+             JOIN series s ON s.id = i.series_id AND s.active
+             WHERE ce.user_id = ?) AS total_entries,
             (SELECT COUNT(*) FROM collection_entries physical_ce
              WHERE physical_ce.user_id = ?
                AND physical_ce.status IN ('owned', 'duplicate')) AS total_physical_owned,
-            COUNT(DISTINCT CASE WHEN e.is_main AND ce.status IN ('owned', 'duplicate') THEN ce.issue_id END) AS total_owned,
-            COUNT(DISTINCT CASE WHEN e.is_main AND ce.status = 'duplicate' THEN ce.issue_id END) AS total_duplicate,
-            COUNT(DISTINCT CASE WHEN e.is_main AND ce.status = 'wanted' THEN ce.issue_id END) AS total_wanted
-         FROM collection_entries ce
-         JOIN issues i ON ce.issue_id = i.id
-         JOIN editions e ON e.id = i.edition_id
-         JOIN series s ON i.series_id = s.id
-         WHERE ce.user_id = ? AND s.active = TRUE",
-    )
+            CAST(COALESCE(SUM(progress.is_owned), 0) AS SIGNED) AS total_owned,
+            CAST(COALESCE(SUM(progress.is_duplicate), 0) AS SIGNED) AS total_duplicate,
+            CAST(COALESCE(SUM(progress.is_wanted), 0) AS SIGNED) AS total_wanted
+         FROM (",
+        main_edition_progress!(),
+        ") progress
+         JOIN series home ON home.id = progress.series_id AND home.active"
+    ))
+    .bind(user_id)
     .bind(user_id)
     .bind(user_id)
     .fetch_one(pool)
@@ -749,51 +771,37 @@ pub struct SeriesStatsRow {
     pub wanted_count: i64,
 }
 
-/// Progress within the main edition: its size is the total of the series.
+/// Progress within the main edition: its size is the total of the series. A series appears as soon
+/// as the user has an entry in one of its editions.
 pub async fn get_series_stats(
     pool: &MySqlPool,
     user_id: u32,
 ) -> Result<Vec<SeriesStatsRow>, sqlx::Error> {
-    sqlx::query_as::<_, SeriesStatsRow>(
+    sqlx::query_as::<_, SeriesStatsRow>(concat!(
         "SELECT
             s.id AS series_id, s.name AS series_name, s.slug AS series_slug,
             s.total_issues AS declared_total,
-            COUNT(DISTINCT i.id) AS imported_total,
-            COUNT(DISTINCT CASE WHEN ce.status IN ('owned', 'duplicate') THEN ce.issue_id END) AS owned_count,
-            COUNT(DISTINCT CASE WHEN ce.status = 'duplicate' THEN ce.issue_id END) AS duplicate_count,
-            COUNT(DISTINCT CASE WHEN ce.status = 'wanted' THEN ce.issue_id END) AS wanted_count
-         FROM series s
-         JOIN editions e ON e.series_id = s.id AND e.is_main
-         LEFT JOIN issues i ON i.edition_id = e.id
-         LEFT JOIN collection_entries ce ON ce.issue_id = i.id AND ce.user_id = ?
-         WHERE s.active = TRUE
+            (SELECT COUNT(*) FROM editions e JOIN issues i ON i.edition_id = e.id
+             WHERE e.series_id = s.id AND e.is_main) AS imported_total,
+            CAST(COALESCE(SUM(progress.is_owned), 0) AS SIGNED) AS owned_count,
+            CAST(COALESCE(SUM(progress.is_duplicate), 0) AS SIGNED) AS duplicate_count,
+            CAST(COALESCE(SUM(progress.is_wanted), 0) AS SIGNED) AS wanted_count
+         FROM (
+             SELECT DISTINCT i.series_id FROM collection_entries ce
+             JOIN issues i ON i.id = ce.issue_id
+             WHERE ce.user_id = ?
+         ) collected
+         JOIN series s ON s.id = collected.series_id AND s.active
+         LEFT JOIN (",
+        main_edition_progress!(),
+        ") progress ON progress.series_id = s.id
          GROUP BY s.id, s.name, s.slug, s.total_issues
-         HAVING COUNT(ce.id) > 0
-         ORDER BY owned_count DESC, s.name ASC",
-    )
+         ORDER BY owned_count DESC, s.name ASC"
+    ))
+    .bind(user_id)
     .bind(user_id)
     .fetch_all(pool)
     .await
-}
-
-// ---------------------------------------------------------------------------
-// Check if issue belongs to an active series
-// ---------------------------------------------------------------------------
-
-pub async fn is_issue_in_active_series_on_connection(
-    connection: &mut MySqlConnection,
-    issue_id: u32,
-) -> Result<bool, sqlx::Error> {
-    let count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*)
-         FROM issues i JOIN series s ON i.series_id = s.id
-         WHERE i.id = ? AND s.active = TRUE",
-    )
-    .bind(issue_id)
-    .fetch_one(connection)
-    .await?;
-
-    Ok(count > 0)
 }
 
 #[allow(dead_code)]
@@ -817,7 +825,7 @@ fn build_filter_clauses(params: &CollectionQueryParams) -> (String, String) {
     }
 
     if params.issue_id.is_some() {
-        where_parts.push("AND ce.issue_id = ?".to_string());
+        where_parts.push(issue_filter("ce.issue_id", params));
     }
 
     if let Some(ref status) = params.status
@@ -889,6 +897,14 @@ fn build_filter_clauses(params: &CollectionQueryParams) -> (String, String) {
     (where_clause, order_clause)
 }
 
+fn issue_filter(column: &str, params: &CollectionQueryParams) -> String {
+    if params.any_edition {
+        format!("AND {column} IN ({})", related_issue_ids!())
+    } else {
+        format!("AND {column} = ?")
+    }
+}
+
 fn collection_sort_field(params: &CollectionQueryParams) -> &'static str {
     match params.sort.as_deref() {
         Some("series") => "s.name",
@@ -908,7 +924,7 @@ fn build_missing_filter_clauses(params: &CollectionQueryParams) -> (String, Stri
     let mut where_parts = Vec::new();
 
     if params.issue_id.is_some() {
-        where_parts.push("AND i.id = ?".to_string());
+        where_parts.push(issue_filter("i.id", params));
     }
 
     if params.issue_number.is_some() {
@@ -1096,7 +1112,7 @@ mod tests {
                         condition_grade: condition,
                         status,
                         notes: Some(&note),
-                        edition_label: Some("Edition"),
+                        edition_specified: true,
                     },
                 )
                 .await
@@ -1112,7 +1128,7 @@ mod tests {
                 condition_grade: Some("Z0"),
                 status: "owned",
                 notes: Some("Foreign secret"),
-                edition_label: None,
+                edition_specified: true,
             },
         )
         .await
@@ -1252,7 +1268,7 @@ mod tests {
                         condition_grade: Some("Z1"),
                         status: "owned",
                         notes: None,
-                        edition_label: None,
+                        edition_specified: true,
                     },
                 )
                 .await
@@ -1323,7 +1339,7 @@ mod tests {
                             condition_grade: Some("Z1"),
                             status: "owned",
                             notes: None,
-                            edition_label: None,
+                            edition_specified: true,
                         },
                     )
                     .await
@@ -1399,7 +1415,7 @@ mod tests {
                 condition_grade: Some("Z1"),
                 status: "owned",
                 notes: None,
-                edition_label: None,
+                edition_specified: true,
             },
         )
         .await

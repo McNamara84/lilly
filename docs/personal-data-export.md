@@ -39,7 +39,7 @@ vor dem Upload vorhandenen, entfernten EXIF-Metadaten können nicht rekonstruier
 | `two_factor` | Zeitpunkt der Aktivierung und Zahl der übrigen Wiederherstellungscodes. Leer ohne zweiten Faktor. |
 | `feedback` | Noch gespeichertes Feedback mit Kategorie, Text und Zeitpunkt, sofern Rückfragen an das Konto erlaubt waren. Anderes Feedback hat keinen Kontobezug. |
 | `security_events` | Sicherheitsrelevante Aktionen der letzten 180 Tage mit Zeitpunkt, zum Beispiel hinzugefügte oder entfernte Passkeys. |
-| `collection`, `collection_metadata`, `copy_keys` | Alle eigenen Exemplare einschließlich Edition, Zustand, Notiz, Status, Zeiten, Revisionen und dauerhaften Kennungen/Löschmarkierungen. Inaktive Serien bleiben enthalten. |
+| `collection`, `collection_metadata`, `copy_keys` | Alle eigenen Exemplare einschließlich Auflage, Zustand, Notiz, Status, Zeiten, Revisionen und dauerhaften Kennungen/Löschmarkierungen. Inaktive Serien bleiben enthalten. |
 | `reading_status` | Als gelesen markierte Romane mit Titel und Zeitpunkt der Markierung, unabhängig von der Sammlung. Serie, Auflage und Nummer nennen ein Heft mit dem Roman, vorrangig in der Hauptauflage. |
 | `list_shares` | Freigaben der eigenen Wunsch- und Tauschliste mit gewählten Details und Zeitpunkten. Der öffentliche Link steht nicht im Export, weil er selbst den Zugriff eröffnet; er ist unter `/trades/wanted` und `/trades/offers` sichtbar. |
 | `offline_receipts` | Eigene bestätigte Offline-Mutationen und ihre Ergebnisse ohne interne Anforderungs-Fingerprints. Noch nicht synchronisierte lokale Änderungen sind nicht auf dem Server vorhanden. |

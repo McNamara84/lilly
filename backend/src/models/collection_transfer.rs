@@ -1,7 +1,8 @@
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 
-pub const FORMAT_VERSION: u8 = 1;
+/// Version 2 replaced the free text for editions with `edition` and `edition_specified`.
+pub const FORMAT_VERSION: u8 = 2;
 pub const FORMAT_NAME: &str = "lilly.collection";
 pub const DEFAULT_MAX_BYTES: usize = 10 * 1024 * 1024;
 pub const DEFAULT_MAX_ROWS: usize = 10_000;
@@ -14,17 +15,23 @@ pub const EXPORT_SECONDS: i64 = 24 * 60 * 60;
 pub struct TransferEntry {
     pub copy_key: String,
     pub series_slug: String,
+    /// Key of the edition within the series. Omit for the main edition.
+    #[serde(default)]
+    pub edition: Option<String>,
+    /// Number within the edition.
     pub issue_number: u32,
     pub copy_number: u8,
     pub status: String,
+    /// False when the edition of a copy is unknown or a wish accepts any edition. If omitted, a
+    /// wish without an edition accepts any edition, and every other entry has a known one.
+    #[serde(default)]
+    pub edition_specified: Option<bool>,
     #[serde(default)]
     pub source_key: Option<String>,
     #[serde(default)]
     pub source_record_id: Option<String>,
     #[serde(default)]
     pub condition_grade: Option<String>,
-    #[serde(default)]
-    pub edition_label: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
     #[serde(default)]

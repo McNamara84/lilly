@@ -8,6 +8,8 @@ import CoverCard from '../src/lib/components/collection/CoverCard.svelte';
 import CoverGrid from '../src/lib/components/collection/CoverGrid.svelte';
 import type { CollectionEntry } from '../src/lib/api/collection';
 import { novelsOf } from './fixtures/reading';
+import { secondDouble, secondSkulls, sinclairEntry } from './fixtures/editions';
+import { entry as onlyEditionEntry } from './fixtures/offline';
 
 function makeEntry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
 	return {
@@ -26,8 +28,7 @@ function makeEntry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
 		notes: null,
 		created_at: '2026-03-22T10:00:00Z',
 		updated_at: '2026-03-22T10:00:00Z',
-		...overrides,
-		edition_label: overrides.edition_label ?? null
+		...overrides
 	};
 }
 
@@ -370,48 +371,62 @@ describe('CoverCard', () => {
 				entry: makeEntry({
 					status: 'duplicate',
 					sync_state: 'pending',
-					edition_label: '1. Auflage'
+					edition: secondSkulls.edition
 				}),
 				read: true
 			}
 		});
 
 		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(
-			'#42 Kein Cover #42 Gelesen Z2 Doppelt Ausstehend Dunkle Zukunft 1. Auflage, Exemplar 1 Status: Doppelt Maddrax'
+			'#42 Kein Cover #42 Gelesen Z2 Doppelt Ausstehend Dunkle Zukunft 2. Auflage, Exemplar 1 Status: Doppelt Maddrax'
 		);
 	});
 
 	it('gives otherwise identical physical copies distinct accessible names', () => {
 		const entries = [
-			makeEntry({ id: 1, edition_label: '1. Auflage', copy_number: 1 }),
-			makeEntry({ id: 2, edition_label: '1. Auflage', copy_number: 2 })
+			makeEntry({ id: 1, edition: secondSkulls.edition, copy_number: 1 }),
+			makeEntry({ id: 2, edition: secondSkulls.edition, copy_number: 2 })
 		];
 		render(CoverGrid, { props: { items: entries, loading: false } });
 
 		const cards = screen.getAllByTestId('cover-card');
-		expect(cards[0]).toHaveAccessibleName(/1\. Auflage, Exemplar 1/);
-		expect(cards[1]).toHaveAccessibleName(/1\. Auflage, Exemplar 2/);
+		expect(cards[0]).toHaveAccessibleName(/2\. Auflage, Exemplar 1/);
+		expect(cards[1]).toHaveAccessibleName(/2\. Auflage, Exemplar 2/);
 	});
 
-	it('shows the edition and copy number in the card and accessible name', () => {
+	it.each([
+		['wanted', 'Jede Auflage'],
+		['owned', 'Auflage unbekannt']
+	] as const)('shows an uncertain edition of a %s entry', (status, label) => {
 		render(CoverCard, {
 			props: {
-				entry: makeEntry({ edition_label: 'Variantcover 2024', copy_number: null })
+				entry: makeEntry({
+					edition: secondSkulls.edition,
+					edition_specified: false,
+					copy_number: null,
+					status
+				})
 			}
 		});
 
 		const edition = screen.getByTestId('edition-label');
-		expect(edition).toHaveTextContent('Variantcover 2024 · Exemplar –');
-		expect(edition).toHaveAttribute('title', 'Variantcover 2024 · Exemplar –');
-		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(/Variantcover 2024/);
+		expect(edition).toHaveTextContent(`${label} · Exemplar –`);
+		expect(edition).toHaveAttribute('title', `${label} · Exemplar –`);
+		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(new RegExp(label));
 	});
 
-	it('shows a persisted copy number for an edition', () => {
-		render(CoverCard, {
-			props: { entry: makeEntry({ edition_label: '1. Auflage', copy_number: 3 }) }
-		});
+	it('shows both numbers of a double issue', () => {
+		render(CoverCard, { props: { entry: sinclairEntry(1, secondDouble, { copy_number: 3 }) } });
 
-		expect(screen.getByTestId('edition-label')).toHaveTextContent('1. Auflage · Exemplar 3');
+		expect(screen.getByTestId('edition-label')).toHaveTextContent('2. Auflage · Exemplar 3');
+		expect(screen.getByTestId('cover-card')).toHaveTextContent('#13/14');
+	});
+
+	it('does not name the edition of a series with a single one', () => {
+		render(CoverCard, { props: { entry: onlyEditionEntry } });
+
+		expect(screen.queryByTestId('edition-label')).not.toBeInTheDocument();
+		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(/Exemplar 1/);
 	});
 
 	it('uses medium size class by default', () => {

@@ -52,6 +52,89 @@ macro_rules! preferred_issue_id {
 }
 pub(crate) use preferred_issue_id;
 
+/// Issue that stands for all editions with exactly the novels of the given issue. Visible issues
+/// come first, then those of the main edition. Entries without a certain edition refer to it.
+macro_rules! representative_issue_id {
+    ($issue_id:literal) => {
+        concat!(
+            "(SELECT issue.id FROM issue_novels contents
+              JOIN issue_novels shared ON shared.novel_id = contents.novel_id
+              JOIN issues issue ON issue.id = shared.issue_id
+              JOIN editions edition ON edition.id = issue.edition_id
+              JOIN series home ON home.id = issue.series_id
+              WHERE contents.issue_id = ",
+            $issue_id,
+            " AND (issue.id = ",
+            $issue_id,
+            " OR (home.active AND edition.active))
+              GROUP BY issue.id, home.active, edition.active, edition.is_main, edition.sort_order
+              HAVING COUNT(*) = (SELECT COUNT(*) FROM issue_novels own WHERE own.issue_id = ",
+            $issue_id,
+            ") AND COUNT(*) = (SELECT COUNT(*) FROM issue_novels own WHERE own.issue_id = issue.id)
+              ORDER BY (home.active AND edition.active) DESC, edition.is_main DESC,
+                       edition.sort_order, issue.id
+              LIMIT 1)"
+        )
+    };
+}
+pub(super) use representative_issue_id;
+
+/// SQL condition: the first issue contains every novel of the second one.
+macro_rules! contains_all_novels {
+    ($issue_id:literal, $other_issue_id:literal) => {
+        concat!(
+            "NOT EXISTS (SELECT 1 FROM issue_novels needed WHERE needed.issue_id = ",
+            $other_issue_id,
+            " AND NOT EXISTS (SELECT 1 FROM issue_novels given WHERE given.issue_id = ",
+            $issue_id,
+            " AND given.novel_id = needed.novel_id))"
+        )
+    };
+}
+pub(super) use contains_all_novels;
+
+/// SQL condition: the entries of the bound user contain every novel of the joined issue `i`, in
+/// whichever edition. The argument restricts the entries, for example to those that are owned.
+///
+/// The innermost query does not refer to the issue, so that the database can read the entries once
+/// for a whole series instead of searching them for every novel.
+macro_rules! is_covered_by_entries {
+    ($restriction:literal) => {
+        concat!(
+            "NOT EXISTS (SELECT 1 FROM issue_novels contents WHERE contents.issue_id = i.id
+                         AND contents.novel_id NOT IN (
+                             SELECT held.novel_id FROM collection_entries ce
+                             JOIN issue_novels held ON held.issue_id = ce.issue_id
+                             WHERE ce.user_id = ? ",
+            $restriction,
+            "))"
+        )
+    };
+}
+pub(super) use is_covered_by_entries;
+
+/// Issues that share a novel with the issue of the bound ID, including that issue.
+macro_rules! related_issue_ids {
+    () => {
+        "SELECT shared.issue_id FROM issue_novels contents
+         JOIN issue_novels shared ON shared.novel_id = contents.novel_id
+         WHERE contents.issue_id = ?"
+    };
+}
+pub(super) use related_issue_ids;
+
+pub async fn share_a_novel(
+    connection: &mut MySqlConnection,
+    issue_id: u32,
+    other_issue_id: u32,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(concat!("SELECT ? IN (", related_issue_ids!(), ")"))
+        .bind(other_issue_id)
+        .bind(issue_id)
+        .fetch_one(connection)
+        .await
+}
+
 pub async fn is_visible(pool: &MySqlPool, novel_id: u32) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(concat!("SELECT ", is_visible_novel!("?")))
         .bind(novel_id)

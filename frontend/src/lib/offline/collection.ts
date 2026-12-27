@@ -3,7 +3,9 @@ import type {
 	CollectionQueryParams,
 	PaginatedCollection
 } from '#lib/api/collection.js';
+import { entriesForNovels } from '#lib/collection/editions.js';
 import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
+import type { Issue } from '#lib/api/series.js';
 import { listStoredCollectionEntries, listStoredIssues, listStoredSeries } from './database';
 export { listConflicts, listMutations } from './database';
 export {
@@ -158,19 +160,32 @@ export async function readLocalCollection(
 		listStoredIssues(userId)
 	]);
 	const authors = new Map(issues.map((issue) => [issue.id, issue.authors]));
-	if (params.status !== 'missing') return filterLocalCollection(entries, params, authors);
+	if (params.status !== 'missing') {
+		const { any_edition, issue_id, ...others } = params;
+		const issue = any_edition && issues.find((candidate) => candidate.id === issue_id);
+		return issue
+			? filterLocalCollection(entriesForNovels(entries, issue), others, authors)
+			: filterLocalCollection(entries, params, authors);
+	}
 
 	const series = await listStoredSeries(userId);
 	const seriesById = new Map(series.map((item) => [item.id, item]));
-	const ownedIssueIds = new Set(entries.map((entry) => entry.issue_id));
+	const issueIds = new Set(entries.map((entry) => entry.issue_id));
+	const novelIds = new Set(entries.flatMap((entry) => entry.novels ?? []).map(({ id }) => id));
+	// Like on the server, an issue is missing until entries of any edition contain all its novels.
+	const isCovered = ({ id, novels = [] }: Issue) =>
+		issueIds.has(id) || (novels.length > 0 && novels.every((novel) => novelIds.has(novel.id)));
 	const missing = issues
-		.filter((issue) => !ownedIssueIds.has(issue.id))
+		.filter((issue) => issue.edition?.is_main !== false && !isCovered(issue))
 		.map((issue): CollectionEntry => {
 			const itemSeries = seriesById.get(issue.series_id);
 			return {
 				id: 0,
 				issue_id: issue.id,
+				edition: issue.edition,
+				edition_specified: false,
 				issue_number: issue.issue_number,
+				issue_number_end: issue.issue_number_end,
 				title: issue.title,
 				novels: issue.novels,
 				series_id: issue.series_id,
@@ -179,7 +194,6 @@ export async function readLocalCollection(
 				cover_url: issue.cover_url,
 				cover_local_path: issue.cover_local_path,
 				copy_number: null,
-				edition_label: null,
 				condition_grade: null,
 				status: 'missing',
 				notes: null,

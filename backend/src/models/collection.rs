@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::models::series::{EditionSummary, IssueResponse, NovelSummary, SeriesResponse};
+use crate::models::series::{
+    EditionSummary, IssueResponse, NovelSummary, SeriesResponse, true_by_default,
+};
 use validator::Validate;
 
 // ---------------------------------------------------------------------------
@@ -14,7 +16,7 @@ pub struct CollectionEntry {
     pub user_id: u32,
     pub issue_id: u32,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
+    pub edition_specified: bool,
     pub condition_grade: Option<String>,
     pub status: String,
     pub notes: Option<String>,
@@ -42,8 +44,11 @@ pub struct AddCollectionEntryRequest {
     pub notes: Option<String>,
     /// Omit to allocate the next available copy number.
     pub copy_number: Option<u8>,
-    /// Trimmed; at most 120 characters after trimming. Blank clears the label.
-    pub edition_label: Option<String>,
+    /// False when the edition of a copy is unknown or a wish accepts any edition. The entry then
+    /// refers to the issue that stands for all editions with the same novels. Defaults to false
+    /// for wishes and to true otherwise. Ignored while the series has a single edition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edition_specified: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Validate, utoipa::ToSchema)]
@@ -55,8 +60,14 @@ pub struct UpdateCollectionEntryRequest {
     pub status: Option<String>,
     #[schema(max_length = 10000)]
     pub notes: Option<String>,
-    /// Trimmed; at most 120 characters after trimming. Blank clears the label.
-    pub edition_label: Option<String>,
+    /// Moves the entry to the issue of another edition with at least one common novel. It receives
+    /// the smallest free copy number there and keeps photos, notes, and condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue_id: Option<u32>,
+    /// False when the edition of a copy is unknown or a wish accepts any edition. Defaults to
+    /// true together with another issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edition_specified: Option<bool>,
     /// Optimistic concurrency revision; a stale revision produces a conflict.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_revision: Option<u64>,
@@ -106,6 +117,9 @@ pub struct CollectionSyncRequest {
 pub struct CollectionQueryParams {
     pub series_slug: Option<String>,
     pub issue_id: Option<u32>,
+    /// Extends `issue_id` to the issues of all editions that share a novel with it.
+    #[serde(default)]
+    pub any_edition: bool,
     pub status: Option<String>,
     pub issue_number: Option<u32>,
     pub condition: Option<String>,
@@ -154,7 +168,11 @@ pub struct CollectionEntryResponse {
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub copy_number: Option<u8>,
-    pub edition_label: Option<String>,
+    /// False when the edition of a copy is unknown, a wish accepts any edition, or an issue is
+    /// missing in every edition.
+    #[serde(default = "true_by_default")]
+    #[schema(required = true)]
+    pub edition_specified: bool,
     pub condition_grade: Option<String>,
     pub status: String,
     pub notes: Option<String>,
@@ -248,7 +266,7 @@ pub struct CollectionEntryRow {
     pub user_id: u32,
     pub issue_id: u32,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
+    pub edition_specified: bool,
     pub condition_grade: Option<String>,
     pub status: String,
     pub notes: Option<String>,
@@ -284,7 +302,7 @@ impl From<&CollectionEntryRow> for CollectionEntryResponse {
             cover_url: r.cover_url.clone(),
             cover_local_path: r.cover_local_path.clone(),
             copy_number: Some(r.copy_number),
-            edition_label: r.edition_label.clone(),
+            edition_specified: r.edition_specified,
             condition_grade: r.condition_grade.clone(),
             status: r.status.clone(),
             notes: r.notes.clone(),
@@ -311,7 +329,6 @@ const VALID_COLLECTION_SORTS: &[&str] = &[
 ];
 const VALID_SORT_DIRECTIONS: &[&str] = &["asc", "desc"];
 pub const MAX_COLLECTION_NOTE_LENGTH: usize = 10_000;
-pub const MAX_EDITION_LABEL_LENGTH: usize = 120;
 pub const MAX_SYNC_MUTATIONS: usize = 100;
 
 pub fn validate_mutation_id(mutation_id: &str) -> Result<(), String> {
@@ -390,24 +407,6 @@ pub fn normalize_collection_note(note: Option<&str>) -> Result<Option<&str>, Str
     } else {
         Ok(Some(note))
     }
-}
-
-/// Normalize optional edition metadata while keeping user-visible casing.
-/// Blank values clear the field and are persisted as NULL.
-pub fn normalize_edition_label(label: Option<&str>) -> Result<Option<String>, String> {
-    let Some(label) = label else {
-        return Ok(None);
-    };
-    let trimmed = label.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    if trimmed.chars().count() > MAX_EDITION_LABEL_LENGTH {
-        return Err(format!(
-            "Edition labels must not exceed {MAX_EDITION_LABEL_LENGTH} characters"
-        ));
-    }
-    Ok(Some(trimmed.to_string()))
 }
 
 pub fn validate_collection_sort(sort: &str) -> Result<(), String> {
@@ -515,18 +514,6 @@ mod tests {
     }
 
     #[test]
-    fn edition_labels_are_trimmed_cleared_and_unicode_bounded() {
-        assert_eq!(normalize_edition_label(None), Ok(None));
-        assert_eq!(normalize_edition_label(Some(" \n ")), Ok(None));
-        assert_eq!(
-            normalize_edition_label(Some("  1. Auflage  ")),
-            Ok(Some("1. Auflage".to_string()))
-        );
-        assert!(normalize_edition_label(Some(&"ä".repeat(MAX_EDITION_LABEL_LENGTH))).is_ok());
-        assert!(normalize_edition_label(Some(&"🟡".repeat(MAX_EDITION_LABEL_LENGTH + 1))).is_err());
-    }
-
-    #[test]
     fn test_validate_collection_sort() {
         for sort in VALID_COLLECTION_SORTS {
             assert!(validate_collection_sort(sort).is_ok());
@@ -560,7 +547,7 @@ mod tests {
             user_id: 10,
             issue_id: 100,
             copy_number: 1,
-            edition_label: Some("1. Auflage".to_string()),
+            edition_specified: true,
             condition_grade: Some("Z2".to_string()),
             status: "owned".to_string(),
             notes: Some("Nice copy".to_string()),
@@ -571,6 +558,8 @@ mod tests {
                 id: 3,
                 key: "2".to_string(),
                 name: "2. Auflage".to_string(),
+                is_main: false,
+                is_only: false,
             },
             issue_number: 42,
             issue_number_end: Some(43),
@@ -597,7 +586,7 @@ mod tests {
         assert_eq!(response.series_slug, "test-series");
         assert_eq!(response.notes, Some("Nice copy".to_string()));
         assert_eq!(response.copy_number, Some(1));
-        assert_eq!(response.edition_label.as_deref(), Some("1. Auflage"));
+        assert!(response.edition_specified);
         assert_eq!(response.revision, Some(7));
         assert!(response.created_at.is_some());
         assert!(response.updated_at.is_some());

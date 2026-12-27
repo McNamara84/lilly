@@ -90,7 +90,7 @@ export async function queueOfflineChanges(
 								...(operation === 'create'
 									? {
 											temp_entry_id: id,
-											entry: { issue_id: original.issue_id, edition_label: mutationId, ...changes }
+											entry: { issue_id: original.issue_id, ...changes }
 										}
 									: { entry_id: id, base_revision: original.revision, changes })
 							});

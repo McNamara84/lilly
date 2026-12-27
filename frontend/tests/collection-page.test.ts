@@ -82,7 +82,6 @@ const sampleEntry = {
 	cover_url: null,
 	cover_local_path: null,
 	copy_number: 1,
-	edition_label: null,
 	condition_grade: 'Z2',
 	status: 'owned',
 	notes: null,
@@ -276,7 +275,7 @@ describe('Collection Page', () => {
 			...sampleEntry,
 			id: 2,
 			copy_number: 2,
-			edition_label: 'Variantcover 2024'
+			notes: 'Variantcover 2024'
 		};
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchCollection.mockResolvedValue({
@@ -292,14 +291,14 @@ describe('Collection Page', () => {
 		await screen.findByTestId('cover-card');
 		await screen.getByTestId('cover-card').click();
 		await screen.findByTestId('edition-entry-list');
-		await screen.getByRole('button', { name: /Variantcover 2024/ }).click();
+		await screen.getByRole('button', { name: /Exemplar 2/ }).click();
 		await waitFor(() =>
-			expect(screen.getByTestId('edition-input')).toHaveValue('Variantcover 2024')
+			expect(screen.getByTestId('notes-textarea')).toHaveValue('Variantcover 2024')
 		);
 
 		await screen.getByTestId('add-copy-button').click();
 		await waitFor(() => expect(screen.getByTestId('save-button')).toHaveTextContent('Hinzufügen'));
-		expect(screen.getByTestId('edition-input')).toHaveValue('');
+		expect(screen.getByTestId('notes-textarea')).toHaveValue('');
 	});
 
 	it('calls updateCollectionEntry on save from detail sheet', async () => {

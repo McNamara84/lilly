@@ -72,7 +72,7 @@ impl From<&SeriesLogo> for SeriesLogoResponse {
     }
 }
 
-// Rows provide the fields as `edition_id`, `edition_key` and `edition_name`.
+// Rows provide the fields through `db::editions::edition_columns!`.
 /// The edition an issue belongs to.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 #[schema(as = series::EditionSummary)]
@@ -84,6 +84,55 @@ pub struct EditionSummary {
     pub key: String,
     #[sqlx(rename = "edition_name")]
     pub name: String,
+    /// The edition that defines the size of the series.
+    #[sqlx(rename = "edition_is_main")]
+    #[serde(default = "true_by_default")]
+    #[schema(required = true)]
+    pub is_main: bool,
+    /// The series has no other active edition, so its name distinguishes nothing.
+    #[sqlx(rename = "edition_is_only")]
+    #[serde(default = "true_by_default")]
+    #[schema(required = true)]
+    pub is_only: bool,
+}
+
+/// Stored results of offline changes can come from a time when every series had one edition and
+/// every entry referred to it.
+pub(super) const fn true_by_default() -> bool {
+    true
+}
+
+#[cfg(test)]
+impl EditionSummary {
+    /// The edition of a series that has only one.
+    pub(crate) fn only() -> Self {
+        Self {
+            id: 1,
+            key: "1".to_string(),
+            name: "1. Auflage".to_string(),
+            is_main: true,
+            is_only: true,
+        }
+    }
+}
+
+/// An issue in which a novel appeared, together with its edition.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = series::IssueEdition)]
+pub struct IssueEdition {
+    pub issue_id: u32,
+    #[sqlx(flatten)]
+    pub edition: EditionSummary,
+    /// How collectors recognise the edition, for example a green border.
+    pub identification: Option<String>,
+    #[allow(clippy::struct_field_names)]
+    pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    #[allow(clippy::struct_field_names)]
+    pub issue_number_end: Option<u32>,
+    /// Contents in printed order. A double issue contains more than its counterparts.
+    #[schema(value_type = Vec<u32>)]
+    pub novel_ids: sqlx::types::Json<Vec<u32>>,
 }
 
 /// A story, independent of the editions in which it appeared.
@@ -137,6 +186,9 @@ pub struct IssueResponse {
     pub issue_number_end: Option<u32>,
     /// Stories in the issue, in printed order.
     pub novels: Vec<NovelSummary>,
+    /// Visible issues that share a novel with this one, including the issue itself, starting
+    /// with the main edition. Empty when there is no other issue to choose from.
+    pub editions: Vec<IssueEdition>,
     pub title: String,
     pub authors: Vec<String>,
     pub published_at: Option<chrono::NaiveDate>,
@@ -258,6 +310,7 @@ impl IssueResponse {
     pub fn from_issue_with_relations(
         i: &Issue,
         novels: Vec<NovelSummary>,
+        editions: Vec<IssueEdition>,
         authors: Vec<String>,
         cover_artists: Vec<String>,
         keywords: Vec<String>,
@@ -270,6 +323,7 @@ impl IssueResponse {
             issue_number: i.issue_number,
             issue_number_end: i.issue_number_end,
             novels,
+            editions,
             title: i.title.clone(),
             authors,
             published_at: i.published_at,
@@ -364,6 +418,8 @@ mod tests {
                 id: 3,
                 key: "2".to_string(),
                 name: "2. Auflage".to_string(),
+                is_main: false,
+                is_only: false,
             },
             issue_number: 42,
             issue_number_end: Some(43),
@@ -389,6 +445,7 @@ mod tests {
                 id: 7,
                 title: "Die Welt bricht auseinander".to_string(),
             }],
+            Vec::new(),
             vec!["Jo Zybell".to_string()],
             vec!["Koveck".to_string()],
             vec!["Erde".to_string(), "Parallelwelt".to_string()],

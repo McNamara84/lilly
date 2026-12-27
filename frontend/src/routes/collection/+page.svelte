@@ -11,10 +11,9 @@
 		updateCollectionEntry,
 		deleteCollectionEntry,
 		type CollectionEntry,
-		type CollectionQueryParams,
-		type PersistedCollectionStatus
+		type CollectionEntryForm,
+		type CollectionQueryParams
 	} from '#lib/api/collection.js';
-	import type { ConditionGrade } from '#lib/collection/conditions.js';
 	import { fetchReadNovelIds, type NovelReadingStatus } from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
 	import { fetchSeries } from '#lib/api/series.js';
@@ -152,30 +151,13 @@
 		sheetError = null;
 	}
 
-	async function handleSave(data: {
-		issue_id: number;
-		condition_grade?: ConditionGrade;
-		status: PersistedCollectionStatus;
-		notes: string;
-		edition_label: string;
-	}) {
+	async function handleSave(data: CollectionEntryForm) {
 		sheetError = null;
 		try {
 			if (selectedEntry && selectedEntry.id > 0) {
-				await updateCollectionEntry(selectedEntry.id, {
-					condition_grade: data.condition_grade,
-					status: data.status,
-					notes: data.notes,
-					edition_label: data.edition_label
-				});
-			} else {
-				await addToCollection({
-					issue_id: data.issue_id,
-					condition_grade: data.condition_grade,
-					status: data.status,
-					notes: data.notes,
-					edition_label: data.edition_label
-				});
+				await updateCollectionEntry(selectedEntry.id, data);
+			} else if (selectedIssue) {
+				await addToCollection({ issue_id: selectedIssue.id, ...data });
 			}
 			closeSheet();
 			loadCollection(currentParams);

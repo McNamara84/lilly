@@ -4,6 +4,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder, Transaction};
 
+use crate::db::editions::{edition_columns, has_other_edition};
+use crate::db::novels::contains_all_novels;
 use crate::db::trade_workflow;
 use crate::models::trade_matching::{
     MatchItemRecord, MatchItemViewRow, MatchListRow, MatchRecord, PageParams,
@@ -13,14 +15,18 @@ use crate::models::trade_matching::{
 struct CandidateItem {
     offer_entry_id: u32,
     wanted_entry_id: u32,
+    /// The offered issue. A wish for any edition can refer to another one.
     issue_id: u32,
+    wanted_issue_id: u32,
     offered_by_user_id: u32,
     wanted_by_user_id: u32,
+    edition_specified: bool,
+    wanted_edition_specified: bool,
     issue_number: u32,
     title: String,
     series_name: String,
-    edition_label: Option<String>,
-    wanted_edition_label: Option<String>,
+    /// Null while the series has a single edition.
+    edition_name: Option<String>,
 }
 
 impl CandidateItem {
@@ -40,46 +46,83 @@ impl CandidateItem {
     }
 }
 
-/// Reduces the compatibility join to a deterministic one-to-one assignment.
-/// Edition-specific wishes are assigned before generic wishes so a generic
-/// wish cannot consume the only offer that satisfies a specific edition.
+/// Reduces the compatibility join to a deterministic one-to-one assignment for each direction.
+///
+/// Wishes for a specific edition come first. Later wishes can move them to another suitable offer,
+/// but never leave them without one, so a wish for any edition cannot take the only offer that a
+/// specific wish accepts.
 fn select_one_to_one_candidates(candidates: Vec<CandidateItem>) -> Vec<CandidateItem> {
-    let mut by_direction_and_issue = BTreeMap::<(u32, u32, u32), Vec<CandidateItem>>::new();
+    let mut by_direction = BTreeMap::<(u32, u32), Vec<CandidateItem>>::new();
     for candidate in candidates {
-        by_direction_and_issue
-            .entry((
-                candidate.offered_by_user_id,
-                candidate.wanted_by_user_id,
-                candidate.issue_id,
-            ))
+        by_direction
+            .entry((candidate.offered_by_user_id, candidate.wanted_by_user_id))
             .or_default()
             .push(candidate);
     }
 
     let mut selected = Vec::new();
-    for mut items in by_direction_and_issue.into_values() {
-        items.sort_by_key(|item| {
-            (
-                item.wanted_edition_label.is_none(),
-                item.wanted_entry_id,
-                item.offer_entry_id,
-            )
-        });
-        let mut used_offers = BTreeSet::new();
-        let mut used_wishes = BTreeSet::new();
-        for item in items {
-            if used_offers.contains(&item.offer_entry_id)
-                || used_wishes.contains(&item.wanted_entry_id)
-            {
-                continue;
-            }
-            used_offers.insert(item.offer_entry_id);
-            used_wishes.insert(item.wanted_entry_id);
-            selected.push(item);
+    for mut items in by_direction.into_values() {
+        items.sort();
+        let mut offers_by_wish = BTreeMap::<u32, Vec<u32>>::new();
+        for item in &items {
+            offers_by_wish
+                .entry(item.wanted_entry_id)
+                .or_default()
+                .push(item.offer_entry_id);
         }
+        let wishes = items
+            .iter()
+            .map(|item| (!item.wanted_edition_specified, item.wanted_entry_id))
+            .collect::<BTreeSet<_>>();
+        let mut wish_by_offer = BTreeMap::new();
+        for (_, wish) in wishes {
+            assign_offer(
+                wish,
+                &offers_by_wish,
+                &mut BTreeSet::new(),
+                &mut wish_by_offer,
+            );
+        }
+        selected.extend(
+            items.into_iter().filter(|item| {
+                wish_by_offer.get(&item.offer_entry_id) == Some(&item.wanted_entry_id)
+            }),
+        );
     }
     selected.sort();
     selected
+}
+
+/// Gives a wish a free offer. If there is none, a wish that was served earlier may move to another
+/// of its offers. Returns whether the wish has an offer now.
+fn assign_offer(
+    wish: u32,
+    offers_by_wish: &BTreeMap<u32, Vec<u32>>,
+    tried_offers: &mut BTreeSet<u32>,
+    wish_by_offer: &mut BTreeMap<u32, u32>,
+) -> bool {
+    let offers = &offers_by_wish[&wish];
+    if let Some(offer) = offers
+        .iter()
+        .find(|offer| !wish_by_offer.contains_key(offer))
+    {
+        wish_by_offer.insert(*offer, wish);
+        return true;
+    }
+    for offer in offers {
+        if tried_offers.insert(*offer)
+            && assign_offer(
+                wish_by_offer[offer],
+                offers_by_wish,
+                tried_offers,
+                wish_by_offer,
+            )
+        {
+            wish_by_offer.insert(*offer, wish);
+            return true;
+        }
+    }
+    false
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -232,35 +275,56 @@ pub async fn reconcile_user_matches(
     Ok(stats)
 }
 
+/// Compatible pairs of offers and wishes for one side of the exchange. A wish for a specific
+/// edition only accepts its own issue in a known edition. A wish for any edition accepts every
+/// issue with all of its novels. Comparing the first wanted novel keeps the search on an index.
+macro_rules! select_candidates {
+    ($side:literal) => {
+        concat!(
+            "SELECT offer.id AS offer_entry_id, wanted.id AS wanted_entry_id,
+                    offer.issue_id, wanted.issue_id AS wanted_issue_id,
+                    offer.user_id AS offered_by_user_id, wanted.user_id AS wanted_by_user_id,
+                    offer.edition_specified, wanted.edition_specified AS wanted_edition_specified,
+                    i.issue_number, i.title, s.name AS series_name,
+                    IF(",
+            has_other_edition!(),
+            ", e.name, NULL) AS edition_name
+             FROM collection_entries wanted
+             JOIN issue_novels wanted_novel
+               ON wanted_novel.issue_id = wanted.issue_id AND wanted_novel.position = 1
+             JOIN issue_novels offered_novel ON offered_novel.novel_id = wanted_novel.novel_id
+             JOIN collection_entries offer
+               ON offer.issue_id = offered_novel.issue_id
+              AND offer.status = 'duplicate'
+              AND offer.user_id <> wanted.user_id
+             JOIN issues i ON i.id = offer.issue_id
+             JOIN editions e ON e.id = i.edition_id AND e.active = TRUE
+             JOIN series s ON s.id = i.series_id AND s.active = TRUE
+             JOIN users offer_user ON offer_user.id = offer.user_id
+                AND offer_user.account_state = 'active'
+             JOIN users wanted_user ON wanted_user.id = wanted.user_id
+                AND wanted_user.account_state = 'active'
+             WHERE wanted.status = 'wanted' AND ",
+            $side,
+            ".user_id = ?
+               AND ((wanted.edition_specified AND offer.edition_specified
+                     AND offer.issue_id = wanted.issue_id)
+                    OR (NOT wanted.edition_specified AND ",
+            contains_all_novels!("offer.issue_id", "wanted.issue_id"),
+            "))"
+        )
+    };
+}
+
 async fn find_candidate_items(
     connection: &mut MySqlConnection,
     user_id: u32,
 ) -> Result<Vec<CandidateItem>, sqlx::Error> {
-    sqlx::query_as::<_, CandidateItem>(
-        "SELECT offer.id AS offer_entry_id, wanted.id AS wanted_entry_id,
-                offer.issue_id, offer.user_id AS offered_by_user_id,
-                wanted.user_id AS wanted_by_user_id, i.issue_number, i.title,
-                s.name AS series_name, offer.edition_label,
-                wanted.edition_label AS wanted_edition_label
-         FROM collection_entries offer
-         JOIN collection_entries wanted
-           ON wanted.issue_id = offer.issue_id
-          AND wanted.status = 'wanted'
-          AND wanted.user_id <> offer.user_id
-          AND (wanted.edition_label IS NULL
-               OR wanted.edition_label = offer.edition_label)
-         JOIN issues i ON i.id = offer.issue_id
-         JOIN series s ON s.id = i.series_id AND s.active = TRUE
-         JOIN users offer_user ON offer_user.id = offer.user_id
-            AND offer_user.account_state = 'active'
-         JOIN users wanted_user ON wanted_user.id = wanted.user_id
-            AND wanted_user.account_state = 'active'
-         WHERE offer.status = 'duplicate'
-           AND (offer.user_id = ? OR wanted.user_id = ?)
-         ORDER BY LEAST(offer.user_id, wanted.user_id),
-                  GREATEST(offer.user_id, wanted.user_id),
-                  offer.id, wanted.id",
-    )
+    sqlx::query_as::<_, CandidateItem>(concat!(
+        select_candidates!("offer"),
+        " UNION ALL ",
+        select_candidates!("wanted")
+    ))
     .bind(user_id)
     .bind(user_id)
     .fetch_all(connection)
@@ -289,18 +353,38 @@ async fn find_existing_pairs(
     .collect())
 }
 
-/// Serializes collection mutations that can affect the same reciprocal match.
-/// Call this before changing any collection row for the supplied issues so the
-/// first candidate snapshot taken by reconciliation observes prior commits.
+/// Serializes collection mutations that can affect the same reciprocal match. Because a wish can
+/// accept every edition, that includes entries for all issues that share a novel with one of the
+/// supplied issues. Call this before changing any collection row for these issues so the first
+/// candidate snapshot taken by reconciliation observes prior commits.
 pub async fn lock_reconciliation_users_for_issues(
     connection: &mut MySqlConnection,
     user_id: u32,
     issue_ids: &[u32],
 ) -> Result<(), sqlx::Error> {
+    let mut related_issue_ids = issue_ids.iter().copied().collect::<BTreeSet<_>>();
     if !issue_ids.is_empty() {
+        // A locking read, because a consistent one would already fix the snapshot.
+        let mut related = QueryBuilder::<MySql>::new(
+            "SELECT shared.issue_id FROM issue_novels contents
+             JOIN issue_novels shared ON shared.novel_id = contents.novel_id
+             WHERE contents.issue_id IN (",
+        );
+        let mut separated = related.separated(", ");
+        for issue_id in issue_ids {
+            separated.push_bind(issue_id);
+        }
+        separated.push_unseparated(") LOCK IN SHARE MODE");
+        related_issue_ids.extend(
+            related
+                .build_query_scalar::<u32>()
+                .fetch_all(&mut *connection)
+                .await?,
+        );
+
         let mut issues = QueryBuilder::<MySql>::new("SELECT id FROM issues WHERE id IN (");
         let mut separated = issues.separated(", ");
-        for issue_id in issue_ids.iter().copied().collect::<BTreeSet<_>>() {
+        for issue_id in &related_issue_ids {
             separated.push_bind(issue_id);
         }
         separated.push_unseparated(") ORDER BY id FOR UPDATE");
@@ -318,7 +402,7 @@ pub async fn lock_reconciliation_users_for_issues(
         );
         partners.push_bind(user_id).push(" AND issue_id IN (");
         let mut separated = partners.separated(", ");
-        for issue_id in issue_ids {
+        for issue_id in &related_issue_ids {
             separated.push_bind(issue_id);
         }
         separated.push_unseparated(")");
@@ -525,7 +609,8 @@ fn item_summaries(items: &[CandidateItem], offered_by: u32) -> Vec<serde_json::V
                 "issue_number": item.issue_number,
                 "title": item.title,
                 "series_name": item.series_name,
-                "edition_label": item.edition_label
+                // Null when the edition is unknown or the series has only one.
+                "edition_name": item.edition_name.as_ref().filter(|_| item.edition_specified)
             })
         })
         .collect()
@@ -540,14 +625,11 @@ fn fingerprint_items(items: &[CandidateItem]) -> String {
         hasher.update(identity.2.to_be_bytes());
         hasher.update(identity.3.to_be_bytes());
         hasher.update(identity.4.to_be_bytes());
-        if let Some(edition_label) = &item.edition_label {
-            hasher.update(edition_label.as_bytes());
-        }
-        hasher.update([0]);
-        if let Some(wanted_edition_label) = &item.wanted_edition_label {
-            hasher.update(wanted_edition_label.as_bytes());
-        }
-        hasher.update([0]);
+        hasher.update(item.wanted_issue_id.to_be_bytes());
+        hasher.update([
+            u8::from(item.edition_specified),
+            u8::from(item.wanted_edition_specified),
+        ]);
     }
     hex::encode(hasher.finalize())
 }
@@ -636,25 +718,35 @@ pub async fn find_match_for_participant(
     .await
 }
 
+macro_rules! select_match_items {
+    () => {
+        concat!(
+            "SELECT mi.match_id, mi.offer_entry_id, mi.wanted_entry_id, mi.issue_id,
+                    mi.offered_by_user_id, i.issue_number, i.issue_number_end, i.title,
+                    s.id AS series_id, s.name AS series_name, s.slug AS series_slug,
+                    i.cover_url, i.cover_local_path, offer.copy_number, ",
+            edition_columns!(),
+            ", offer.edition_specified, wanted.edition_specified AS wanted_edition_specified,
+                    offer.condition_grade
+             FROM trade_match_items mi
+             JOIN collection_entries offer ON offer.id = mi.offer_entry_id
+             JOIN collection_entries wanted ON wanted.id = mi.wanted_entry_id
+             JOIN issues i ON i.id = mi.issue_id
+             JOIN editions e ON e.id = i.edition_id
+             JOIN series s ON s.id = i.series_id"
+        )
+    };
+}
+
 pub async fn find_match_item_views(
     pool: &MySqlPool,
     match_id: u32,
 ) -> Result<Vec<MatchItemViewRow>, sqlx::Error> {
-    sqlx::query_as::<_, MatchItemViewRow>(
-        "SELECT mi.match_id, mi.offer_entry_id, mi.wanted_entry_id, mi.issue_id,
-                mi.offered_by_user_id, i.issue_number, i.title,
-                s.id AS series_id, s.name AS series_name, s.slug AS series_slug,
-                i.cover_url, i.cover_local_path, offer.copy_number, offer.edition_label,
-                wanted.edition_label AS wanted_edition_label,
-                offer.condition_grade
-         FROM trade_match_items mi
-         JOIN collection_entries offer ON offer.id = mi.offer_entry_id
-         JOIN collection_entries wanted ON wanted.id = mi.wanted_entry_id
-         JOIN issues i ON i.id = mi.issue_id
-         JOIN series s ON s.id = i.series_id
-         WHERE mi.match_id = ?
-         ORDER BY mi.offered_by_user_id, s.name, i.issue_number, offer.copy_number",
-    )
+    sqlx::query_as::<_, MatchItemViewRow>(concat!(
+        select_match_items!(),
+        " WHERE mi.match_id = ?
+          ORDER BY mi.offered_by_user_id, s.name, i.issue_number, offer.copy_number"
+    ))
     .bind(match_id)
     .fetch_all(pool)
     .await
@@ -667,20 +759,8 @@ pub async fn find_match_item_views_for_matches(
     if match_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let mut query = QueryBuilder::<MySql>::new(
-        "SELECT mi.match_id, mi.offer_entry_id, mi.wanted_entry_id, mi.issue_id,
-                mi.offered_by_user_id, i.issue_number, i.title,
-                s.id AS series_id, s.name AS series_name, s.slug AS series_slug,
-                i.cover_url, i.cover_local_path, offer.copy_number, offer.edition_label,
-                wanted.edition_label AS wanted_edition_label,
-                offer.condition_grade
-         FROM trade_match_items mi
-         JOIN collection_entries offer ON offer.id = mi.offer_entry_id
-         JOIN collection_entries wanted ON wanted.id = mi.wanted_entry_id
-         JOIN issues i ON i.id = mi.issue_id
-         JOIN series s ON s.id = i.series_id
-         WHERE mi.match_id IN (",
-    );
+    let mut query =
+        QueryBuilder::<MySql>::new(concat!(select_match_items!(), " WHERE mi.match_id IN ("));
     let mut separated = query.separated(", ");
     for match_id in match_ids {
         separated.push_bind(match_id);
@@ -701,7 +781,9 @@ mod tests {
     use tokio::sync::Barrier;
 
     use super::*;
-    use crate::db::test_fixtures::insert_issue;
+    use crate::db::test_fixtures::{
+        add_novels, first_novel, insert_edition, insert_empty_issue, insert_issue,
+    };
     use crate::error::AppError;
     use crate::models::messaging::{MessagePageParams, SendMessageRequest};
     use crate::models::trade_matching::{CreateTradeProposalRequest, PageParams, TradePageParams};
@@ -718,26 +800,36 @@ mod tests {
             offer_entry_id: offer,
             wanted_entry_id: wanted,
             issue_id: issue,
+            wanted_issue_id: issue,
             offered_by_user_id: offerer,
             wanted_by_user_id: wanted_by_user,
+            edition_specified: true,
+            wanted_edition_specified: true,
             issue_number: issue,
             title: format!("Issue {issue}"),
             series_name: "Series".to_string(),
-            edition_label: None,
-            wanted_edition_label: None,
+            edition_name: None,
         }
     }
 
-    fn candidate_with_editions(
-        offer: u32,
-        wanted: u32,
-        offer_edition: Option<&str>,
-        wanted_edition: Option<&str>,
-    ) -> CandidateItem {
-        let mut item = candidate(offer, wanted, 3, 4, 5);
-        item.edition_label = offer_edition.map(str::to_string);
-        item.wanted_edition_label = wanted_edition.map(str::to_string);
-        item
+    /// Offers and wishes of one direction; every wish lists the offers that it accepts.
+    fn assign(wishes: &[(u32, bool, &[u32])]) -> Vec<(u32, u32)> {
+        let mut candidates = Vec::new();
+        for (wish, edition_specified, offers) in wishes {
+            for offer in *offers {
+                let mut item = candidate(*offer, *wish, 3, 4, 5);
+                item.wanted_edition_specified = *edition_specified;
+                candidates.push(item);
+            }
+        }
+        let mut reversed = candidates.clone();
+        reversed.reverse();
+        let selected = select_one_to_one_candidates(candidates);
+        assert_eq!(selected, select_one_to_one_candidates(reversed));
+        selected
+            .iter()
+            .map(|item| (item.offer_entry_id, item.wanted_entry_id))
+            .collect()
     }
 
     #[test]
@@ -760,53 +852,138 @@ mod tests {
             fingerprint_items(&[first, second])
         );
 
-        let mut edition_changed = candidate(1, 2, 3, 4, 5);
-        edition_changed.edition_label = Some("Variantcover".to_string());
-        assert_ne!(
-            fingerprint_items(&[candidate(1, 2, 3, 4, 5)]),
-            fingerprint_items(&[edition_changed])
-        );
+        let original = candidate(1, 2, 3, 4, 5);
+        let mut other_wish = original.clone();
+        other_wish.wanted_issue_id = 4;
+        let mut uncertain_offer = original.clone();
+        uncertain_offer.edition_specified = false;
+        let mut open_wish = original.clone();
+        open_wish.wanted_edition_specified = false;
+        for changed in [other_wish, uncertain_offer, open_wish] {
+            assert_ne!(
+                fingerprint_items(std::slice::from_ref(&original)),
+                fingerprint_items(&[changed])
+            );
+        }
     }
 
     #[test]
     fn candidate_selection_is_deterministic_and_one_to_one() {
-        let candidates = vec![
-            candidate(11, 21, 3, 4, 5),
-            candidate(10, 20, 3, 4, 5),
-            candidate(11, 20, 3, 4, 5),
-            candidate(10, 21, 3, 4, 5),
-        ];
-        let mut reversed = candidates.clone();
-        reversed.reverse();
-
-        let selected = select_one_to_one_candidates(candidates);
-        assert_eq!(selected, select_one_to_one_candidates(reversed));
-        assert_eq!(selected.len(), 2);
         assert_eq!(
-            selected
-                .iter()
-                .map(|item| (item.offer_entry_id, item.wanted_entry_id))
-                .collect::<Vec<_>>(),
-            vec![(10, 20), (11, 21)]
+            assign(&[(20, true, &[10, 11]), (21, true, &[10, 11])]),
+            [(10, 20), (11, 21)]
+        );
+        // Fewer offers than wishes and the other way round.
+        assert_eq!(assign(&[(20, true, &[10]), (21, true, &[10])]), [(10, 20)]);
+        assert_eq!(assign(&[(20, true, &[10, 11])]), [(10, 20)]);
+    }
+
+    #[test]
+    fn wishes_for_a_specific_edition_are_assigned_first() {
+        // The older wish for any edition would take the only offer of the specific one.
+        assert_eq!(
+            assign(&[(20, false, &[10, 11]), (21, true, &[10])]),
+            [(10, 21), (11, 20)]
+        );
+        assert_eq!(assign(&[(20, false, &[10]), (21, true, &[10])]), [(10, 21)]);
+        // Two wishes for any edition share what is left.
+        assert_eq!(
+            assign(&[
+                (20, false, &[10, 11, 12]),
+                (21, false, &[10, 11, 12]),
+                (22, true, &[11])
+            ]),
+            [(10, 20), (11, 22), (12, 21)]
         );
     }
 
     #[test]
-    fn candidate_selection_preserves_specific_and_generic_wishes() {
-        let candidates = vec![
-            candidate_with_editions(10, 20, Some("A"), None),
-            candidate_with_editions(10, 21, Some("A"), Some("A")),
-            candidate_with_editions(11, 20, Some("B"), None),
-        ];
-
-        let selected = select_one_to_one_candidates(candidates);
+    fn a_wish_moves_to_another_offer_if_that_serves_one_more() {
         assert_eq!(
-            selected
-                .iter()
-                .map(|item| (item.offer_entry_id, item.wanted_entry_id))
-                .collect::<Vec<_>>(),
-            vec![(10, 21), (11, 20)]
+            assign(&[(20, true, &[10, 11]), (21, true, &[10])]),
+            [(10, 21), (11, 20)]
         );
+        assert_eq!(
+            assign(&[
+                (20, false, &[10, 11]),
+                (21, false, &[11, 12]),
+                (22, false, &[10])
+            ]),
+            [(10, 22), (11, 20), (12, 21)]
+        );
+    }
+
+    /// Every combination of an offer and a wish, with the issues 1 to 3 in the main edition and
+    /// 11 and the double issue 12 in the second one.
+    #[tokio::test]
+    async fn editions_and_novels_decide_which_offers_suit_a_wish() {
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = crate::services::transfer_tests::Fixture::new().await;
+        let second = fixture.add_second_edition().await;
+        let pool = &fixture.state.inner.pool;
+        let [first, middle, last] = [fixture.issues[0], fixture.issues[1], fixture.issues[2]];
+        let [reprint, double] = [second.issues[0], second.issues[1]];
+        let suits = async |offer: (u32, bool), wish: (u32, bool)| {
+            let mut transaction = pool.begin().await.unwrap();
+            for (user, status, (issue, edition_specified)) in [
+                (fixture.owner, "duplicate", offer),
+                (fixture.other, "wanted", wish),
+            ] {
+                sqlx::query(
+                    "INSERT INTO collection_entries
+                         (user_id, issue_id, copy_number, status, condition_grade, edition_specified)
+                     VALUES (?, ?, 1, ?, 'Z2', ?)",
+                )
+                .bind(user)
+                .bind(issue)
+                .bind(status)
+                .bind(edition_specified)
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+            }
+            let seen_by_offerer = find_candidate_items(&mut transaction, fixture.owner)
+                .await
+                .unwrap();
+            let seen_by_wisher = find_candidate_items(&mut transaction, fixture.other)
+                .await
+                .unwrap();
+            assert_eq!(seen_by_offerer, seen_by_wisher);
+            transaction.rollback().await.unwrap();
+            for item in &seen_by_offerer {
+                assert_eq!((item.issue_id, item.edition_specified), offer);
+                assert_eq!((item.wanted_issue_id, item.wanted_edition_specified), wish);
+            }
+            assert!(seen_by_offerer.len() <= 1);
+            !seen_by_offerer.is_empty()
+        };
+
+        // A specific edition needs the same issue in a known edition.
+        assert!(suits((first, true), (first, true)).await);
+        assert!(suits((reprint, true), (reprint, true)).await);
+        assert!(!suits((first, false), (first, true)).await);
+        assert!(!suits((reprint, true), (first, true)).await);
+        assert!(!suits((first, true), (reprint, true)).await);
+        assert!(!suits((middle, true), (first, true)).await);
+        // Any edition only needs all wanted novels.
+        for offer in [(first, true), (first, false), (reprint, true)] {
+            assert!(suits(offer, (first, false)).await);
+        }
+        assert!(!suits((middle, true), (first, false)).await);
+        for wanted in [middle, last] {
+            assert!(suits((double, true), (wanted, false)).await);
+        }
+        assert!(suits((double, true), (double, false)).await);
+        assert!(!suits((middle, true), (double, false)).await);
+
+        // A withdrawn edition is no longer offered, but its novels stay wanted.
+        fixture.set_edition_active(second.id, false).await;
+        assert!(!suits((reprint, true), (first, false)).await);
+        assert!(suits((first, true), (reprint, false)).await);
+        fixture.finish().await;
     }
 
     #[tokio::test]
@@ -854,40 +1031,30 @@ mod tests {
         .await;
         let second_wanted_id =
             insert_entry(&pool, second_user_id, first_issue_id, "wanted", None).await;
-        let second_offer_id = insert_entry(
-            &pool,
-            second_user_id,
-            second_issue_id,
-            "duplicate",
-            Some("Z2"),
-        )
-        .await;
+        // The second direction exchanges a reprint for a wish that accepts any edition.
+        let edition_id = insert_edition(&pool, series_id, "2").await;
+        let mut reprints = Vec::new();
+        for (number, original) in [(8, first_issue_id), (9, second_issue_id)] {
+            let reprint = insert_empty_issue(&pool, series_id, edition_id, number, "Reprint")
+                .await
+                .expect("reprint fixture must be inserted");
+            add_novels(&pool, reprint, &[first_novel(&pool, original).await]).await;
+            reprints.push(reprint);
+        }
+        let second_offer_id =
+            insert_entry(&pool, second_user_id, reprints[1], "duplicate", Some("Z2")).await;
         let first_wanted_id =
             insert_entry(&pool, first_user_id, second_issue_id, "wanted", None).await;
+        // A copy of the reprint already uses the first number, and another wish stays open.
+        insert_entry(&pool, first_user_id, reprints[1], "owned", Some("Z4")).await;
+        let other_wish_id = insert_entry(&pool, first_user_id, reprints[0], "wanted", None).await;
 
-        sqlx::query("UPDATE collection_entries SET edition_label = '1. Auflage' WHERE id = ?")
-            .bind(first_offer_id)
-            .execute(&pool)
-            .await
-            .expect("offered edition must be assigned");
-        sqlx::query("UPDATE collection_entries SET edition_label = '2. Auflage' WHERE id = ?")
-            .bind(second_wanted_id)
-            .execute(&pool)
-            .await
-            .expect("wanted edition mismatch must be assigned");
-        sqlx::query("UPDATE collection_entries SET edition_label = 'Variantcover' WHERE id = ?")
-            .bind(second_offer_id)
-            .execute(&pool)
-            .await
-            .expect("second offered edition must be assigned");
+        set_edition(&pool, second_wanted_id, reprints[0], true).await;
+        set_edition(&pool, first_wanted_id, second_issue_id, false).await;
         let edition_mismatch = reconcile(&pool, first_user_id).await;
         assert_eq!(edition_mismatch.created, 0);
 
-        sqlx::query("UPDATE collection_entries SET edition_label = '1. Auflage' WHERE id = ?")
-            .bind(second_wanted_id)
-            .execute(&pool)
-            .await
-            .expect("wanted edition must be made compatible");
+        set_edition(&pool, second_wanted_id, first_issue_id, true).await;
         let created = reconcile(&pool, first_user_id).await;
         assert_eq!(created.created, 1);
         let page = PageParams {
@@ -901,14 +1068,13 @@ mod tests {
         assert_eq!(matches.data[0].match_score, 100);
         assert_eq!(matches.data[0].my_offers[0].entry_id, first_offer_id);
         assert_eq!(matches.data[0].partner_offers[0].entry_id, second_offer_id);
-        assert_eq!(
-            matches.data[0].my_offers[0].edition_label.as_deref(),
-            Some("1. Auflage")
-        );
-        assert_eq!(
-            matches.data[0].my_offers[0].wanted_edition_label.as_deref(),
-            Some("1. Auflage")
-        );
+        let my_offer = &matches.data[0].my_offers[0];
+        assert_eq!(my_offer.edition.name, "1. Auflage");
+        assert!(my_offer.edition_specified && my_offer.wanted_edition_specified);
+        let partner_offer = &matches.data[0].partner_offers[0];
+        assert_eq!(partner_offer.edition.name, "2. Auflage");
+        assert_eq!(partner_offer.issue_number, 9);
+        assert!(partner_offer.edition_specified && !partner_offer.wanted_edition_specified);
         let match_id = matches.data[0].id;
 
         let unchanged = reconcile(&pool, first_user_id).await;
@@ -1148,16 +1314,10 @@ mod tests {
         )
         .await
         .expect("completion proposal must be created");
-        assert_eq!(
-            completion_proposal.my_offers[0].edition_label.as_deref(),
-            Some("1. Auflage")
-        );
-        assert_eq!(
-            completion_proposal.partner_offers[0]
-                .edition_label
-                .as_deref(),
-            Some("Variantcover")
-        );
+        assert_eq!(completion_proposal.my_offers[0].edition.name, "1. Auflage");
+        let received = &completion_proposal.partner_offers[0];
+        assert_eq!(received.edition.name, "2. Auflage");
+        assert!(received.edition_specified && !received.wanted_edition_specified);
         trades::accept_trade(&pool, second_user_id, completion_proposal.id)
             .await
             .expect("completion proposal must be accepted");
@@ -1213,17 +1373,33 @@ mod tests {
             1
         );
 
-        sqlx::query("UPDATE collection_entries SET edition_label = 'Verändert' WHERE id = ?")
-            .bind(first_offer_id)
-            .execute(&pool)
-            .await
-            .expect("accepted offer must be changed for rollback test");
-        let changed_completion =
-            trades::complete_trade(&pool, second_user_id, completion_proposal.id).await;
-        assert!(matches!(
-            changed_completion,
-            Err(AppError::ConflictWithCode { ref code, .. }) if code == "trade_items_changed"
-        ));
+        // Neither the offered copy nor the wish may change its edition after the agreement.
+        for (entry_id, agreed, changed) in [
+            (
+                first_offer_id,
+                (first_issue_id, true),
+                (first_issue_id, false),
+            ),
+            (
+                second_offer_id,
+                (reprints[1], true),
+                (second_issue_id, true),
+            ),
+            (
+                first_wanted_id,
+                (second_issue_id, false),
+                (second_issue_id, true),
+            ),
+        ] {
+            set_edition(&pool, entry_id, changed.0, changed.1).await;
+            let changed_completion =
+                trades::complete_trade(&pool, second_user_id, completion_proposal.id).await;
+            assert!(matches!(
+                changed_completion,
+                Err(AppError::ConflictWithCode { ref code, .. }) if code == "trade_items_changed"
+            ));
+            set_edition(&pool, entry_id, agreed.0, agreed.1).await;
+        }
         assert_eq!(
             trade_status(&pool, completion_proposal.id).await,
             "accepted"
@@ -1234,11 +1410,6 @@ mod tests {
         );
         assert_eq!(collection_entry_count(&pool, first_offer_id).await, 1);
 
-        sqlx::query("UPDATE collection_entries SET edition_label = '1. Auflage' WHERE id = ?")
-            .bind(first_offer_id)
-            .execute(&pool)
-            .await
-            .expect("accepted offer edition must be restored");
         let completed = trades::complete_trade(&pool, second_user_id, completion_proposal.id)
             .await
             .expect("second confirmation must complete the trade");
@@ -1257,16 +1428,25 @@ mod tests {
             (
                 "owned".to_string(),
                 Some("Z1".to_string()),
-                Some("1. Auflage".to_string())
+                first_issue_id,
+                1,
+                true
             )
         );
         assert_eq!(
             collection_entry_state(&pool, first_wanted_id).await,
+            // The received reprint with the next free number, not the wanted issue.
             (
                 "owned".to_string(),
                 Some("Z2".to_string()),
-                Some("Variantcover".to_string())
+                reprints[1],
+                2,
+                true
             )
+        );
+        assert_eq!(
+            collection_entry_state(&pool, other_wish_id).await,
+            ("wanted".to_string(), None, reprints[0], 1, true)
         );
         assert_eq!(media_deletion_job_count(&pool, &photo_storage_key).await, 1);
         assert_eq!(
@@ -1392,6 +1572,7 @@ mod tests {
             .expect("series fixture must be deleted");
     }
 
+    /// The offer is a reprint of the wanted issue, so both sides only meet through their novel.
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn complementary_collection_mutations_are_serialized_before_reconciliation() {
@@ -1427,6 +1608,16 @@ mod tests {
         let series_id = insert_series(&pool, suffix.saturating_add(1)).await;
         let first_issue_id = insert_issue(&pool, series_id, 1, "Concurrent First").await;
         let second_issue_id = insert_issue(&pool, series_id, 2, "Concurrent Second").await;
+        let edition_id = insert_edition(&pool, series_id, "2").await;
+        let reprint_id = insert_empty_issue(&pool, series_id, edition_id, 1, "Reprint")
+            .await
+            .expect("reprint fixture must be inserted");
+        add_novels(
+            &pool,
+            reprint_id,
+            &[first_novel(&pool, first_issue_id).await],
+        )
+        .await;
         insert_entry(
             &pool,
             second_user_id,
@@ -1443,22 +1634,18 @@ mod tests {
         let first = async move {
             let mut transaction = first_pool.begin().await?;
             first_barrier.wait().await;
-            lock_reconciliation_users_for_issues(
-                &mut transaction,
-                first_user_id,
-                &[first_issue_id],
-            )
-            .await?;
+            lock_reconciliation_users_for_issues(&mut transaction, first_user_id, &[reprint_id])
+                .await?;
             crate::db::collection::add_entry_on_connection(
                 &mut transaction,
                 crate::db::collection::NewCollectionEntry {
                     user_id: first_user_id,
-                    issue_id: first_issue_id,
+                    issue_id: reprint_id,
                     copy_number: 1,
                     condition_grade: Some("Z1"),
                     status: "duplicate",
                     notes: None,
-                    edition_label: None,
+                    edition_specified: true,
                 },
             )
             .await?;
@@ -1485,7 +1672,7 @@ mod tests {
                     condition_grade: None,
                     status: "wanted",
                     notes: None,
-                    edition_label: None,
+                    edition_specified: false,
                 },
             )
             .await?;
@@ -1914,7 +2101,7 @@ mod tests {
         assert_eq!(trade_status(&pool, trade.id).await, "accepted");
         assert_eq!(completion_confirmation_count(&pool, trade.id).await, 1);
         let state = |status: &str, grade: Option<&str>| {
-            (status.to_string(), grade.map(ToString::to_string), None)
+            (status.to_string(), grade.map(ToString::to_string))
         };
         for (entry, expected) in [
             (trade.offer, state("duplicate", Some("Z1"))),
@@ -1922,7 +2109,8 @@ mod tests {
             (trade.wish, state("wanted", None)),
             (trade.partner_wish, state("wanted", None)),
         ] {
-            assert_eq!(collection_entry_state(&pool, entry).await, expected);
+            let (status, grade, ..) = collection_entry_state(&pool, entry).await;
+            assert_eq!((status, grade), expected);
         }
         let photos: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM collection_photos WHERE entry_id = ?")
@@ -2060,12 +2248,24 @@ mod tests {
             .expect("collection entry must be countable")
     }
 
+    async fn set_edition(pool: &MySqlPool, entry_id: u32, issue_id: u32, specified: bool) {
+        sqlx::query(
+            "UPDATE collection_entries SET issue_id = ?, edition_specified = ? WHERE id = ?",
+        )
+        .bind(issue_id)
+        .bind(specified)
+        .bind(entry_id)
+        .execute(pool)
+        .await
+        .expect("entry edition must be assigned");
+    }
+
     async fn collection_entry_state(
         pool: &MySqlPool,
         entry_id: u32,
-    ) -> (String, Option<String>, Option<String>) {
+    ) -> (String, Option<String>, u32, u8, bool) {
         sqlx::query_as(
-            "SELECT status, condition_grade, edition_label
+            "SELECT status, condition_grade, issue_id, copy_number, edition_specified
 			 FROM collection_entries WHERE id = ?",
         )
         .bind(entry_id)

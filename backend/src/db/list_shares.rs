@@ -1,18 +1,26 @@
 use sqlx::MySqlPool;
 
+use super::editions::edition_columns;
+use super::novels::representative_issue_id;
 use crate::models::list_shares::{
     ListShareRow, ListType, SharedListEntryRow, SharedListRow, UpdateListShareRequest,
 };
 
 /// Advertised entries of one owner, grouped by the published details. Entries reserved by an
 /// accepted trade are left out because they are no longer available or wanted.
+///
+/// If the owner keeps editions private, the entry shows the issue that stands for all editions
+/// with the same novels. Its number would otherwise reveal the edition.
 macro_rules! select_shared_entries {
-    ($columns:literal, $suffix:literal) => {
+    ($columns:expr, $suffix:literal) => {
         concat!(
             "SELECT ",
             $columns,
             " FROM collection_entries ce
-              JOIN issues i ON i.id = ce.issue_id
+              JOIN issues i ON i.id = IF(?, ce.issue_id, COALESCE(",
+            representative_issue_id!("ce.issue_id"),
+            ", ce.issue_id))
+              JOIN editions e ON e.id = i.edition_id
               JOIN series s ON s.id = i.series_id
               WHERE ce.user_id = ? AND ce.status = ? AND s.active = TRUE
                 AND NOT EXISTS (
@@ -26,7 +34,7 @@ macro_rules! select_shared_entries {
                     WHERE ti.wanted_entry_id = ce.id
                 )
               GROUP BY s.name, i.id,
-                       CASE WHEN ? THEN ce.edition_label END,
+                       CASE WHEN ? THEN ce.edition_specified END,
                        CASE WHEN ? THEN ce.condition_grade END",
             $suffix
         )
@@ -93,15 +101,20 @@ pub async fn find_shared_entries(
     offset: u64,
 ) -> Result<Vec<SharedListEntryRow>, sqlx::Error> {
     sqlx::query_as(select_shared_entries!(
-        "i.id AS issue_id, i.issue_number, i.title, s.name AS series_name,
-         s.slug AS series_slug, i.cover_local_path,
-         CASE WHEN ? THEN ce.edition_label END AS edition_label,
-         CASE WHEN ? THEN ce.condition_grade END AS condition_grade, COUNT(*) AS copies",
-        " ORDER BY s.name, i.issue_number, i.id, edition_label, condition_grade
+        concat!(
+            "i.id AS issue_id, i.issue_number, i.issue_number_end, i.title,
+             s.name AS series_name, s.slug AS series_slug, i.cover_local_path, ",
+            edition_columns!(),
+            ", CASE WHEN ? THEN ce.edition_specified END AS edition_specified,
+             CASE WHEN ? THEN ce.condition_grade END AS condition_grade, COUNT(*) AS copies"
+        ),
+        " ORDER BY s.name, i.issue_number, e.sort_order, i.id, edition_specified DESC,
+                   condition_grade
           LIMIT ? OFFSET ?"
     ))
     .bind(list.show_edition)
     .bind(list.show_condition)
+    .bind(list.show_edition)
     .bind(list.user_id)
     .bind(list.list_type.entry_status())
     .bind(list.show_edition)
@@ -121,6 +134,7 @@ pub async fn count_shared_entries(
         select_shared_entries!("1", ""),
         ") shared_entries"
     ))
+    .bind(list.show_edition)
     .bind(list.user_id)
     .bind(list.list_type.entry_status())
     .bind(list.show_edition)

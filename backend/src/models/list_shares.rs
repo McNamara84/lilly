@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::series::EditionSummary;
+
 /// Length of an unpadded URL-safe Base64 encoding of 32 random bytes.
 const SHARE_TOKEN_LENGTH: usize = 43;
 
@@ -45,7 +47,7 @@ impl TryFrom<String> for ListType {
 #[schema(as = list_shares::UpdateListShareRequest)]
 pub struct UpdateListShareRequest {
     pub enabled: bool,
-    /// Publish the edition label of every entry.
+    /// Publish the edition of every entry.
     pub show_edition: bool,
     /// Publish the condition grade of every entry. Only the trade list supports it.
     pub show_condition: bool,
@@ -158,11 +160,15 @@ pub struct SharedListOwner {
 pub struct SharedListEntryRow {
     pub issue_id: u32,
     pub issue_number: u32,
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_name: String,
     pub series_slug: String,
     pub cover_local_path: Option<String>,
-    pub edition_label: Option<String>,
+    #[sqlx(flatten)]
+    pub edition: EditionSummary,
+    /// Null when the owner does not publish editions.
+    pub edition_specified: Option<bool>,
     pub condition_grade: Option<String>,
     pub copies: i64,
 }
@@ -172,12 +178,18 @@ pub struct SharedListEntryRow {
 pub struct SharedListEntryResponse {
     pub issue_id: u32,
     pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_name: String,
     pub series_slug: String,
     pub cover_local_path: Option<String>,
-    /// Null when the entry has no label or the owner does not publish editions.
-    pub edition_label: Option<String>,
+    /// Null when the owner does not publish editions. The issue then stands for all editions with
+    /// the same novels.
+    pub edition: Option<EditionSummary>,
+    /// False when the edition of the copies is unknown or the wish accepts any edition. Null when
+    /// the owner does not publish editions.
+    pub edition_specified: Option<bool>,
     /// Null when the owner does not publish conditions.
     #[schema(pattern = "^Z[0-4]$")]
     pub condition_grade: Option<String>,
@@ -190,11 +202,13 @@ impl From<SharedListEntryRow> for SharedListEntryResponse {
         Self {
             issue_id: row.issue_id,
             issue_number: row.issue_number,
+            issue_number_end: row.issue_number_end,
             title: row.title,
             series_name: row.series_name,
             series_slug: row.series_slug,
             cover_local_path: row.cover_local_path,
-            edition_label: row.edition_label,
+            edition: row.edition_specified.map(|_| row.edition),
+            edition_specified: row.edition_specified,
             condition_grade: row.condition_grade,
             copies: u32::try_from(row.copies).unwrap_or(u32::MAX),
         }

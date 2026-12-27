@@ -30,13 +30,14 @@ automatischen Wiederholungen oder verworfenen langsamen Antworten.
 
 ## Referenzdaten und Szenarien
 
-Die deterministische Fixture-Version 3 enthält 7.000 aktive Kataloghefte in zwei
+Die deterministische Fixture-Version 4 enthält 7.000 aktive Kataloghefte in zwei
 Serien sowie eine zusätzliche inaktive Serie. Jedes Heft gehört zur Hauptauflage und
-enthält einen Roman; Version 2 kannte beides noch nicht. 5.000 verschiedene gesammelte Hefte
+enthält einen Roman. Die Einträge haben eine bekannte Auflage; bis Version 3 trugen sie
+stattdessen eine freie Editionsbezeichnung. 5.000 verschiedene gesammelte Hefte
 ergeben mit einem bis drei Exemplaren genau **10.000 eigene Einträge**. Die Daten
 variieren Besitzstatus, Zustandsnoten einschließlich zulässiger fehlender Noten,
-Titel, Autoren, Mitautoren, Coverzeichner, Umlaute, Akzente, Erfassungsdatum,
-Editionsbezeichnung und Notizlänge.
+Titel, Autoren, Mitautoren, Coverzeichner, Umlaute, Akzente, Erfassungsdatum
+und Notizlänge.
 
 Der erste Durchlauf verwendet nur diese Sammlung. Danach werden **100.000 fremde
 Einträge** von 100 Konten mit unterschiedlichen Besitzstatus und Zustandsnoten

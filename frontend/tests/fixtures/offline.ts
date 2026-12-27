@@ -1,6 +1,6 @@
 import type { MeResponse } from '#lib/api/auth.js';
 import type { CollectionEntry } from '#lib/api/collection.js';
-import type { Issue, Series } from '#lib/api/series.js';
+import type { EditionSummary, Issue, Series } from '#lib/api/series.js';
 import type { OfflineSnapshot } from '#lib/offline/types.js';
 
 export const profile = (id: number): MeResponse => ({
@@ -24,12 +24,24 @@ export const series: Series = {
 	source_url: null
 };
 
+/** The series has no other edition, so there is nothing to choose or to show. */
+const edition: EditionSummary = {
+	id: 11,
+	key: '1',
+	name: '1. Auflage',
+	is_main: true,
+	is_only: true
+};
+
 export const issue: Issue = {
 	id: 20,
 	series_id: 10,
+	edition,
 	issue_number: 1,
+	issue_number_end: null,
 	title: 'Der Gott aus dem Eis',
 	novels: [{ id: 21, title: 'Der Gott aus dem Eis' }],
+	editions: [],
 	authors: ['Jo Zybell'],
 	published_at: null,
 	part_number: null,
@@ -46,7 +58,10 @@ export const issue: Issue = {
 export const entry: CollectionEntry = {
 	id: 30,
 	issue_id: 20,
+	edition,
+	edition_specified: true,
 	issue_number: 1,
+	issue_number_end: null,
 	title: issue.title,
 	novels: issue.novels,
 	series_id: 10,
@@ -55,7 +70,6 @@ export const entry: CollectionEntry = {
 	cover_url: null,
 	cover_local_path: issue.cover_local_path,
 	copy_number: 1,
-	edition_label: null,
 	condition_grade: 'Z2',
 	status: 'owned',
 	notes: null,
@@ -66,7 +80,7 @@ export const entry: CollectionEntry = {
 
 export function snapshot(userId: number, entries: CollectionEntry[] = [entry]): OfflineSnapshot {
 	return {
-		schema_version: 1,
+		schema_version: 2,
 		snapshot_version: `version-${userId}`,
 		user_id: userId,
 		generated_at: '2026-08-15T01:02:03Z',

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { CollectionEntry } from '#lib/api/collection.js';
+	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
 	import IssueCover from './IssueCover.svelte';
 
 	interface Props {
@@ -35,11 +36,12 @@
 					? 'Doppelt'
 					: 'Gesucht'
 	);
+	const edition = $derived(editionLabel(entry, entry.status));
 	// Keep visible labels in DOM order so voice control can match the complete card text.
 	const accessibleName = $derived(
 		[
-			coverMissing ? `#${entry.issue_number} Kein Cover` : null,
-			`#${entry.issue_number}`,
+			coverMissing ? `#${issueNumberLabel(entry)} Kein Cover` : null,
+			`#${issueNumberLabel(entry)}`,
 			read ? 'Gelesen' : null,
 			!isMissing ? entry.condition_grade : null,
 			entry.status === 'duplicate' ? 'Doppelt' : null,
@@ -49,9 +51,9 @@
 					? 'Konflikt'
 					: null,
 			entry.title,
-			entry.edition_label ? `${entry.edition_label}, Exemplar ${entry.copy_number ?? '–'}` : null,
+			edition ? `${edition}, Exemplar ${entry.copy_number ?? '–'}` : null,
 			`Status: ${statusLabel}`,
-			!entry.edition_label ? `Exemplar ${entry.copy_number ?? '–'}` : null,
+			!edition ? `Exemplar ${entry.copy_number ?? '–'}` : null,
 			entry.series_name
 		]
 			.filter(Boolean)
@@ -85,6 +87,7 @@
 		<IssueCover
 			src={entry.cover_local_path}
 			issue_number={entry.issue_number}
+			issue_number_end={entry.issue_number_end}
 			title={entry.title}
 			series_name={entry.series_name}
 			class="w-full h-full"
@@ -98,7 +101,7 @@
 		class="absolute top-1 left-1 px-1.5 py-0.5 text-[10px] font-bold rounded"
 		style="background: var(--glass); backdrop-filter: blur(8px); color: var(--text-primary);"
 	>
-		#{entry.issue_number}
+		#{issueNumberLabel(entry)}
 	</span>
 
 	{#if read}
@@ -159,14 +162,14 @@
 	>
 		{entry.title}
 	</p>
-	{#if entry.edition_label}
+	{#if edition}
 		<p
 			class="truncate text-center text-[10px]"
 			style="color: var(--text-tertiary);"
-			title={`${entry.edition_label} · Exemplar ${entry.copy_number ?? '–'}`}
+			title={`${edition} · Exemplar ${entry.copy_number ?? '–'}`}
 			data-testid="edition-label"
 		>
-			{entry.edition_label} · Exemplar {entry.copy_number ?? '–'}
+			{edition} · Exemplar {entry.copy_number ?? '–'}
 		</p>
 	{/if}
 </div>

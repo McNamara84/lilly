@@ -15,7 +15,7 @@
 
 LILLY is an open-source web application (PWA) for managing and trading paperback novel collections in German-speaking countries. It is built for collectors of German _Heftromane_ (also known as _Groschenromane_ or _Groschenhefte_ – serialized pulp fiction novellas) and provides a central platform for cataloging, showcasing, and trading issues.
 
-> **Status:** Under active development – Login, collection management with multiple editions, reciprocal trade matching, proposals, notifications, trade-scoped messaging, two-party trade completion, and revocable GDPR account erasure are functional.
+> **Status:** Under active development – Login, collection management with multiple copies and editions, reciprocal trade matching, proposals, notifications, trade-scoped messaging, two-party trade completion, and revocable GDPR account erasure are functional.
 
 ---
 
@@ -71,7 +71,7 @@ While generic book managers and general-purpose collector software exist, there 
 - Pick a series from compact cards with its logo and add issues to your personal collection
 - Condition grading using the established collector scale (Z0–Z4)
 - Mark issues as _Owned_, _Duplicate/Tradeable_, or _Wanted_
-- Track multiple physical copies and optional edition labels for the same issue independently
+- Track multiple physical copies of the same issue independently, and choose their edition where a series has several
 - Collection progress per series as progress bar and percentage
 - Private reading status per issue, independent of ownership, with reading progress per series
 - Grid view of all issues in a series with color-coded ownership status

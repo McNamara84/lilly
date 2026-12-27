@@ -1,5 +1,6 @@
 use sqlx::{MySql, MySqlPool, QueryBuilder};
 
+use crate::db::novels::preferred_issue_id;
 use crate::models::community::{
     ActiveTraderRow, CollectorQueryParams, CollectorRow, CollectorSort, PopularSeriesRow,
     PublicTraderRow, StatisticsTotals, WantedIssueRow,
@@ -92,31 +93,43 @@ pub async fn popular_series(
     .await
 }
 
-/// Wanted entries reserved by an accepted trade are left out, like in shared wanted lists.
+/// Counts people per novel, no matter which edition they want. The issue whose page represents the
+/// novel stands for it. Wanted entries reserved by an accepted trade are left out, like in shared
+/// wanted lists.
+///
+/// The inner query has to keep its DISTINCT. Without it, `MariaDB` merges both queries and returns no
+/// rows from the second execution of the prepared statement on (seen in 13.1).
 pub async fn wanted_issues(
     pool: &MySqlPool,
     minimum_members: u32,
     limit: u32,
 ) -> Result<Vec<WantedIssueRow>, sqlx::Error> {
-    sqlx::query_as(
+    sqlx::query_as(concat!(
         "SELECT i.id AS issue_id, i.issue_number, i.title, s.name AS series_name,
                 s.slug AS series_slug, i.cover_local_path,
-                COUNT(DISTINCT ce.user_id) AS member_count
-         FROM collection_entries ce
-         JOIN users u ON u.id = ce.user_id AND u.account_state = 'active'
-         JOIN issues i ON i.id = ce.issue_id
+                COUNT(*) AS member_count
+         FROM (
+             SELECT DISTINCT ce.user_id, ",
+        preferred_issue_id!("wanted_novels.novel_id"),
+        " AS issue_id
+             FROM collection_entries ce
+             JOIN users u ON u.id = ce.user_id AND u.account_state = 'active'
+             JOIN issue_novels wanted_novels ON wanted_novels.issue_id = ce.issue_id
+             WHERE ce.status = 'wanted'
+               AND NOT EXISTS (
+                   SELECT 1 FROM trade_items ti
+                   JOIN trades t ON t.id = ti.trade_id AND t.status = 'accepted'
+                   WHERE ti.wanted_entry_id = ce.id
+               )
+         ) wishes
+         JOIN issues i ON i.id = wishes.issue_id
+         JOIN editions e ON e.id = i.edition_id AND e.active = TRUE
          JOIN series s ON s.id = i.series_id AND s.active = TRUE
-         WHERE ce.status = 'wanted'
-           AND NOT EXISTS (
-               SELECT 1 FROM trade_items ti
-               JOIN trades t ON t.id = ti.trade_id AND t.status = 'accepted'
-               WHERE ti.wanted_entry_id = ce.id
-           )
          GROUP BY i.id, i.issue_number, i.title, s.name, s.slug, i.cover_local_path
          HAVING member_count >= ?
          ORDER BY member_count DESC, s.name, i.issue_number, i.id
-         LIMIT ?",
-    )
+         LIMIT ?"
+    ))
     .bind(minimum_members)
     .bind(limit)
     .fetch_all(pool)

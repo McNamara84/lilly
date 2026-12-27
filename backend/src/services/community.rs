@@ -433,6 +433,56 @@ mod tests {
         fixture.finish().await;
     }
 
+    /// The members want the same two novels, one of them in the double issue of the reprint.
+    #[tokio::test]
+    async fn wanted_novels_count_people_regardless_of_the_edition() {
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let pool = &fixture.state.inner.pool;
+        let second = fixture.add_second_edition().await;
+        insert_entry(&fixture, fixture.owner, 1, 1, "wanted").await;
+        insert_entry(&fixture, fixture.owner, 2, 1, "wanted").await;
+        for (user, issue) in [
+            (fixture.owner, second.issues[1]),
+            (fixture.other, second.issues[1]),
+            (fixture.other, second.issues[2]),
+        ] {
+            sqlx::query(
+                "INSERT INTO collection_entries (user_id, issue_id, copy_number, status)
+                 VALUES (?, ?, 1, 'wanted')",
+            )
+            .bind(user)
+            .bind(issue)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+        let wanted = async || {
+            community::wanted_issues(pool, 1, 1_000_000)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|row| row.series_slug == fixture.slug)
+                .map(|row| (row.issue_id, row.member_count))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            wanted().await,
+            [
+                (fixture.issues[1], 2),
+                (fixture.issues[2], 2),
+                (second.issues[2], 1)
+            ]
+        );
+        // Novels of the main edition stay listed when the reprint is withdrawn.
+        fixture.set_edition_active(second.id, false).await;
+        assert_eq!(
+            wanted().await,
+            [(fixture.issues[1], 2), (fixture.issues[2], 2)]
+        );
+        fixture.finish().await;
+    }
+
     #[tokio::test]
     async fn rankings_follow_their_documented_definitions() {
         const ALL: u32 = 1_000_000;
@@ -492,7 +542,7 @@ mod tests {
         assert_eq!(after.completed_trades - before.completed_trades, 2);
 
         // A wish reserved by an accepted trade is no longer open.
-        sqlx::query("INSERT INTO trade_items (trade_id, wanted_entry_id, issue_id, offered_by_user_id, receiving_user_id, copy_number_snapshot, condition_grade_snapshot) VALUES (?, ?, ?, ?, ?, 1, 'Z2')")
+        sqlx::query("INSERT INTO trade_items (trade_id, wanted_entry_id, issue_id, offered_by_user_id, receiving_user_id, copy_number_snapshot, condition_grade_snapshot, edition_specified_snapshot, wanted_issue_id_snapshot, wanted_edition_specified_snapshot) VALUES (?, ?, ?, ?, ?, 1, 'Z2', TRUE, issue_id, TRUE)")
             .bind(accepted).bind(wish).bind(fixture.issues[1]).bind(fixture.owner).bind(fixture.other)
             .execute(pool).await.unwrap();
         assert_eq!(wanted(1).await, Some(1));

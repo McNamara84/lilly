@@ -209,6 +209,8 @@ Glassmorphism-Karte mit Zwei-Spalten-Layout: "Du bietest" (links) und "Du erhäl
 
 Kontextabhängiges Detail-Panel: auf Mobil als Bottom Sheet (von unten hochziehbar, max 85% Viewport-Höhe), auf Desktop als Seitenpanel (von rechts einfahrend, 420px breit). Enthält alle Informationen und Aktionen zu einem einzelnen Heft.
 
+Erschien ein Roman in mehreren Auflagen, zeigt der Editor hier und auf der Heftseite das Auswahlfeld „Auflage“ (`EditionSelect`), zum Beispiel „2. Auflage, Band 58, grüner Rand“. Dazu kommt „Auflage unbekannt“ oder bei Wünschen „Jede Auflage“, womit neue Wünsche beginnen. Bei nur einer Auflage erscheinen weder Auswahl noch Auflagenname. Die Liste der eigenen Exemplare umfasst alle Auflagen des Romans. Variantcover und Aufkleber gehören in die Notiz.
+
 ---
 
 ## 6. Screens und Seitenstruktur
@@ -256,7 +258,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Tausch (`/trades`):** Drei-Tab-Ansicht mit "Vorschläge" (TradeMatchCards), "Aktive Tausche" und "Historie" für abgeschlossene beziehungsweise abgebrochene Tausche. Semi-automatisches Matching wird visuell durch Match-Score-Ringe dargestellt. Die privaten Projektionen der tauschbaren Hefte und Wünsche werden über `/trades/offers` und `/trades/wanted` separat verwaltet. Beide Seiten enthalten ein aufklappbares Feld „per Link teilen“ mit Schalter, Auswahl der sichtbaren Details, Link und Kopierknopf.
 
-**Geteilte Liste (`/shared/[token]`):** Öffentliche Kartenansicht mit Cover, Serie, Nummer und Titel, dazu Edition und Zustand nur nach Freigabe. Eigene Zustände für Laden, leere Liste, Fehler und ungültigen oder abgeschalteten Link. Die Seite ist von Suchmaschinen ausgenommen.
+**Geteilte Liste (`/shared/[token]`):** Öffentliche Kartenansicht mit Cover, Serie, Nummer und Titel, dazu Auflage und Zustand nur nach Freigabe. Eigene Zustände für Laden, leere Liste, Fehler und ungültigen oder abgeschalteten Link. Die Seite ist von Suchmaschinen ausgenommen.
 
 **Nachrichten (`/messages`):** Responsive Inbox aller tauschbezogenen Threads. Ein Eintrag öffnet `/messages/[id]`; derselbe Thread bleibt zusätzlich in `/trades/[id]` erreichbar. Neue Nachrichten werden während eines geöffneten Threads regelmäßig nachgeladen.
 

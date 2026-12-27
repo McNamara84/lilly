@@ -2,6 +2,7 @@ use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::models::profile::avatar_content_url;
+use crate::models::series::EditionSummary;
 use crate::models::trade_ratings::{RatingSummary, TradeRatingResponse};
 
 pub const MAX_PROPOSAL_ENTRIES_PER_DIRECTION: usize = 100;
@@ -130,6 +131,7 @@ pub struct MatchItemViewRow {
     pub issue_id: u32,
     pub offered_by_user_id: u32,
     pub issue_number: u32,
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_id: u32,
     pub series_name: String,
@@ -137,8 +139,10 @@ pub struct MatchItemViewRow {
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
-    pub wanted_edition_label: Option<String>,
+    #[sqlx(flatten)]
+    pub edition: EditionSummary,
+    pub edition_specified: bool,
+    pub wanted_edition_specified: bool,
     pub condition_grade: String,
 }
 
@@ -175,6 +179,8 @@ pub struct MatchIssueResponse {
     pub wanted_entry_id: u32,
     pub issue_id: u32,
     pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_id: u32,
     pub series_name: String,
@@ -182,8 +188,12 @@ pub struct MatchIssueResponse {
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
-    pub wanted_edition_label: Option<String>,
+    /// Edition of the offered issue.
+    pub edition: EditionSummary,
+    /// False when the owner does not know the edition of the copy.
+    pub edition_specified: bool,
+    /// False when the wish accepts any edition.
+    pub wanted_edition_specified: bool,
     pub condition_grade: String,
 }
 
@@ -194,6 +204,7 @@ impl From<&MatchItemViewRow> for MatchIssueResponse {
             wanted_entry_id: row.wanted_entry_id,
             issue_id: row.issue_id,
             issue_number: row.issue_number,
+            issue_number_end: row.issue_number_end,
             title: row.title.clone(),
             series_id: row.series_id,
             series_name: row.series_name.clone(),
@@ -201,8 +212,9 @@ impl From<&MatchItemViewRow> for MatchIssueResponse {
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
             copy_number: row.copy_number,
-            edition_label: row.edition_label.clone(),
-            wanted_edition_label: row.wanted_edition_label.clone(),
+            edition: row.edition.clone(),
+            edition_specified: row.edition_specified,
+            wanted_edition_specified: row.wanted_edition_specified,
             condition_grade: row.condition_grade.clone(),
         }
     }
@@ -321,6 +333,7 @@ pub struct TradeItemViewRow {
     pub offered_by_user_id: Option<u32>,
     pub receiving_user_id: Option<u32>,
     pub issue_number: u32,
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_id: u32,
     pub series_name: String,
@@ -328,8 +341,10 @@ pub struct TradeItemViewRow {
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub copy_number_snapshot: u8,
-    pub edition_label_snapshot: Option<String>,
-    pub wanted_edition_label_snapshot: Option<String>,
+    #[sqlx(flatten)]
+    pub edition: EditionSummary,
+    pub edition_specified_snapshot: bool,
+    pub wanted_edition_specified_snapshot: bool,
     pub condition_grade_snapshot: String,
 }
 
@@ -340,6 +355,8 @@ pub struct TradeItemResponse {
     pub wanted_entry_id: Option<u32>,
     pub issue_id: u32,
     pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_id: u32,
     pub series_name: String,
@@ -347,8 +364,12 @@ pub struct TradeItemResponse {
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
-    pub wanted_edition_label: Option<String>,
+    /// Edition of the offered issue.
+    pub edition: EditionSummary,
+    /// False when the owner does not know the edition of the copy.
+    pub edition_specified: bool,
+    /// False when the wish accepts any edition.
+    pub wanted_edition_specified: bool,
     pub condition_grade: String,
 }
 
@@ -359,6 +380,7 @@ impl From<&TradeItemViewRow> for TradeItemResponse {
             wanted_entry_id: row.wanted_entry_id,
             issue_id: row.issue_id,
             issue_number: row.issue_number,
+            issue_number_end: row.issue_number_end,
             title: row.title.clone(),
             series_id: row.series_id,
             series_name: row.series_name.clone(),
@@ -366,8 +388,9 @@ impl From<&TradeItemViewRow> for TradeItemResponse {
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
             copy_number: row.copy_number_snapshot,
-            edition_label: row.edition_label_snapshot.clone(),
-            wanted_edition_label: row.wanted_edition_label_snapshot.clone(),
+            edition: row.edition.clone(),
+            edition_specified: row.edition_specified_snapshot,
+            wanted_edition_specified: row.wanted_edition_specified_snapshot,
             condition_grade: row.condition_grade_snapshot.clone(),
         }
     }

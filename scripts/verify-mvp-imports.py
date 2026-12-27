@@ -195,7 +195,7 @@ def main():
         require(len({row["id"] for row in collection}) == len(collection), "Duplicate collection entries")
         report["collection_scope"] = sorted(selected_series)
         # Compare user-owned fields, not joined source metadata that a sync may update.
-        fields = ("id", "issue_id", "edition_label", "copy_number", "status", "condition_grade", "notes", "revision", "created_at", "updated_at")
+        fields = ("id", "issue_id", "edition_specified", "copy_number", "status", "condition_grade", "notes", "revision", "created_at", "updated_at")
         entries = sorted(({key: row.get(key) for key in fields} for row in collection), key=lambda row: row["id"])
         report["collection_sha256"] = digest(entries)
         report["collection_entries"] = len(entries)

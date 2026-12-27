@@ -297,7 +297,7 @@ def verify_recovery(source, target, admin, password, entry, photo, erased_email)
     client.request("/api/v1/auth/login", "POST", {"email": admin, "password": password})
     entries = client.request("/api/v1/me/collection")["data"]
     restored = next(item for item in entries if item["id"] == entry["id"])
-    if restored["notes"] != "before-backup" or restored["edition_label"] != "Acceptance edition":
+    if restored["notes"] != "before-backup" or restored["edition"]["key"] != "1":
         raise RuntimeError("Restored collection differs from the independent baseline")
     content = client.request(photo["content_url"])
     if hashlib.sha256(content).hexdigest() != photo["expected_hash"]:
@@ -379,7 +379,7 @@ def verify_failed_deployment(stack, admin, photo):
         stub.write_text('#!/bin/bash\n[[ "$2" == --property=LoadState ]] || exit 1\nprintf "not-found\\n"\n')
         stub.chmod(0o700)
         environment["PATH"] = str(binaries) + os.pathsep + environment["PATH"]
-    before = stack.sql("SELECT id, notes, edition_label FROM collection_entries ORDER BY id;")
+    before = stack.sql("SELECT id, issue_id, notes, edition_specified FROM collection_entries ORDER BY id;")
     result = command(["bash", candidate / "scripts/deploy.sh", candidate_id], env=environment, check=False)
     if result.returncode == 0:
         raise RuntimeError("A failed backend candidate was published as successful")
@@ -403,7 +403,7 @@ def verify_failed_deployment(stack, admin, photo):
     command(["bash", stack.shared / "backup-tools/restore.sh", "--backup", snapshot,
              "--confirm", "RESTORE_LILLY"], env=stack.environment())
     if (stack.sql("SELECT VERSION();") != upgraded_version
-            or stack.sql("SELECT id, notes, edition_label FROM collection_entries ORDER BY id;") != before
+            or stack.sql("SELECT id, issue_id, notes, edition_specified FROM collection_entries ORDER BY id;") != before
             or hashlib.sha256(admin.request(photo["content_url"])).hexdigest() != photo["expected_hash"]):
         raise RuntimeError("Forward logical recovery changed server version or failed to restore its independent baseline")
     command(["bash", stack.shared / "backup.sh", "manual"], env=stack.environment())
@@ -443,7 +443,7 @@ def acceptance(backend, frontend, report):
                    "INSERT INTO issues(id,series_id,edition_id,issue_number,title,published_at) SELECT 1,1,id,1,'Operations fixture','2000-01-01' FROM editions WHERE series_id=1 AND is_main;\n"
                    "INSERT INTO novels(id,title) VALUES(1,'Operations fixture');\nINSERT INTO issue_novels(issue_id,position,novel_id) VALUES(1,1,1);\n"
                    "INSERT INTO persons(id,name) VALUES(1,'Fixture author');\nINSERT INTO issue_persons VALUES(1,1,'author');\n")
-        entry = admin.request("/api/v1/me/collection", "POST", {"issue_id": 1, "condition_grade": "Z1", "status": "owned", "notes": "before-backup", "edition_label": "Acceptance edition"}, 201)
+        entry = admin.request("/api/v1/me/collection", "POST", {"issue_id": 1, "condition_grade": "Z1", "status": "owned", "notes": "before-backup"}, 201)
         photo = source.photo(admin, entry["id"])
         photo["expected_hash"] = hashlib.sha256(admin.request(photo["content_url"])).hexdigest()
         erased_entry = erased.request("/api/v1/me/collection", "POST", {"issue_id": 1, "condition_grade": "Z2", "status": "owned"}, 201)

@@ -3,9 +3,10 @@ import type {
 	CollectionEntry,
 	UpdateCollectionEntryRequest
 } from '#lib/api/collection.js';
+import type { Issue } from '#lib/api/series.js';
 import {
 	editOfflineState,
-	getStoredIssue,
+	listStoredIssues,
 	listStoredSeries,
 	type OfflineWriteState
 } from './database';
@@ -55,17 +56,92 @@ function timestamp(state: OfflineWriteState, userId: number): string {
 	return new Date(value).toISOString();
 }
 
+interface LocalEdition {
+	issue: Issue;
+	edition_specified: boolean;
+}
+
+/**
+ * Stores an entry like the server does: without a certain edition it refers to the issue that
+ * stands for all editions with the same novels.
+ */
+function resolveEdition(
+	issues: ReadonlyMap<number, Issue>,
+	issueId: number,
+	editionSpecified: boolean
+): LocalEdition {
+	const requested = issues.get(issueId);
+	if (!requested) throw new Error('Dieses Heft ist offline noch nicht verfügbar.');
+	if (editionSpecified || requested.edition?.is_only !== false)
+		return { issue: requested, edition_specified: true };
+	const novelIds = new Set(requested.novels?.map((novel) => novel.id));
+	// The server lists the main edition first and the others in their order.
+	const representative = requested.editions?.find(
+		(option) =>
+			option.novel_ids.length === novelIds.size && option.novel_ids.every((id) => novelIds.has(id))
+	);
+	return {
+		issue: (representative && issues.get(representative.issue_id)) ?? requested,
+		edition_specified: false
+	};
+}
+
+async function readIssues(userId: number): Promise<ReadonlyMap<number, Issue>> {
+	return new Map((await listStoredIssues(userId)).map((issue) => [issue.id, issue]));
+}
+
+/** Only a change of the edition needs the catalogue. */
+async function readIssuesFor(
+	userId: number,
+	changes: UpdateCollectionEntryRequest
+): Promise<ReadonlyMap<number, Issue>> {
+	const changesEdition = changes.issue_id !== undefined || changes.edition_specified !== undefined;
+	return changesEdition ? readIssues(userId) : new Map();
+}
+
+function issueFields(issue: Issue) {
+	return {
+		issue_id: issue.id,
+		edition: issue.edition,
+		issue_number: issue.issue_number,
+		issue_number_end: issue.issue_number_end,
+		title: issue.title,
+		novels: issue.novels,
+		cover_url: issue.cover_url,
+		cover_local_path: issue.cover_local_path
+	};
+}
+
+/** Null if the changes leave the entry with its issue and edition. */
+function changedEdition(
+	current: CollectionEntry,
+	changes: UpdateCollectionEntryRequest,
+	issues: ReadonlyMap<number, Issue>
+): LocalEdition | null {
+	const { issue_id = current.issue_id, edition_specified } = changes;
+	const specified =
+		edition_specified ?? (issue_id !== current.issue_id || (current.edition_specified ?? true));
+	if (issue_id === current.issue_id && specified === (current.edition_specified ?? true))
+		return null;
+	return resolveEdition(issues, issue_id, specified);
+}
+
 function updatedEntry(
 	current: CollectionEntry,
-	changes: UpdateCollectionEntryRequest
+	changes: UpdateCollectionEntryRequest,
+	issues: ReadonlyMap<number, Issue>
 ): CollectionEntry {
+	const { issue_id: _issueId, edition_specified: _specified, ...others } = changes;
+	const changed = changedEdition(current, changes, issues);
 	return {
 		...current,
-		...changes,
-		edition_label:
-			changes.edition_label === undefined
-				? current.edition_label
-				: changes.edition_label.trim() || null,
+		...others,
+		...(changed && {
+			...issueFields(changed.issue),
+			edition_specified: changed.edition_specified,
+			// The server assigns the next free number of the other issue.
+			copy_number: changed.issue.id === current.issue_id ? current.copy_number : null
+		}),
 		notes: changes.notes === undefined ? current.notes : changes.notes.trim() || null,
 		updated_at: new Date().toISOString(),
 		sync_state: 'pending'
@@ -76,11 +152,13 @@ export async function queueCollectionCreate(
 	userId: number,
 	request: AddCollectionEntryRequest
 ): Promise<{ entry: CollectionEntry; mutation: CreateCollectionMutation }> {
-	const [issue, series] = await Promise.all([
-		getStoredIssue(userId, request.issue_id),
-		listStoredSeries(userId)
-	]);
-	if (!issue) throw new Error('Dieses Heft ist offline noch nicht verfügbar.');
+	const [issues, series] = await Promise.all([readIssues(userId), listStoredSeries(userId)]);
+	const status = request.status ?? 'owned';
+	const { issue, edition_specified } = resolveEdition(
+		issues,
+		request.issue_id,
+		request.edition_specified ?? status !== 'wanted'
+	);
 	const itemSeries = series.find((item) => item.id === issue.series_id);
 	if (!itemSeries) throw new Error('Die Serie ist offline noch nicht verfügbar.');
 	const result = await editOfflineState(userId, (state) => {
@@ -90,19 +168,14 @@ export async function queueCollectionCreate(
 		const now = timestamp(state, userId);
 		const entry: CollectionEntry = {
 			id: temporaryId,
-			issue_id: issue.id,
-			issue_number: issue.issue_number,
-			title: issue.title,
-			novels: issue.novels,
+			...issueFields(issue),
+			edition_specified,
 			series_id: issue.series_id,
 			series_name: itemSeries.name,
 			series_slug: itemSeries.slug,
-			cover_url: issue.cover_url,
-			cover_local_path: issue.cover_local_path,
 			copy_number: request.copy_number ?? null,
-			edition_label: request.edition_label?.trim() || null,
 			condition_grade: request.condition_grade ?? null,
-			status: request.status ?? 'owned',
+			status,
 			notes: request.notes?.trim() || null,
 			revision: null,
 			created_at: now,
@@ -132,6 +205,7 @@ export async function queueCollectionUpdate(
 	targetId: number,
 	changes: UpdateCollectionEntryRequest
 ): Promise<{ entry: CollectionEntry; mutation: CollectionMutation }> {
+	const issues = await readIssuesFor(userId, changes);
 	const result = await editOfflineState(userId, (state) => {
 		const current = state.entries.get(targetId);
 		if (!current) throw new Error('Der Sammlungseintrag ist offline noch nicht verfügbar.');
@@ -161,7 +235,7 @@ export async function queueCollectionUpdate(
 				...(previous ? { depends_on: previous.mutation_id } : {})
 			};
 		}
-		const entry = updatedEntry(current, changes);
+		const entry = updatedEntry(current, changes, issues);
 		state.entries.set(targetId, entry);
 		state.mutations.set(mutation.mutation_id, mutation);
 		return { entry, mutation };
@@ -372,6 +446,10 @@ export async function acceptConflictServerVersion(conflict: StoredConflict): Pro
 export async function reapplyConflictLocalVersion(
 	conflict: StoredConflict
 ): Promise<CollectionMutation> {
+	const issues =
+		conflict.mutation.operation === 'update'
+			? await readIssuesFor(conflict.user_id, conflict.mutation.changes)
+			: new Map<number, Issue>();
 	const mutation = await editOfflineState(conflict.user_id, (state) => {
 		// Read the durable decision inside the transaction, rather than a stale UI proxy.
 		const stored = state.conflicts.get(conflict.mutation_id);
@@ -390,7 +468,10 @@ export async function reapplyConflictLocalVersion(
 		};
 		delete mutation.depends_on;
 		state.mutations.set(mutation.mutation_id, mutation);
-		state.entries.set(mutation.entry_id, updatedEntry(conflict.server_entry!, mutation.changes));
+		state.entries.set(
+			mutation.entry_id,
+			updatedEntry(conflict.server_entry!, mutation.changes, issues)
+		);
 		state.conflicts.delete(conflict.mutation_id);
 		return mutation;
 	});

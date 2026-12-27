@@ -41,6 +41,21 @@ Typische Konfliktcodes sind `preview_expired`, `transfer_active`,
 beziehungsweise vor Verarbeitung wird `new` verwendet. Die vollständigen
 Statuscodes und Response-Schemas werden aus den Handlern generiert.
 
+## Auflagen in Sammlung und Tausch
+
+Ein Sammlungseintrag verweist mit `issue_id` auf das Heft einer Auflage. `edition_specified: false` bedeutet bei
+Exemplaren „Auflage unbekannt“ und bei Wünschen „Jede Auflage“. Antworten nennen beides mit `edition` und
+`edition_specified`. Ist `edition.is_only` gesetzt, hat die Serie nur eine aktive Auflage, und der Name sagt
+nichts aus.
+
+- `POST /me/collection` setzt `edition_specified` ohne Angabe auf `true`, bei Wünschen auf `false`.
+- `PATCH /me/collection/{id}` ändert die Auflage mit `issue_id`, `edition_specified` oder beidem. `GET /issues/{id}`
+  nennt unter `editions` die möglichen Hefte.
+- `GET /me/collection?issue_id={id}&any_edition=true` liefert die Einträge aller Auflagen mit einem Roman des Hefts.
+
+Das frühere Freitextfeld `edition_label` gibt es nicht mehr. Welche Angebote zu welchem Wunsch passen, steht unter
+[Matching-Regel](trading.md#matching-regel).
+
 ## Listen per Link teilen
 
 `GET /me/list-shares` liefert die Freigaben der eigenen Wunsch- und Tauschliste.

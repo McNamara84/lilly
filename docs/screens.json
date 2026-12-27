@@ -202,9 +202,9 @@
         {
           "id": "collection_panel",
           "component": "ConditionChips",
-          "includes": ["ConditionChips", "PhotoUploader"],
+          "includes": ["ConditionChips", "EditionSelect", "PhotoUploader"],
           "auth_required": true,
-          "description": "Status toggle, condition selector, notes, photos. Glass card container."
+          "description": "Copies of the novel in all editions, status toggle, condition selector, edition selector for series with several editions, notes, photos. Glass card container."
         },
         {
           "id": "trade_availability",

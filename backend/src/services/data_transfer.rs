@@ -300,10 +300,8 @@ async fn import_row(
     let mut result = if let Some(result) = preclassified(row) {
         result
     } else if let Some(entry) = &row.entry {
-        let (mut result, _) = db::classify_entry(&mut tx, user_id, entry).await?;
-        if result.status == "new" {
-            let issue_id: u32 = sqlx::query_scalar("SELECT i.id FROM issues i JOIN editions e ON e.id = i.edition_id AND e.is_main JOIN series s ON s.id = i.series_id WHERE s.slug = ? AND i.issue_number = ? AND s.active = TRUE")
-                    .bind(&entry.series_slug).bind(entry.issue_number).fetch_one(&mut *tx).await?;
+        let (mut result, target) = db::classify_entry(&mut tx, user_id, entry).await?;
+        if let Some(target) = target.filter(|_| result.status == "new") {
             let auth = AuthUser {
                 user_id,
                 display_name: String::new(),
@@ -312,12 +310,12 @@ async fn import_row(
                 session_version: 0,
             };
             let request = AddCollectionEntryRequest {
-                issue_id,
+                issue_id: target.issue_id,
                 condition_grade: entry.condition_grade.clone(),
                 status: Some(entry.status.clone()),
                 notes: entry.notes.clone(),
                 copy_number: Some(entry.copy_number),
-                edition_label: entry.edition_label.clone(),
+                edition_specified: Some(target.edition_specified),
             };
             let created = crate::routes::collection::add_to_collection_in_transaction(
                 &mut tx, &auth, &request,

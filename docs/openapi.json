@@ -474,10 +474,10 @@
               "null"
             ]
           },
-          "edition_label": {
-            "description": "Trimmed; at most 120 characters after trimming. Blank clears the label.",
+          "edition_specified": {
+            "description": "False when the edition of a copy is unknown or a wish accepts any edition. The entry then\nrefers to the issue that stands for all editions with the same novels. Defaults to false\nfor wishes and to true otherwise. Ignored while the series has a single edition.",
             "type": [
-              "string",
+              "boolean",
               "null"
             ]
           },
@@ -554,11 +554,9 @@
               }
             ]
           },
-          "edition_label": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "edition_specified": {
+            "description": "False when the edition of a copy is unknown, a wish accepts any edition, or an issue is\nmissing in every edition.",
+            "type": "boolean"
           },
           "id": {
             "format": "int32",
@@ -638,6 +636,7 @@
           "series_id",
           "series_name",
           "series_slug",
+          "edition_specified",
           "status"
         ],
         "type": "object"
@@ -983,10 +982,19 @@
               "null"
             ]
           },
-          "edition_label": {
-            "description": "Trimmed; at most 120 characters after trimming. Blank clears the label.",
+          "edition_specified": {
+            "description": "False when the edition of a copy is unknown or a wish accepts any edition. Defaults to\ntrue together with another issue.",
             "type": [
-              "string",
+              "boolean",
+              "null"
+            ]
+          },
+          "issue_id": {
+            "description": "Moves the entry to the issue of another edition with at least one common novel. It receives\nthe smallest free copy number there and keeps photos, notes, and condition.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -1251,13 +1259,22 @@
             "minimum": 0,
             "type": "integer"
           },
-          "edition_label": {
+          "edition": {
+            "description": "Key of the edition within the series. Omit for the main edition.",
             "type": [
               "string",
               "null"
             ]
           },
+          "edition_specified": {
+            "description": "False when the edition of a copy is unknown or a wish accepts any edition. If omitted, a\nwish without an edition accepts any edition, and every other entry has a known one.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "issue_number": {
+            "description": "Number within the edition.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -2322,10 +2339,21 @@
               "null"
             ]
           },
-          "edition_label": {
-            "description": "Null when the entry has no label or the owner does not publish editions.",
+          "edition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/series.EditionSummary",
+                "description": "Null when the owner does not publish editions. The issue then stands for all editions with\nthe same novels."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edition_specified": {
+            "description": "False when the edition of the copies is unknown or the wish accepts any edition. Null when\nthe owner does not publish editions.",
             "type": [
-              "string",
+              "boolean",
               "null"
             ]
           },
@@ -2338,6 +2366,15 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "series_name": {
             "type": "string"
@@ -2441,7 +2478,7 @@
             "type": "boolean"
           },
           "show_edition": {
-            "description": "Publish the edition label of every entry.",
+            "description": "Publish the edition of every entry.",
             "type": "boolean"
           }
         },
@@ -3651,11 +3688,9 @@
           "edition": {
             "$ref": "#/components/schemas/series.EditionSummary"
           },
-          "edition_label": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "edition_specified": {
+            "description": "False when the edition of a copy is unknown or a wish accepts any edition.",
+            "type": "boolean"
           },
           "issue_id": {
             "format": "int32",
@@ -3717,6 +3752,7 @@
           "series_name",
           "series_slug",
           "copy_number",
+          "edition_specified",
           "status"
         ],
         "type": "object"
@@ -4247,6 +4283,14 @@
             "minimum": 0,
             "type": "integer"
           },
+          "is_main": {
+            "description": "The edition that defines the size of the series.",
+            "type": "boolean"
+          },
+          "is_only": {
+            "description": "The series has no other active edition, so its name distinguishes nothing.",
+            "type": "boolean"
+          },
           "key": {
             "description": "Stable identity within the series; the name can change.",
             "type": "string"
@@ -4258,7 +4302,9 @@
         "required": [
           "id",
           "key",
-          "name"
+          "name",
+          "is_main",
+          "is_only"
         ],
         "type": "object"
       },
@@ -4471,6 +4517,56 @@
         ],
         "type": "object"
       },
+      "series.IssueEdition": {
+        "description": "An issue in which a novel appeared, together with its edition.",
+        "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/series.EditionSummary"
+          },
+          "identification": {
+            "description": "How collectors recognise the edition, for example a green border.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issue_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_number": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "novel_ids": {
+            "description": "Contents in printed order. A double issue contains more than its counterparts.",
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "issue_id",
+          "edition",
+          "issue_number",
+          "novel_ids"
+        ],
+        "type": "object"
+      },
       "series.IssueResponse": {
         "properties": {
           "authors": {
@@ -4505,6 +4601,13 @@
           },
           "edition": {
             "$ref": "#/components/schemas/series.EditionSummary"
+          },
+          "editions": {
+            "description": "Visible issues that share a novel with this one, including the issue itself, starting\nwith the main edition. Empty when there is no other issue to choose from.",
+            "items": {
+              "$ref": "#/components/schemas/series.IssueEdition"
+            },
+            "type": "array"
           },
           "id": {
             "format": "int32",
@@ -4601,6 +4704,7 @@
           "edition",
           "issue_number",
           "novels",
+          "editions",
           "title",
           "authors",
           "cover_artists",
@@ -4664,6 +4768,13 @@
                 },
                 "edition": {
                   "$ref": "#/components/schemas/series.EditionSummary"
+                },
+                "editions": {
+                  "description": "Visible issues that share a novel with this one, including the issue itself, starting\nwith the main edition. Empty when there is no other issue to choose from.",
+                  "items": {
+                    "$ref": "#/components/schemas/series.IssueEdition"
+                  },
+                  "type": "array"
                 },
                 "id": {
                   "format": "int32",
@@ -4760,6 +4871,7 @@
                 "edition",
                 "issue_number",
                 "novels",
+                "editions",
                 "title",
                 "authors",
                 "cover_artists",
@@ -4952,11 +5064,13 @@
               "null"
             ]
           },
-          "edition_label": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "edition": {
+            "$ref": "#/components/schemas/series.EditionSummary",
+            "description": "Edition of the offered issue."
+          },
+          "edition_specified": {
+            "description": "False when the owner does not know the edition of the copy.",
+            "type": "boolean"
           },
           "entry_id": {
             "format": "int32",
@@ -4973,6 +5087,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "series_id": {
             "format": "int32",
             "minimum": 0,
@@ -4987,11 +5110,9 @@
           "title": {
             "type": "string"
           },
-          "wanted_edition_label": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "wanted_edition_specified": {
+            "description": "False when the wish accepts any edition.",
+            "type": "boolean"
           },
           "wanted_entry_id": {
             "format": "int32",
@@ -5009,6 +5130,9 @@
           "series_name",
           "series_slug",
           "copy_number",
+          "edition",
+          "edition_specified",
+          "wanted_edition_specified",
           "condition_grade"
         ],
         "type": "object"
@@ -5099,11 +5223,13 @@
               "null"
             ]
           },
-          "edition_label": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "edition": {
+            "$ref": "#/components/schemas/series.EditionSummary",
+            "description": "Edition of the offered issue."
+          },
+          "edition_specified": {
+            "description": "False when the owner does not know the edition of the copy.",
+            "type": "boolean"
           },
           "entry_id": {
             "format": "int32",
@@ -5123,6 +5249,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "series_id": {
             "format": "int32",
             "minimum": 0,
@@ -5137,11 +5272,9 @@
           "title": {
             "type": "string"
           },
-          "wanted_edition_label": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "wanted_edition_specified": {
+            "description": "False when the wish accepts any edition.",
+            "type": "boolean"
           },
           "wanted_entry_id": {
             "format": "int32",
@@ -5160,6 +5293,9 @@
           "series_name",
           "series_slug",
           "copy_number",
+          "edition",
+          "edition_specified",
+          "wanted_edition_specified",
           "condition_grade"
         ],
         "type": "object"
@@ -5653,11 +5789,12 @@
               "null"
             ]
           },
-          "edition_label": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "edition": {
+            "$ref": "#/components/schemas/series.EditionSummary"
+          },
+          "edition_specified": {
+            "description": "False when the edition of the copy is unknown.",
+            "type": "boolean"
           },
           "entry_id": {
             "format": "int32",
@@ -5673,6 +5810,15 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "offering_user_display_name": {
             "type": "string"
@@ -5706,6 +5852,8 @@
           "series_name",
           "series_slug",
           "copy_number",
+          "edition",
+          "edition_specified",
           "condition_grade",
           "offering_user_id",
           "offering_user_display_name"
@@ -5738,6 +5886,15 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "series_id": {
             "format": "int32",
@@ -5798,11 +5955,12 @@
               "null"
             ]
           },
-          "edition_label": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "edition": {
+            "$ref": "#/components/schemas/series.EditionSummary"
+          },
+          "edition_specified": {
+            "description": "False when the wish accepts any edition.",
+            "type": "boolean"
           },
           "entry_id": {
             "format": "int32",
@@ -5818,6 +5976,15 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "series_id": {
             "format": "int32",
@@ -5842,7 +6009,9 @@
           "series_id",
           "series_name",
           "series_slug",
-          "copy_number"
+          "copy_number",
+          "edition",
+          "edition_specified"
         ],
         "type": "object"
       },
@@ -12169,6 +12338,15 @@
               "format": "int32",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Extends `issue_id` to the issues of all editions that share a novel with it.",
+            "in": "query",
+            "name": "any_edition",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -21602,6 +21780,15 @@
               "format": "int32",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Extends `issue_id` to the issues of all editions that share a novel with it.",
+            "in": "query",
+            "name": "any_edition",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {

@@ -60,7 +60,7 @@
 				</li>
 				<li>Version und Zeitpunkt der Datenschutz-Einwilligung sowie Registrierungsweg</li>
 				<li>
-					Sammlungsdaten (Serien, Hefte, Editionen, Tauschangebote, persönliche Heftnotizen und
+					Sammlungsdaten (Serien, Hefte, Auflagen, Tauschangebote, persönliche Heftnotizen und
 					hochgeladene Fotos)
 				</li>
 				<li>
@@ -167,7 +167,7 @@
 			</p>
 			<p class="mt-2">
 				Wunschliste und Tauschliste können einzeln über einen zufälligen Link geteilt werden. Wer
-				den Link kennt, sieht ohne Anmeldung die Hefte der Liste sowie Edition und Zustand, soweit
+				den Link kennt, sieht ohne Anmeldung die Hefte der Liste sowie Auflage und Zustand, soweit
 				Sie diese Angaben freigeben. Ihr Anzeigename erscheint nur bei öffentlichem Profil. Notizen,
 				Fotos, E-Mail-Adresse und übrige Sammlung werden nicht angezeigt. Nach dem Abschalten ist
 				der Link sofort nicht mehr erreichbar.

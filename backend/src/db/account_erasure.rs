@@ -803,8 +803,9 @@ mod tests {
         let self_trade_item = sqlx::query(
             "INSERT INTO trade_items \
              (trade_id, issue_id, offered_by_user_id, receiving_user_id, \
-              copy_number_snapshot, condition_grade_snapshot) \
-             VALUES (?, ?, ?, ?, 1, 'Z1')",
+              copy_number_snapshot, condition_grade_snapshot, edition_specified_snapshot, \
+              wanted_issue_id_snapshot, wanted_edition_specified_snapshot) \
+             VALUES (?, ?, ?, ?, 1, 'Z1', TRUE, issue_id, TRUE)",
         )
         .bind(trade_id)
         .bind(issue_id)
@@ -828,8 +829,9 @@ mod tests {
         let trade_item_id: u32 = sqlx::query(
             "INSERT INTO trade_items \
              (trade_id, issue_id, offered_by_user_id, receiving_user_id, \
-              copy_number_snapshot, condition_grade_snapshot) \
-             VALUES (?, ?, ?, ?, 1, 'Z1')",
+              copy_number_snapshot, condition_grade_snapshot, edition_specified_snapshot, \
+              wanted_issue_id_snapshot, wanted_edition_specified_snapshot) \
+             VALUES (?, ?, ?, ?, 1, 'Z1', TRUE, issue_id, TRUE)",
         )
         .bind(trade_id)
         .bind(issue_id)

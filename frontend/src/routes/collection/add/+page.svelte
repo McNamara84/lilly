@@ -7,7 +7,7 @@
 		fetchAllCollectionEntries,
 		updateCollectionEntry,
 		type CollectionEntry,
-		type PersistedCollectionStatus
+		type CollectionEntryForm
 	} from '#lib/api/collection.js';
 	import {
 		fetchReadingProgress,
@@ -17,7 +17,7 @@
 	} from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
 	import { fetchAllSeriesIssues, fetchSeries, type Issue, type Series } from '#lib/api/series.js';
-	import type { ConditionGrade } from '#lib/collection/conditions.js';
+	import { entriesForNovels, issueNumberLabel } from '#lib/collection/editions.js';
 	import IssueDetailSheet from '#lib/components/collection/IssueDetailSheet.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import SeriesCard from '#lib/components/collection/SeriesCard.svelte';
@@ -128,7 +128,7 @@
 	function openDetails(issue: Issue, entry: CollectionEntry | null, trigger: HTMLButtonElement) {
 		sheetError = null;
 		selectedIssue = issue;
-		selectedEntries = entries.filter((candidate) => candidate.issue_id === issue.id);
+		selectedEntries = entriesForNovels(entries, issue);
 		selectedEntry = entry;
 		detailTrigger = trigger;
 	}
@@ -154,28 +154,17 @@
 		}, 2500);
 	}
 
-	async function handleSave(data: {
-		issue_id: number;
-		condition_grade?: ConditionGrade;
-		status: PersistedCollectionStatus;
-		notes: string;
-		edition_label: string;
-	}) {
+	async function handleSave(data: CollectionEntryForm) {
 		sheetError = null;
 		try {
 			if (selectedEntry) {
-				const updated = await updateCollectionEntry(selectedEntry.id, {
-					condition_grade: data.condition_grade,
-					status: data.status,
-					notes: data.notes,
-					edition_label: data.edition_label
-				});
+				const updated = await updateCollectionEntry(selectedEntry.id, data);
 				entries = entries.map((entry) => (entry.id === updated.id ? updated : entry));
-				showToast(`Heft #${updated.issue_number} aktualisiert`);
-			} else {
-				const created = await addToCollection(data);
+				showToast(`Heft #${issueNumberLabel(updated)} aktualisiert`);
+			} else if (selectedIssue) {
+				const created = await addToCollection({ issue_id: selectedIssue.id, ...data });
 				entries = [...entries, created];
-				showToast(`Heft #${created.issue_number} hinzugefügt`);
+				showToast(`Heft #${issueNumberLabel(created)} hinzugefügt`);
 			}
 			closeSheet();
 		} catch (cause) {

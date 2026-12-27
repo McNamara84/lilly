@@ -85,7 +85,7 @@ describe('list share panel', () => {
 		const user = await openPanel('wanted');
 
 		await user.click(screen.getByLabelText('Link aktivieren'));
-		await user.click(screen.getByLabelText('Edition anzeigen'));
+		await user.click(screen.getByLabelText('Auflage anzeigen'));
 		await user.click(screen.getByTestId('list-share-save'));
 
 		expect(await screen.findByTestId('list-share-link')).toBeInTheDocument();

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
 	import { page } from '$app/state';
 	import { fetchPublicCollection, type PublicCollectionEntry } from '#lib/api/profile.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
@@ -94,13 +95,14 @@
 							<IssueCover
 								src={entry.cover_local_path}
 								issue_number={entry.issue_number}
+								issue_number_end={entry.issue_number_end}
 								title={entry.title}
 								series_name={entry.series_name}
 								class="h-36 w-24 shrink-0 rounded"
 							/>
 							<div class="min-w-0">
 								<p class="text-xs" style="color: var(--text-tertiary);">
-									{entry.series_name} #{entry.issue_number}
+									{entry.series_name} #{issueNumberLabel(entry)}
 								</p>
 								<h2 class="font-semibold">{entry.title}</h2>
 								<p class="mt-2 text-xs">
@@ -109,7 +111,9 @@
 										: ''}
 								</p>
 								<p class="mt-1 text-xs" style="color: var(--text-secondary);">
-									{entry.edition_label ? `${entry.edition_label} · ` : ''}Exemplar {entry.copy_number}
+									{[editionLabel(entry, entry.status), `Exemplar ${entry.copy_number}`]
+										.filter(Boolean)
+										.join(' · ')}
 								</p>
 							</div>
 						</div>

@@ -391,13 +391,19 @@ reports, so look there regularly. See the [process](community.md#meldungen-und-m
 
 Every series has a main edition; the migration assigns all existing issues to it and creates one novel
 for each. A second migration moves reading status, ratings, comments, and their reports from the issue to
-its novel, so that every edition shows the same. It keeps all entries and comment IDs. Collections stay the
-same, and there is nothing to configure.
+its novel, so that every edition shows the same. It keeps all entries and comment IDs. A third migration
+replaces the free text for editions in collections and trades by a reference to the issue of an edition. It
+drops the existing texts without a replacement; copies, conditions, notes, and photos stay. There is nothing
+to configure.
 
 - **Clients of the API:** `/api/v1` addresses reading status, ratings, and comments by novel; the previous
-  paths by issue are gone. Browsers load the matching interface with the new release.
-- **Rollback:** the migrations change the table of issues and replace the tables for reading status, ratings,
-  and comments. As with every migration, an older release does not start afterwards
+  paths by issue are gone. `edition_label` is replaced by `edition` and `edition_specified`. Browsers load the
+  matching interface with the new release and fetch their offline data once more. Changes that a browser has
+  not sent yet stay; only their free text for the edition is dropped.
+- **Collection files:** export and import use format version 2. Files of version 1 are rejected, so members
+  need a new export. See the [format](collection-transfer-format.md).
+- **Rollback:** the migrations change the table of issues, replace the tables for reading status, ratings,
+  and comments, and drop columns of collections and trades. As with every migration, an older release does not start afterwards
   (`Failed to run migrations`). Prefer a corrected newer release.
 
 ### Legal notice and privacy policy

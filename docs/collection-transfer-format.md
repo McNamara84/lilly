@@ -1,9 +1,13 @@
-# Sammlung übertragen: CSV und JSON, Version 1
+# Sammlung übertragen: CSV und JSON, Version 2
 
 Die Seite `/collection/import` bietet Vorlagen, eine Vorschau und den Export der
 gesamten eigenen Sammlung. Aktuelle Suchfilter begrenzen den Export nicht.
 Alle Operationen benötigen ein aktives angemeldetes Konto und eine Onlineverbindung.
 Ausstehende lokale Änderungen und Offline-Konflikte werden vor der Übertragung geprüft.
+
+Version 2 ersetzt die frei eingegebene Editionsbezeichnung durch die Auflage aus dem Katalog. Dateien der
+Version 1 werden mit `unsupported_format_version` abgelehnt, weil sich ihr Freitext keiner Auflage zuordnen
+lässt. Bitte die Sammlung neu exportieren oder die aktuelle Vorlage verwenden.
 
 ## Exemplaridentität und Konflikte
 
@@ -14,8 +18,9 @@ Punkt, Unterstrich, Doppelpunkt und Bindestrich. Groß-/Kleinschreibung ist rele
 Die Kennung ist kein Zugangsschlüssel und wird immer innerhalb des aktuellen Kontos
 ausgewertet. Nutzer- oder Datenbank-IDs können kein anderes Zielkonto auswählen.
 
-Die Heftreferenz besteht aus `series_slug` und `issue_number`. Slugs verwenden
-ASCII-Buchstaben, Ziffern und Bindestriche und werden kleingeschrieben normalisiert.
+Die Heftreferenz besteht aus `series_slug`, `edition` und `issue_number`, weil jede
+Auflage ihre Hefte selbst nummeriert. Slugs und Auflagenschlüssel verwenden
+ASCII-Buchstaben, Ziffern und Bindestriche; Slugs werden kleingeschrieben normalisiert.
 Quellenreferenzen ergänzen die Identität, wenn beide Teile vorhanden sind.
 Der Import erzeugt keine unbekannten Kataloghefte und aktiviert keine Serien.
 
@@ -29,7 +34,7 @@ Der Import erzeugt keine unbekannten Kataloghefte und aktiviert keine Serien.
 | Identische Zeile mehrfach in derselben Datei | Nur die erste wird verarbeitet; weitere werden als Dateiduplikate ausgewiesen. |
 | Gleiche Kennung mit widersprüchlichen Zeilen | Alle betreffenden Zeilen sind Konflikte. |
 
-Editionstext allein identifiziert kein Exemplar: Zwei Kopien dürfen dieselbe Edition
+Die Auflage allein identifiziert kein Exemplar: Zwei Kopien dürfen dieselbe Auflage
 haben. Die Exemplarnummer liegt zwischen 1 und 255 und ist je Nutzer/Heft eindeutig.
 Beim Entfernen bleibt eine kontogebundene Löschmarkierung der Kennung erhalten.
 Bei einer Kontolöschung wird auch diese Zuordnung gelöscht.
@@ -39,17 +44,18 @@ Bei einer Kontolöschung wird auch diese Zuordnung gelöscht.
 ```json
 {
   "format": "lilly.collection",
-  "format_version": 1,
+  "format_version": 2,
   "exported_at": null,
   "entries": [
     {
       "copy_key": "bestand-0001",
       "series_slug": "maddrax",
+      "edition": "1",
       "issue_number": 1,
       "copy_number": 1,
       "status": "owned",
+      "edition_specified": true,
       "condition_grade": "Z2",
-      "edition_label": "Erstauflage",
       "notes": "Eigene Zustandsnotiz"
     }
   ]
@@ -66,16 +72,17 @@ Eine leere Sammlung wird als leere Liste exportiert.
 | --- | --- |
 | `copy_key` | Erforderliche dauerhafte Exemplar-Kennung. |
 | `series_slug`, `issue_number` | Erforderliche Heftreferenz; positive ganze Heftnummer. |
+| `edition` | Optionaler Schlüssel der Auflage, zum Beispiel `2`. Ohne Angabe gilt die Hauptauflage. |
 | `copy_number` | Erforderliche ganze Exemplarnummer 1–255. |
 | `status` | Erforderlich: `owned`, `duplicate` oder `wanted`. |
+| `edition_specified` | Optional. `false` bedeutet „Auflage unbekannt“, bei Wünschen „Jede Auflage“. Ohne Angabe gilt `true`, bei Wünschen ohne `edition` dagegen `false`. Bei Serien mit nur einer aktiven Auflage ist der Wert immer `true`. |
 | `condition_grade` | `Z0`–`Z4`; erforderlich für `owned` und `duplicate`, bei `wanted` optional. |
-| `edition_label` | Optional, höchstens 120 Unicode-Zeichen nach der bestehenden Normalisierung. |
 | `notes` | Optional, höchstens 10.000 Unicode-Zeichen nach der bestehenden Normalisierung. |
 | `source_key`, `source_record_id` | Optionales Paar. Gelieferte Werte müssen zur Heftreferenz passen. Unvollständige historische Katalogreferenzen werden beim Export als leeres Paar ausgegeben. |
 | `series_name`, `title` | Optionale Orientierung aus dem Export. Diese Felder verändern keine Katalogmetadaten und entscheiden nicht über die Exemplaridentität. |
 
-Fehlende optionale JSON-Felder und `null` bezeichnen keinen Wert. Notiz und Edition
-werden wie bei gewöhnlicher Sammlungsbearbeitung normalisiert. Unbekannte Felder
+Fehlende optionale JSON-Felder und `null` bezeichnen keinen Wert. Die Notiz
+wird wie bei gewöhnlicher Sammlungsbearbeitung normalisiert. Unbekannte Felder
 werden abgelehnt. Das gilt insbesondere für vermeintliche Nutzer-, Preis- oder
 Kontrollfelder. Fotos gehören nicht zum Sammlungsimport; eigene gespeicherte Dateien
 sind in der persönlichen Datenauskunft enthalten.
@@ -97,8 +104,8 @@ werden verdoppelt. Trennzeichen und Zeilenumbrüche innerhalb einer Zelle werden
 korrekt zitiert.
 
 ```csv
-format_version;copy_key;series_slug;issue_number;copy_number;status;condition_grade;edition_label;notes
-1;bestand-0001;maddrax;1;1;owned;Z2;Erstauflage;Eigene Zustandsnotiz
+format_version;copy_key;series_slug;edition;issue_number;copy_number;status;edition_specified;condition_grade;notes
+2;bestand-0001;maddrax;1;1;1;owned;true;Z2;Eigene Zustandsnotiz
 ```
 
 In einer manuellen Datei fehlt `text_encoding` oder hat den Wert `plain`. Dann

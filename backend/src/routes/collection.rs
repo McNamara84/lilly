@@ -7,16 +7,17 @@ use sha2::{Digest, Sha256};
 
 use super::AppState;
 use crate::auth::middleware::AuthUser;
-use crate::db::{collection, editions, issues, series};
+use crate::db::editions::{self, EntryTarget};
+use crate::db::{collection, issues, novels, series};
 use crate::error::AppError;
 use crate::models::collection::{
-    AddCollectionEntryRequest, CollectionEntryResponse, CollectionQueryParams,
+    AddCollectionEntryRequest, CollectionEntry, CollectionEntryResponse, CollectionQueryParams,
     CollectionStatsResponse, CollectionSyncMutation, CollectionSyncRequest, CollectionSyncResponse,
     CollectionSyncResult, CollectionSyncStatus, MAX_SYNC_MUTATIONS,
     OfflineCollectionSnapshotResponse, PaginatedCollectionResponse, SeriesStatsEntry,
-    UpdateCollectionEntryRequest, normalize_collection_note, normalize_edition_label,
-    validate_collection_sort, validate_condition_grade, validate_missing_collection_sort,
-    validate_mutation_id, validate_sort_direction, validate_status_condition,
+    UpdateCollectionEntryRequest, normalize_collection_note, validate_collection_sort,
+    validate_condition_grade, validate_missing_collection_sort, validate_mutation_id,
+    validate_sort_direction, validate_status_condition,
 };
 use crate::services::trade_matching;
 use crate::services::transaction_retry::is_retryable_transaction_error as is_retryable_collection_transaction_error;
@@ -93,7 +94,7 @@ async fn list_collection(
                 cover_url: m.cover_url.clone(),
                 cover_local_path: m.cover_local_path.clone(),
                 copy_number: None,
-                edition_label: None,
+                edition_specified: false,
                 condition_grade: None,
                 status: "missing".to_string(),
                 notes: None,
@@ -155,8 +156,7 @@ async fn offline_snapshot(
 
     let mut catalog_issues = Vec::new();
     for item in &catalog_series {
-        let edition_id = editions::find_main_edition_id(&state.inner.pool, item.id).await?;
-        let issue_rows = issues::find_all_issues_by_edition(&state.inner.pool, edition_id).await?;
+        let issue_rows = issues::find_visible_issues_by_series(&state.inner.pool, item.id).await?;
         catalog_issues.extend(issues::build_issue_responses(&state.inner.pool, &issue_rows).await?);
     }
 
@@ -169,7 +169,7 @@ async fn offline_snapshot(
     let generated_at = chrono::Utc::now();
 
     Ok(Json(OfflineCollectionSnapshotResponse {
-        schema_version: 1,
+        schema_version: 2,
         snapshot_version: generated_at.timestamp_millis().to_string(),
         user_id: auth.user_id,
         generated_at,
@@ -649,8 +649,6 @@ pub(crate) async fn add_to_collection_in_transaction(
     }
 
     let notes = normalize_collection_note(body.notes.as_deref()).map_err(AppError::BadRequest)?;
-    let edition_label =
-        normalize_edition_label(body.edition_label.as_deref()).map_err(AppError::BadRequest)?;
 
     // Acquire issue/user locks before the first consistent read. Otherwise a
     // transaction waiting for another create can retain a stale allocation snapshot.
@@ -660,40 +658,25 @@ pub(crate) async fn add_to_collection_in_transaction(
         &[body.issue_id],
     )
     .await?;
-    // Ensure the issue exists and belongs to an active series
-    if !collection::is_issue_in_active_series_on_connection(transaction, body.issue_id).await? {
-        return Err(AppError::NotFound(format!(
-            "Issue {} not found",
-            body.issue_id
-        )));
-    }
+    let edition_specified = body.edition_specified.unwrap_or(status != "wanted");
+    let target = editions::resolve_entry_target(transaction, body.issue_id, edition_specified)
+        .await?
+        .ok_or_else(|| issue_not_found(body.issue_id))?;
 
     let copy_number = match body.copy_number {
         Some(copy_number) => copy_number,
-        None => {
-            collection::next_copy_number_on_connection(transaction, auth.user_id, body.issue_id)
-                .await
-                .map_err(|error| {
-                    AppError::InternalError(
-                        anyhow::Error::new(error).context("Allocating a collection copy"),
-                    )
-                })?
-                .ok_or_else(|| AppError::ConflictWithCode {
-                    message: "No free copy number is available for this issue".to_string(),
-                    code: "collection_capacity_exceeded".to_string(),
-                })?
-        }
+        None => allocate_copy_number(transaction, auth.user_id, target.issue_id).await?,
     };
     let entry_id = collection::add_entry_on_connection(
         transaction,
         collection::NewCollectionEntry {
             user_id: auth.user_id,
-            issue_id: body.issue_id,
+            issue_id: target.issue_id,
             copy_number,
             condition_grade: body.condition_grade.as_deref(),
             status,
             notes,
-            edition_label: edition_label.as_deref(),
+            edition_specified: target.edition_specified,
         },
     )
     .await
@@ -730,6 +713,28 @@ pub(crate) async fn add_to_collection_in_transaction(
     }
 
     Ok(CollectionEntryResponse::from(&row))
+}
+
+fn issue_not_found(issue_id: u32) -> AppError {
+    AppError::NotFound(format!("Issue {issue_id} not found"))
+}
+
+async fn allocate_copy_number(
+    connection: &mut sqlx::MySqlConnection,
+    user_id: u32,
+    issue_id: u32,
+) -> Result<u8, AppError> {
+    collection::next_copy_number_on_connection(connection, user_id, issue_id)
+        .await
+        .map_err(|error| {
+            AppError::InternalError(
+                anyhow::Error::new(error).context("Allocating a collection copy"),
+            )
+        })?
+        .ok_or_else(|| AppError::ConflictWithCode {
+            message: "No free copy number is available for this issue".to_string(),
+            code: "collection_capacity_exceeded".to_string(),
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -798,10 +803,11 @@ async fn update_entry_in_transaction(
     if body.condition_grade.is_none()
         && body.status.is_none()
         && body.notes.is_none()
-        && body.edition_label.is_none()
+        && !changes_edition(body)
     {
         return Err(AppError::BadRequest(
-            "At least one field (condition_grade, status, notes, or edition_label) must be provided"
+            "At least one field (condition_grade, status, notes, issue_id, or edition_specified) \
+             must be provided"
                 .to_string(),
         ));
     }
@@ -813,16 +819,15 @@ async fn update_entry_in_transaction(
         .map(|note| normalize_collection_note(Some(note)))
         .transpose()
         .map_err(AppError::BadRequest)?;
-    let edition_label_param = body
-        .edition_label
-        .as_deref()
-        .map(|label| normalize_edition_label(Some(label)))
-        .transpose()
-        .map_err(AppError::BadRequest)?;
 
-    if body.status.is_some() || body.condition_grade.is_some() || body.edition_label.is_some() {
-        trade_matching::prepare_entry_mutation_in_transaction(transaction, auth.user_id, entry_id)
-            .await?;
+    if body.status.is_some() || body.condition_grade.is_some() || changes_edition(body) {
+        trade_matching::prepare_entry_mutation_in_transaction(
+            transaction,
+            auth.user_id,
+            entry_id,
+            body.issue_id,
+        )
+        .await?;
     }
 
     let existing =
@@ -844,6 +849,7 @@ async fn update_entry_in_transaction(
         .as_deref()
         .or(existing.condition_grade.as_deref());
     validate_status_condition(final_status, final_condition).map_err(AppError::BadRequest)?;
+    let target = find_changed_target(transaction, &existing, body).await?;
 
     let photo_storage_keys = if final_status == "wanted" && existing.status != "wanted" {
         crate::db::media::enqueue_entry_photo_deletions(transaction, entry_id, auth.user_id).await?
@@ -855,12 +861,12 @@ async fn update_entry_in_transaction(
         transaction,
         entry_id,
         auth.user_id,
-        body.condition_grade.as_deref(),
-        body.status.as_deref(),
-        notes_param,
-        edition_label_param
-            .as_ref()
-            .map(|edition_label| edition_label.as_deref()),
+        &collection::CollectionEntryChanges {
+            condition_grade: body.condition_grade.as_deref(),
+            status: body.status.as_deref(),
+            notes: notes_param,
+            target,
+        },
     )
     .await?;
 
@@ -873,7 +879,7 @@ async fn update_entry_in_transaction(
     .ok_or_else(|| AppError::InternalError(anyhow::anyhow!("Failed to retrieve updated entry")))?;
 
     if body.status.is_some()
-        || body.edition_label.is_some()
+        || target.is_some()
         || (body.condition_grade.is_some()
             && matches!(existing.status.as_str(), "duplicate" | "wanted"))
     {
@@ -890,6 +896,51 @@ async fn update_entry_in_transaction(
         entry: CollectionEntryResponse::from(&row),
         photo_storage_keys,
     })
+}
+
+const fn changes_edition(body: &UpdateCollectionEntryRequest) -> bool {
+    body.issue_id.is_some() || body.edition_specified.is_some()
+}
+
+/// Issue, edition marker, and copy number of an entry whose edition changes, or `None` if it stays
+/// where it is.
+async fn find_changed_target(
+    connection: &mut sqlx::MySqlConnection,
+    existing: &CollectionEntry,
+    body: &UpdateCollectionEntryRequest,
+) -> Result<Option<(EntryTarget, u8)>, AppError> {
+    let current = EntryTarget {
+        issue_id: existing.issue_id,
+        edition_specified: existing.edition_specified,
+    };
+    let issue_id = body.issue_id.unwrap_or(current.issue_id);
+    let requested = EntryTarget {
+        issue_id,
+        edition_specified: body
+            .edition_specified
+            .unwrap_or(issue_id != current.issue_id || current.edition_specified),
+    };
+    if requested == current {
+        return Ok(None);
+    }
+    if !novels::share_a_novel(connection, current.issue_id, issue_id).await? {
+        return Err(AppError::BadRequestWithCode {
+            message: "The entry can only move to an issue with one of its novels".to_string(),
+            code: "edition_without_common_novel".to_string(),
+        });
+    }
+    let target = editions::resolve_entry_target(connection, issue_id, requested.edition_specified)
+        .await?
+        .ok_or_else(|| issue_not_found(issue_id))?;
+    if target == current {
+        return Ok(None);
+    }
+    let copy_number = if target.issue_id == current.issue_id {
+        existing.copy_number
+    } else {
+        allocate_copy_number(connection, existing.user_id, target.issue_id).await?
+    };
+    Ok(Some((target, copy_number)))
 }
 
 async fn process_collection_photo_deletions(
@@ -964,8 +1015,13 @@ async fn delete_entry_once(
     entry_id: u32,
 ) -> Result<StatusCode, AppError> {
     let mut transaction = state.inner.pool.begin().await?;
-    trade_matching::prepare_entry_mutation_in_transaction(&mut transaction, auth.user_id, entry_id)
-        .await?;
+    trade_matching::prepare_entry_mutation_in_transaction(
+        &mut transaction,
+        auth.user_id,
+        entry_id,
+        None,
+    )
+    .await?;
     let photo_storage_keys =
         crate::db::media::enqueue_entry_photo_deletions(&mut transaction, entry_id, auth.user_id)
             .await?;
@@ -1145,6 +1201,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use lilly_importer_core::adapter::AdapterRegistry;
+    use serde_json::json;
     use sqlx::mysql::MySqlPoolOptions;
 
     use super::*;
@@ -1156,6 +1213,7 @@ mod tests {
     use crate::routes::AppStateInner;
     use crate::services::email::EmailService;
     use crate::services::import_scheduler::ImportSchedulerConfig;
+    use crate::services::transfer_tests::{self, Fixture};
 
     fn series_stats(owned_count: u32, total_in_series: Option<u32>) -> SeriesStatsEntry {
         SeriesStatsEntry {
@@ -1238,6 +1296,244 @@ mod tests {
         assert_eq!(calculate_overall_stats(&[]), (None, None));
     }
 
+    async fn call(
+        fixture: &Fixture,
+        method: &str,
+        path: &str,
+        body: serde_json::Value,
+    ) -> (axum::http::StatusCode, serde_json::Value) {
+        let response = fixture
+            .request(
+                Some(fixture.owner),
+                method,
+                &format!("/api/v1/me/collection{path}"),
+                body.to_string().into(),
+                false,
+                Some("application/json"),
+            )
+            .await;
+        (response.status(), transfer_tests::value(response).await)
+    }
+
+    fn edition_of(entry: &serde_json::Value) -> (u64, u64, bool) {
+        (
+            entry["issue_id"].as_u64().unwrap(),
+            entry["copy_number"].as_u64().unwrap(),
+            entry["edition_specified"].as_bool().unwrap(),
+        )
+    }
+
+    /// See `Fixture::add_second_edition` for the issues.
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn entries_can_change_their_edition_and_keep_everything_else() {
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let pool = &fixture.state.inner.pool;
+        let second = fixture.add_second_edition().await;
+        let [main, reprint] = [u64::from(fixture.issues[0]), u64::from(second.issues[0])];
+
+        // A copy has a known edition by default, a wish accepts any.
+        let (_, copy) = call(
+            &fixture,
+            "POST",
+            "",
+            json!({"issue_id": reprint, "condition_grade": "Z1", "notes": "Aufkleber"}),
+        )
+        .await;
+        assert_eq!(edition_of(&copy), (reprint, 1, true));
+        let (_, wish) = call(
+            &fixture,
+            "POST",
+            "",
+            json!({"issue_id": reprint, "status": "wanted"}),
+        )
+        .await;
+        assert_eq!(edition_of(&wish), (main, 1, false));
+        let (_, unknown) = call(
+            &fixture,
+            "POST",
+            "",
+            json!({"issue_id": reprint, "condition_grade": "Z3", "edition_specified": false}),
+        )
+        .await;
+        assert_eq!(edition_of(&unknown), (main, 2, false));
+
+        sqlx::query(
+            "INSERT INTO collection_photos
+                 (entry_id, storage_key, media_type, byte_size, width, height, sort_order)
+             VALUES (?, ?, 'image/jpeg', 10, 1, 1, 0)",
+        )
+        .bind(copy["id"].as_u64())
+        .bind(format!("edition-{}.jpg", fixture.slug))
+        .execute(pool)
+        .await
+        .unwrap();
+        let photos = async || {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM collection_photos WHERE entry_id = ?",
+            )
+            .bind(copy["id"].as_u64())
+            .fetch_one(pool)
+            .await
+            .unwrap()
+        };
+        let path = format!("/{}", copy["id"]);
+        // The numbers 1 and 2 of the main issue are taken.
+        let (status, moved) = call(&fixture, "PATCH", &path, json!({"issue_id": main})).await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{moved}");
+        assert_eq!(edition_of(&moved), (main, 3, true));
+        assert_eq!(moved["edition"]["name"], "1. Auflage");
+        assert_eq!(
+            (&moved["condition_grade"], &moved["notes"]),
+            (&json!("Z1"), &json!("Aufkleber"))
+        );
+        assert_eq!(photos().await, 1);
+        // Only the certainty changes, so the copy keeps its number.
+        let (_, uncertain) = call(
+            &fixture,
+            "PATCH",
+            &path,
+            json!({"edition_specified": false}),
+        )
+        .await;
+        assert_eq!(edition_of(&uncertain), (main, 3, false));
+        // A request without an edition leaves it alone.
+        let (_, noted) = call(&fixture, "PATCH", &path, json!({"condition_grade": "Z2"})).await;
+        assert_eq!(edition_of(&noted), (main, 3, false));
+        // The wish can name an edition and return to any.
+        let wish_path = format!("/{}", wish["id"]);
+        let (_, specific) = call(&fixture, "PATCH", &wish_path, json!({"issue_id": reprint})).await;
+        assert_eq!(edition_of(&specific), (reprint, 1, true));
+        let (_, open) = call(
+            &fixture,
+            "PATCH",
+            &wish_path,
+            json!({"edition_specified": false}),
+        )
+        .await;
+        assert_eq!(edition_of(&open), (main, 1, false));
+
+        for issue in [fixture.issues[1], u32::MAX] {
+            let (status, error) = call(&fixture, "PATCH", &path, json!({"issue_id": issue})).await;
+            assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{error}");
+            assert_eq!(error["code"], "edition_without_common_novel");
+        }
+
+        // All issues of the novel, no matter from which edition the page was opened.
+        for issue in [main, reprint] {
+            let (_, list) = call(
+                &fixture,
+                "GET",
+                &format!("?issue_id={issue}&any_edition=true"),
+                json!(null),
+            )
+            .await;
+            assert_eq!(list["total"], 3);
+        }
+        let (_, list) = call(
+            &fixture,
+            "GET",
+            &format!("?issue_id={reprint}"),
+            json!(null),
+        )
+        .await;
+        assert_eq!(list["total"], 0);
+
+        // Copies that an accepted trade reserves are fixed.
+        let trade = sqlx::query(
+            "INSERT INTO trades (initiator_id, responder_id, status) VALUES (?, ?, 'accepted')",
+        )
+        .bind(fixture.owner)
+        .bind(fixture.other)
+        .execute(pool)
+        .await
+        .unwrap()
+        .last_insert_id();
+        sqlx::query(
+            "INSERT INTO trade_items
+                 (trade_id, offer_entry_id, issue_id, offered_by_user_id, receiving_user_id,
+                  copy_number_snapshot, condition_grade_snapshot, edition_specified_snapshot,
+                  wanted_issue_id_snapshot, wanted_edition_specified_snapshot)
+             VALUES (?, ?, ?, ?, ?, 3, 'Z2', FALSE, ?, FALSE)",
+        )
+        .bind(trade)
+        .bind(copy["id"].as_u64())
+        .bind(main)
+        .bind(fixture.owner)
+        .bind(fixture.other)
+        .bind(main)
+        .execute(pool)
+        .await
+        .unwrap();
+        for change in [
+            json!({"issue_id": reprint}),
+            json!({"edition_specified": true}),
+        ] {
+            let (status, error) = call(&fixture, "PATCH", &path, change).await;
+            assert_eq!(status, axum::http::StatusCode::CONFLICT, "{error}");
+            assert_eq!(error["code"], "entry_reserved_by_trade");
+        }
+        fixture.finish().await;
+    }
+
+    /// See `Fixture::add_second_edition` for the issues.
+    #[tokio::test]
+    async fn offline_changes_and_the_snapshot_know_every_edition() {
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let second = fixture.add_second_edition().await;
+        let [main, reprint] = [u64::from(fixture.issues[0]), u64::from(second.issues[0])];
+        let mutations = json!({"mutations": [{
+            "operation": "create",
+            "mutation_id": "5f0f6d1c-8b7a-4a53-9d0f-0a6a0f6f8f01",
+            "entry": {
+                "issue_id": reprint, "condition_grade": "Z2", "status": "owned",
+                "edition_specified": true
+            }
+        }]});
+        let (_, created) = call(&fixture, "POST", "/sync", mutations).await;
+        let created = &created["results"][0];
+        assert_eq!(created["status"], "applied", "{created}");
+        assert_eq!(edition_of(&created["entry"]), (reprint, 1, true));
+        let mutations = json!({"mutations": [{
+            "operation": "update",
+            "mutation_id": "5f0f6d1c-8b7a-4a53-9d0f-0a6a0f6f8f02",
+            "entry_id": created["entry"]["id"],
+            "base_revision": created["entry"]["revision"],
+            "changes": {"issue_id": reprint, "edition_specified": false}
+        }]});
+        let (_, updated) = call(&fixture, "POST", "/sync", mutations.clone()).await;
+        assert_eq!(
+            edition_of(&updated["results"][0]["entry"]),
+            (main, 1, false)
+        );
+        let (_, repeated) = call(&fixture, "POST", "/sync", mutations).await;
+        assert_eq!(repeated["results"][0]["status"], "already_applied");
+
+        let (_, snapshot) = call(&fixture, "GET", "/offline-snapshot", json!(null)).await;
+        assert_eq!(snapshot["schema_version"], 2);
+        let issues = snapshot["issues"].as_array().unwrap();
+        let find = |id: u64| issues.iter().find(|issue| issue["id"] == id).unwrap();
+        for id in [main, reprint] {
+            let editions: Vec<_> = find(id)["editions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|edition| edition["issue_id"].as_u64().unwrap())
+                .collect();
+            assert_eq!(editions, [main, reprint]);
+        }
+        assert_eq!(find(u64::from(fixture.issues[3]))["editions"], json!([]));
+        fixture.finish().await;
+    }
+
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn edition_crud_and_copy_allocation_work_against_mariadb() {
@@ -1293,13 +1589,14 @@ mod tests {
                 status: Some("owned".to_string()),
                 notes: None,
                 copy_number: None,
-                edition_label: Some("  1. Auflage  ".to_string()),
+                // The series has only one edition, so nothing about it can be unknown.
+                edition_specified: Some(false),
             }),
         )
         .await
         .expect("first edition must be added");
         assert_eq!(first.copy_number, Some(1));
-        assert_eq!(first.edition_label.as_deref(), Some("1. Auflage"));
+        assert!(first.edition_specified);
 
         let (_, Json(second)) = add_to_collection(
             State(state.clone()),
@@ -1310,7 +1607,7 @@ mod tests {
                 status: Some("duplicate".to_string()),
                 notes: None,
                 copy_number: None,
-                edition_label: Some("Variantcover".to_string()),
+                edition_specified: Some(true),
             }),
         )
         .await
@@ -1326,7 +1623,7 @@ mod tests {
                 status: Some("owned".to_string()),
                 notes: None,
                 copy_number: Some(2),
-                edition_label: None,
+                edition_specified: None,
             }),
         )
         .await;
@@ -1344,14 +1641,14 @@ mod tests {
                 status: Some("owned".to_string()),
                 notes: None,
                 copy_number: None,
-                edition_label: Some("Neuauflage".to_string()),
+                edition_specified: None,
             }),
         )
         .await
         .expect("copy number hole must be reused");
         assert_eq!(reallocated.copy_number, Some(1));
 
-        let Json(cleared) = update_entry(
+        let Json(unchanged) = update_entry(
             State(state.clone()),
             auth.clone(),
             Path(second.id),
@@ -1359,13 +1656,15 @@ mod tests {
                 condition_grade: None,
                 status: None,
                 notes: None,
-                edition_label: Some("   ".to_string()),
+                issue_id: Some(issue_id),
+                edition_specified: Some(false),
                 base_revision: None,
             }),
         )
         .await
-        .expect("edition label must be clearable");
-        assert!(cleared.edition_label.is_none());
+        .expect("naming the current issue must change nothing");
+        assert!(unchanged.edition_specified);
+        assert_eq!(unchanged.copy_number, second.copy_number);
 
         let _other = add_to_collection(
             State(state.clone()),
@@ -1376,7 +1675,7 @@ mod tests {
                 status: Some("owned".to_string()),
                 notes: None,
                 copy_number: None,
-                edition_label: None,
+                edition_specified: None,
             }),
         )
         .await
@@ -1394,23 +1693,6 @@ mod tests {
         assert_eq!(filtered.total, 2);
         assert!(filtered.data.iter().all(|entry| entry.issue_id == issue_id));
 
-        let overlong = add_to_collection(
-            State(state.clone()),
-            auth.clone(),
-            Json(AddCollectionEntryRequest {
-                issue_id,
-                condition_grade: Some("Z2".to_string()),
-                status: Some("owned".to_string()),
-                notes: None,
-                copy_number: None,
-                edition_label: Some(
-                    "📚".repeat(crate::models::collection::MAX_EDITION_LABEL_LENGTH + 1),
-                ),
-            }),
-        )
-        .await;
-        assert!(matches!(overlong, Err(AppError::BadRequest(_))));
-
         let sync_issue_id = insert_issue(&pool, series_id, 3, "Offline Sync Target").await;
         let create_mutation = CollectionSyncMutation::Create {
             mutation_id: "18b89e92-36d8-4e12-a5c2-6f79a78fb929".to_string(),
@@ -1420,7 +1702,7 @@ mod tests {
                 status: Some("owned".to_string()),
                 notes: Some("offline angelegt".to_string()),
                 copy_number: None,
-                edition_label: None,
+                edition_specified: None,
             },
         };
         let Json(first_sync) = sync_collection(
@@ -1472,7 +1754,7 @@ mod tests {
                 status: Some("owned".to_string()),
                 notes: Some("parallel angelegt".to_string()),
                 copy_number: None,
-                edition_label: None,
+                edition_specified: None,
             },
         };
         let (first_concurrent, second_concurrent) = tokio::join!(
@@ -1529,7 +1811,7 @@ mod tests {
                         status: Some("owned".to_string()),
                         notes: None,
                         copy_number: None,
-                        edition_label: None,
+                        edition_specified: None,
                     },
                 }],
             }),
@@ -1554,7 +1836,8 @@ mod tests {
                         condition_grade: Some("Z1".to_string()),
                         status: None,
                         notes: None,
-                        edition_label: None,
+                        issue_id: None,
+                        edition_specified: None,
                         base_revision: None,
                     },
                 }],
@@ -1583,7 +1866,8 @@ mod tests {
                         condition_grade: Some("Z1".to_string()),
                         status: None,
                         notes: None,
-                        edition_label: None,
+                        issue_id: None,
+                        edition_specified: None,
                         base_revision: None,
                     },
                 }],
@@ -1603,7 +1887,7 @@ mod tests {
             .await
             .expect("offline snapshot must load");
         assert_eq!(snapshot.user_id, user_id);
-        assert_eq!(snapshot.schema_version, 1);
+        assert_eq!(snapshot.schema_version, 2);
         // Every active series is available offline, whichever import module added it.
         assert!(snapshot.series.iter().any(|item| item.id == series_id));
         assert!(
@@ -1682,7 +1966,7 @@ mod tests {
                         Json(AddCollectionEntryRequest {
                             issue_id,
                             copy_number: None,
-                            edition_label: None,
+                            edition_specified: None,
                             condition_grade: Some("Z2".into()),
                             status: Some(if index == 0 { "duplicate" } else { "wanted" }.into()),
                             notes: None,
@@ -1825,7 +2109,8 @@ mod tests {
             condition_grade: None,
             status: Some("wanted".into()),
             notes: Some("saved once".into()),
-            edition_label: None,
+            issue_id: None,
+            edition_specified: None,
             base_revision: Some(1),
         };
         // Reconciliation creates the reciprocal match after updating the entry and queuing its photo.

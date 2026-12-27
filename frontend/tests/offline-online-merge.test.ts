@@ -9,7 +9,7 @@ import { entry, profile, snapshot } from './fixtures/offline';
 
 function openOtherTab(): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
-		const request = indexedDB.open('lilly-offline', 1);
+		const request = indexedDB.open('lilly-offline');
 		request.addEventListener('success', () => resolve(request.result), { once: true });
 		request.addEventListener('error', () => reject(request.error), { once: true });
 	});

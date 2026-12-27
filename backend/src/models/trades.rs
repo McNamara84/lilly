@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::models::series::EditionSummary;
+
 pub const MAX_BULK_WANTED_ISSUES: usize = 100;
 pub const MAX_TRADE_LIST_SEARCH_LENGTH: usize = 200;
 
@@ -78,6 +80,7 @@ pub struct TradeListEntryRow {
     pub entry_id: u32,
     pub issue_id: u32,
     pub issue_number: u32,
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_id: u32,
     pub series_name: String,
@@ -85,7 +88,9 @@ pub struct TradeListEntryRow {
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
+    #[sqlx(flatten)]
+    pub edition: EditionSummary,
+    pub edition_specified: bool,
     pub condition_grade: Option<String>,
     pub owner_id: u32,
     pub owner_display_name: String,
@@ -97,6 +102,8 @@ pub struct TradeOfferResponse {
     pub entry_id: u32,
     pub issue_id: u32,
     pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_id: u32,
     pub series_name: String,
@@ -104,7 +111,9 @@ pub struct TradeOfferResponse {
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
+    pub edition: EditionSummary,
+    /// False when the edition of the copy is unknown.
+    pub edition_specified: bool,
     pub condition_grade: String,
     pub offering_user_id: u32,
     pub offering_user_display_name: String,
@@ -123,6 +132,7 @@ impl TryFrom<&TradeListEntryRow> for TradeOfferResponse {
             entry_id: row.entry_id,
             issue_id: row.issue_id,
             issue_number: row.issue_number,
+            issue_number_end: row.issue_number_end,
             title: row.title.clone(),
             series_id: row.series_id,
             series_name: row.series_name.clone(),
@@ -130,7 +140,8 @@ impl TryFrom<&TradeListEntryRow> for TradeOfferResponse {
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
             copy_number: row.copy_number,
-            edition_label: row.edition_label.clone(),
+            edition: row.edition.clone(),
+            edition_specified: row.edition_specified,
             condition_grade,
             offering_user_id: row.owner_id,
             offering_user_display_name: row.owner_display_name.clone(),
@@ -144,6 +155,8 @@ pub struct WantedEntryResponse {
     pub entry_id: u32,
     pub issue_id: u32,
     pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_id: u32,
     pub series_name: String,
@@ -151,7 +164,9 @@ pub struct WantedEntryResponse {
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
+    pub edition: EditionSummary,
+    /// False when the wish accepts any edition.
+    pub edition_specified: bool,
     pub condition_grade: Option<String>,
 }
 
@@ -161,6 +176,7 @@ impl From<&TradeListEntryRow> for WantedEntryResponse {
             entry_id: row.entry_id,
             issue_id: row.issue_id,
             issue_number: row.issue_number,
+            issue_number_end: row.issue_number_end,
             title: row.title.clone(),
             series_id: row.series_id,
             series_name: row.series_name.clone(),
@@ -168,7 +184,8 @@ impl From<&TradeListEntryRow> for WantedEntryResponse {
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
             copy_number: row.copy_number,
-            edition_label: row.edition_label.clone(),
+            edition: row.edition.clone(),
+            edition_specified: row.edition_specified,
             condition_grade: row.condition_grade.clone(),
         }
     }
@@ -196,6 +213,7 @@ pub struct PaginatedWantedResponse {
 pub struct WantedCandidateRow {
     pub issue_id: u32,
     pub issue_number: u32,
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_id: u32,
     pub series_name: String,
@@ -210,6 +228,8 @@ pub struct WantedCandidateRow {
 pub struct WantedCandidateResponse {
     pub issue_id: u32,
     pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub series_id: u32,
     pub series_name: String,
@@ -225,6 +245,7 @@ impl From<&WantedCandidateRow> for WantedCandidateResponse {
         Self {
             issue_id: row.issue_id,
             issue_number: row.issue_number,
+            issue_number_end: row.issue_number_end,
             title: row.title.clone(),
             series_id: row.series_id,
             series_name: row.series_name.clone(),
@@ -302,6 +323,7 @@ mod tests {
             entry_id: 3,
             issue_id: 42,
             issue_number: 7,
+            issue_number_end: None,
             title: "Night of the Test".to_string(),
             series_id: 2,
             series_name: "Test Series".to_string(),
@@ -309,7 +331,8 @@ mod tests {
             cover_url: Some("https://example.com/cover.jpg".to_string()),
             cover_local_path: None,
             copy_number: 1,
-            edition_label: None,
+            edition: EditionSummary::only(),
+            edition_specified: true,
             condition_grade: condition_grade.map(str::to_string),
             owner_id: 9,
             owner_display_name: "Collector".to_string(),
@@ -374,6 +397,7 @@ mod tests {
         let row = WantedCandidateRow {
             issue_id: 4,
             issue_number: 12,
+            issue_number_end: None,
             title: "Candidate".to_string(),
             series_id: 1,
             series_name: "Series".to_string(),

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SharedListPage from '../src/routes/shared/[token]/+page.svelte';
+import { secondSkulls } from './fixtures/editions';
 
 const mocks = vi.hoisted(() => ({
 	setToken: (() => {}) as (token: string | undefined) => void,
@@ -36,7 +37,8 @@ const entry = {
 	series_name: 'Maddrax',
 	series_slug: 'maddrax',
 	cover_local_path: '/covers/42.jpg',
-	edition_label: '1. Auflage',
+	edition: secondSkulls.edition,
+	edition_specified: true,
 	condition_grade: 'Z2',
 	copies: 2
 };
@@ -71,7 +73,7 @@ describe('shared list page', () => {
 			'Tauschliste von Sammlerin'
 		);
 		expect(item).toHaveTextContent('Maddrax #42');
-		expect(item).toHaveTextContent('Edition: 1. Auflage');
+		expect(item).toHaveTextContent('2. Auflage');
 		expect(item).toHaveTextContent('Zustand: Z2 – Gut erhalten');
 		expect(item).toHaveTextContent('2 Exemplare');
 		expect(screen.getByRole('link', { name: 'Profil ansehen' })).toHaveAttribute(
@@ -89,7 +91,9 @@ describe('shared list page', () => {
 			sharedList({
 				list_type: 'wanted',
 				owner: null,
-				data: [{ ...entry, edition_label: null, condition_grade: null, copies: 1 }]
+				data: [
+					{ ...entry, edition: null, edition_specified: null, condition_grade: null, copies: 1 }
+				]
 			})
 		);
 		render(SharedListPage);
@@ -97,24 +101,28 @@ describe('shared list page', () => {
 		const item = await screen.findByTestId('shared-list-entry');
 		expect(screen.getByTestId('shared-list-heading')).toHaveTextContent(/^Wunschliste$/);
 		expect(screen.queryByRole('link', { name: 'Profil ansehen' })).not.toBeInTheDocument();
-		for (const label of ['Edition', 'Zustand', 'Exemplare']) {
+		for (const label of ['Auflage', 'Zustand', 'Exemplare']) {
 			expect(item).not.toHaveTextContent(label);
 		}
 	});
 
-	it('tells a missing edition apart from an edition named "null"', async () => {
+	it.each([
+		['trade', 'Auflage unbekannt'],
+		['wanted', 'Jede Auflage']
+	])('tells an uncertain edition in a %s list apart from a certain one', async (type, label) => {
 		mocks.fetchSharedList.mockResolvedValue(
 			sharedList({
-				data: [
-					{ ...entry, edition_label: null },
-					{ ...entry, edition_label: 'null' }
-				],
+				list_type: type,
+				data: [entry, { ...entry, edition_specified: false }],
 				total: 2
 			})
 		);
 		render(SharedListPage);
 
-		expect(await screen.findAllByTestId('shared-list-entry')).toHaveLength(2);
+		const items = await screen.findAllByTestId('shared-list-entry');
+		expect(items).toHaveLength(2);
+		expect(items[0]).toHaveTextContent('2. Auflage');
+		expect(items[1]).toHaveTextContent(label);
 	});
 
 	it('explains empty lists and links that no longer work', async () => {

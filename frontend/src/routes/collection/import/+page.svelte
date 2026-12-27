@@ -176,7 +176,7 @@
 			Eigene Sammlung exportieren
 		</h2>
 		<p>
-			Der Download enthält deine gesamte Sammlung einschließlich Editionen, Zustand und Notizen.
+			Der Download enthält deine gesamte Sammlung einschließlich Auflagen, Zustand und Notizen.
 			Aktuelle Suchfilter begrenzen den Export nicht.
 		</p>
 		<div class="flex flex-wrap gap-3">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
@@ -65,12 +66,12 @@
 			{#each entries as entry (entry.entry_id)}
 				<article class="glass-elevated rounded-xl p-4" data-testid="wanted-card">
 					<p class="text-xs" style="color: var(--text-secondary);">
-						{entry.series_name} #{entry.issue_number}
+						{entry.series_name} #{issueNumberLabel(entry)}
 					</p>
 					<h2 class="font-semibold">{entry.title}</h2>
-					{#if entry.edition_label}
+					{#if editionLabel(entry, 'wanted')}
 						<p class="mt-1 text-xs" style="color: var(--text-secondary);">
-							Gewünschte Edition: {entry.edition_label}
+							{editionLabel(entry, 'wanted')}
 						</p>
 					{/if}
 					<button

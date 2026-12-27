@@ -6,6 +6,13 @@ import IssueDetailPage from '../src/routes/issues/[id]/+page.svelte';
 import type { NovelReadingStatus } from '../src/lib/api/reading';
 import { novelsOf, readingStatus, settle } from './fixtures/reading';
 import { commentPage, novelComment, novelRating } from './fixtures/reviews';
+import {
+	firstSkulls,
+	secondSkulls,
+	sinclairEntry,
+	thirdMurderer,
+	thirdSkulls
+} from './fixtures/editions';
 
 const mockGetAuthState = vi.fn();
 
@@ -97,7 +104,6 @@ const sampleEntry = {
 	cover_url: null,
 	cover_local_path: null,
 	copy_number: 1,
-	edition_label: null,
 	condition_grade: 'Z1',
 	status: 'owned',
 	notes: 'Test note',
@@ -333,45 +339,71 @@ describe('Issue Detail Page', () => {
 	});
 
 	it('switches between physical copies and starts a new copy', async () => {
-		const firstEntry = { ...sampleEntry, copy_number: null };
-		const secondEntry = {
-			...sampleEntry,
-			id: 2,
+		const firstEntry = sinclairEntry(1, firstSkulls, {
+			copy_number: null,
+			edition_specified: false
+		});
+		const secondEntry = sinclairEntry(2, secondSkulls, {
 			copy_number: 2,
-			edition_label: 'Variantcover 2024',
 			condition_grade: 'Z3',
 			notes: 'Zweites Exemplar'
-		};
+		});
 		mockGetAuthState.mockReturnValue(authedState());
-		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockFetchIssue.mockResolvedValue(firstSkulls);
 		mockFetchCollectionEntryByIssue.mockResolvedValue([firstEntry, secondEntry]);
 		render(IssueDetailPage);
 		const user = userEvent.setup();
 
 		const editionList = await screen.findByTestId('issue-edition-list');
-		expect(editionList).toHaveTextContent('Edition nicht angegeben');
+		expect(editionList).toHaveTextContent('Auflage unbekannt');
 		expect(editionList).toHaveTextContent('Exemplar –');
-		await user.click(screen.getByRole('button', { name: /Variantcover 2024/ }));
-		expect(screen.getByTestId('detail-edition-input')).toHaveValue('Variantcover 2024');
+		expect(screen.getByTestId('issue-detail-number')).toHaveTextContent('Heft #58 · 1. Auflage');
+		await user.click(screen.getByRole('button', { name: /Band 12 · Exemplar 2/ }));
+		expect(screen.getByLabelText('Auflage')).toHaveDisplayValue('2. Auflage, Band 12, grüner Rand');
 		expect(screen.getByLabelText('Notizen')).toHaveValue('Zweites Exemplar');
 
 		await user.click(screen.getByRole('button', { name: /Weiteres Exemplar/ }));
 		expect(screen.getByRole('heading', { name: 'Zur Sammlung hinzufügen' })).toBeInTheDocument();
-		expect(screen.getByTestId('detail-edition-input')).toHaveValue('');
+		expect(screen.getByLabelText('Auflage')).toHaveDisplayValue('1. Auflage, Band 58');
 	});
 
-	it('Unicode-limits edition labels while accepting labels within the limit', async () => {
+	it('changes the edition of a copy and keeps showing it', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
-		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockFetchIssue.mockResolvedValue(firstSkulls);
+		mockFetchCollectionEntryByIssue.mockResolvedValue(sinclairEntry(1, firstSkulls));
+		mockUpdateCollectionEntry.mockResolvedValue(sinclairEntry(1, thirdSkulls));
 		render(IssueDetailPage);
+		const user = userEvent.setup();
 
-		const input = await screen.findByTestId('detail-edition-input');
-		await fireEvent.input(input, { target: { value: '1. Auflage' } });
-		expect(input).toHaveValue('1. Auflage');
-		await fireEvent.input(input, { target: { value: '📚'.repeat(121) } });
+		await user.selectOptions(await screen.findByLabelText('Auflage'), '3. Auflage, Band 7');
+		await user.click(screen.getByRole('button', { name: 'Speichern' }));
 
-		expect(Array.from((input as HTMLInputElement).value)).toHaveLength(120);
-		expect(screen.getByText(/120\/120/)).toBeInTheDocument();
+		expect(mockUpdateCollectionEntry).toHaveBeenCalledWith(
+			1,
+			expect.objectContaining({ issue_id: thirdSkulls.id, edition_specified: true })
+		);
+		await waitFor(() =>
+			expect(screen.getByTestId('issue-edition-list')).toHaveTextContent('Band 7 · Exemplar 1')
+		);
+		expect(screen.getByLabelText('Auflage')).toHaveDisplayValue('3. Auflage, Band 7');
+	});
+
+	it('adds a wish for any edition of a novel that the main edition lacks', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockResolvedValue(thirdMurderer);
+		mockAddToCollection.mockResolvedValue(
+			sinclairEntry(1, thirdMurderer, { status: 'wanted', edition_specified: false })
+		);
+		render(IssueDetailPage);
+		const user = userEvent.setup();
+
+		await user.click(await screen.findByRole('radio', { name: 'Gesucht' }));
+		expect(screen.getByLabelText('Auflage')).toHaveDisplayValue('Jede Auflage');
+		await user.click(screen.getByRole('button', { name: 'Zur Sammlung hinzufügen' }));
+
+		expect(mockAddToCollection).toHaveBeenCalledWith(
+			expect.objectContaining({ issue_id: thirdMurderer.id, edition_specified: false })
+		);
 	});
 
 	it('normalizes incomplete and virtual collection data to editable defaults', async () => {
@@ -426,8 +458,7 @@ describe('Issue Detail Page', () => {
 				issue_id: 42,
 				condition_grade: 'Z2',
 				status: 'owned',
-				notes: '',
-				edition_label: ''
+				notes: ''
 			});
 		});
 	});
@@ -475,8 +506,7 @@ describe('Issue Detail Page', () => {
 			expect(mockUpdateCollectionEntry).toHaveBeenCalledWith(1, {
 				condition_grade: 'Z1',
 				status: 'owned',
-				notes: 'Test note',
-				edition_label: ''
+				notes: 'Test note'
 			});
 		});
 	});
@@ -502,8 +532,7 @@ describe('Issue Detail Page', () => {
 			expect(mockUpdateCollectionEntry).toHaveBeenCalledWith(1, {
 				condition_grade: undefined,
 				status: 'wanted',
-				notes: 'Test note',
-				edition_label: ''
+				notes: 'Test note'
 			})
 		);
 	});

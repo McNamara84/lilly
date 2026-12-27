@@ -325,7 +325,7 @@ test.describe('Add to Collection', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Collection End-to-End Workflow', () => {
-	test('multiple editions of one issue can be added, edited and deleted independently', async ({
+	test('multiple copies of one issue can be added, edited and deleted independently', async ({
 		page
 	}) => {
 		type SnapshotEntry = {
@@ -333,7 +333,6 @@ test.describe('Collection End-to-End Workflow', () => {
 			issue_id: number;
 			title: string;
 			copy_number: number | null;
-			edition_label: string | null;
 			condition_grade: string | null;
 			status: 'owned' | 'duplicate' | 'wanted';
 			notes: string | null;
@@ -344,51 +343,44 @@ test.describe('Collection End-to-End Workflow', () => {
 		const original = ((await response.json()) as { data: SnapshotEntry[] }).data[0];
 		if (!original) throw new Error('The E2E worker needs an owned collection entry');
 
-		const firstEdition = 'E2E Erstauflage';
-		const secondEdition = 'E2E Variantcover';
-		const editedSecondEdition = 'E2E Variantcover bearbeitet';
+		const cards = page.getByTestId('cover-card').filter({ hasText: original.title });
+		const copy = (condition: string) => cards.filter({ hasText: condition });
 
 		try {
 			await page.goto('/collection');
 			await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden({ timeout: 10000 });
 			// Creating another copy requires the cached catalogue references.
 			await waitForOfflineData(page);
-			await page.getByTestId('cover-card').filter({ hasText: original.title }).first().click();
-			await page.getByTestId('edition-input').fill(firstEdition);
+			await cards.first().click();
+			// A series with one edition leaves nothing to choose.
+			await expect(page.getByTestId('edition-select')).toHaveCount(0);
+			await page.getByTestId('condition-chip-Z0').click();
 			await page.getByTestId('save-button').click();
 			await expect(page.getByTestId('issue-detail-sheet')).toBeHidden({ timeout: 5000 });
 
-			const firstCard = page.getByTestId('cover-card').filter({ hasText: firstEdition });
-			await expect(firstCard).toHaveCount(1);
-			await firstCard.click();
+			await expect(copy('Z0')).toHaveCount(1);
+			await copy('Z0').click();
 			await page.getByTestId('add-copy-button').click();
-			await page.getByTestId('edition-input').fill(secondEdition);
+			await page.getByTestId('condition-chip-Z4').click();
 			await page.getByTestId('notes-textarea').fill('Nur am zweiten Exemplar');
 			await page.getByTestId('save-button').click();
 			await expect(page.getByTestId('issue-detail-sheet')).toBeHidden({ timeout: 5000 });
 
-			await expect(page.getByTestId('cover-card').filter({ hasText: original.title })).toHaveCount(
-				2
-			);
-			await expect(page.getByTestId('cover-card').filter({ hasText: firstEdition })).toHaveCount(1);
-			const secondCard = page.getByTestId('cover-card').filter({ hasText: secondEdition });
-			await expect(secondCard).toHaveCount(1);
+			await expect(cards).toHaveCount(2);
+			await expect(copy('Z0')).toHaveCount(1);
+			await expect(copy('Z4')).toHaveCount(1);
 
-			await secondCard.click();
-			await page.getByTestId('edition-input').fill(editedSecondEdition);
+			await copy('Z4').click();
+			await expect(page.getByTestId('notes-textarea')).toHaveValue('Nur am zweiten Exemplar');
+			await page.getByTestId('condition-chip-Z3').click();
 			await page.getByTestId('save-button').click();
-			await expect(page.getByTestId('cover-card').filter({ hasText: firstEdition })).toHaveCount(1);
-			const editedSecondCard = page
-				.getByTestId('cover-card')
-				.filter({ hasText: editedSecondEdition });
-			await expect(editedSecondCard).toHaveCount(1);
+			await expect(copy('Z0')).toHaveCount(1);
+			await expect(copy('Z3')).toHaveCount(1);
 
-			await editedSecondCard.click();
+			await copy('Z3').click();
 			await page.getByTestId('delete-button').click();
-			await expect(
-				page.getByTestId('cover-card').filter({ hasText: editedSecondEdition })
-			).toHaveCount(0);
-			await expect(page.getByTestId('cover-card').filter({ hasText: firstEdition })).toHaveCount(1);
+			await expect(copy('Z3')).toHaveCount(0);
+			await expect(copy('Z0')).toHaveCount(1);
 		} finally {
 			const currentResponse = await page.request.get(
 				`/api/v1/me/collection?issue_id=${original.issue_id}&per_page=100`
@@ -406,8 +398,7 @@ test.describe('Collection End-to-End Workflow', () => {
 				data: {
 					condition_grade: original.condition_grade,
 					status: original.status,
-					notes: original.notes ?? '',
-					edition_label: original.edition_label ?? ''
+					notes: original.notes ?? ''
 				}
 			});
 			expect(restored.ok()).toBe(true);
@@ -583,7 +574,6 @@ test.describe('Collection End-to-End Workflow', () => {
 			id: number;
 			issue_id: number;
 			copy_number: number | null;
-			edition_label: string | null;
 			condition_grade: string | null;
 			status: 'owned' | 'duplicate' | 'wanted';
 			notes: string | null;
@@ -622,7 +612,6 @@ test.describe('Collection End-to-End Workflow', () => {
 					data: {
 						issue_id: entry.issue_id,
 						copy_number: entry.copy_number ?? 1,
-						edition_label: entry.edition_label,
 						condition_grade: entry.condition_grade ?? 'Z1',
 						status: entry.status,
 						notes: entry.notes
