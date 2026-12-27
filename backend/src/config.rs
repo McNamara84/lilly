@@ -170,7 +170,7 @@ impl AppConfig {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
         let demo_seed_enabled: bool = get("ENABLE_DEMO_SEED")
             .unwrap_or_else(|| "false".to_string())
             .parse()

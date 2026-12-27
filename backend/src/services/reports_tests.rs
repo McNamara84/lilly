@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use super::reports::{cleanup, validate_note};
 use super::transfer_tests::{Fixture, value};
+use crate::error::AppError;
 use crate::models::reports::MAX_NOTE_CHARS;
 
 const ADMIN_LIST: &str = "/api/v1/admin/reports";
@@ -742,4 +743,111 @@ async fn erased_reporters_take_their_reports_along_and_administrators_do_not() {
         WHERE rated_user_id = ? AND removed_by IS NULL";
     assert_eq!(number(&fixture, blocked, fixture.owner).await, 1);
     fixture.finish().await;
+}
+
+#[tokio::test]
+async fn every_reason_reaches_the_administrators() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let comment_reasons = [
+        "insult",
+        "spam",
+        "personal_data",
+        "illegal",
+        "spoiler",
+        "other",
+    ];
+    let rating_reasons = ["unrelated", "retaliation", "pressure", "mistake", "other"];
+    for reason in comment_reasons {
+        let comment = write_comment(&fixture, fixture.owner, reason).await;
+        let body = json!({ "reason": reason });
+        let (status, _) = report_comment(&fixture, fixture.other, comment, body).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{reason}");
+    }
+    for reason in rating_reasons {
+        let id = rated_trade(&fixture).await;
+        let body = json!({ "reason": reason });
+        let (status, _) = report_rating(&fixture, fixture.owner, id, body).await;
+        assert_eq!(status, StatusCode::OK, "{reason}");
+    }
+    let list = open_reports(&fixture).await;
+    let listed = list["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["reports"][0]["reason"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(listed, [&comment_reasons[..], &rating_reasons[..]].concat());
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn the_first_of_two_decisions_counts() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let comment = write_comment(&fixture, fixture.owner, "Reported text").await;
+    let body = json!({ "reason": "spam" });
+    let (status, _) = report_comment(&fixture, fixture.other, comment, body).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let list = open_reports(&fixture).await;
+    let report = &list["entries"][0]["reports"][0]["id"];
+
+    // Another administrator keeps the comment, but has not finished when the removal starts.
+    let mut first = fixture.state.inner.pool.begin().await.unwrap();
+    sqlx::query(
+        "UPDATE content_reports SET outcome = 'dismissed', closed_at = UTC_TIMESTAMP(6)
+         WHERE comment_id = ?",
+    )
+    .bind(comment)
+    .execute(&mut *first)
+    .await
+    .unwrap();
+    let ((status, body), ()) = tokio::join!(decide(&fixture, report, "remove-content"), async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        first.commit().await.unwrap();
+    });
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "report_closed");
+    let kept = "SELECT COUNT(*) FROM issue_comments WHERE id = ?";
+    assert_eq!(number(&fixture, kept, comment).await, 1);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn the_worker_removes_expired_reports() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let comment = write_comment(&fixture, fixture.owner, "Reported text").await;
+    let body = json!({ "reason": "spam" });
+    let (status, _) = report_comment(&fixture, fixture.other, comment, body).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    execute(
+        &fixture,
+        "UPDATE content_reports SET outcome = 'dismissed',
+             closed_at = UTC_TIMESTAMP(6) - INTERVAL 181 DAY
+         WHERE comment_id = ?",
+        &[comment],
+    )
+    .await;
+    super::reports::spawn_worker(fixture.state.inner.pool.clone());
+    let left = "SELECT COUNT(*) FROM content_reports WHERE comment_id = ?";
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while number(&fixture, left, comment).await > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("The first cleanup starts immediately");
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn database_failures_are_not_mistaken_for_an_open_report() {
+    let pool = sqlx::MySqlPool::connect_lazy("mysql://localhost/unused").unwrap();
+    pool.close().await;
+    let request = serde_json::from_value(json!({ "reason": "other" })).unwrap();
+    let error = super::reports::report_received_rating(&pool, 1, 1, &request)
+        .await
+        .unwrap_err();
+    assert!(!matches!(error, AppError::ConflictWithCode { .. }));
 }

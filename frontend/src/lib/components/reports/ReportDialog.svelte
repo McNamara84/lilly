@@ -36,7 +36,6 @@
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		error = '';
-		if (sending) return;
 		reasonError = reason === null;
 		if (reason === null) {
 			dialog?.querySelector<HTMLInputElement>('input[type="radio"]')?.focus();

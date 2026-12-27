@@ -96,7 +96,7 @@ async fn main() {
         std::process::exit(exit_code);
     }
     if let StartupCommand::ResetTwoFactor { email } = &command {
-        let exit_code = run_two_factor_reset(email).await;
+        let exit_code = run_two_factor_reset(&config::AppConfig::from_env(), email).await;
         std::process::exit(exit_code);
     }
 
@@ -329,7 +329,7 @@ async fn connect_for_command(database_url: &str) -> Option<sqlx::MySqlPool> {
     Some(pool)
 }
 
-async fn run_two_factor_reset(email: &str) -> i32 {
+async fn run_two_factor_reset(config: &config::AppConfig, email: &str) -> i32 {
     let email = match normalize_email(email) {
         Ok(email) => email,
         Err(message) => {
@@ -337,11 +337,10 @@ async fn run_two_factor_reset(email: &str) -> i32 {
             return EXIT_INVALID_INPUT;
         }
     };
-    let config = config::AppConfig::from_env();
     let Some(pool) = connect_for_command(&config.database_url).await else {
         return EXIT_DATABASE_ERROR;
     };
-    let mail = services::email::EmailService::from_config(&config);
+    let mail = services::email::EmailService::from_config(config);
     match services::two_factor_reset::reset(&pool, &mail, &config.app_base_url, &email).await {
         Ok(result) => {
             let message = reset_message(result);

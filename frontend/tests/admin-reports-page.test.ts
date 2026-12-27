@@ -66,6 +66,10 @@ describe('admin reports page', () => {
 		render(ReportsPage);
 		expect(screen.getByTestId('loading-indicator')).toBeInTheDocument();
 		expect(getAdminReports().count).toBe(0);
+		fetchMock.mockResolvedValueOnce(answer(500));
+		await loadAdminReports();
+		expect(await screen.findByRole('alert')).toHaveTextContent('konnten nicht geladen werden');
+		expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
 		fetchMock.mockResolvedValueOnce(answer(200, EMPTY));
 		await loadAdminReports();
 		expect(await screen.findByTestId('empty-state')).toHaveTextContent('keine offenen Meldungen');
@@ -100,8 +104,12 @@ describe('admin reports page', () => {
 		await userEvent.click(screen.getByTestId('remove-content'));
 		expect(fetchMock).toHaveBeenCalledOnce();
 
-		fetchMock.mockResolvedValueOnce(answer(204)).mockResolvedValueOnce(answer(200, EMPTY));
+		const decision = Promise.withResolvers<Response>();
+		fetchMock.mockReturnValueOnce(decision.promise).mockResolvedValueOnce(answer(200, EMPTY));
 		await userEvent.click(screen.getByRole('button', { name: 'Kommentar entfernen' }));
+		expect(screen.getByTestId('remove-content')).toBeDisabled();
+		expect(screen.getByTestId('dismiss-report')).toBeDisabled();
+		decision.resolve(answer(204));
 		expect(await screen.findByTestId('empty-state')).toBeInTheDocument();
 		expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/admin/reports/3/remove-content');
 		expect(screen.getByRole('status')).toHaveTextContent('Der Inhalt wurde entfernt');

@@ -12,7 +12,7 @@ use super::smtp_test_support::MailServer;
 use super::transfer_tests::Fixture;
 use super::two_factor_reset::{self, ResetResult};
 use crate::auth::totp::{self, PERIOD_SECONDS, Secret, SecretCipher};
-use crate::config::{RateLimitConfig, RateLimitRule};
+use crate::config::{AppConfig, RateLimitConfig, RateLimitRule};
 use crate::services::rate_limit::RequestSecurity;
 use crate::services::webauthn_test_support::SoftAuthenticator;
 
@@ -721,9 +721,6 @@ async fn a_reset_keeps_passkeys_and_other_accounts() {
         return;
     };
     let pool = &fixture.state.inner.pool;
-    let mail = EmailService::Log {
-        from: "noreply@lilly.app".to_string(),
-    };
     let mut emails = Vec::new();
     for user in [fixture.owner, fixture.other] {
         let email = with_password(&fixture, user).await;
@@ -745,9 +742,29 @@ async fn a_reset_keeps_passkeys_and_other_accounts() {
             .await
             .unwrap();
     }
-    two_factor_reset::reset(pool, &mail, "https://lilly.test", &emails[0].0)
-        .await
-        .unwrap();
+    // The command itself, which ends with a different code for every outcome. Without SMTP it cannot
+    // tell the member, so the operator has to do it.
+    let config = |database_url: String| {
+        AppConfig::from_lookup(move |key| match key {
+            "DATABASE_URL" => Some(database_url.clone()),
+            "JWT_SECRET" => Some("test-jwt-secret".to_string()),
+            _ => None,
+        })
+    };
+    let working = config(std::env::var("DATABASE_URL").unwrap());
+    for (config, email, exit_code) in [
+        (&config("no database".to_string()), emails[0].0.as_str(), 1),
+        (&working, "no address", 2),
+        (&working, "nobody@example.org", 3),
+        (&working, &emails[0].0, 7),
+        (&working, &emails[0].0, 5),
+    ] {
+        assert_eq!(
+            crate::run_two_factor_reset(config, email).await,
+            exit_code,
+            "{email}"
+        );
+    }
     let kept: i64 = sqlx::query_scalar(
         "SELECT (SELECT COUNT(*) FROM passkey_credentials WHERE user_id = ?)
               + (SELECT COUNT(*) FROM oauth_identities WHERE user_id = ?)",

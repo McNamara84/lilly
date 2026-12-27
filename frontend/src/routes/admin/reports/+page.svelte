@@ -3,7 +3,7 @@
 	import {
 		dismissReport,
 		removeReportedContent,
-		ReportError,
+		type ReportError,
 		type ReportedEntry
 	} from '#lib/api/reports.js';
 	import { reasonLabel } from '#lib/reports/reasons.js';
@@ -22,7 +22,7 @@
 	const shown = $derived(
 		current?.entries.reduce((sum, entry) => sum + entry.reports.length, 0) ?? 0
 	);
-	let pending = $state<number | null>(null);
+	let pending = $state(false);
 	let message = $state('');
 	let failed = $state(false);
 	let heading: HTMLHeadingElement;
@@ -32,12 +32,11 @@
 		content.kind === 'issue_comment' ? content.text !== null : content.scores !== null;
 
 	async function decide(entry: ReportedEntry, remove: boolean) {
-		if (pending !== null) return;
 		const what =
 			entry.content.kind === 'issue_comment' ? 'diesen Kommentar' : 'diese Tauschbewertung';
 		if (remove && !window.confirm(`Möchtest du ${what} endgültig entfernen?`)) return;
 		const reportId = entry.reports[0].id;
-		pending = reportId;
+		pending = true;
 		message = '';
 		try {
 			await (remove ? removeReportedContent : dismissReport)(reportId);
@@ -47,10 +46,11 @@
 				: 'Die Meldung wurde abgeschlossen.';
 		} catch (cause) {
 			failed = true;
-			message = cause instanceof ReportError ? cause.message : 'Das hat gerade nicht funktioniert.';
+			// The API client throws nothing else.
+			message = (cause as ReportError).message;
 		}
 		await loadAdminReports();
-		pending = null;
+		pending = false;
 		// The button that had the focus may have disappeared together with its entry.
 		heading.focus();
 	}
@@ -104,7 +104,7 @@
 			Du siehst die {shown} ältesten von {current.total} Meldungen. Die übrigen rücken nach.
 		</p>
 	{/if}
-	<ul class="space-y-4" aria-busy={pending !== null}>
+	<ul class="space-y-4" aria-busy={pending}>
 		{#each current.entries as entry (entry.reports[0].id)}
 			{@const { content } = entry}
 			{@const headingId = `report-${entry.reports[0].id}`}
@@ -196,7 +196,7 @@
 						<button
 							type="button"
 							class="btn variant-soft"
-							disabled={pending !== null}
+							disabled={pending}
 							onclick={() => decide(entry, false)}
 							aria-describedby={headingId}
 							data-testid="dismiss-report"
@@ -208,7 +208,7 @@
 								type="button"
 								class="btn variant-soft"
 								style="color: var(--color-error-foreground);"
-								disabled={pending !== null}
+								disabled={pending}
 								onclick={() => decide(entry, true)}
 								aria-describedby={headingId}
 								data-testid="remove-content"

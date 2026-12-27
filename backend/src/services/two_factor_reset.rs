@@ -38,10 +38,13 @@ pub async fn reset(
             .bind(email)
             .fetch_optional(&mut *transaction)
             .await?;
-        let Some(user_id) = user_id else {
-            return Ok(Err(ResetResult::UserNotFound));
+        let account = match user_id {
+            Some(user_id) => accounts::lock_account(&mut transaction, user_id)
+                .await?
+                .map(|account| (user_id, account)),
+            None => None,
         };
-        let Some(account) = accounts::lock_account(&mut transaction, user_id).await? else {
+        let Some((user_id, account)) = account else {
             return Ok(Err(ResetResult::UserNotFound));
         };
         if account.account_state != "active" {
