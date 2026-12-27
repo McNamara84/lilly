@@ -20,11 +20,13 @@ export interface OpenReport {
 }
 
 export interface ReportedComment {
-	kind: 'issue_comment';
+	kind: 'novel_comment';
 	comment_id: number;
+	novel_id: number;
+	novel_title: string;
+	/** An issue with this novel, preferably of the main edition. */
 	issue_id: number;
 	issue_number: number;
-	issue_title: string;
 	series_name: string;
 	/** Plain text; null once the author deleted the comment. */
 	text: string | null;
@@ -114,7 +116,7 @@ export async function reportComment(
 	reason: CommentReportReason,
 	note: string | null
 ): Promise<void> {
-	await send(`/issue-comments/${commentId}/reports`, 'POST', { reason, note });
+	await send(`/novel-comments/${commentId}/reports`, 'POST', { reason, note });
 }
 
 /** Report the rating that the signed-in member received for a trade. */

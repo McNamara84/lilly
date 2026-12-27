@@ -170,9 +170,9 @@ Changes to them always need tests, and these existing ones must stay:
 | Personal data export | `backend/src/services/transfer_tests.rs`, `frontend/e2e/data-export.spec.ts` |
 | Public list links | `backend/src/routes/list_shares.rs`, `frontend/e2e/shared-lists.spec.ts` |
 | Public collections and statistics | `backend/src/services/community.rs`, `frontend/e2e/explore.spec.ts` |
-| Comments and issue ratings | `backend/src/services/issue_reviews.rs`, `frontend/tests/issue-reviews.test.ts`, `frontend/e2e/issue-reviews.spec.ts` |
+| Comments and novel ratings | `backend/src/services/novel_reviews.rs`, `frontend/tests/novel-reviews.test.ts`, `frontend/e2e/novel-reviews.spec.ts` |
 | Trade ratings | `backend/src/services/trade_ratings.rs`, `frontend/tests/trade-detail-page.test.ts` |
-| Reports and moderation | `backend/src/services/reports_tests.rs`, `frontend/tests/report-dialog.test.ts`, `frontend/tests/admin-reports-page.test.ts`, `frontend/e2e/issue-reviews.spec.ts`, `frontend/e2e/trades.spec.ts` |
+| Reports and moderation | `backend/src/services/reports_tests.rs`, `frontend/tests/report-dialog.test.ts`, `frontend/tests/admin-reports-page.test.ts`, `frontend/e2e/novel-reviews.spec.ts`, `frontend/e2e/trades.spec.ts` |
 | Own origin only, no tracking | `scripts/tests/test_outbound_connections.py`, `frontend/e2e/own-origin.spec.ts` |
 | No prices or payments | `scripts/tests/test_trade_only.py`, `monetary_fields_are_ignored_along_the_whole_trade_workflow` in `backend/src/routes/trades.rs` |
 | Trade completion | `matching_trade_and_messaging_lifecycle_works_against_mariadb`, `parallel_confirmations_transfer_the_copies_exactly_once`, and `failed_completion_leaves_the_accepted_trade_recoverable` in `backend/src/db/trade_matching.rs`, `frontend/e2e/trades.spec.ts` |

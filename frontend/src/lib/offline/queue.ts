@@ -93,6 +93,7 @@ export async function queueCollectionCreate(
 			issue_id: issue.id,
 			issue_number: issue.issue_number,
 			title: issue.title,
+			novels: issue.novels,
 			series_id: issue.series_id,
 			series_name: itemSeries.name,
 			series_slug: itemSeries.slug,

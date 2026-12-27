@@ -29,11 +29,11 @@
 
 	const formatTime = (value: string) => parseApiTimestamp(value).toLocaleString('de-DE');
 	const contentExists = ({ content }: ReportedEntry) =>
-		content.kind === 'issue_comment' ? content.text !== null : content.scores !== null;
+		content.kind === 'novel_comment' ? content.text !== null : content.scores !== null;
 
 	async function decide(entry: ReportedEntry, remove: boolean) {
 		const what =
-			entry.content.kind === 'issue_comment' ? 'diesen Kommentar' : 'diese Tauschbewertung';
+			entry.content.kind === 'novel_comment' ? 'diesen Kommentar' : 'diese Tauschbewertung';
 		if (remove && !window.confirm(`Möchtest du ${what} endgültig entfernen?`)) return;
 		const reportId = entry.reports[0].id;
 		pending = true;
@@ -114,12 +114,12 @@
 					aria-labelledby={headingId}
 					data-testid="reported-entry"
 				>
-					{#if content.kind === 'issue_comment'}
+					{#if content.kind === 'novel_comment'}
 						<h2 id={headingId} class="font-semibold">
 							Kommentar zu
 							<a class="underline" href={resolve('/issues/[id]', { id: String(content.issue_id) })}>
 								{content.series_name}
-								{content.issue_number}: {content.issue_title}
+								{content.issue_number}: {content.novel_title}
 							</a>
 						</h2>
 						{#if content.text === null}
@@ -213,7 +213,7 @@
 								aria-describedby={headingId}
 								data-testid="remove-content"
 							>
-								{content.kind === 'issue_comment' ? 'Kommentar entfernen' : 'Bewertung entfernen'}
+								{content.kind === 'novel_comment' ? 'Kommentar entfernen' : 'Bewertung entfernen'}
 							</button>
 						{/if}
 					</div>

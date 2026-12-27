@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	fetchReadingProgress,
 	fetchReadingStatus,
-	fetchReadIssueIds,
+	fetchReadNovelIds,
 	setReadingStatus
 } from '../src/lib/api/reading';
-import { applyReadingStatus } from '../src/lib/collection/reading';
-import { readingProgress, readingStatus } from './fixtures/reading';
+import { applyReadingStatus, isIssueRead } from '../src/lib/collection/reading';
+import { novelsOf, readingProgress, readingStatus } from './fixtures/reading';
 
 const mockFetch = vi.fn();
 globalThis.fetch = mockFetch;
@@ -18,26 +18,26 @@ function response(data: unknown, status = 200) {
 describe('Reading API', () => {
 	beforeEach(() => vi.clearAllMocks());
 
-	it('loads read issues of all series or one series', async () => {
-		mockFetch.mockResolvedValue(response({ read_issue_ids: [3, 5] }));
+	it('loads read novels of all series or one series', async () => {
+		mockFetch.mockResolvedValue(response({ read_novel_ids: [3, 5] }));
 
-		await expect(fetchReadIssueIds()).resolves.toEqual(new Set([3, 5]));
+		await expect(fetchReadNovelIds()).resolves.toEqual(new Set([3, 5]));
 		expect(mockFetch).toHaveBeenLastCalledWith('/api/v1/me/reading-status', {
 			credentials: 'same-origin'
 		});
 
-		await fetchReadIssueIds('john sinclair');
+		await fetchReadNovelIds('john sinclair');
 		expect(mockFetch).toHaveBeenLastCalledWith(
 			'/api/v1/me/reading-status?series_slug=john+sinclair',
 			{ credentials: 'same-origin' }
 		);
 	});
 
-	it('reads and changes the status of one issue', async () => {
+	it('reads and changes the status of one novel', async () => {
 		mockFetch.mockResolvedValue(response(readingStatus(42, 'read')));
 
 		await expect(fetchReadingStatus(42)).resolves.toMatchObject({ status: 'read' });
-		await expect(setReadingStatus(42, 'read')).resolves.toMatchObject({ issue_id: 42 });
+		await expect(setReadingStatus(42, 'read')).resolves.toMatchObject({ novel_id: 42 });
 		expect(mockFetch).toHaveBeenLastCalledWith('/api/v1/me/reading-status/42', {
 			method: 'PUT',
 			credentials: 'same-origin',
@@ -56,8 +56,8 @@ describe('Reading API', () => {
 	});
 
 	it('reports server messages and falls back for unreadable errors', async () => {
-		mockFetch.mockResolvedValueOnce(response({ error: 'Issue 7 not found' }, 404));
-		await expect(fetchReadingStatus(7)).rejects.toThrow('Issue 7 not found');
+		mockFetch.mockResolvedValueOnce(response({ error: 'Novel 7 not found' }, 404));
+		await expect(fetchReadingStatus(7)).rejects.toThrow('Novel 7 not found');
 
 		mockFetch.mockResolvedValueOnce({ ok: false, json: vi.fn().mockRejectedValue(new Error()) });
 		await expect(fetchReadingProgress()).rejects.toThrow('Ein Fehler ist aufgetreten.');
@@ -65,7 +65,7 @@ describe('Reading API', () => {
 });
 
 describe('applyReadingStatus', () => {
-	it('adds and removes an issue without changing the original set', () => {
+	it('adds and removes a novel without changing the original set', () => {
 		const original: ReadonlySet<number> = new Set([1]);
 
 		expect(applyReadingStatus(original, readingStatus(2, 'read'))).toEqual(new Set([1, 2]));
@@ -75,5 +75,24 @@ describe('applyReadingStatus', () => {
 
 	it('keeps an unavailable status unavailable', () => {
 		expect(applyReadingStatus(null, readingStatus(1, 'read'))).toBeNull();
+	});
+});
+
+describe('isIssueRead', () => {
+	const novels = novelsOf(1, 'Eins', 'Zwei');
+
+	it.each([
+		[[101, 102], true],
+		[[101], false],
+		[[1, 2], false]
+	])('requires every novel of the issue: %s', (read, expected) => {
+		expect(isIssueRead({ novels }, new Set(read))).toBe(expected);
+	});
+
+	it('treats missing information as unread', () => {
+		expect(isIssueRead({ novels }, null)).toBe(false);
+		expect(isIssueRead({ novels: [] }, new Set([1]))).toBe(false);
+		// Stored offline by an earlier version.
+		expect(isIssueRead({}, new Set([1]))).toBe(false);
 	});
 });

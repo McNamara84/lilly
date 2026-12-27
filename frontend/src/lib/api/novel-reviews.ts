@@ -1,8 +1,8 @@
 const API_BASE = '/api/v1';
 
-/** Star ratings of one issue by active members. */
-export interface IssueRating {
-	issue_id: number;
+/** Star ratings of one novel by active members. Every edition shows the same. */
+export interface NovelRating {
+	novel_id: number;
 	count: number;
 	/** One decimal place; null while there is no rating. */
 	average: number | null;
@@ -10,9 +10,9 @@ export interface IssueRating {
 	my_score: number | null;
 }
 
-export interface IssueComment {
+export interface NovelComment {
 	id: number;
-	issue_id: number;
+	novel_id: number;
 	/** Null while the profile of the author is private. */
 	author: { id: number; display_name: string; avatar_url: string | null } | null;
 	is_mine: boolean;
@@ -24,8 +24,8 @@ export interface IssueComment {
 	edited_at: string | null;
 }
 
-export interface PaginatedIssueComments {
-	data: IssueComment[];
+export interface PaginatedNovelComments {
+	data: NovelComment[];
 	page: number;
 	per_page: number;
 	total: number;
@@ -46,49 +46,49 @@ async function send(path: string, method = 'GET', body?: unknown): Promise<Respo
 	return response;
 }
 
-export async function fetchIssueRating(issueId: number): Promise<IssueRating> {
-	return (await send(`/issues/${issueId}/rating`)).json();
+export async function fetchNovelRating(novelId: number): Promise<NovelRating> {
+	return (await send(`/novels/${novelId}/rating`)).json();
 }
 
-export async function rateIssue(issueId: number, score: number): Promise<IssueRating> {
-	return (await send(`/me/issue-ratings/${issueId}`, 'PUT', { score })).json();
+export async function rateNovel(novelId: number, score: number): Promise<NovelRating> {
+	return (await send(`/me/novel-ratings/${novelId}`, 'PUT', { score })).json();
 }
 
-export async function withdrawIssueRating(issueId: number): Promise<IssueRating> {
-	return (await send(`/me/issue-ratings/${issueId}`, 'DELETE')).json();
+export async function withdrawNovelRating(novelId: number): Promise<NovelRating> {
+	return (await send(`/me/novel-ratings/${novelId}`, 'DELETE')).json();
 }
 
-export async function fetchIssueComments(
-	issueId: number,
+export async function fetchNovelComments(
+	novelId: number,
 	page: number,
 	perPage: number
-): Promise<PaginatedIssueComments> {
+): Promise<PaginatedNovelComments> {
 	const query = new URLSearchParams({ page: String(page), per_page: String(perPage) });
-	return (await send(`/issues/${issueId}/comments?${query}`)).json();
+	return (await send(`/novels/${novelId}/comments?${query}`)).json();
 }
 
 /** Repeating a request with the same key returns the comment that already exists. */
-export async function createIssueComment(
-	issueId: number,
+export async function createNovelComment(
+	novelId: number,
 	content: string,
 	clientCommentId: string
-): Promise<IssueComment> {
+): Promise<NovelComment> {
 	const body = { client_comment_id: clientCommentId, content };
-	return (await send(`/issues/${issueId}/comments`, 'POST', body)).json();
+	return (await send(`/novels/${novelId}/comments`, 'POST', body)).json();
 }
 
-export async function updateIssueComment(
+export async function updateNovelComment(
 	commentId: number,
 	content: string
-): Promise<IssueComment> {
-	return (await send(`/me/issue-comments/${commentId}`, 'PUT', { content })).json();
+): Promise<NovelComment> {
+	return (await send(`/me/novel-comments/${commentId}`, 'PUT', { content })).json();
 }
 
-export async function deleteIssueComment(commentId: number): Promise<void> {
-	await send(`/me/issue-comments/${commentId}`, 'DELETE');
+export async function deleteNovelComment(commentId: number): Promise<void> {
+	await send(`/me/novel-comments/${commentId}`, 'DELETE');
 }
 
 /** Admins only: remove the comment of another member. */
-export async function moderateIssueComment(commentId: number): Promise<void> {
-	await send(`/admin/issue-comments/${commentId}`, 'DELETE');
+export async function moderateNovelComment(commentId: number): Promise<void> {
+	await send(`/admin/novel-comments/${commentId}`, 'DELETE');
 }

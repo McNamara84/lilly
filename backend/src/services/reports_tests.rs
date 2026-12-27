@@ -48,11 +48,15 @@ async fn number(fixture: &Fixture, sql: &'static str, id: u32) -> i64 {
 }
 
 async fn write_comment(fixture: &Fixture, author: u32, text: &str) -> u32 {
+    write_comment_on(fixture, fixture.novels[0], author, text).await
+}
+
+async fn write_comment_on(fixture: &Fixture, novel: u32, author: u32, text: &str) -> u32 {
     let result = sqlx::query(
-        "INSERT INTO issue_comments (issue_id, user_id, client_comment_id, content)
+        "INSERT INTO novel_comments (novel_id, user_id, client_comment_id, content)
          VALUES (?, ?, UUID(), ?)",
     )
-    .bind(fixture.issues[0])
+    .bind(novel)
     .bind(author)
     .bind(text)
     .execute(&fixture.state.inner.pool)
@@ -109,7 +113,7 @@ async fn report_comment(
     comment: u32,
     body: Value,
 ) -> (StatusCode, Value) {
-    let uri = format!("/api/v1/issue-comments/{comment}/reports");
+    let uri = format!("/api/v1/novel-comments/{comment}/reports");
     call(fixture, user, "POST", &uri, Some(body)).await
 }
 
@@ -166,7 +170,7 @@ async fn members_report_only_visible_comments_of_others_and_once_at_a_time() {
     let comment = write_comment(&fixture, fixture.owner, "Reported text").await;
     let spam = || json!({ "reason": "spam" });
 
-    let uri = format!("/api/v1/issue-comments/{comment}/reports");
+    let uri = format!("/api/v1/novel-comments/{comment}/reports");
     let anonymous = fixture
         .request(
             None,
@@ -236,7 +240,7 @@ async fn administrators_see_grouped_reports_and_dismiss_them_together() {
     let (status, _) = report_comment(&fixture, fixture.other, comment, first).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     // The author changes the text between the two reports.
-    let own = format!("/api/v1/me/issue-comments/{comment}");
+    let own = format!("/api/v1/me/novel-comments/{comment}");
     let edit = Some(json!({ "content": "Changed text" }));
     let (status, _) = call(&fixture, fixture.owner, "PUT", &own, edit).await;
     assert_eq!(status, StatusCode::OK);
@@ -249,7 +253,8 @@ async fn administrators_see_grouped_reports_and_dismiss_them_together() {
     let entries = list["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 1, "{list}");
     let content = &entries[0]["content"];
-    assert_eq!(content["kind"], "issue_comment");
+    assert_eq!(content["kind"], "novel_comment");
+    assert_eq!(content["novel_id"], fixture.novels[0]);
     assert_eq!(content["issue_id"], fixture.issues[0]);
     assert_eq!(content["text"], "Changed text");
     assert_eq!(content["hidden"], false);
@@ -263,7 +268,7 @@ async fn administrators_see_grouped_reports_and_dismiss_them_together() {
     assert_eq!(reports[0].as_object().unwrap().len(), 5);
 
     // The comment stays visible, and its author learns nothing.
-    let public = format!("/api/v1/issues/{}/comments", fixture.issues[0]);
+    let public = format!("/api/v1/novels/{}/comments", fixture.novels[0]);
     let (_, comments) = call(&fixture, fixture.owner, "GET", &public, None).await;
     assert_eq!(comments["data"][0]["content"], "Changed text");
     assert!(!comments.to_string().contains("report"));
@@ -282,7 +287,7 @@ async fn administrators_see_grouped_reports_and_dismiss_them_together() {
     let kept = "SELECT COUNT(*) FROM content_reports
         WHERE closed_by = ? AND outcome = 'dismissed' AND note IS NULL AND closed_at IS NOT NULL";
     assert_eq!(number(&fixture, kept, fixture.admin).await, 2);
-    let exists = "SELECT COUNT(*) FROM issue_comments WHERE id = ?";
+    let exists = "SELECT COUNT(*) FROM novel_comments WHERE id = ?";
     assert_eq!(number(&fixture, exists, comment).await, 1);
 
     // A closed report does not block a new one.
@@ -293,10 +298,48 @@ async fn administrators_see_grouped_reports_and_dismiss_them_together() {
 }
 
 #[tokio::test]
+async fn reported_comments_link_to_the_main_edition_if_it_contains_the_novel() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let second = fixture.add_second_edition().await;
+    for novel in [fixture.novels[2], second.own_novel] {
+        let comment = write_comment_on(&fixture, novel, fixture.owner, "Reported text").await;
+        let body = json!({ "reason": "spam" });
+        let (status, _) = report_comment(&fixture, fixture.other, comment, body).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    let shown = async || {
+        let list = open_reports(&fixture).await;
+        assert_eq!(list["total"], 2);
+        let entries = list["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2, "{list}");
+        entries
+            .iter()
+            .map(|entry| entry["content"].clone())
+            .collect::<Vec<_>>()
+    };
+    let contents = shown().await;
+    assert_eq!(contents[0]["novel_title"], "Transfer issue 3");
+    assert_eq!(contents[0]["issue_id"], fixture.issues[2]);
+    assert_eq!(contents[0]["issue_number"], 3);
+    assert_eq!(contents[1]["novel_title"], "Second only");
+    assert_eq!(contents[1]["issue_id"], second.issues[2]);
+    assert_eq!(contents[1]["hidden"], false);
+
+    // Without the second edition only its own novel disappears, and the report stays open.
+    fixture.set_edition_active(second.id, false).await;
+    let contents = shown().await;
+    assert_eq!(contents[0]["hidden"], false);
+    assert_eq!(contents[1]["hidden"], true);
+    assert_eq!(contents[1]["issue_id"], second.issues[2]);
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn removing_a_comment_closes_its_reports_in_the_list_and_on_the_issue_page() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let fixture = Fixture::new().await;
-    let exists = "SELECT COUNT(*) FROM issue_comments WHERE id = ?";
+    let exists = "SELECT COUNT(*) FROM novel_comments WHERE id = ?";
     let removed = "SELECT COUNT(*) FROM content_reports
         WHERE comment_id = ? AND outcome = 'removed' AND note IS NULL";
     for from_list in [true, false] {
@@ -317,7 +360,7 @@ async fn removing_a_comment_closes_its_reports_in_the_list_and_on_the_issue_page
             let (status, _) = decide(&fixture, id, "remove-content").await;
             assert_eq!(status, StatusCode::NO_CONTENT);
         } else {
-            let uri = format!("/api/v1/admin/issue-comments/{comment}");
+            let uri = format!("/api/v1/admin/novel-comments/{comment}");
             let (status, _) = call(&fixture, fixture.admin, "DELETE", &uri, None).await;
             assert_eq!(status, StatusCode::NO_CONTENT);
         }
@@ -354,7 +397,7 @@ async fn reports_stay_consistent_when_the_author_deletes_the_comment_or_the_acco
         .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
-    let own = format!("/api/v1/me/issue-comments/{deleted}");
+    let own = format!("/api/v1/me/novel-comments/{deleted}");
     let (status, _) = call(&fixture, fixture.owner, "DELETE", &own, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     execute(
@@ -808,7 +851,7 @@ async fn the_first_of_two_decisions_counts() {
     });
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["code"], "report_closed");
-    let kept = "SELECT COUNT(*) FROM issue_comments WHERE id = ?";
+    let kept = "SELECT COUNT(*) FROM novel_comments WHERE id = ?";
     assert_eq!(number(&fixture, kept, comment).await, 1);
     fixture.finish().await;
 }

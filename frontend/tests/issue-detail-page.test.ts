@@ -1,11 +1,11 @@
 import { fromStore, writable } from 'svelte/store';
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueDetailPage from '../src/routes/issues/[id]/+page.svelte';
-import type { IssueReadingStatus } from '../src/lib/api/reading';
-import { readingStatus, settle } from './fixtures/reading';
-import { commentPage, issueComment, issueRating } from './fixtures/reviews';
+import type { NovelReadingStatus } from '../src/lib/api/reading';
+import { novelsOf, readingStatus, settle } from './fixtures/reading';
+import { commentPage, novelComment, novelRating } from './fixtures/reviews';
 
 const mockGetAuthState = vi.fn();
 
@@ -46,7 +46,7 @@ vi.mock('$app/state', () => ({
 }));
 
 const mockReading = vi.hoisted(() => ({
-	fetchReadIssueIds: vi.fn(),
+	fetchReadNovelIds: vi.fn(),
 	fetchReadingStatus: vi.fn(),
 	fetchReadingProgress: vi.fn(),
 	setReadingStatus: vi.fn()
@@ -55,11 +55,11 @@ const mockReading = vi.hoisted(() => ({
 vi.mock('#lib/api/reading.js', () => mockReading);
 
 const mockReviews = vi.hoisted(() => ({
-	fetchIssueRating: vi.fn(),
-	fetchIssueComments: vi.fn()
+	fetchNovelRating: vi.fn(),
+	fetchNovelComments: vi.fn()
 }));
 
-vi.mock('#lib/api/issue-reviews.js', () => mockReviews);
+vi.mock('#lib/api/novel-reviews.js', () => mockReviews);
 
 vi.mock('$app/navigation', () => ({
 	goto: vi.fn()
@@ -74,6 +74,7 @@ const sampleIssue = {
 	series_id: 1,
 	issue_number: 42,
 	title: 'Dunkle Zukunft',
+	novels: novelsOf(42),
 	cover_url: 'https://example.com/remote.jpg',
 	cover_local_path: '/covers/cover.jpg',
 	source_wiki_url: 'https://wiki.example.com/42',
@@ -132,28 +133,32 @@ describe('Issue Detail Page', () => {
 		mockPage.set({ params: { id: '42' } });
 		mockFetchCollectionEntryByIssue.mockResolvedValue(null);
 		mockFetchSeries.mockResolvedValue([{ id: 1, name: 'Maddrax' }]);
-		mockReading.fetchReadingStatus.mockResolvedValue(readingStatus(42, 'unread'));
-		mockReviews.fetchIssueRating.mockResolvedValue(issueRating());
-		mockReviews.fetchIssueComments.mockResolvedValue(commentPage());
+		mockReading.fetchReadingStatus.mockResolvedValue(readingStatus(4201, 'unread'));
+		mockReviews.fetchNovelRating.mockResolvedValue(novelRating());
+		mockReviews.fetchNovelComments.mockResolvedValue(commentPage());
 	});
 
 	it('shows the rating and comments of the issue that is open', async () => {
 		mockGetAuthState.mockReturnValue(unauthState());
-		mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
-		mockReviews.fetchIssueRating.mockImplementation(async (id: number) =>
-			issueRating({ issue_id: id, count: id, average: 4 })
+		mockFetchIssue.mockImplementation(async (id: number) => ({
+			...sampleIssue,
+			id,
+			novels: novelsOf(id)
+		}));
+		mockReviews.fetchNovelRating.mockImplementation(async (id: number) =>
+			novelRating({ novel_id: id, count: id, average: 4 })
 		);
-		mockReviews.fetchIssueComments.mockImplementation(async (id: number) =>
-			commentPage([issueComment({ issue_id: id, content: `Kommentar zu ${id}` })])
+		mockReviews.fetchNovelComments.mockImplementation(async (id: number) =>
+			commentPage([novelComment({ novel_id: id, content: `Kommentar zu ${id}` })])
 		);
 		render(IssueDetailPage);
-		expect(await screen.findByText('Kommentar zu 42')).toBeInTheDocument();
-		expect(await screen.findByTestId('issue-rating-summary')).toHaveTextContent('42 Bewertungen');
+		expect(await screen.findByText('Kommentar zu 4201')).toBeInTheDocument();
+		expect(await screen.findByTestId('novel-rating-summary')).toHaveTextContent('4201 Bewertungen');
 
 		mockPage.set({ params: { id: '43' } });
-		expect(await screen.findByText('Kommentar zu 43')).toBeInTheDocument();
-		expect(await screen.findByTestId('issue-rating-summary')).toHaveTextContent('43 Bewertungen');
-		expect(screen.queryByText('Kommentar zu 42')).not.toBeInTheDocument();
+		expect(await screen.findByText('Kommentar zu 4301')).toBeInTheDocument();
+		expect(await screen.findByTestId('novel-rating-summary')).toHaveTextContent('4301 Bewertungen');
+		expect(screen.queryByText('Kommentar zu 4201')).not.toBeInTheDocument();
 	});
 
 	it('shows loading state initially', () => {
@@ -790,7 +795,7 @@ describe('Issue Detail Page', () => {
 	it('changes the reading status of an issue outside the collection', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchIssue.mockResolvedValue(sampleIssue);
-		mockReading.setReadingStatus.mockResolvedValue(readingStatus(42, 'read'));
+		mockReading.setReadingStatus.mockResolvedValue(readingStatus(4201, 'read'));
 		render(IssueDetailPage);
 
 		const toggle = await screen.findByRole('switch', { name: 'Gelesen' });
@@ -798,19 +803,21 @@ describe('Issue Detail Page', () => {
 		await fireEvent.click(toggle);
 
 		await waitFor(() => expect(toggle).toBeChecked());
-		expect(mockReading.setReadingStatus).toHaveBeenCalledWith(42, 'read');
+		expect(mockReading.setReadingStatus).toHaveBeenCalledWith(4201, 'read');
 		expect(mockAddToCollection).not.toHaveBeenCalled();
 	});
 
 	it('ignores reading status and series name that arrive after switching issues', async () => {
-		const lateStatus = Promise.withResolvers<IssueReadingStatus>();
+		const lateStatus = Promise.withResolvers<NovelReadingStatus>();
 		const lateSeries = Promise.withResolvers<{ id: number; name: string }[]>();
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchIssue.mockImplementation(async (id: number) =>
-			id === 42 ? sampleIssue : { ...sampleIssue, id, series_id: 2, title: 'Anderes Heft' }
+			id === 42
+				? sampleIssue
+				: { ...sampleIssue, id, series_id: 2, title: 'Anderes Heft', novels: novelsOf(id) }
 		);
 		mockReading.fetchReadingStatus.mockImplementation((id: number) =>
-			id === 42 ? lateStatus.promise : Promise.resolve(readingStatus(id, 'unread'))
+			id === 4201 ? lateStatus.promise : Promise.resolve(readingStatus(id, 'unread'))
 		);
 		mockFetchSeries.mockReturnValueOnce(lateSeries.promise);
 		mockFetchSeries.mockResolvedValueOnce([{ id: 2, name: 'Perry Rhodan' }]);
@@ -822,7 +829,7 @@ describe('Issue Detail Page', () => {
 		const toggle = screen.getByRole('switch', { name: 'Gelesen' });
 		await waitFor(() => expect(toggle).toHaveAttribute('aria-disabled', 'false'));
 
-		lateStatus.resolve(readingStatus(42, 'read'));
+		lateStatus.resolve(readingStatus(4201, 'read'));
 		lateSeries.resolve([{ id: 1, name: 'Maddrax' }]);
 		await settle();
 
@@ -831,9 +838,13 @@ describe('Issue Detail Page', () => {
 	});
 
 	it('does not apply a late save to the issue opened in the meantime', async () => {
-		const lateSave = Promise.withResolvers<IssueReadingStatus>();
+		const lateSave = Promise.withResolvers<NovelReadingStatus>();
 		mockGetAuthState.mockReturnValue(authedState());
-		mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
+		mockFetchIssue.mockImplementation(async (id: number) => ({
+			...sampleIssue,
+			id,
+			novels: novelsOf(id)
+		}));
 		mockReading.fetchReadingStatus.mockImplementation(async (id: number) =>
 			readingStatus(id, 'unread')
 		);
@@ -844,13 +855,60 @@ describe('Issue Detail Page', () => {
 		await fireEvent.click(first);
 
 		mockPage.set({ params: { id: '43' } });
-		await waitFor(() => expect(mockReading.fetchReadingStatus).toHaveBeenCalledWith(43));
+		await waitFor(() => expect(mockReading.fetchReadingStatus).toHaveBeenCalledWith(4301));
 		const second = await screen.findByRole('switch', { name: 'Gelesen' });
 		await waitFor(() => expect(second).toHaveAttribute('aria-disabled', 'false'));
 
-		lateSave.resolve(readingStatus(42, 'read'));
+		lateSave.resolve(readingStatus(4201, 'read'));
 		await settle();
 
 		expect(second).not.toBeChecked();
+	});
+
+	it('shows an issue with two novels with separate status, ratings and comments', async () => {
+		const novels = novelsOf(42, 'Das Leichenhaus der Lady L.', 'Die Töchter der Hölle');
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockResolvedValue({ ...sampleIssue, novels });
+		mockReading.fetchReadingStatus.mockImplementation(async (id: number) =>
+			readingStatus(id, id === 4201 ? 'read' : 'unread')
+		);
+		mockReading.setReadingStatus.mockResolvedValue(readingStatus(4202, 'read'));
+		mockReviews.fetchNovelRating.mockImplementation(async (id: number) =>
+			novelRating({ novel_id: id, count: id, average: 4 })
+		);
+		mockReviews.fetchNovelComments.mockImplementation(async (id: number) =>
+			commentPage([novelComment({ id, novel_id: id, content: `Kommentar zu ${id}` })])
+		);
+		render(IssueDetailPage);
+
+		for (const { id, title } of novels) {
+			const rating = await screen.findByRole('region', { name: `Bewertung von „${title}“` });
+			await within(rating).findByText(new RegExp(`${id}\\s+Bewertungen`));
+			const comments = screen.getByRole('region', { name: `Kommentare zu „${title}“ (1)` });
+			expect(comments).toHaveTextContent(`Kommentar zu ${id}`);
+		}
+		const ids = Array.from(document.querySelectorAll('[id]'), (element) => element.id);
+		expect(new Set(ids).size).toBe(ids.length);
+
+		const [first, second] = screen.getAllByRole('switch');
+		await waitFor(() => expect(first).toBeChecked());
+		expect(second).not.toBeChecked();
+		await fireEvent.click(second);
+		await waitFor(() => expect(second).toBeChecked());
+		expect(mockReading.setReadingStatus).toHaveBeenCalledExactlyOnceWith(4202, 'read');
+	});
+
+	it('keeps status, ratings and comments when another edition of the novel is opened', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
+		mockReading.fetchReadingStatus.mockResolvedValue(readingStatus(4201, 'read'));
+		render(IssueDetailPage);
+		await waitFor(() => expect(screen.getByRole('switch', { name: 'Gelesen' })).toBeChecked());
+
+		mockPage.set({ params: { id: '43' } });
+		await waitFor(() => expect(mockFetchIssue).toHaveBeenLastCalledWith(43));
+		await waitFor(() => expect(screen.getByRole('switch', { name: 'Gelesen' })).toBeChecked());
+		expect(mockReading.fetchReadingStatus).toHaveBeenLastCalledWith(4201);
+		expect(mockReviews.fetchNovelRating).toHaveBeenLastCalledWith(4201);
 	});
 });

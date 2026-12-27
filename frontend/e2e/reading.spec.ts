@@ -27,7 +27,7 @@ async function maddraxProgress(page: Page): Promise<SeriesProgress> {
 /** Restores the shared worker account even when an assertion fails. */
 async function markAllUnread(page: Page) {
 	const response = await page.request.get('/api/v1/me/reading-status');
-	const { read_issue_ids: ids } = (await response.json()) as { read_issue_ids: number[] };
+	const { read_novel_ids: ids } = (await response.json()) as { read_novel_ids: number[] };
 	for (const id of ids) {
 		const reset = await page.request.put(`/api/v1/me/reading-status/${id}`, {
 			data: { status: 'unread' }
@@ -61,7 +61,7 @@ test.describe('Reading status and progress', () => {
 		await expect(cell).toHaveAccessibleName(/Status: Fehlend\. Gelesen\./);
 		await expect(cell).toHaveAttribute('data-status', 'missing');
 		await expect(page.getByRole('progressbar', { name: /^Lesefortschritt / })).toHaveAccessibleName(
-			new RegExp(`: 1 von ${before.published_count} erschienenen Heften`)
+			new RegExp(`: 1 von ${before.published_count} erschienenen Romanen`)
 		);
 
 		await openMaddraxGrid(page);
@@ -116,7 +116,7 @@ test.describe('Reading status and progress', () => {
 		});
 		expect(login.ok()).toBe(true);
 		const foreign = await anonymousRequest.get('/api/v1/me/reading-status');
-		expect(await foreign.json()).toEqual({ read_issue_ids: [] });
+		expect(await foreign.json()).toEqual({ read_novel_ids: [] });
 	});
 
 	test('reading controls and marks are accessible and fit narrow screens', async ({ page }) => {

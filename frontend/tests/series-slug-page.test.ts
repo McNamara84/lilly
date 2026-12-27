@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SeriesSlugPage from '../src/routes/series/[slug]/+page.svelte';
-import { readingProgress, settle } from './fixtures/reading';
+import { novelsOf, readingProgress, settle } from './fixtures/reading';
 
 const mockPage = writable({ params: { slug: 'maddrax' } });
 const pageState = fromStore(mockPage);
@@ -19,7 +19,7 @@ const mockAuth = vi.hoisted(() => ({ isAuthenticated: false }));
 vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: () => mockAuth }));
 
 const mockReading = vi.hoisted(() => ({
-	fetchReadIssueIds: vi.fn(),
+	fetchReadNovelIds: vi.fn(),
 	fetchReadingStatus: vi.fn(),
 	fetchReadingProgress: vi.fn(),
 	setReadingStatus: vi.fn()
@@ -55,6 +55,7 @@ const mockIssues = [
 		series_id: 1,
 		issue_number: 1,
 		title: 'Der Gläserne Sarg',
+		novels: novelsOf(1),
 		authors: ['Timothy Stahl'],
 		published_at: '2000-02-08',
 		part_number: null,
@@ -72,6 +73,7 @@ const mockIssues = [
 		series_id: 1,
 		issue_number: 2,
 		title: 'Die Flucht',
+		novels: novelsOf(2),
 		authors: [],
 		published_at: null,
 		part_number: null,
@@ -354,7 +356,7 @@ describe('Series Slug Page', () => {
 			per_page: 50,
 			total: 2
 		});
-		mockReading.fetchReadIssueIds.mockResolvedValue(new Set([mockIssues[0].id]));
+		mockReading.fetchReadNovelIds.mockResolvedValue(new Set([mockIssues[0].novels[0].id]));
 		mockReading.fetchReadingProgress.mockResolvedValue([
 			readingProgress({ series_id: 2, series_slug: 'other', series_name: 'Other' }),
 			readingProgress({ published_count: 2, progress_percent: 50 })
@@ -362,7 +364,7 @@ describe('Series Slug Page', () => {
 
 		const anonymous = render(SeriesSlugPage);
 		await waitFor(() => expect(screen.getByTestId('issues-grid')).toBeInTheDocument());
-		expect(mockReading.fetchReadIssueIds).not.toHaveBeenCalled();
+		expect(mockReading.fetchReadNovelIds).not.toHaveBeenCalled();
 		expect(screen.queryByTestId('issue-read')).not.toBeInTheDocument();
 		anonymous.unmount();
 
@@ -381,7 +383,7 @@ describe('Series Slug Page', () => {
 			total: 2
 		});
 		mockAuth.isAuthenticated = true;
-		mockReading.fetchReadIssueIds.mockResolvedValue(new Set([mockIssues[0].id]));
+		mockReading.fetchReadNovelIds.mockResolvedValue(new Set([mockIssues[0].novels[0].id]));
 		mockReading.fetchReadingProgress.mockRejectedValue(new Error('offline'));
 		render(SeriesSlugPage);
 
@@ -403,7 +405,7 @@ describe('Series Slug Page', () => {
 			total: 2
 		});
 		mockAuth.isAuthenticated = true;
-		mockReading.fetchReadIssueIds.mockImplementation((slug: string) =>
+		mockReading.fetchReadNovelIds.mockImplementation((slug: string) =>
 			slug === 'maddrax' ? lateIds.promise : Promise.resolve(new Set())
 		);
 		mockReading.fetchReadingProgress.mockResolvedValue([
@@ -416,7 +418,7 @@ describe('Series Slug Page', () => {
 		mockPage.set({ params: { slug: 'perry-rhodan' } });
 		expect(await screen.findByTestId('series-reading-progress')).toHaveTextContent('0 von 4');
 
-		lateIds.resolve(new Set([mockIssues[0].id]));
+		lateIds.resolve(new Set([mockIssues[0].novels[0].id]));
 		await settle();
 
 		expect(screen.getByTestId('series-reading-progress')).toHaveTextContent('0 von 4');

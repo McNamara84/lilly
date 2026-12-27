@@ -48,7 +48,7 @@
 				data-testid="series-card-reading"
 			>
 				{progress.progress_percent === null
-					? 'Noch keine erschienenen Hefte bekannt'
+					? 'Noch keine erschienenen Romane bekannt'
 					: `${progress.read_count} von ${progress.published_count} gelesen (${progress.progress_percent.toFixed(1)}%)`}
 			</span>
 		{/if}

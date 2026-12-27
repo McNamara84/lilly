@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { CollectionEntry, CollectionStatus } from '#lib/api/collection.js';
 	import type { Issue } from '#lib/api/series.js';
+	import { isIssueRead } from '#lib/collection/reading.js';
 	import {
 		buildSeriesGridItems,
 		COLLECTION_STATUS_PRESENTATION
@@ -11,11 +12,11 @@
 		issues: Issue[];
 		entries: CollectionEntry[];
 		/** Null hides reading information, for example when it could not be loaded. */
-		read_issue_ids?: ReadonlySet<number> | null;
+		read_novel_ids?: ReadonlySet<number> | null;
 		onselect: (issue: Issue, entry: CollectionEntry | null, trigger: HTMLButtonElement) => void;
 	}
 
-	let { issues, entries, read_issue_ids = null, onselect }: Props = $props();
+	let { issues, entries, read_novel_ids = null, onselect }: Props = $props();
 	const items = $derived(buildSeriesGridItems(issues, entries));
 
 	function cellStyle(status: CollectionStatus): string {
@@ -37,7 +38,7 @@
 	>
 		{#each items as item (item.issue.id)}
 			{@const presentation = COLLECTION_STATUS_PRESENTATION[item.status]}
-			{@const read = read_issue_ids?.has(item.issue.id) ?? false}
+			{@const read = isIssueRead(item.issue, read_novel_ids)}
 			<button
 				type="button"
 				class="group relative aspect-square min-w-0 rounded-lg font-bold transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2"
@@ -69,6 +70,6 @@
 	</div>
 
 	<div class="mt-5">
-		<CollectionStatusLegend show_reading={read_issue_ids !== null} />
+		<CollectionStatusLegend show_reading={read_novel_ids !== null} />
 	</div>
 </div>

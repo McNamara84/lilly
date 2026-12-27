@@ -390,10 +390,15 @@ reports, so look there regularly. See the [process](community.md#meldungen-und-m
 ### Editions of a series
 
 Every series has a main edition; the migration assigns all existing issues to it and creates one novel
-for each. IDs, collections, and the interface stay the same, and there is nothing to configure.
+for each. A second migration moves reading status, ratings, comments, and their reports from the issue to
+its novel, so that every edition shows the same. It keeps all entries and comment IDs. Collections stay the
+same, and there is nothing to configure.
 
-- **Rollback:** the migration changes the table of issues. As with every migration, an older release does
-  not start afterwards (`Failed to run migrations`). Prefer a corrected newer release.
+- **Clients of the API:** `/api/v1` addresses reading status, ratings, and comments by novel; the previous
+  paths by issue are gone. Browsers load the matching interface with the new release.
+- **Rollback:** the migrations change the table of issues and replace the tables for reading status, ratings,
+  and comments. As with every migration, an older release does not start afterwards
+  (`Failed to run migrations`). Prefer a corrected newer release.
 
 ### Legal notice and privacy policy
 

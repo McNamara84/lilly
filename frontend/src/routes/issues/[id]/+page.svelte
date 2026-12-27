@@ -4,6 +4,7 @@
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchIssue, fetchSeries, type Issue } from '#lib/api/series.js';
 	import { fetchReadingStatus } from '#lib/api/reading.js';
+	import { applyReadingStatus } from '#lib/collection/reading.js';
 	import {
 		fetchCollectionEntriesByIssue,
 		addToCollection,
@@ -19,9 +20,9 @@
 		limitCollectionNote
 	} from '#lib/collection/notes.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
-	import IssueComments from '#lib/components/community/IssueComments.svelte';
-	import IssueRating from '#lib/components/community/IssueRating.svelte';
-	import ReadingToggle from '#lib/components/collection/ReadingToggle.svelte';
+	import NovelComments from '#lib/components/community/NovelComments.svelte';
+	import NovelRating from '#lib/components/community/NovelRating.svelte';
+	import ReadingStatus from '#lib/components/collection/ReadingStatus.svelte';
 	import ConditionChips from '#lib/components/collection/ConditionChips.svelte';
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
 	import {
@@ -38,7 +39,7 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let saving = $state(false);
-	let read = $state<boolean | null>(null);
+	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
 	let seriesName = $state<string | null>(null);
 
 	// Editable fields
@@ -49,6 +50,7 @@
 	const ENTRY_STATUSES = ['owned', 'duplicate', 'wanted'] as const;
 
 	const issueId = $derived(Number(page.params.id));
+	const severalNovels = $derived((issue?.novels?.length ?? 0) > 1);
 	const isInCollection = $derived(entry !== null && entry.id > 0);
 	const needsCondition = $derived(status !== 'wanted' || entry?.condition_grade != null);
 	const noteLength = $derived(countCollectionNoteCharacters(notes));
@@ -72,10 +74,16 @@
 		});
 	});
 
-	async function loadReadingStatus(currentIssueId: number) {
-		read = null;
-		const loaded = await fetchReadingStatus(currentIssueId).catch(() => null);
-		if (loaded && issueId === currentIssueId) read = loaded.status === 'read';
+	async function loadReadingStatus(loadedIssue: Issue) {
+		readNovelIds = null;
+		const novels = loadedIssue.novels ?? [];
+		const loaded = await Promise.all(novels.map((novel) => fetchReadingStatus(novel.id))).catch(
+			() => null
+		);
+		if (!loaded || issue?.id !== loadedIssue.id) return;
+		readNovelIds = new Set(
+			loaded.filter((saved) => saved.status === 'read').map((saved) => saved.novel_id)
+		);
 	}
 
 	// The name only completes the cover description, so a failure is not reported.
@@ -108,7 +116,7 @@
 		try {
 			issue = await fetchIssue(currentIssueId);
 			void loadSeriesName(issue);
-			if (authenticated) void loadReadingStatus(currentIssueId);
+			if (authenticated) void loadReadingStatus(issue);
 
 			// Try to load collection entry for this issue (if authenticated)
 			if (authenticated) {
@@ -268,15 +276,11 @@
 					>
 						Lesestatus
 					</h2>
-					{#key issue.id}
-						<ReadingToggle
-							issue_id={issue.id}
-							{read}
-							onsaved={(saved) => {
-								if (saved.issue_id === issue?.id) read = saved.status === 'read';
-							}}
-						/>
-					{/key}
+					<ReadingStatus
+						novels={issue.novels}
+						read_novel_ids={readNovelIds}
+						onsaved={(saved) => (readNovelIds = applyReadingStatus(readNovelIds, saved))}
+					/>
 				</section>
 				<section
 					class="glass-elevated rounded-lg p-6 mb-6"
@@ -449,10 +453,10 @@
 				</section>
 			{/if}
 
-			{#key issue.id}
-				<IssueRating issue_id={issue.id} />
-				<IssueComments issue_id={issue.id} />
-			{/key}
+			{#each issue.novels ?? [] as novel (novel.id)}
+				<NovelRating novel_id={novel.id} title={severalNovels ? novel.title : null} />
+				<NovelComments novel_id={novel.id} title={severalNovels ? novel.title : null} />
+			{/each}
 
 			<!-- Trade availability placeholder -->
 			<section class="glass-elevated rounded-lg p-6 mb-6">

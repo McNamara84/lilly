@@ -115,7 +115,7 @@ pub struct ReportedEntry {
 #[schema(as = reports::ReportedContent)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ReportedContent {
-    IssueComment(ReportedComment),
+    NovelComment(ReportedComment),
     TradeRating(ReportedRating),
 }
 
@@ -123,9 +123,11 @@ pub enum ReportedContent {
 #[schema(as = reports::ReportedComment)]
 pub struct ReportedComment {
     pub comment_id: u32,
+    pub novel_id: u32,
+    pub novel_title: String,
+    /// An issue with this novel, preferably of the main edition.
     pub issue_id: u32,
     pub issue_number: u32,
-    pub issue_title: String,
     pub series_name: String,
     /// Current plain text; null once the author deleted the comment.
     pub text: Option<String>,

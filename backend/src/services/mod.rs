@@ -11,9 +11,9 @@ pub mod feedback;
 mod feedback_tests;
 pub mod import;
 pub mod import_scheduler;
-pub mod issue_reviews;
 pub mod media;
 pub mod messaging;
+pub mod novel_reviews;
 pub mod oauth;
 #[cfg(test)]
 mod passkey_tests;

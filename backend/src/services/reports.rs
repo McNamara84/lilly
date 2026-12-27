@@ -11,7 +11,7 @@ use sqlx::MySqlPool;
 
 use super::feedback::clean_text;
 use crate::db::reports::{self, CommentReportRow, RatingReportRow, ReportRow, Subject};
-use crate::db::{issue_reviews, notifications, trade_ratings, trade_workflow};
+use crate::db::{notifications, novel_reviews, trade_ratings, trade_workflow};
 use crate::error::AppError;
 use crate::models::reports::{
     MAX_NOTE_CHARS, OpenReport, OpenReports, Outcome, ReportCommentRequest, ReportRatingRequest,
@@ -72,7 +72,7 @@ pub async fn report_comment(
     })
     .await?
     .ok_or_else(comment_not_found)?;
-    tracing::info!(report_id, comment_id, "Issue comment reported");
+    tracing::info!(report_id, comment_id, "Comment reported");
     Ok(())
 }
 
@@ -131,7 +131,7 @@ pub async fn list_open(pool: &MySqlPool) -> Result<OpenReports, AppError> {
         } else {
             comments.insert(comment_id, entries.len());
             entries.push(ReportedEntry {
-                content: ReportedContent::IssueComment(content),
+                content: ReportedContent::NovelComment(content),
                 reports: vec![report],
             });
         }
@@ -155,9 +155,10 @@ fn split_comment_row(row: CommentReportRow) -> (OpenReport, ReportedComment) {
         open_report(row.report),
         ReportedComment {
             comment_id: row.comment_id,
+            novel_id: row.novel_id,
+            novel_title: row.novel_title,
             issue_id: row.issue_id,
             issue_number: row.issue_number,
-            issue_title: row.issue_title,
             series_name: row.series_name,
             text: row.text,
             hidden: row.hidden,
@@ -246,7 +247,7 @@ async fn decide_once(
     if outcome == Outcome::Removed {
         let removed = match subject {
             Subject::Comment { comment_id } => {
-                issue_reviews::delete_any_comment(&mut transaction, comment_id).await?
+                novel_reviews::delete_any_comment(&mut transaction, comment_id).await?
             }
             Subject::Rating {
                 trade_id,

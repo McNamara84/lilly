@@ -1,23 +1,29 @@
 <script lang="ts">
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
-		fetchIssueRating,
-		rateIssue,
-		withdrawIssueRating,
-		type IssueRating
-	} from '#lib/api/issue-reviews.js';
+		fetchNovelRating,
+		rateNovel,
+		withdrawNovelRating,
+		type NovelRating
+	} from '#lib/api/novel-reviews.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { formatAverage } from '#lib/trades/ratings.js';
 
 	const STARS = [1, 2, 3, 4, 5] as const;
 
-	/** Mount one instance per issue. */
-	let { issue_id }: { issue_id: number } = $props();
+	interface Props {
+		novel_id: number;
+		/** Names the novel in the heading if the page shows several. */
+		title?: string | null;
+	}
+
+	/** Mount one instance per novel. */
+	let { novel_id, title = null }: Props = $props();
 
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
 
-	let rating = $state<IssueRating | null>(null);
+	let rating = $state<NovelRating | null>(null);
 	let pending = $state(false);
 	let error = $state<string | null>(null);
 	let message = $state('');
@@ -27,7 +33,7 @@
 		const current = ++request;
 		error = null;
 		try {
-			const loaded = await fetchIssueRating(issue_id);
+			const loaded = await fetchNovelRating(novel_id);
 			if (current === request) rating = loaded;
 		} catch {
 			if (current === request) error = 'Bewertungen konnten nicht geladen werden.';
@@ -40,7 +46,7 @@
 		if (offline.online) void load();
 	});
 
-	async function save(action: () => Promise<IssueRating>, done: string, failed: string) {
+	async function save(action: () => Promise<NovelRating>, done: string, failed: string) {
 		if (pending) return;
 		// An older response must not overwrite the result of this change.
 		request++;
@@ -59,7 +65,7 @@
 
 	function rate(score: number) {
 		void save(
-			() => rateIssue(issue_id, score),
+			() => rateNovel(novel_id, score),
 			'Bewertung gespeichert.',
 			'Bewertung konnte nicht gespeichert werden.'
 		);
@@ -67,7 +73,7 @@
 
 	function withdraw() {
 		void save(
-			() => withdrawIssueRating(issue_id),
+			() => withdrawNovelRating(novel_id),
 			'Bewertung entfernt.',
 			'Bewertung konnte nicht entfernt werden.'
 		);
@@ -76,19 +82,19 @@
 
 <section
 	class="glass-elevated mb-6 rounded-lg p-6"
-	aria-labelledby="issue-rating-heading"
-	data-testid="issue-rating"
+	aria-labelledby="novel-rating-{novel_id}-heading"
+	data-testid="novel-rating"
 >
 	<h2
-		id="issue-rating-heading"
+		id="novel-rating-{novel_id}-heading"
 		class="mb-2 text-lg font-semibold"
 		style="color: var(--text-primary);"
 	>
-		Bewertung
+		{title ? `Bewertung von „${title}“` : 'Bewertung'}
 	</h2>
 
 	{#if rating}
-		<p class="text-sm" style="color: var(--text-secondary);" data-testid="issue-rating-summary">
+		<p class="text-sm" style="color: var(--text-secondary);" data-testid="novel-rating-summary">
 			{#if rating.average === null}
 				Noch keine Bewertungen
 			{:else}
@@ -111,7 +117,7 @@
 		<div class="mt-4" role="group" aria-label="Deine Bewertung" aria-busy={pending}>
 			<p class="mb-1 text-xs" style="color: var(--text-secondary);">
 				{rating.my_score === null
-					? 'Wie gefällt dir dieses Heft?'
+					? 'Wie gefällt dir dieser Roman?'
 					: `Deine Bewertung: ${rating.my_score} von 5`}
 			</p>
 			<div class="flex flex-wrap items-center gap-1">
@@ -125,7 +131,7 @@
 						aria-label={star === 1 ? '1 Stern' : `${star} Sterne`}
 						aria-pressed={rating.my_score === star}
 						onclick={() => rate(star)}
-						data-testid="issue-star-{star}"
+						data-testid="novel-star-{star}"
 					>
 						{star <= (rating.my_score ?? 0) ? '★' : '☆'}
 					</button>
@@ -136,7 +142,7 @@
 						class="ml-2 cursor-pointer text-sm underline"
 						style="color: var(--text-secondary);"
 						onclick={withdraw}
-						data-testid="withdraw-issue-rating"
+						data-testid="withdraw-novel-rating"
 					>
 						Bewertung entfernen
 					</button>
@@ -145,7 +151,7 @@
 		</div>
 	{/if}
 
-	<p class="mt-2 text-sm" role="status" data-testid="issue-rating-message">{message}</p>
+	<p class="mt-2 text-sm" role="status" data-testid="novel-rating-message">{message}</p>
 	{#if error}
 		<p class="text-sm" role="alert" style="color: var(--color-error-foreground);">
 			{error}

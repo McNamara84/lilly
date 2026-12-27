@@ -3,9 +3,10 @@
 	import { page } from '$app/state';
 	import {
 		fetchReadingProgress,
-		fetchReadIssueIds,
+		fetchReadNovelIds,
 		type SeriesReadingProgress
 	} from '#lib/api/reading.js';
+	import { isIssueRead } from '#lib/collection/reading.js';
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
@@ -20,21 +21,21 @@
 	let error = $state<string | null>(null);
 
 	const auth = getAuthState();
-	let readIssueIds = $state.raw<ReadonlySet<number>>(new Set());
+	let readNovelIds = $state.raw<ReadonlySet<number>>(new Set());
 	let readingProgress = $state.raw<SeriesReadingProgress | null>(null);
 
 	const slug = $derived(page.params.slug ?? '');
 
 	// The page is public; personal reading data is added for signed-in users only.
 	async function loadReading(currentSlug: string) {
-		readIssueIds = new Set();
+		readNovelIds = new Set();
 		readingProgress = null;
-		const [issueIds, progress] = await Promise.all([
-			fetchReadIssueIds(currentSlug),
+		const [novelIds, progress] = await Promise.all([
+			fetchReadNovelIds(currentSlug),
 			fetchReadingProgress()
 		]).catch(() => [new Set<number>(), []] as const);
 		if (slug !== currentSlug) return;
-		readIssueIds = issueIds;
+		readNovelIds = novelIds;
 		readingProgress = progress.find((entry) => entry.series_slug === currentSlug) ?? null;
 	}
 
@@ -169,7 +170,7 @@
 						<p class="text-xs truncate" style="color: var(--text-secondary);">
 							{issue.title}
 						</p>
-						{#if readIssueIds.has(issue.id)}
+						{#if isIssueRead(issue, readNovelIds)}
 							<p
 								class="text-xs font-medium"
 								style="color: var(--text-primary);"

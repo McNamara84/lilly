@@ -1,12 +1,13 @@
 <script lang="ts">
 	import CoverCard from './CoverCard.svelte';
 	import type { CollectionEntry } from '#lib/api/collection.js';
+	import { isIssueRead } from '#lib/collection/reading.js';
 
 	interface Props {
 		items: CollectionEntry[];
 		loading?: boolean;
 		empty_message?: string;
-		read_issue_ids?: ReadonlySet<number> | null;
+		read_novel_ids?: ReadonlySet<number> | null;
 		onselect?: (entry: CollectionEntry) => void;
 	}
 
@@ -14,7 +15,7 @@
 		items,
 		loading = false,
 		empty_message = 'Keine Hefte gefunden.',
-		read_issue_ids = null,
+		read_novel_ids = null,
 		onselect
 	}: Props = $props();
 </script>
@@ -46,7 +47,7 @@
 			<CoverCard
 				{entry}
 				priority={index === 0}
-				read={read_issue_ids?.has(entry.issue_id) ?? false}
+				read={isIssueRead(entry, read_novel_ids)}
 				onclick={() => onselect?.(entry)}
 			/>
 		{/each}

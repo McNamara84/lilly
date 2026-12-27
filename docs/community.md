@@ -1,8 +1,8 @@
 # Community: Sammlungen entdecken, Statistik, Kommentare und Bewertungen
 
-Dieses Dokument beschreibt CO-002, CO-004, CO-005, CO-006, TA-007 und TA-008 (Issues #52, #54, #55,
-#168, #36 und #170). Die Endpunkte stehen im [API-Vertrag](openapi.json), die Umsetzung in
-`backend/src/services/community.rs`, `backend/src/services/issue_reviews.rs`,
+Dieses Dokument beschreibt CO-002, CO-004, CO-005, CO-006, SV-012, TA-007 und TA-008 (Issues #52, #54,
+#55, #168, #173, #36 und #170). Die Endpunkte stehen im [API-Vertrag](openapi.json), die Umsetzung in
+`backend/src/services/community.rs`, `backend/src/services/novel_reviews.rs`,
 `backend/src/services/trade_ratings.rs` und `backend/src/services/reports.rs`.
 
 ## Öffentliche Sammlungen entdecken
@@ -97,31 +97,36 @@ berechnet. Eine zurückgezogene Bewertung fehlt daher sofort.
 **Moderation:** Das bewertete Mitglied kann eine Bewertung beim Tausch melden, Admins entscheiden
 darüber. Der Ablauf steht unter [Meldungen und Moderation](#meldungen-und-moderation).
 
-## Kommentare und Bewertungen zu Heften
+## Kommentare und Bewertungen zu Romanen
 
-Die Heftseite `/issues/[id]` zeigt für Hefte aktiver Serien den Sterne-Durchschnitt und die
-Kommentare. Lesen geht ohne Anmeldung, Schreiben nur angemeldet und mit Internetverbindung.
+Bewertungen und Kommentare gehören zum Roman, nicht zum einzelnen Heft. Die Heftseite `/issues/[id]` zeigt
+deshalb in jeder Auflage denselben Sterne-Durchschnitt und dieselben Kommentare. Enthält ein Heft mehrere
+Romane, stehen sie dort je Roman getrennt, mit dessen Titel in der Überschrift. Lesen geht ohne Anmeldung,
+Schreiben nur angemeldet und mit Internetverbindung.
 
-**Sterne:** `PUT /api/v1/me/issue-ratings/{id}` speichert 1 bis 5 ganze Sterne, `DELETE` entfernt
-sie. Pro Mitglied und Heft gibt es höchstens eine Bewertung; eine neue ersetzt die alte.
-`GET /api/v1/issues/{id}/rating` nennt immer Anzahl und Durchschnitt (eine Nachkommastelle) sowie
+`{id}` ist die ID des Romans; Heftantworten nennen sie unter `novels`. Erreichbar sind Romane, die in
+mindestens einem Heft einer aktiven Auflage einer aktiven Serie stehen.
+
+**Sterne:** `PUT /api/v1/me/novel-ratings/{id}` speichert 1 bis 5 ganze Sterne, `DELETE` entfernt
+sie. Pro Mitglied und Roman gibt es höchstens eine Bewertung; eine neue ersetzt die alte.
+`GET /api/v1/novels/{id}/rating` nennt immer Anzahl und Durchschnitt (eine Nachkommastelle) sowie
 die eigene Bewertung. Ohne Bewertung ist der Durchschnitt leer statt null. Wer wie bewertet hat,
 zeigt LILLY niemandem.
 
-**Kommentare:** `GET /api/v1/issues/{id}/comments` liefert die neuesten zuerst, 20 je Seite.
-`POST` legt einen Kommentar an, `PUT` und `DELETE` auf `/api/v1/me/issue-comments/{id}` ändern und
+**Kommentare:** `GET /api/v1/novels/{id}/comments` liefert die neuesten zuerst, 20 je Seite.
+`POST` legt einen Kommentar an, `PUT` und `DELETE` auf `/api/v1/me/novel-comments/{id}` ändern und
 löschen den eigenen.
 
 - Ein Kommentar hat 1 bis 2.000 Unicode-Zeichen ohne umgebende Leerzeichen. Mehrere Kommentare je
-  Heft sind erlaubt, Antworten auf Kommentare gibt es nicht.
+  Roman sind erlaubt, Antworten auf Kommentare gibt es nicht.
 - Der Text wird unverändert gespeichert und ausschließlich als reiner Text angezeigt. HTML, Skripte
   und Links bleiben sichtbare Zeichen.
 - `client_comment_id` ist eine UUID des Clients. Eine wiederholte Anfrage liefert den vorhandenen
-  Kommentar mit `200`, statt ihn doppelt anzulegen. Dieselbe Kennung bei einem anderen Heft führt
+  Kommentar mit `200`, statt ihn doppelt anzulegen. Dieselbe Kennung bei einem anderen Roman führt
   zu `409 comment_key_reused`.
 - Ein geänderter Text trägt den Zeitpunkt der Änderung (`edited_at`). Frühere Fassungen werden nicht
   gespeichert.
-- Fremde und unbekannte Kommentare sowie Hefte ausgeblendeter Serien antworten mit `404`. Den
+- Fremde und unbekannte Kommentare sowie Romane ausgeblendeter Serien antworten mit `404`. Den
   eigenen Kommentar kann man auch bei einer ausgeblendeten Serie löschen.
 
 **Sichtbarkeit:** Der Text ist öffentlich. Anzeigename und Avatar erscheinen nur bei öffentlichem
@@ -134,7 +139,7 @@ wieder sichtbar. Durchschnitte werden nie gespeichert, sondern immer aus den Bew
 Konten berechnet, und bleiben dadurch richtig.
 
 **Moderation:** Admins entfernen fremde Kommentare direkt auf der Heftseite
-(`DELETE /api/v1/admin/issue-comments/{id}`). Der Text wird endgültig gelöscht, das Protokoll nennt
+(`DELETE /api/v1/admin/novel-comments/{id}`). Der Text wird endgültig gelöscht, das Protokoll nennt
 nur die IDs von Admin und Kommentar. Fremde Texte ändern können auch Admins nicht. Sterne bleiben von
 der Moderation unberührt. Mitglieder können fremde Kommentare melden, siehe
 [Meldungen und Moderation](#meldungen-und-moderation).
@@ -146,7 +151,7 @@ der Moderation unberührt. Mitglieder können fremde Kommentare melden, siehe
 | Wer meldet? | jedes angemeldete Mitglied, außer beim eigenen Kommentar | nur das bewertete Mitglied |
 | Wo? | auf der Heftseite | beim Tausch |
 | Gründe | `insult`, `spam`, `personal_data`, `illegal`, `spoiler`, `other` | `unrelated`, `retaliation`, `pressure`, `mistake`, `other` |
-| Endpunkt | `POST /api/v1/issue-comments/{id}/reports` | `POST /api/v1/me/trades/{trade_id}/rating/reports` |
+| Endpunkt | `POST /api/v1/novel-comments/{id}/reports` | `POST /api/v1/me/trades/{trade_id}/rating/reports` |
 
 - Eine Erläuterung mit höchstens 500 Zeichen ist freiwillig. Sie wird nur als reiner Text angezeigt.
 - Je Mitglied und Inhalt gibt es höchstens eine offene Meldung, sonst antwortet die API mit
@@ -158,7 +163,8 @@ der Moderation unberührt. Mitglieder können fremde Kommentare melden, siehe
 **Prüfung:** Unter `/admin/reports` stehen die offenen Meldungen, die ältesten zuerst, mehrere
 Meldungen zum selben Kommentar zusammen. Die Admin-Navigation nennt die Anzahl.
 
-- Bei einem Kommentar sehen Admins Text, Heft, Gründe, Erläuterungen und Zeitpunkte. Wer gemeldet hat,
+- Bei einem Kommentar sehen Admins Text, Roman, Gründe, Erläuterungen und Zeitpunkte. Der Link führt zu einem
+  Heft mit diesem Roman, vorrangig in der Hauptauflage. Wer gemeldet hat,
   steht nicht dabei. Auch wer den Kommentar geschrieben hat, wird hier nicht genannt.
 - Bei einer Tauschbewertung sehen sie beide Werte, die Namen beider Beteiligten, Status und
   Abschluss des Tauschs. Private Nachrichten sehen sie nicht.

@@ -16,33 +16,35 @@ pub struct UpdateReadingStatusRequest {
 
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
-pub struct ReadIssuesQuery {
+pub struct ReadNovelsQuery {
     /// Limit the result to one active series.
     pub series_slug: Option<String>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
-#[schema(as = reading::ReadIssuesResponse)]
-pub struct ReadIssuesResponse {
-    /// Issues of active series that the caller has marked as read.
-    pub read_issue_ids: Vec<u32>,
+#[schema(as = reading::ReadNovelsResponse)]
+pub struct ReadNovelsResponse {
+    /// Novels in active series that the caller has marked as read. An issue counts as read when
+    /// the list contains all of its novels.
+    pub read_novel_ids: Vec<u32>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
-#[schema(as = reading::IssueReadingStatusResponse)]
-pub struct IssueReadingStatusResponse {
-    pub issue_id: u32,
+#[schema(as = reading::NovelReadingStatusResponse)]
+pub struct NovelReadingStatusResponse {
+    pub novel_id: u32,
     pub status: ReadingStatus,
-    /// Time of the first "read" mark; null while the issue is unread.
+    /// Time of the first "read" mark; null while the novel is unread.
     #[schema(format = "local-date-time")]
     pub read_at: Option<chrono::NaiveDateTime>,
-    pub series_progress: SeriesReadingProgress,
+    /// Every active series in which the novel appears, whatever the edition.
+    pub series_progress: Vec<SeriesReadingProgress>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = reading::ReadingProgressResponse)]
 pub struct ReadingProgressResponse {
-    /// Every active series, including series without any read issue.
+    /// Every active series, including series without any read novel.
     pub series: Vec<SeriesReadingProgress>,
 }
 
@@ -52,12 +54,12 @@ pub struct SeriesReadingProgress {
     pub series_id: u32,
     pub series_name: String,
     pub series_slug: String,
-    /// Distinct published issues marked as read.
+    /// Published novels of the main edition marked as read in any edition.
     pub read_count: u32,
-    /// Catalogue issues published up to today (Europe/Berlin). Issues without a
-    /// known date count as published because imports skip announced issues.
+    /// Novels in issues of the main edition published up to today (Europe/Berlin). Issues without
+    /// a known date count as published because imports skip announced issues.
     pub published_count: u32,
-    /// Null when the series has no published issue.
+    /// Null when the series has no published novel.
     pub progress_percent: Option<f64>,
 }
 

@@ -15,7 +15,7 @@ pub fn business_routes() -> OpenApiRouter<AppState> {
         .merge(routes::two_factor::openapi_router())
         .merge(routes::oauth::openapi_router())
         .merge(routes::series::openapi_router())
-        .merge(routes::issue_reviews::openapi_router())
+        .merge(routes::novel_reviews::openapi_router())
         .merge(routes::reports::openapi_router())
         .merge(routes::collection::openapi_router())
         .merge(routes::collection_transfer::openapi_router())

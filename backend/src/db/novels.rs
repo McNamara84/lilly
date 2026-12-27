@@ -17,6 +17,48 @@ macro_rules! issue_novels_json {
 }
 pub(super) use issue_novels_json;
 
+/// SQL condition: the novel of the given column is part of an issue that everybody can see.
+macro_rules! is_visible_novel {
+    ($novel_id:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM issue_novels contents
+                     JOIN issues issue ON issue.id = contents.issue_id
+                     JOIN editions edition ON edition.id = issue.edition_id AND edition.active
+                     JOIN series home ON home.id = issue.series_id AND home.active
+                     WHERE contents.novel_id = ",
+            $novel_id,
+            ")"
+        )
+    };
+}
+pub(super) use is_visible_novel;
+
+/// Issue whose page represents the novel of the given column. Visible issues come first, then
+/// those of the main edition.
+macro_rules! preferred_issue_id {
+    ($novel_id:literal) => {
+        concat!(
+            "(SELECT issue.id FROM issue_novels contents
+              JOIN issues issue ON issue.id = contents.issue_id
+              JOIN editions edition ON edition.id = issue.edition_id
+              JOIN series home ON home.id = issue.series_id
+              WHERE contents.novel_id = ",
+            $novel_id,
+            " ORDER BY (home.active AND edition.active) DESC, edition.is_main DESC,
+                       edition.sort_order, issue.id
+              LIMIT 1)"
+        )
+    };
+}
+pub(crate) use preferred_issue_id;
+
+pub async fn is_visible(pool: &MySqlPool, novel_id: u32) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(concat!("SELECT ", is_visible_novel!("?")))
+        .bind(novel_id)
+        .fetch_one(pool)
+        .await
+}
+
 /// Stores the novel of an issue that contains exactly the story of its source record.
 ///
 /// The link to the issue counts first, so a novel survives a renamed source page. Without a link

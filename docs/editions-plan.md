@@ -1,8 +1,8 @@
 # Umsetzungsplan: Auflagen
 
 Stand: 27.12.2026. Der Plan ersetzt das Freitextfeld „Edition oder Auflage“ durch gepflegte Auflagen, damit
-LILLY auch Serien mit mehreren Auflagen vollständig abbildet. Schritt 1 ist umgesetzt, die Schritte 2 bis 6 beschreiben
-noch nicht vorhandene Funktionen.
+LILLY auch Serien mit mehreren Auflagen vollständig abbildet. Die Schritte 1 und 2 sind umgesetzt, die Schritte 3 bis 6
+beschreiben noch nicht vorhandene Funktionen.
 
 - [Ziel und Umfang](#ziel-und-umfang)
 - [Warum das bisherige Modell nicht reichte](#warum-das-bisherige-modell-nicht-reichte)
@@ -162,14 +162,14 @@ Für Nutzer ändert sich nichts. Alle bisherigen Abfragen beziehen sich ausdrüc
 - Heft- und Sammlungsantworten enthalten `edition`, `issue_number_end` und `novels`.
 - Tests legen Hefte über `backend/src/db/test_fixtures.rs` an.
 
-### Schritt 2: Romanbezogene Daten
+### Schritt 2: Romanbezogene Daten (umgesetzt)
 
 Issue: [#173](https://github.com/McNamara84/lilly/issues/173) (`SV-012`)
 
-- `issue_reading_status`, `issue_ratings` und `issue_comments` durch `novel_reading_status`, `novel_ratings` und `novel_comments` ersetzen; Zeilen über `issue_novels` übernehmen. In `content_reports` wird `comment_issue_id` zu `comment_novel_id`.
-- Die Endpunkte adressieren den Roman, zum Beispiel `/api/v1/novels/{id}/comments`, `/api/v1/me/novel-ratings/{id}` und `/api/v1/me/reading-status/{novel_id}`.
-- Betroffen sind `backend/src/{db,services,routes}/issue_reviews.rs`, `reading.rs`, `reports.rs`, `services/data_export.rs`, `services/account_erasure.rs` sowie `IssueRating.svelte`, `IssueComments.svelte`, `ReadingToggle.svelte` und `admin/reports`.
-- Benachrichtigungen, Meldungen und Links führen weiterhin zu einer Heftseite, vorrangig in der Hauptauflage.
+- `novel_reading_status`, `novel_ratings` und `novel_comments` ersetzen die bisherigen Tabellen je Heft. Die Migration übernimmt alle Zeilen über `issue_novels`; Kommentare behalten ihre ID. In `content_reports` steht `comment_novel_id` statt `comment_issue_id`.
+- Die Endpunkte adressieren den Roman: `/api/v1/novels/{id}/rating`, `/api/v1/novels/{id}/comments`, `/api/v1/me/novel-ratings/{id}` und `/api/v1/me/reading-status/{novel_id}`. Die bisherigen Adressen je Heft gibt es nicht mehr.
+- `backend/src/db/novels.rs` legt an einer Stelle fest, wann ein Roman sichtbar ist und welches Heft für ihn steht. Meldungen und Datenauskunft nennen dieses Heft, vorrangig aus der Hauptauflage.
+- Die Heftseite zeigt je Roman Lesestatus, Bewertung und Kommentare. Titel erscheinen dabei nur, wenn ein Heft mehrere Romane enthält.
 
 **Fertig, wenn** derselbe Roman in zwei Auflagen denselben Lesestatus, Durchschnitt und Kommentarstand zeigt und Kontolöschung, Datenauskunft und Meldungen damit getestet sind.
 

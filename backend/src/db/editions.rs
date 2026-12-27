@@ -247,8 +247,8 @@ mod tests {
             )
             .await
             .unwrap();
-            reading::mark_read(&pool, user_id, issue_id).await.unwrap();
         }
+        reading::mark_read(&pool, user_id, novels[0]).await.unwrap();
 
         let mut params = CollectionQueryParams {
             series_slug: Some(slug.clone()),
@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(series.len(), 1);
         assert_eq!((series[0].imported_total, series[0].owned_count), (3, 1));
         let today = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
-        let progress = reading::find_series_progress(&pool, user_id, Some(series_id), today)
+        let progress = reading::find_series_progress(&pool, user_id, Some(novels[0]), today)
             .await
             .unwrap();
         assert_eq!(

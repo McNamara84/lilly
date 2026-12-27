@@ -27,7 +27,7 @@ pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
 
 #[utoipa::path(
     post,
-    path = "/api/v1/issue-comments/{id}/reports",
+    path = "/api/v1/novel-comments/{id}/reports",
     operation_id = "reports_report_comment",
     tag = "reports",
     summary = "Report comment",

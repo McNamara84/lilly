@@ -7,6 +7,7 @@ import SeriesProgressBar from '../src/lib/components/collection/SeriesProgressBa
 import CoverCard from '../src/lib/components/collection/CoverCard.svelte';
 import CoverGrid from '../src/lib/components/collection/CoverGrid.svelte';
 import type { CollectionEntry } from '../src/lib/api/collection';
+import { novelsOf } from './fixtures/reading';
 
 function makeEntry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
 	return {
@@ -514,6 +515,18 @@ describe('CoverGrid', () => {
 
 		expect(screen.getByTestId('cover-grid')).toBeInTheDocument();
 		expect(screen.getAllByTestId('cover-card')).toHaveLength(2);
+	});
+
+	it('marks an entry as read once every novel of its issue is read', () => {
+		const items = [
+			makeEntry({ id: 1, novels: novelsOf(1) }),
+			makeEntry({ id: 2, novels: novelsOf(2, 'Eins', 'Zwei') })
+		];
+		render(CoverGrid, { props: { items, read_novel_ids: new Set([101, 201]) } });
+
+		const [first, second] = screen.getAllByTestId('cover-card');
+		expect(within(first).getByTestId('read-badge')).toBeInTheDocument();
+		expect(within(second).queryByTestId('read-badge')).not.toBeInTheDocument();
 	});
 
 	it('calls onselect when a card is clicked', async () => {
