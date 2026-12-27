@@ -3,14 +3,17 @@
 //! Everything a member writes belongs to the caller of the request. Only the separate admin
 //! operation can remove a comment of someone else, and nobody can change one.
 
+use chrono::Utc;
 use sqlx::MySqlPool;
 
-use crate::db::{issue_reviews, reading};
+use crate::db::{issue_reviews, reading, reports};
 use crate::error::AppError;
 use crate::models::issue_reviews::{
     CommentPageParams, CreateCommentRequest, IssueCommentResponse, IssueRatingResponse,
     PaginatedCommentsResponse, RateIssueRequest, UpdateCommentRequest,
 };
+use crate::models::reports::Outcome;
+use crate::services::transaction_retry::retry_transaction;
 
 pub async fn get_rating(
     pool: &MySqlPool,
@@ -132,15 +135,30 @@ pub async fn delete_comment(
     }
 }
 
-/// Moderation: remove a comment of any member. The caller must have checked the admin role.
+/// Moderation: remove a comment of any member and close the open reports about it. The caller must
+/// have checked the admin role.
 pub async fn moderate_comment(
     pool: &MySqlPool,
     admin_id: u32,
     comment_id: u32,
 ) -> Result<(), AppError> {
-    if !issue_reviews::delete_any_comment(pool, comment_id).await? {
-        return Err(comment_not_found());
-    }
+    retry_transaction("remove comment", || async {
+        let mut transaction = pool.begin().await?;
+        if !issue_reviews::delete_any_comment(&mut transaction, comment_id).await? {
+            return Err(comment_not_found());
+        }
+        reports::close_open(
+            &mut transaction,
+            reports::Subject::Comment { comment_id },
+            Outcome::Removed,
+            admin_id,
+            Utc::now().naive_utc(),
+        )
+        .await?;
+        transaction.commit().await?;
+        Ok(())
+    })
+    .await?;
     tracing::info!(admin_id, comment_id, "Issue comment removed by an admin");
     Ok(())
 }

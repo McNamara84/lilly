@@ -111,6 +111,8 @@ const trade = {
 	partner_rating_summary: noRatings,
 	my_rating: null,
 	received_rating: null,
+	my_rating_removed: false,
+	received_rating_report: null,
 	my_offers: [myOffer],
 	partner_offers: [partnerOffer],
 	thread_id: 12,

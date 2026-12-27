@@ -126,6 +126,18 @@ const DATASETS: &[(&str, &str)] = &[
         "SELECT JSON_OBJECT('id', id, 'kind', kind, 'match_id', match_id, 'trade_id', trade_id, 'message_id', message_id, 'payload', JSON_EXTRACT(payload, '$'), 'read_at', read_at, 'created_at', created_at) FROM notifications WHERE user_id = ? ORDER BY id",
     ),
     (
+        "reports",
+        "SELECT JSON_OBJECT('kind', IF(comment_id IS NULL, 'trade_rating', 'issue_comment'), 'comment_id', comment_id, 'issue_id', comment_issue_id, 'trade_id', trade_id, 'reason', reason, 'note', note, 'created_at', created_at, 'outcome', outcome, 'closed_at', closed_at) FROM content_reports WHERE reporter_id = ? ORDER BY id",
+    ),
+    (
+        "removed_trade_ratings",
+        "SELECT JSON_OBJECT('trade_id', x.trade_id, 'is_mine', x.rated_user_id <> ?, 'removed_at', x.removed_at) FROM trade_rating_removals x JOIN trades t ON t.id = x.trade_id WHERE t.initiator_id = ? OR t.responder_id = ? ORDER BY x.trade_id, x.rated_user_id",
+    ),
+    (
+        "moderation_activity",
+        "SELECT JSON_OBJECT('action', 'report_closed', 'report_id', id, 'outcome', outcome, 'created_at', closed_at) FROM content_reports WHERE closed_by = ? UNION ALL SELECT JSON_OBJECT('action', 'trade_rating_removed', 'trade_id', trade_id, 'created_at', removed_at) FROM trade_rating_removals WHERE removed_by = ?",
+    ),
+    (
         "role_changes",
         "SELECT JSON_OBJECT('previous_role', previous_role, 'new_role', new_role, 'method', method, 'created_at', created_at) FROM role_change_events WHERE target_user_id = ? ORDER BY id",
     ),
@@ -465,7 +477,7 @@ fn write_archive(
         );
         Ok(())
     };
-    add("README.txt", b"LILLY personal data export v1\nJSON files contain explicit personal-data projections. SQL timestamps are UTC; booleans may use 0/1. collection.json and collection.csv use the documented collection transfer format. Photos, avatar and retained import files are included. Messages include received messages visible to you. Hidden partner account data and authentication secrets are excluded. trade_ratings.json lists partner ratings you gave (is_mine) or received. comments.json and ratings.json contain your own comments on and ratings of single issues. This archive is a data disclosure, not an account restore. See manifest.json for counts, snapshot time and SHA-256 checksums.\n")?;
+    add("README.txt", b"LILLY personal data export v1\nJSON files contain explicit personal-data projections. SQL timestamps are UTC; booleans may use 0/1. collection.json and collection.csv use the documented collection transfer format. Photos, avatar and retained import files are included. Messages include received messages visible to you. Hidden partner account data and authentication secrets are excluded. trade_ratings.json lists partner ratings you gave (is_mine) or received. comments.json and ratings.json contain your own comments on and ratings of single issues. reports.json lists reports you sent to the administrators; reports of others about your content are left out to protect them. This archive is a data disclosure, not an account restore. See manifest.json for counts, snapshot time and SHA-256 checksums.\n")?;
     add("collection.csv", csv)?;
     add("collection.json", collection_json)?;
     for (name, value) in datasets {

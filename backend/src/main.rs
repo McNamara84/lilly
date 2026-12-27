@@ -11,6 +11,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::models::user::normalize_email;
 use crate::services::admin_roles::{PromotionResult, RoleChangeMethod};
+use crate::services::two_factor_reset::ResetResult;
 
 mod api;
 mod auth;
@@ -27,6 +28,7 @@ enum StartupCommand {
     Serve,
     ExportOpenApi,
     PromoteAdmin { email: String },
+    ResetTwoFactor { email: String },
     ReplayErasureLedger,
 }
 
@@ -35,6 +37,10 @@ const EXIT_DATABASE_ERROR: i32 = 1;
 const EXIT_INVALID_INPUT: i32 = 2;
 const EXIT_USER_NOT_FOUND: i32 = 3;
 const EXIT_ALREADY_ADMIN: i32 = 4;
+const EXIT_NO_SECOND_FACTOR: i32 = 5;
+const EXIT_ACCOUNT_LEAVING: i32 = 6;
+/// The second factor was reset, but the member does not know about it.
+const EXIT_NOTICE_NOT_SENT: i32 = 7;
 
 fn parse_startup_command(args: impl IntoIterator<Item = String>) -> Result<StartupCommand, String> {
     let args = args.into_iter().collect::<Vec<_>>();
@@ -48,11 +54,18 @@ fn parse_startup_command(args: impl IntoIterator<Item = String>) -> Result<Start
                 email: email.clone(),
             })
         }
+        [admin, reset, email_flag, email]
+            if admin == "admin" && reset == "reset-two-factor" && email_flag == "--email" =>
+        {
+            Ok(StartupCommand::ResetTwoFactor {
+                email: email.clone(),
+            })
+        }
         [privacy, replay] if privacy == "privacy" && replay == "replay-erasure-ledger" => {
             Ok(StartupCommand::ReplayErasureLedger)
         }
         _ => Err(
-            "Usage: lilly-backend [admin promote --email user@example.org | privacy replay-erasure-ledger | openapi export]"
+            "Usage: lilly-backend [admin promote --email user@example.org | admin reset-two-factor --email user@example.org | privacy replay-erasure-ledger | openapi export]"
                 .to_string(),
         ),
     }
@@ -80,6 +93,10 @@ async fn main() {
     }
     if let StartupCommand::PromoteAdmin { email } = &command {
         let exit_code = run_admin_promotion(email).await;
+        std::process::exit(exit_code);
+    }
+    if let StartupCommand::ResetTwoFactor { email } = &command {
+        let exit_code = run_two_factor_reset(email).await;
         std::process::exit(exit_code);
     }
 
@@ -229,6 +246,7 @@ async fn main() {
     services::data_transfer::spawn_worker(app_state.inner.clone());
     services::passkeys::spawn_worker(app_state.inner.clone());
     services::feedback::spawn_worker(app_state.inner.clone());
+    services::reports::spawn_worker(app_state.inner.pool.clone());
 
     let app = api::application(app_state, config.api_docs_enabled);
 
@@ -296,6 +314,90 @@ async fn bootstrap_admin(pool: &sqlx::MySqlPool, admin_email: &str) {
     }
 }
 
+async fn connect_for_command(database_url: &str) -> Option<sqlx::MySqlPool> {
+    let pool = MySqlPoolOptions::new()
+        .max_connections(2)
+        .connect(database_url)
+        .await
+        .inspect_err(|error| eprintln!("Failed to connect to database: {error}"))
+        .ok()?;
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .inspect_err(|error| eprintln!("Failed to run migrations: {error}"))
+        .ok()?;
+    Some(pool)
+}
+
+async fn run_two_factor_reset(email: &str) -> i32 {
+    let email = match normalize_email(email) {
+        Ok(email) => email,
+        Err(message) => {
+            eprintln!("{message}");
+            return EXIT_INVALID_INPUT;
+        }
+    };
+    let config = config::AppConfig::from_env();
+    let Some(pool) = connect_for_command(&config.database_url).await else {
+        return EXIT_DATABASE_ERROR;
+    };
+    let mail = services::email::EmailService::from_config(&config);
+    match services::two_factor_reset::reset(&pool, &mail, &config.app_base_url, &email).await {
+        Ok(result) => {
+            let message = reset_message(result);
+            if matches!(result, ResetResult::Reset { notified: true, .. }) {
+                println!("{message}");
+            } else {
+                eprintln!("{message}");
+            }
+            reset_exit_code(result)
+        }
+        Err(error) => {
+            eprintln!("Nothing was changed: {error}");
+            EXIT_DATABASE_ERROR
+        }
+    }
+}
+
+/// Names the account by its ID only, because terminals and logs keep the output.
+fn reset_message(result: ResetResult) -> String {
+    match result {
+        ResetResult::Reset {
+            user_id,
+            notified: true,
+        } => format!(
+            "Reset the second factor of user {user_id}, ended all sessions and sent a notice by email"
+        ),
+        ResetResult::Reset {
+            user_id,
+            notified: false,
+        } => format!(
+            "Reset the second factor of user {user_id} and ended all sessions, but the notice by email could not be sent. Tell the member yourself and check the SMTP settings"
+        ),
+        ResetResult::UserNotFound => {
+            "Nothing was changed: no registered user matches the supplied email address".to_string()
+        }
+        ResetResult::NoSecondFactor { user_id } => {
+            format!("Nothing was changed: user {user_id} has no second factor")
+        }
+        ResetResult::AccountLeaving { user_id } => {
+            format!("Nothing was changed: the account of user {user_id} is about to be deleted")
+        }
+    }
+}
+
+const fn reset_exit_code(result: ResetResult) -> i32 {
+    match result {
+        ResetResult::Reset { notified: true, .. } => EXIT_SUCCESS,
+        ResetResult::Reset {
+            notified: false, ..
+        } => EXIT_NOTICE_NOT_SENT,
+        ResetResult::UserNotFound => EXIT_USER_NOT_FOUND,
+        ResetResult::NoSecondFactor { .. } => EXIT_NO_SECOND_FACTOR,
+        ResetResult::AccountLeaving { .. } => EXIT_ACCOUNT_LEAVING,
+    }
+}
+
 async fn run_admin_promotion(email: &str) -> i32 {
     let email = match normalize_email(email) {
         Ok(email) => email,
@@ -308,21 +410,9 @@ async fn run_admin_promotion(email: &str) -> i32 {
         eprintln!("DATABASE_URL must be set");
         return EXIT_DATABASE_ERROR;
     };
-    let pool = match MySqlPoolOptions::new()
-        .max_connections(2)
-        .connect(&database_url)
-        .await
-    {
-        Ok(pool) => pool,
-        Err(error) => {
-            eprintln!("Failed to connect to database: {error}");
-            return EXIT_DATABASE_ERROR;
-        }
-    };
-    if let Err(error) = sqlx::migrate!("./migrations").run(&pool).await {
-        eprintln!("Failed to run migrations: {error}");
+    let Some(pool) = connect_for_command(&database_url).await else {
         return EXIT_DATABASE_ERROR;
-    }
+    };
 
     match services::admin_roles::promote_user_to_admin(&pool, &email, RoleChangeMethod::Cli).await {
         Ok(result) => {
@@ -420,9 +510,67 @@ mod tests {
     }
 
     #[test]
+    fn startup_command_parses_a_two_factor_reset_for_one_account() {
+        let arguments = |email: &[&str]| {
+            ["admin", "reset-two-factor", "--email"]
+                .iter()
+                .chain(email)
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            parse_startup_command(arguments(&["user@example.org"])).unwrap(),
+            StartupCommand::ResetTwoFactor {
+                email: "user@example.org".to_string()
+            }
+        );
+        assert!(parse_startup_command(arguments(&[])).is_err());
+        assert!(parse_startup_command(arguments(&["a@example.org", "b@example.org"])).is_err());
+    }
+
+    #[test]
+    fn two_factor_reset_outcomes_are_distinguishable() {
+        let user_id = 7;
+        let outcomes = [
+            (
+                ResetResult::Reset {
+                    user_id,
+                    notified: true,
+                },
+                0,
+                "sent a notice",
+            ),
+            (ResetResult::UserNotFound, 3, "Nothing was changed"),
+            (
+                ResetResult::NoSecondFactor { user_id },
+                5,
+                "Nothing was changed",
+            ),
+            (
+                ResetResult::AccountLeaving { user_id },
+                6,
+                "Nothing was changed",
+            ),
+            (
+                ResetResult::Reset {
+                    user_id,
+                    notified: false,
+                },
+                7,
+                "could not be sent",
+            ),
+        ];
+        for (result, exit_code, text) in outcomes {
+            assert_eq!(reset_exit_code(result), exit_code, "{result:?}");
+            assert!(reset_message(result).contains(text), "{result:?}");
+        }
+    }
+
+    #[test]
     fn startup_command_rejects_unknown_or_incomplete_arguments() {
         for arguments in [
             vec!["admin".to_string()],
+            vec!["admin".to_string(), "reset-two-factor".to_string()],
             vec!["admin".to_string(), "promote".to_string()],
             vec![
                 "admin".to_string(),
@@ -452,6 +600,9 @@ mod tests {
             EXIT_INVALID_INPUT,
             EXIT_USER_NOT_FOUND,
             EXIT_ALREADY_ADMIN,
+            EXIT_NO_SECOND_FACTOR,
+            EXIT_ACCOUNT_LEAVING,
+            EXIT_NOTICE_NOT_SENT,
         ];
         assert_eq!(
             codes

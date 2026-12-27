@@ -161,6 +161,10 @@ export interface Trade {
 	partner_rating_summary: RatingSummary;
 	my_rating: TradeRating | null;
 	received_rating: TradeRating | null;
+	/** An administrator removed the own rating. It cannot be given again. */
+	my_rating_removed: boolean;
+	/** State of the own report about the received rating; null without a report. */
+	received_rating_report: 'open' | 'dismissed' | 'removed' | null;
 	my_offers: TradeItem[];
 	partner_offers: TradeItem[];
 	thread_id: number;

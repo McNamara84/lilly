@@ -59,6 +59,12 @@ async fn rate_partner_once(
             });
         }
     };
+    if trade_ratings::was_removed(&mut transaction, trade_id, active_partner).await? {
+        return Err(AppError::ConflictWithCode {
+            message: "An administrator removed the rating of this trade".to_string(),
+            code: "trade_rating_removed".to_string(),
+        });
+    }
     trade_ratings::save_rating(&mut transaction, trade_id, user_id, active_partner, rating).await?;
     transaction.commit().await?;
     Ok(())

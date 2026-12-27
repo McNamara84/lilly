@@ -69,6 +69,10 @@
 				</li>
 				<li>Abgegebene und erhaltene Bewertungen zu abgeschlossenen Tauschen</li>
 				<li>Kommentare und Sterne-Bewertungen zu Heften</li>
+				<li>
+					Meldungen zu Kommentaren und Tauschbewertungen mit Grund, freiwilliger Erläuterung,
+					Zeitpunkt und Ergebnis
+				</li>
 			</ul>
 			<p class="mt-2">
 				Den Feedback-Dialog können Sie auch ohne Konto nutzen. LILLY verarbeitet dabei Ihre
@@ -91,6 +95,7 @@
 				<li>Benachrichtigung und private Abstimmung zu konkreten Tauschvorgängen</li>
 				<li>Einschätzung von Tauschpartnern anhand freiwilliger Bewertungen</li>
 				<li>Austausch über Hefte durch freiwillige Kommentare und Bewertungen</li>
+				<li>Prüfung gemeldeter Kommentare und Tauschbewertungen</li>
 				<li>Zusammengefasste Statistik über Serien, gesuchte Hefte und Tausche</li>
 				<li>Versand von E-Mail-Benachrichtigungen (z.B. E-Mail-Verifizierung)</li>
 				<li>Schutz des Kontos vor unbefugtem Zugriff</li>
@@ -153,6 +158,14 @@
 				Administratoren können Kommentare entfernen.
 			</p>
 			<p class="mt-2">
+				Mitglieder können fremde Kommentare und erhaltene Tauschbewertungen melden. Die Meldung
+				lesen nur Administratoren. Bei einer Tauschbewertung sehen sie die Bewertung, die Namen
+				beider Beteiligten, Status und Abschluss des Tauschs, aber keine Nachrichten. Wer einen
+				Kommentar gemeldet hat, zeigt LILLY niemandem an. Eine Tauschbewertung kann nur das
+				bewertete Mitglied melden; wird sie entfernt, ist dem anderen Mitglied daher klar, von wem
+				die Meldung kam.
+			</p>
+			<p class="mt-2">
 				Wunschliste und Tauschliste können einzeln über einen zufälligen Link geteilt werden. Wer
 				den Link kennt, sieht ohne Anmeldung die Hefte der Liste sowie Edition und Zustand, soweit
 				Sie diese Angaben freigeben. Ihr Anzeigename erscheint nur bei öffentlichem Profil. Notizen,
@@ -204,6 +217,12 @@
 				gelöscht wird. Text und Antwortadresse eines Feedbacks löscht LILLY nach der letzten
 				Zustellung, spätestens nach 14 Tagen, die technischen Vermerke dazu nach 30 Tagen. In den
 				Postfächern der Administratoren bleiben die E-Mails, bis Ihr Anliegen erledigt ist.
+			</p>
+			<p class="mt-2">
+				Die Erläuterung einer Meldung wird mit der Entscheidung gelöscht, die übrigen Angaben 180
+				Tage danach. Meldungen, die Sie gesendet haben, werden mit Ihrem Konto gelöscht, ebenso
+				Meldungen zu Ihren Kommentaren. Dass Administratoren eine Tauschbewertung entfernt haben,
+				bleibt vermerkt, solange der Tausch gespeichert ist, damit sie nicht erneut abgegeben wird.
 			</p>
 		</section>
 

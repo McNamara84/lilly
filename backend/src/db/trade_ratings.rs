@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use chrono::NaiveDateTime;
 use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder};
 
 use crate::models::trade_ratings::{
@@ -110,4 +111,51 @@ pub async fn find_summary(pool: &MySqlPool, user_id: u32) -> Result<RatingSummar
         .await?
         .remove(&user_id)
         .unwrap_or_default())
+}
+
+/// Remove a rating on behalf of an administrator and keep it from being given again. The caller
+/// must hold the lock of the trade.
+pub async fn remove_as_admin(
+    connection: &mut MySqlConnection,
+    trade_id: u32,
+    rated_user_id: u32,
+    admin_id: u32,
+    now: NaiveDateTime,
+) -> Result<bool, sqlx::Error> {
+    let removed = sqlx::query("DELETE FROM trade_ratings WHERE trade_id = ? AND rated_user_id = ?")
+        .bind(trade_id)
+        .bind(rated_user_id)
+        .execute(&mut *connection)
+        .await?
+        .rows_affected()
+        == 1;
+    if removed {
+        sqlx::query(
+            "INSERT INTO trade_rating_removals (trade_id, rated_user_id, removed_by, removed_at)
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(trade_id)
+        .bind(rated_user_id)
+        .bind(admin_id)
+        .bind(now)
+        .execute(connection)
+        .await?;
+    }
+    Ok(removed)
+}
+
+/// Whether an administrator removed the rating that this member received for the trade.
+pub async fn was_removed(
+    connection: &mut MySqlConnection,
+    trade_id: u32,
+    rated_user_id: u32,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM trade_rating_removals
+         WHERE trade_id = ? AND rated_user_id = ?)",
+    )
+    .bind(trade_id)
+    .bind(rated_user_id)
+    .fetch_one(connection)
+    .await
 }

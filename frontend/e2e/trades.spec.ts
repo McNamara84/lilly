@@ -315,6 +315,32 @@ test.describe('Trade lists', () => {
 			await page.getByTestId('withdraw-rating').click();
 			await expect(page.getByTestId('rating-message')).toHaveText('Bewertung zurückgezogen.');
 
+			// The rated member reports the rating. The worker account is also an administrator.
+			await page.getByTestId('report-rating').click();
+			await page.getByLabel('Hat nichts mit diesem Tausch zu tun').check();
+			expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+			await page.getByTestId('report-submit').click();
+			await page.getByTestId('report-close').click();
+			await expect(page.getByTestId('report-state')).toContainText('Die Administration prüft sie.');
+			await page.goto('/admin/reports');
+			const reported = page
+				.getByTestId('reported-entry')
+				.filter({ hasText: new RegExp(`Tausch ${tradeId},`) });
+			await expect(reported.getByTestId('reported-scores')).toContainText(
+				'Zuverlässigkeit 5 von 5, Zustandsangaben 3 von 5'
+			);
+			await expect(reported).not.toContainText('Perfekt, danke!');
+			page.once('dialog', (dialog) => dialog.accept());
+			await reported.getByTestId('remove-content').click();
+			await expect(page.getByTestId('decision-message')).toContainText('Der Inhalt wurde entfernt');
+			const repeated = await partner.put(`/api/v1/me/trades/${tradeId}/rating`, {
+				data: { reliability: 1, condition_accuracy: 1 }
+			});
+			expect(repeated.status()).toBe(409);
+			await page.goto(`/trades/${tradeId}`);
+			await expect(page.getByTestId('report-state')).toContainText('hat die Bewertung');
+			await expect(page.getByTestId('received-rating')).toHaveCount(0);
+
 			await page.goto('/trades');
 			await page.getByTestId('trade-history-tab').click();
 			await expect(

@@ -10,6 +10,7 @@ import type {
 	PaginatedIssueComments
 } from '../src/lib/api/issue-reviews';
 import { settle } from './fixtures/reading';
+import { stubDialogs } from './fixtures/dialog';
 import { commentPage, issueComment, issueRating } from './fixtures/reviews';
 
 const api = vi.hoisted(() => ({
@@ -22,11 +23,16 @@ const api = vi.hoisted(() => ({
 	updateIssueComment: vi.fn(),
 	withdrawIssueRating: vi.fn()
 }));
+const reports = vi.hoisted(() => ({ reportComment: vi.fn() }));
 const state = vi.hoisted(() => ({
 	auth: { isAuthenticated: true, user: { role: 'user' } as { role: string } | null }
 }));
 
 vi.mock('#lib/api/issue-reviews.js', () => api);
+vi.mock('#lib/api/reports.js', async (original) => ({
+	...(await original<typeof import('#lib/api/reports.js')>()),
+	...reports
+}));
 // Reactive, so that a restored connection reloads the data as in the app.
 const online = writable(true);
 const onlineState = fromStore(online);
@@ -306,6 +312,36 @@ describe('IssueComments', () => {
 		expect(api.moderateIssueComment).toHaveBeenCalledExactlyOnceWith(1);
 		expect(screen.getByRole('alert')).toHaveTextContent('Kommentar konnte nicht gelöscht werden.');
 		expect(api.deleteIssueComment).toHaveBeenCalledOnce();
+	});
+
+	it('reports the comment of another member and returns the focus', async () => {
+		stubDialogs();
+		api.fetchIssueComments.mockResolvedValue(
+			commentPage([issueComment({ id: 2, is_mine: true }), issueComment({ id: 1 })])
+		);
+		render(IssueComments, { props });
+		const trigger = await screen.findByRole('button', { name: 'Melden' });
+		await userEvent.click(trigger);
+		await userEvent.click(screen.getByTestId('report-cancel'));
+		expect(screen.queryByTestId('report-dialog')).not.toBeInTheDocument();
+		await waitFor(() => expect(trigger).toHaveFocus());
+
+		await userEvent.click(trigger);
+		const dialog = within(screen.getByRole('dialog', { name: 'Kommentar melden' }));
+		await userEvent.click(dialog.getByLabelText('Werbung oder Spam'));
+		await userEvent.click(dialog.getByTestId('report-submit'));
+		expect(reports.reportComment).toHaveBeenCalledExactlyOnceWith(1, 'spam', null);
+		await userEvent.click(await dialog.findByTestId('report-close'));
+		await waitFor(() => expect(screen.getByTestId('comment-reported')).toHaveFocus());
+		expect(screen.queryByTestId('report-comment')).not.toBeInTheDocument();
+	});
+
+	it.each(['admin', null] as const)('offers no report to %s', async (role) => {
+		signIn(role);
+		api.fetchIssueComments.mockResolvedValue(commentPage([issueComment()]));
+		render(IssueComments, { props });
+		await screen.findByTestId('issue-comment');
+		expect(screen.queryByTestId('report-comment')).not.toBeInTheDocument();
 	});
 
 	it('deletes a comment only once when the button is pressed twice', async () => {

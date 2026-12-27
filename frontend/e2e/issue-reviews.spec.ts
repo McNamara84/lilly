@@ -59,6 +59,9 @@ test('members rate and comment on an issue and an admin removes a comment', asyn
 		await expect(visitor.getByTestId('comment-input')).toHaveCount(0);
 		await expect(visitor.getByTestId('delete-comment')).toHaveCount(0);
 
+		await expect(visitor.getByTestId('report-comment')).toHaveCount(0);
+		await expect(own.getByTestId('report-comment')).toHaveCount(0);
+
 		// The worker account is an administrator.
 		await page.goto(`/issues/${issueId}`);
 		const moderated = page.getByTestId('issue-comment').filter({ hasText: run });
@@ -74,5 +77,84 @@ test('members rate and comment on an issue and an admin removes a comment', asyn
 		await memberContext.request.delete(`/api/v1/me/issue-ratings/${issueId}`);
 		await memberContext.close();
 		await visitorContext.close();
+	}
+});
+
+test('a member reports a comment and an admin removes it from the list', async ({
+	page,
+	browser
+}, testInfo) => {
+	const issues = (await (
+		await page.request.get('/api/v1/series/maddrax/issues?page=2&per_page=20')
+	).json()) as { data: { id: number }[] };
+	const issueId = issues.data[testInfo.parallelIndex % issues.data.length].id;
+	const run = `report-${testInfo.project.name}-${testInfo.parallelIndex}-${Date.now()}`;
+	const created = await page.request.post(`/api/v1/issues/${issueId}/comments`, {
+		data: { content: run, client_comment_id: crypto.randomUUID() }
+	});
+	await expect(created).toBeOK();
+	const commentId = ((await created.json()) as { id: number }).id;
+
+	const memberContext = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+	try {
+		const login = await memberContext.request.post('/api/v1/auth/login', {
+			data: {
+				email: `e2e-partner-${testInfo.parallelIndex}@lilly.app`,
+				password: 'e2e-partner-password'
+			}
+		});
+		expect(login.ok()).toBe(true);
+		const member = await memberContext.newPage();
+		await member.setViewportSize({ width: 360, height: 640 });
+		await member.goto(`/issues/${issueId}`);
+		const comment = member.getByTestId('issue-comment').filter({ hasText: run });
+
+		// The whole dialog works with the keyboard.
+		await comment.getByTestId('report-comment').focus();
+		await member.keyboard.press('Enter');
+		const dialog = member.getByRole('dialog', { name: 'Kommentar melden' });
+		await expect(dialog).toBeVisible();
+		await member.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+		await expect(comment.getByTestId('report-comment')).toBeFocused();
+		await member.keyboard.press('Enter');
+		await dialog.getByTestId('report-submit').click();
+		await expect(dialog.getByTestId('report-reason-error')).toBeVisible();
+		await dialog.getByLabel('Werbung oder Spam').check();
+		await dialog.getByTestId('report-note').fill(`<b>Hinweis</b> ${run}`);
+		expect((await new AxeBuilder({ page: member }).analyze()).violations).toEqual([]);
+		expect(
+			await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth),
+			'The dialog must not scroll sideways'
+		).toBe(true);
+		await dialog.getByTestId('report-submit').click();
+		await expect(dialog.getByTestId('report-done')).toBeVisible();
+		await dialog.getByTestId('report-close').click();
+		await expect(comment.getByTestId('comment-reported')).toBeVisible();
+		// Reported comments stay visible until an admin decides.
+		await expect(comment.getByTestId('comment-content')).toHaveText(run);
+		expect((await memberContext.request.get('/api/v1/admin/reports')).status()).toBe(403);
+
+		await page.setViewportSize({ width: 360, height: 740 });
+		await page.goto('/admin/reports');
+		await expect(page.getByTestId('admin-nav-reports')).toHaveText(/Meldungen \(\d+\)/);
+		const entry = page.getByTestId('reported-entry').filter({ hasText: run });
+		await expect(entry.getByTestId('reported-text')).toHaveText(run);
+		await expect(entry.getByTestId('report-note-text')).toHaveText(`<b>Hinweis</b> ${run}`);
+		await expect(entry).toContainText('Werbung oder Spam');
+		expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+			'The page must not scroll sideways'
+		).toBe(true);
+		page.once('dialog', (confirmation) => confirmation.accept());
+		await entry.getByTestId('remove-content').click();
+		await expect(page.getByTestId('decision-message')).toContainText('Der Inhalt wurde entfernt');
+		await expect(entry).toHaveCount(0);
+		await member.reload();
+		await expect(comment).toHaveCount(0);
+	} finally {
+		await page.request.delete(`/api/v1/me/issue-comments/${commentId}`);
+		await memberContext.close();
 	}
 });

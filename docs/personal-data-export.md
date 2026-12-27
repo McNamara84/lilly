@@ -45,10 +45,12 @@ vor dem Upload vorhandenen, entfernten EXIF-Metadaten können nicht rekonstruier
 | `offline_receipts` | Eigene bestätigte Offline-Mutationen und ihre Ergebnisse ohne interne Anforderungs-Fingerprints. Noch nicht synchronisierte lokale Änderungen sind nicht auf dem Server vorhanden. |
 | `matches`, `match_items`, `trades`, `trade_items`, `confirmations` | Eigene Tauschbeziehungen und der für die Teilnahme berechtigte vereinbarte Kontext. |
 | `trade_ratings` | Abgegebene (`is_mine: true`) und erhaltene Tauschbewertungen mit beiden Werten und Zeitpunkten. |
+| `removed_trade_ratings` | Tauschbewertungen, die Admins entfernt haben, mit Zeitpunkt; `is_mine: true` steht für abgegebene. |
+| `reports`       | Eigene Meldungen zu Kommentaren und erhaltenen Tauschbewertungen mit Grund, Zeitpunkten und Ergebnis, die Erläuterung bis zur Entscheidung. Meldungen anderer über eigene Inhalte fehlen, um die Meldenden zu schützen; `README.txt` weist darauf hin. |
 | `threads`, `messages` | Alle sichtbaren Unterhaltungen in zeitlicher Reihenfolge, einschließlich empfangener Nachrichten, ohne Begrenzung auf eine API-Seite. |
 | `notifications` | Eigene Hinweise und Lesestände. |
 | `photos`, `avatar` | Eigene Dateimetadaten und relative Verweise auf enthaltene Dateien. |
-| `role_changes`, `wiki_import_activity`, `publication_activity` | Eigene administrative beziehungsweise historische Aktionen, soweit gespeichert. |
+| `role_changes`, `wiki_import_activity`, `publication_activity`, `moderation_activity` | Eigene administrative beziehungsweise historische Aktionen, soweit gespeichert. |
 | `transfer_jobs`, `import_results`, `account_deletion` | Noch gespeicherte eigene Auftragsdaten und Ergebnisse. Aufbewahrungsgrenzen gelten auch für diese Bestände. |
 | `comments`, `ratings` | Eigene Kommentare und Sterne zu Heften mit Serie, Nummer, Titel und Zeitpunkten, auch bei ausgeblendeten Serien. Im Manifest ist `not_implemented` seitdem leer. |
 

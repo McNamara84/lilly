@@ -20,6 +20,9 @@ mod passkey_tests;
 pub mod passkeys;
 pub mod publication;
 pub mod rate_limit;
+pub mod reports;
+#[cfg(test)]
+mod reports_tests;
 #[cfg(test)]
 mod smtp_test_support;
 pub mod trade_matching;
@@ -29,6 +32,7 @@ pub(crate) mod transaction_retry;
 #[cfg(test)]
 pub(crate) mod transfer_tests;
 pub mod two_factor;
+pub mod two_factor_reset;
 #[cfg(test)]
 mod two_factor_tests;
 pub mod webauthn;

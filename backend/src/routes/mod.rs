@@ -27,6 +27,7 @@ pub mod oauth;
 pub mod passkeys;
 pub mod profiles;
 pub mod reading;
+pub mod reports;
 pub mod series;
 pub mod trades;
 pub mod two_factor;

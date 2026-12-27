@@ -23,6 +23,8 @@ pub enum SecurityNotice {
     AccountRecovered,
     TwoFactorEnabled,
     TwoFactorDisabled,
+    /// By an administrator on the command line, after the member asked for it.
+    TwoFactorReset,
     RecoveryCodeUsed,
     RecoveryCodesRenewed,
 }
@@ -303,6 +305,12 @@ impl EmailService {
         .await
     }
 
+    /// Whether mails leave the server. Without SMTP they are only noted in the log.
+    #[must_use]
+    pub const fn delivers(&self) -> bool {
+        matches!(self, Self::Smtp { .. })
+    }
+
     /// Tell the account owner that a sign-in method changed.
     pub async fn send_security_notice(
         &self,
@@ -333,6 +341,10 @@ impl EmailService {
                 "Zwei-Faktor-Anmeldung für dein LILLY-Konto ausgeschaltet",
                 "für dein LILLY-Konto wurde die Zwei-Faktor-Anmeldung ausgeschaltet. Dein Passwort allein genügt wieder für die Anmeldung.",
             ),
+            SecurityNotice::TwoFactorReset => (
+                "Zwei-Faktor-Anmeldung für dein LILLY-Konto zurückgesetzt",
+                "die Administration hat die Zwei-Faktor-Anmeldung deines LILLY-Kontos zurückgesetzt und alle Sitzungen beendet. Dein Passwort allein genügt wieder für die Anmeldung.",
+            ),
             SecurityNotice::RecoveryCodeUsed => (
                 "Wiederherstellungscode für dein LILLY-Konto verwendet",
                 "bei deinem LILLY-Konto wurde ein Wiederherstellungscode statt eines Codes aus der Authenticator-App verwendet. Dieser Code ist jetzt ungültig.",
@@ -340,6 +352,19 @@ impl EmailService {
             SecurityNotice::RecoveryCodesRenewed => (
                 "Neue Wiederherstellungscodes für dein LILLY-Konto",
                 "für dein LILLY-Konto wurden neue Wiederherstellungscodes erstellt. Alle früheren Codes sind ungültig.",
+            ),
+        };
+        let (expected, unexpected, page) = match notice {
+            // The password is the only protection left, so it has to change first.
+            SecurityNotice::TwoFactorReset => (
+                "Hast du darum gebeten, melde dich an und richte die Zwei-Faktor-Anmeldung in den Sicherheitseinstellungen neu ein.",
+                "Falls nicht, vergib sofort ein neues Passwort. Prüfe danach deine Anmeldemethoden und schreib der Administration über den Feedback-Dialog:",
+                "forgot-password",
+            ),
+            _ => (
+                "Warst du das selbst, musst du nichts weiter tun.",
+                "Falls nicht, melde dich an, prüfe deine Anmeldemethoden und beende alle anderen Sitzungen:",
+                "account/security",
             ),
         };
         self.deliver(
@@ -353,9 +378,9 @@ impl EmailService {
 <body style="font-family: Inter, sans-serif; color: #1a1a1a;">
 <h2>Hallo {safe_name},</h2>
 <p>{change}</p>
-<p>Warst du das selbst, musst du nichts weiter tun.</p>
-<p>Falls nicht, melde dich an, prüfe deine Anmeldemethoden und beende alle anderen Sitzungen:</p>
-<p style="word-break: break-all;"><a href="{base_url}/account/security">{base_url}/account/security</a></p>
+<p>{expected}</p>
+<p>{unexpected}</p>
+<p style="word-break: break-all;"><a href="{base_url}/{page}">{base_url}/{page}</a></p>
 <hr>
 <p style="font-size: 12px; color: #888;">LILLY – Listing Inventory for Lovely Little Yellowbacks</p>
 </body>
@@ -619,6 +644,7 @@ mod tests {
                 SecurityNotice::AccountRecovered,
                 SecurityNotice::TwoFactorEnabled,
                 SecurityNotice::TwoFactorDisabled,
+                SecurityNotice::TwoFactorReset,
                 SecurityNotice::RecoveryCodeUsed,
                 SecurityNotice::RecoveryCodesRenewed,
             ] {

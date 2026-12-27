@@ -246,7 +246,8 @@ describe('NotificationBell', () => {
 			'trade_cancelled',
 			'trade_message',
 			'trade_completion_confirmed',
-			'trade_completed'
+			'trade_completed',
+			'trade_rating_report_closed'
 		] as const;
 		mocks.fetchNotifications.mockResolvedValue({
 			data: kinds.map((kind, index) => ({
@@ -273,6 +274,25 @@ describe('NotificationBell', () => {
 		expect(screen.getByText('Neue Nachricht')).toBeInTheDocument();
 		expect(screen.getByText('Tauscherhalt bestätigt')).toBeInTheDocument();
 		expect(screen.getByText('Tausch abgeschlossen')).toBeInTheDocument();
+		expect(screen.getByText('Meldung zu einer Bewertung geprüft')).toBeInTheDocument();
 		view.unmount();
+	});
+
+	it('names the outcome of a removed rating', async () => {
+		mocks.fetchNotifications.mockResolvedValue({
+			data: [
+				{
+					...messageNotification,
+					kind: 'trade_rating_report_closed',
+					payload: { trade_id: 8, outcome: 'removed' }
+				}
+			],
+			page: 1,
+			per_page: 10,
+			total: 1
+		});
+		render(NotificationBell);
+		await userEvent.click(screen.getByRole('button', { name: /Benachrichtigungen/ }));
+		expect(await screen.findByText('Gemeldete Bewertung entfernt')).toBeInTheDocument();
 	});
 });

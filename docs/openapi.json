@@ -3883,6 +3883,303 @@
         ],
         "type": "object"
       },
+      "reports.CommentReportReason": {
+        "enum": [
+          "insult",
+          "spam",
+          "personal_data",
+          "illegal",
+          "spoiler",
+          "other"
+        ],
+        "type": "string"
+      },
+      "reports.OpenReport": {
+        "description": "One open report. It does not name the member who sent it.",
+        "properties": {
+          "content_changed": {
+            "description": "The content differs from what was reported.",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "local-date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "note": {
+            "description": "Plain text; never render it as markup.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "pattern": "^(insult|spam|personal_data|illegal|spoiler|unrelated|retaliation|pressure|mistake|other)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "created_at",
+          "content_changed"
+        ],
+        "type": "object"
+      },
+      "reports.OpenReports": {
+        "description": "All open reports together with the content they are about.",
+        "properties": {
+          "entries": {
+            "description": "Oldest first. Reports about the same content belong to one entry.",
+            "items": {
+              "$ref": "#/components/schemas/reports.ReportedEntry"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "Number of all open reports, also of those beyond the returned ones.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "reports.RatingReportReason": {
+        "enum": [
+          "unrelated",
+          "retaliation",
+          "pressure",
+          "mistake",
+          "other"
+        ],
+        "type": "string"
+      },
+      "reports.ReportCommentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "Optional explanation in plain text.",
+            "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/reports.CommentReportReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "reports.ReportRatingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "Optional explanation in plain text.",
+            "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/reports.RatingReportReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "reports.ReportedComment": {
+        "properties": {
+          "comment_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hidden": {
+            "description": "Nobody else can read the comment, because its author is leaving or the series is hidden.",
+            "type": "boolean"
+          },
+          "issue_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_number": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_title": {
+            "type": "string"
+          },
+          "series_name": {
+            "type": "string"
+          },
+          "text": {
+            "description": "Current plain text; null once the author deleted the comment.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "comment_id",
+          "issue_id",
+          "issue_number",
+          "issue_title",
+          "series_name",
+          "hidden"
+        ],
+        "type": "object"
+      },
+      "reports.ReportedContent": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/reports.ReportedComment"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "issue_comment"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/reports.ReportedRating"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "trade_rating"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        ]
+      },
+      "reports.ReportedEntry": {
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/reports.ReportedContent"
+          },
+          "reports": {
+            "description": "Oldest first, never empty. A decision about one of them closes all.",
+            "items": {
+              "$ref": "#/components/schemas/reports.OpenReport"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "content",
+          "reports"
+        ],
+        "type": "object"
+      },
+      "reports.ReportedRating": {
+        "description": "A reported rating without the messages of the trade.",
+        "properties": {
+          "rated_name": {
+            "description": "The member who received and reported the rating.",
+            "type": "string"
+          },
+          "rater_name": {
+            "type": "string"
+          },
+          "scores": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/reports.ReportedScores",
+                "description": "Null once the rating was withdrawn."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trade_completed_at": {
+            "format": "local-date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trade_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trade_status": {
+            "pattern": "^(proposed|accepted|cancelled|completed)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_id",
+          "trade_status",
+          "rated_name",
+          "rater_name"
+        ],
+        "type": "object"
+      },
+      "reports.ReportedScores": {
+        "properties": {
+          "condition_accuracy": {
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "reliability": {
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reliability",
+          "condition_accuracy"
+        ],
+        "type": "object"
+      },
       "series.ImportJobError": {
         "properties": {
           "code": {
@@ -4891,6 +5188,10 @@
               }
             ]
           },
+          "my_rating_removed": {
+            "description": "An administrator removed the caller's rating. It cannot be given again.",
+            "type": "boolean"
+          },
           "partner": {
             "$ref": "#/components/schemas/trade_matching.TradePartnerResponse"
           },
@@ -4926,6 +5227,14 @@
               }
             ]
           },
+          "received_rating_report": {
+            "description": "State of the caller's latest report about the received rating; null without a report.",
+            "pattern": "^(open|dismissed|removed)$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "role": {
             "type": "string"
           },
@@ -4948,6 +5257,7 @@
           "role",
           "partner",
           "partner_rating_summary",
+          "my_rating_removed",
           "my_offers",
           "partner_offers",
           "thread_id",
@@ -7499,6 +7809,309 @@
         "summary": "Remove comment as admin",
         "tags": [
           "issue-reviews"
+        ]
+      }
+    },
+    "/api/v1/admin/reports": {
+      "get": {
+        "description": "List open reports about comments and trade ratings, oldest first and grouped by the reported content. Neither the reporting member of a comment nor the messages of a trade are part of the answer. At most 100 reports of each kind are listed; the total counts all. Requires the Admin role.",
+        "operationId": "reports_list_open",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/reports.OpenReports"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "List open reports",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reports/{id}/dismiss": {
+      "post": {
+        "description": "Keep the reported content and close all open reports about it. Requires the Admin role.",
+        "operationId": "reports_dismiss",
+        "parameters": [
+          {
+            "description": "report id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reports closed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Report not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The report was already closed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Dismiss report",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reports/{id}/remove-content": {
+      "post": {
+        "description": "Permanently delete the reported comment or trade rating and close all open reports about it. A removed rating no longer counts and cannot be given again. Requires the Admin role.",
+        "operationId": "reports_remove_content",
+        "parameters": [
+          {
+            "description": "report id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Content removed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Report not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The report was already closed or the content no longer exists"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Remove reported content",
+        "tags": [
+          "admin"
         ]
       }
     },
@@ -10935,6 +11548,159 @@
         "summary": "HTTP process liveness",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/issue-comments/{id}/reports": {
+      "post": {
+        "description": "Ask the administrators to check a visible comment of another member. The comment stays visible until they decide, and the author never learns who reported it. Each member has at most one open report per comment.",
+        "operationId": "reports_report_comment",
+        "parameters": [
+          {
+            "description": "comment id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/reports.ReportCommentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Report stored"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The comment belongs to the caller or the operation is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The caller's report is still open"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Report comment",
+        "tags": [
+          "reports"
         ]
       }
     },
@@ -18811,7 +19577,7 @@
                 }
               }
             },
-            "description": "The trade is not completed or the other account was deleted"
+            "description": "The trade is not completed, the other account was deleted or an administrator removed the rating"
           },
           "413": {
             "content": {
@@ -18882,6 +19648,166 @@
         "summary": "Rate trade partner",
         "tags": [
           "trades"
+        ]
+      }
+    },
+    "/api/v1/me/trades/{trade_id}/rating/reports": {
+      "post": {
+        "description": "Ask the administrators to check the rating that the caller received for a trade. Only the rated member can do this. The rating keeps counting until they decide. Each rating has at most one open report.",
+        "operationId": "reports_report_received_rating",
+        "parameters": [
+          {
+            "description": "trade id",
+            "in": "path",
+            "name": "trade_id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/reports.ReportRatingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/trade_matching.TradeResponse"
+                }
+              }
+            },
+            "description": "Report stored"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The caller received no rating for this trade"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The caller's report is still open"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Report received trade rating",
+        "tags": [
+          "reports"
         ]
       }
     },

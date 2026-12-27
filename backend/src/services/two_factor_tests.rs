@@ -4,10 +4,13 @@ use axum::http::StatusCode;
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 
+use super::email::EmailService;
 use super::passkey_tests::{
     Browser, PASSWORD, delete_user, events, fixture, passkey_account, with_password,
 };
+use super::smtp_test_support::MailServer;
 use super::transfer_tests::Fixture;
+use super::two_factor_reset::{self, ResetResult};
 use crate::auth::totp::{self, PERIOD_SECONDS, Secret, SecretCipher};
 use crate::config::{RateLimitConfig, RateLimitRule};
 use crate::services::rate_limit::RequestSecurity;
@@ -600,4 +603,171 @@ async fn guessing_is_limited_per_account_across_browsers() {
     assert_eq!(code_status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(body["code"], "RATE_LIMITED");
     fixture.finish().await;
+}
+
+#[tokio::test]
+async fn an_operator_resets_a_lost_second_factor() {
+    let Some(fixture) = fixture().await else {
+        return;
+    };
+    let pool = &fixture.state.inner.pool;
+    let (server, mail) = MailServer::start().await;
+    let base_url = "https://lilly.test";
+    let reset = |email: String| {
+        let mail = mail.clone();
+        async move {
+            two_factor_reset::reset(pool, &mail, base_url, &email)
+                .await
+                .unwrap()
+        }
+    };
+    let user_id = fixture.owner;
+    let email = with_password(&fixture, user_id).await;
+    let mut browser = Browser::new(&fixture);
+    browser.login_with_password(&email).await;
+
+    // Nothing to reset: the session stays and nobody gets a mail.
+    assert_eq!(
+        reset("nobody@example.org".to_string()).await,
+        ResetResult::UserNotFound
+    );
+    assert_eq!(
+        reset(email.clone()).await,
+        ResetResult::NoSecondFactor { user_id }
+    );
+    let (app, codes) = enable(&fixture, &mut browser, user_id).await;
+    set_state(&fixture, user_id, "pending_deletion").await;
+    assert_eq!(
+        reset(email.clone()).await,
+        ResetResult::AccountLeaving { user_id }
+    );
+    set_state(&fixture, user_id, "active").await;
+    assert_eq!(status(&mut browser).await["enabled"], true);
+    assert!(server.mails_to(&email).is_empty());
+
+    // A started replacement and a sign-in that waits for its code end as well.
+    let (setup_status, _) = browser
+        .post(SETUP, json!({"current_code": app.code().await}))
+        .await;
+    assert_eq!(setup_status, StatusCode::OK);
+    let mut waiting = Browser::new(&fixture);
+    enter_password(&mut waiting, &email).await;
+    assert_eq!(
+        reset(email.clone()).await,
+        ResetResult::Reset {
+            user_id,
+            notified: true
+        }
+    );
+    assert!(!browser.is_signed_in().await);
+    let (code_status, body) = waiting.post(LOGIN_CODE, code(&codes[0])).await;
+    assert_eq!(code_status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "TWO_FACTOR_CHALLENGE_INVALID");
+    for table in [
+        "SELECT COUNT(*) FROM two_factor_credentials WHERE user_id = ?",
+        "SELECT COUNT(*) FROM two_factor_setups WHERE user_id = ?",
+        "SELECT COUNT(*) FROM two_factor_recovery_codes WHERE user_id = ?",
+        "SELECT COUNT(*) FROM two_factor_challenges WHERE user_id = ?",
+        "SELECT COUNT(*) FROM refresh_tokens WHERE user_id = ? AND revoked = FALSE",
+    ] {
+        let left: i64 = sqlx::query_scalar(table)
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0, "{table}");
+    }
+    let mails = server.mails_to(&email);
+    assert_eq!(mails.len(), 1);
+    assert!(mails[0].raw.contains("https://lilly.test/forgot-password"));
+    let recorded = events(&fixture, user_id).await;
+    assert_eq!(recorded.last().unwrap(), "two_factor_reset_by_operator");
+    assert!(!recorded.iter().any(|event| event == "two_factor_disabled"));
+
+    // The unchanged password is enough again, and a new app can be set up.
+    let mut again = Browser::new(&fixture);
+    again.login_with_password(&email).await;
+    assert!(again.is_signed_in().await);
+    enable(&fixture, &mut again, user_id).await;
+    let mut login = Browser::new(&fixture);
+    enter_password(&mut login, &email).await;
+
+    // Without a delivered mail the reset still counts, but the operator learns about it.
+    let address_part = email.split('@').next().unwrap().to_string();
+    server.refuse(&address_part, "550 5.1.1 Unknown recipient");
+    let without_notice = ResetResult::Reset {
+        user_id,
+        notified: false,
+    };
+    assert_eq!(reset(email.clone()).await, without_notice);
+    let mut again = Browser::new(&fixture);
+    again.login_with_password(&email).await;
+    enable(&fixture, &mut again, user_id).await;
+    let log_only = EmailService::Log {
+        from: "noreply@lilly.app".to_string(),
+    };
+    assert_eq!(
+        two_factor_reset::reset(pool, &log_only, base_url, &email)
+            .await
+            .unwrap(),
+        without_notice
+    );
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn a_reset_keeps_passkeys_and_other_accounts() {
+    let Some(fixture) = fixture().await else {
+        return;
+    };
+    let pool = &fixture.state.inner.pool;
+    let mail = EmailService::Log {
+        from: "noreply@lilly.app".to_string(),
+    };
+    let mut emails = Vec::new();
+    for user in [fixture.owner, fixture.other] {
+        let email = with_password(&fixture, user).await;
+        let mut browser = Browser::new(&fixture);
+        browser.login_with_password(&email).await;
+        enable(&fixture, &mut browser, user).await;
+        emails.push((email, browser));
+    }
+    for sql in [
+        "INSERT INTO passkey_credentials
+             (user_id, credential_id, credential_json, name, created_at)
+         VALUES (?, 'reset-test', '{}', 'Kept', UTC_TIMESTAMP(6))",
+        "INSERT INTO oauth_identities (user_id, provider, provider_subject)
+         VALUES (?, 'google', 'reset-test')",
+    ] {
+        sqlx::query(sql)
+            .bind(fixture.owner)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    two_factor_reset::reset(pool, &mail, "https://lilly.test", &emails[0].0)
+        .await
+        .unwrap();
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM passkey_credentials WHERE user_id = ?)
+              + (SELECT COUNT(*) FROM oauth_identities WHERE user_id = ?)",
+    )
+    .bind(fixture.owner)
+    .bind(fixture.owner)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, 2);
+    // The other account keeps its second factor and its session.
+    assert_eq!(status(&mut emails[1].1).await["enabled"], true);
+    fixture.finish().await;
+}
+
+async fn set_state(fixture: &Fixture, user: u32, state: &str) {
+    sqlx::query("UPDATE users SET account_state = ? WHERE id = ?")
+        .bind(state)
+        .bind(user)
+        .execute(&fixture.state.inner.pool)
+        .await
+        .unwrap();
 }

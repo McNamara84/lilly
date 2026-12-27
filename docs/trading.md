@@ -55,7 +55,7 @@ Abgegebene `duplicate`-Einträge werden entfernt. Der jeweilige Wunscheintrag de
 
 ## Bewertung nach dem Abschluss
 
-Ist ein Tausch `completed`, kann jede Seite die andere freiwillig nach Zuverlässigkeit und Zustandsangaben bewerten, die eigene Bewertung ändern und zurückziehen. Skala, Sichtbarkeit und Löschregeln stehen unter [Community](community.md#tauschbewertungen).
+Ist ein Tausch `completed`, kann jede Seite die andere freiwillig nach Zuverlässigkeit und Zustandsangaben bewerten, die eigene Bewertung ändern und zurückziehen. Eine missbräuchliche erhaltene Bewertung lässt sich beim Tausch melden. Skala, Sichtbarkeit und Löschregeln stehen unter [Community](community.md#tauschbewertungen).
 
 ## Nachrichten und Aufbewahrung
 
@@ -71,7 +71,7 @@ Threads und Nachrichten bleiben nach Annahme, Abschluss oder Abbruch erhalten. F
 - `/trades/offers`: eigene tauschbare Exemplare und Freigabe der Tauschliste;
 - `/trades/wanted`: eigene Wunschliste und ihre Freigabe;
 - `/shared/[token]`: öffentliche Ansicht einer geteilten Liste ohne Anmeldung;
-- `/trades/[id]`: Tausch-Snapshot, Aktionen, Bewertung nach dem Abschluss und Thread;
+- `/trades/[id]`: Tausch-Snapshot, Aktionen, Bewertung nach dem Abschluss mit Meldung und Thread;
 - `/messages`: zentrale Inbox;
 - `/messages/[id]`: einzelner Thread;
-- globale Benachrichtigungsglocke: Match-, Tausch- und Nachrichtenereignisse.
+- globale Benachrichtigungsglocke: Match-, Tausch- und Nachrichtenereignisse sowie Ergebnisse gemeldeter Bewertungen.

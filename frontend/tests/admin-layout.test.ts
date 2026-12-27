@@ -23,6 +23,12 @@ vi.mock('#lib/stores/admin-warnings.svelte.js', () => ({
 	loadAdminWarnings: mockWarnings.load
 }));
 
+const mockReports = vi.hoisted(() => ({ count: 0, load: vi.fn() }));
+vi.mock('#lib/stores/admin-reports.svelte.js', () => ({
+	getAdminReports: () => mockReports,
+	loadAdminReports: mockReports.load
+}));
+
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/series') } }));
 
 import { goto } from '$app/navigation';
@@ -85,6 +91,24 @@ describe('Admin Layout', () => {
 		const link = screen.getByRole('link', { name: label });
 		expect(link).toHaveAttribute('href', '/admin/warnings');
 		expect(mockWarnings.load).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		[0, 'Meldungen'],
+		[2, 'Meldungen (2)']
+	])('shows %i open reports in the navigation', (count, label) => {
+		mockReports.count = count;
+		mockGetAuthState.mockReturnValue({
+			isAuthenticated: true,
+			isAdmin: true,
+			isLoading: false,
+			user: { id: 1, role: 'admin' }
+		});
+
+		renderAdminLayout();
+
+		expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', '/admin/reports');
+		expect(mockReports.load).toHaveBeenCalledOnce();
 	});
 
 	it('has accessible navigation landmark', () => {
@@ -155,5 +179,6 @@ describe('Admin Layout', () => {
 
 		expect(screen.queryByTestId('admin-child-content')).not.toBeInTheDocument();
 		expect(mockWarnings.load).not.toHaveBeenCalled();
+		expect(mockReports.load).not.toHaveBeenCalled();
 	});
 });
