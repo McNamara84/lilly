@@ -3,7 +3,7 @@
 x-backend: &backend
   cpus: 1
   mem_limit: 512m
-  environment:
+  environment: &backend-environment
     DATABASE_URL: mysql://lilly_performance:${PERF_DB_PASSWORD:?}@db:3306/lilly_performance # ggignore
     JWT_SECRET: ${PERF_JWT_SECRET:?}
     JWT_ACCESS_TOKEN_EXPIRY: "3600"
@@ -59,12 +59,16 @@ services:
       context: .
       dockerfile: backend/Dockerfile
       target: development
-  # The released version on the same database. Started only to find out whether a
-  # missed limit is caused by the change or by a slow machine.
+  # The released version. Started only to find out whether a missed limit is caused by
+  # the change or by a slow machine: first on an empty database to learn its schema,
+  # then on the shared database for the measurement.
   release:
     <<: *backend
     profiles: [release]
     image: ${PERF_RELEASE_IMAGE:-lilly-backend:collection-performance}
+    environment:
+      <<: *backend-environment
+      DATABASE_URL: mysql://lilly_performance:${PERF_DB_PASSWORD:?}@db:3306/${PERF_RELEASE_DATABASE:-lilly_performance} # ggignore
   frontend:
     profiles: [browser]
     image: lilly-frontend:collection-performance

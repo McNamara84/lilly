@@ -627,6 +627,7 @@ p95 und die CPU-Zeit von Datenbank und Backend je Anfrage:
 | --- | --- |
 | Die veröffentlichte Version bleibt unter 500 ms | Nicht bestanden |
 | Die Änderung benötigt mehr als 15 % mehr CPU-Zeit je Anfrage | Nicht bestanden |
+| Neue Migrationen ändern eine Tabelle der Sammlungssuche | Nicht bestanden, kein Vergleich möglich |
 | Der Vergleich selbst scheitert | Nicht bestanden |
 | Sonst: Auch die veröffentlichte Version verfehlt die Grenze | Runner zu langsam, Wiederholung auf einem neuen Runner |
 
@@ -653,6 +654,58 @@ Wiederholung jedes Fehlers. Runner sind nicht gleichmäßig langsamer: Bei 22 L�
 eine solche Vorhersage zwischen rund der Hälfte und dem Doppelten des tatsächlichen
 Werts. Eine Wiederholung ohne Vergleich könnte echte Verlangsamungen durchlassen.
 
+### Änderungen mit neuen Migrationen (27. Dezember 2026)
+
+Bis zum 27. Dezember 2026 war eine Änderung mit neuen Migrationen nicht vergleichbar: Das
+veröffentlichte Backend bricht beim Start ab, sobald `_sqlx_migrations` eine ihm unbekannte
+Version enthält. Dadurch scheiterten zwei Pull Requests auf langsamen Runnern:
+
+| Lauf | Prozessor | `sort-author-asc` p95 | Abbruch des Vergleichs |
+| --- | --- | ---: | --- |
+| [51943129285](https://github.com/McNamara84/lilly/actions/runs/51943129285) | Intel Xeon Platinum 8573C | 587 ms | `VersionMissing(20261226000003)` |
+| [52048635828](https://github.com/McNamara84/lilly/actions/runs/52048635828) | AMD EPYC 7763 | 681 ms | `VersionMissing(20261226000006)` |
+
+Der zweite Lauf bestand bei der Wiederholung auf einem Intel Xeon 6975P-C mit 192 ms.
+
+Nicht das neue Schema verhindert den Start, sondern nur der unbekannte Eintrag. Verfehlt ein
+Szenario die Grenze, geht der Vergleich deshalb so vor:
+
+1. Das veröffentlichte Backend startet auf einer zweiten, leeren Datenbank desselben Servers
+   und legt dort sein eigenes Schema an.
+2. Die Definitionen aller Tabellen der Sammlungssuche (`series`, `issues`, `persons`,
+   `issue_persons`, `collection_entries`) werden zwischen beiden Datenbanken verglichen,
+   einschließlich Spalten, Indizes und Constraints.
+3. Weicht eine Tabelle ab, endet der Vergleich und die verfehlte Grenze zählt als Fehler.
+4. Sonst entfernt der Runner die unbekannten Einträge aus `_sqlx_migrations` der
+   gemeinsamen Datenbank. Das neue Schema bleibt bestehen. Das veröffentlichte Backend
+   startet dort neu, und der Vergleich läuft unverändert ab.
+
+Der Eingriff betrifft nur die Wegwerf-Datenbank des Messlaufs. Der Messlauf endet nach dem
+Vergleich in jedem Fall, sodass kein weiteres Backend mit den gekürzten Einträgen startet.
+
+**Warum die Tabellen gleich sein müssen:** Verlangsamt eine Migration die Suche, etwa durch
+einen entfernten Index, trifft das auf der gemeinsamen Datenbank auch die veröffentlichte
+Version. Beide wären gleich langsam, und die Änderung sähe wie ein langsamer Runner aus. Liest
+die Suche dagegen neue Tabellen, entsteht der Aufwand nur bei der Änderung und erhöht das
+CPU-Verhältnis.
+
+**Warum die Tabellenliste vollständig bleibt:** Jeder Messlauf, auch ein schneller, liest die
+ausgeführten SQL-Abfragen aus. Nennt eine davon eine Tabelle, die in der Liste `SEARCH_TABLES`
+fehlt, scheitert der Lauf. `users` gehört nicht dazu: Die Sitzungsprüfung liest dort je Anfrage
+nur eine Zeile über den Primärschlüssel.
+
+Verworfen wurden:
+
+- **Ein Vergleichs-Backend aus dem Basis-Commit und den neuen Migrationen:** Es würde ebenfalls
+  alten Code auf dem neuen Schema messen, aber auf jedem langsamen Runner einen weiteren
+  Release-Build benötigen, und das innerhalb der 20 Minuten des Kurzlaufs. Verglichen würde
+  außerdem ein nachgebautes statt des veröffentlichten Images. Die Prüfung der Tabellen wäre
+  trotzdem nötig.
+- **Ein Backend, das unbekannte Migrationen ignoriert:** Das würde einen Schutz im
+  Produktivbetrieb für ein Messproblem aufgeben.
+- **Eine eigene befüllte Datenbank mit dem alten Schema:** Getrennt befüllte Datenbanken
+  verdeckten schon früher eine bekannte Verlangsamung, siehe oben.
+
 ### Nachweis mit bekannten Fällen
 
 Der echte Runner lief gegen Container mit 0,6 statt 1,0 CPU, damit die Grenze verfehlt
@@ -665,21 +718,46 @@ wird. „Alt“ ist `f1a4e80` mit der langsameren Autorensortierung, „neu“ i
 | Neu / alt (schneller) | `search-sort-author` | 691 / 891 ms | 0,79 | Runner zu langsam |
 | Neu / neu (identisch) | `sort-title-asc` | 602 / 601 ms | 1,03 | Runner zu langsam |
 | Neu / veröffentlichtes Image (gleiches SQL) | `sort-title-asc` | 704 / 620 ms | 1,08 | Runner zu langsam |
-| Datenbank mit neuerer Migration | `sort-title-asc` | – | – | Nicht bestanden |
+| Datenbank mit neuerer Migration (bis 27. Dezember 2026) | `sort-title-asc` | – | – | Nicht bestanden |
 
-Alle sechs Urteile entsprechen der Erwartung. Ein normaler Kurzlauf mit voller CPU besteht
-ohne Vergleich; der höchste p95 lag bei 416 ms (`status-owned`). Die Wiederholung auf
+Alle sechs Urteile entsprechen der damaligen Erwartung. Ein normaler Kurzlauf mit voller CPU
+besteht ohne Vergleich; der höchste p95 lag bei 416 ms (`status-owned`). Die Wiederholung auf
 mehreren GitHub-Runnern ließ sich lokal nicht ausführen; geprüft wurden dort die Syntax der
 Workflows und die Auswertung aller Rückgabewerte.
+
+Am 27. Dezember 2026 kamen Fälle mit neuen Migrationen hinzu, diesmal mit 0,5 CPU je
+Container und `sort-author-asc`. Vergleichsversion war das veröffentlichte Image zu `f4acfa9`,
+gegen das auch der Pull Request 166 gemessen wurde. Alle Änderungen enthalten dessen beide
+Migrationen `20261226000006` und `20261226000007`:
+
+| Änderung | p95 | CPU-Verhältnis | Ergebnis |
+| --- | ---: | ---: | --- |
+| `a38268a` (Pull Request 166, gleiches Such-SQL) | 690 / 609 ms | 1,01 | Runner zu langsam |
+| `a38268a` mit der langsameren Autorensortierung aus `f1a4e80` | 890 / 693 ms | 1,28 | Nicht bestanden |
+| `a38268a` mit einer Migration, die einen Index von `issue_persons` entfernt | – | – | Nicht bestanden |
+| Dieselbe Indexänderung, Tabellenprüfung zum Test abgeschaltet | 602 / 603 ms | 0,98 | Runner zu langsam |
+
+Die letzte Zeile zeigt, warum die Tabellenprüfung nötig ist: Beide Versionen messen das
+geänderte Schema, und das Verhältnis bleibt bei rund 1, gleich wie teuer die Migration ist.
+Der entfernte Index selbst verlangsamt die heutige Abfrage nicht messbar.
+
+Ohne neue Migrationen arbeitet der Vergleich wie bisher: `a38268a` gegen sich selbst ergab bei
+`sort-title-asc` 799 / 794 ms und das Verhältnis 1,05, also „Runner zu langsam“. Die Liste der
+Suchtabellen passt zu allen 126 Abfragen der 63 Szenarien des vollständigen Profils.
 
 ### Grenzen des Verfahrens
 
 - Eine Verlangsamung nahe 15 % kann je nach Streuung in beide Richtungen beurteilt werden.
 - Ist die veröffentlichte Version genauso langsam, gilt der Runner als Ursache. Ein
   bereits vorhandenes Problem fällt dann nur durch die unabhängige Planprüfung auf.
-- Eine Änderung mit neuen Migrationen lässt sich nicht vergleichen, weil das
-  veröffentlichte Backend mit dem neueren Schema nicht startet. Die verfehlte Grenze zählt
-  dann wie bisher als Fehler.
+- Ändern neue Migrationen eine Tabelle der Sammlungssuche, gibt es keinen fairen Vergleich.
+  Die verfehlte Grenze zählt dann als Fehler, auch wenn nur der Runner langsam war oder die
+  Tabellenänderung harmlos ist. Der Bericht nennt die betroffenen Tabellen.
+- Kommt das veröffentlichte Backend mit dem neuen Schema nicht zurecht, etwa weil eine
+  Migration eine Spalte der Anmeldung entfernt, scheitert der Vergleich. Auch das zählt als
+  Fehler.
+- Änderungen an `users` werden nicht geprüft, weil der eine Zugriff je Anfrage gegenüber der
+  Suche nicht ins Gewicht fällt.
 - Eine kurze Störung, die beim Vergleich schon vorbei ist, gilt ebenfalls als Fehler, weil
   die veröffentlichte Version die Grenze dann einhält.
 

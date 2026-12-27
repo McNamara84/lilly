@@ -319,8 +319,9 @@ between both versions. The check fails at once if the release stays below the li
 there or if the change needs more than 15 % more CPU time per request. Otherwise the
 machine is too slow for a verdict, and the benchmark is repeated on a new runner, at most
 twice. Success always requires one complete run below 500 ms. Both versions share one
-database, so a change with new migrations cannot be compared: the released backend refuses
-to start, and the missed limit counts as a failure. To use the comparison locally, name a
+database. A change with new migrations is compared as well, unless they change a table that
+the collection search reads: the released version would then be slowed down too, so the
+missed limit counts as a failure. To use the comparison locally, name a
 released image; exit code 75 then means that the machine is too slow. A Windows checkout
 with CRLF line endings changes the migration checksums, so published images cannot be
 compared there:
