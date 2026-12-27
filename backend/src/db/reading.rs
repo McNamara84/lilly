@@ -84,7 +84,8 @@ pub async fn find_active_series_id(
 }
 
 /// Reading progress of one or all active series. Numerator and denominator use
-/// the same published issues, so progress never depends on owned copies.
+/// the same published issues of the main edition, so progress never depends on
+/// owned copies.
 pub async fn find_series_progress(
     pool: &MySqlPool,
     user_id: u32,
@@ -95,7 +96,8 @@ pub async fn find_series_progress(
         "SELECT s.id AS series_id, s.name AS series_name, s.slug AS series_slug,
                 COUNT(rs.issue_id) AS read_count, COUNT(i.id) AS published_count
          FROM series s
-         LEFT JOIN issues i ON i.series_id = s.id
+         JOIN editions e ON e.series_id = s.id AND e.is_main
+         LEFT JOIN issues i ON i.edition_id = e.id
               AND (i.published_at IS NULL OR i.published_at <= ?)
          LEFT JOIN issue_reading_status rs ON rs.issue_id = i.id AND rs.user_id = ?
          WHERE s.active = TRUE AND (? IS NULL OR s.id = ?)

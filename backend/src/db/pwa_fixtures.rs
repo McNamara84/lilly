@@ -61,20 +61,22 @@ async fn seed_database(pool: &MySqlPool, workers: u16, hash: &str) -> Result<(),
             .bind(slug)
             .fetch_one(&mut *tx)
             .await?;
+        let edition_id = super::editions::find_main_edition_id(&mut *tx, series_id).await?;
         for number in 1..=100 {
             let filename = format!("{slug}-{number}.jpg");
             sqlx::query(
-                "INSERT IGNORE INTO issues (series_id, issue_number, title) VALUES (?, ?, ?)",
+                "INSERT IGNORE INTO issues (series_id, edition_id, issue_number, title) VALUES (?, ?, ?, ?)",
             )
             .bind(series_id)
+            .bind(edition_id)
             .bind(number)
             .bind(format!("{name} – Testheft {number}"))
             .execute(&mut *tx)
             .await?;
             let issue_id: u32 = sqlx::query_scalar(
-                "SELECT id FROM issues WHERE series_id = ? AND issue_number = ?",
+                "SELECT id FROM issues WHERE edition_id = ? AND issue_number = ?",
             )
-            .bind(series_id)
+            .bind(edition_id)
             .bind(number)
             .fetch_one(&mut *tx)
             .await?;
@@ -91,8 +93,9 @@ async fn seed_database(pool: &MySqlPool, workers: u16, hash: &str) -> Result<(),
             sqlx::query("INSERT INTO collection_entries (user_id, issue_id, copy_number, condition_grade, status, notes) VALUES (?, ?, 1, ?, ?, 'Deterministic performance fixture')")
                 .bind(performance_user).bind(issue_id).bind(format!("Z{}", number % 5)).bind(status).execute(&mut *tx).await?;
         }
-        sqlx::query("UPDATE series SET total_issues = (SELECT COUNT(*) FROM issues WHERE series_id = ?) WHERE id = ?")
-            .bind(series_id).bind(series_id).execute(&mut *tx).await?;
+        super::novels::add_missing_novels(&mut tx, series_id).await?;
+        sqlx::query("UPDATE series SET total_issues = (SELECT COUNT(*) FROM issues WHERE edition_id = ?) WHERE id = ?")
+            .bind(edition_id).bind(series_id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     Ok(())

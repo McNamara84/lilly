@@ -127,6 +127,16 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(list(fixture.insert_batches("t", ("a",), [], 2)), [])
         self.assertEqual(len(list(fixture.insert_batches("t", ("a",), [(1,), (2,), (3,)], 2))), 2)
 
+    def test_every_issue_has_an_edition_and_one_novel(self):
+        own = list(fixture.fixture_sql(self.catalogue, self.collection))
+        # The database creates the editions together with the series.
+        self.assertFalse([s for s in own if s.startswith("INSERT INTO editions")])
+        self.assertLess(own.index("UPDATE editions SET id = series_id + 100;"),
+                        next(i for i, s in enumerate(own) if s.startswith("INSERT INTO issues ")))
+        for table in ("issues", "novels", "issue_novels"):
+            with self.subTest(table=table):
+                self.assertEqual(sum(s.count("),(") + 1 for s in own if s.startswith(f"INSERT INTO {table} (")), 7001)
+
     def test_sql_seed_is_transactional_and_foreign_count_is_exact(self):
         own = list(fixture.fixture_sql(self.catalogue, self.collection))
         foreign = list(fixture.foreign_sql())

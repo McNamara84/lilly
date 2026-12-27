@@ -1011,15 +1011,7 @@ mod tests {
     }
 
     async fn insert_issue(pool: &MySqlPool, series_id: u32, issue_number: u32) -> u32 {
-        inserted_id(
-            &sqlx::query("INSERT INTO issues (series_id, issue_number, title) VALUES (?, ?, ?)")
-                .bind(series_id)
-                .bind(issue_number)
-                .bind(format!("Profile Issue {issue_number}"))
-                .execute(pool)
-                .await
-                .unwrap(),
-        )
+        crate::db::test_fixtures::insert_issue(pool, series_id, issue_number, "Profile Issue").await
     }
 
     async fn insert_entry(

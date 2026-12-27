@@ -1,5 +1,5 @@
 use lilly_importer_adapters::{LogoBackdrop, SeriesLogo, series_logo};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, sqlx::FromRow)]
 #[allow(dead_code)]
@@ -72,13 +72,39 @@ impl From<&SeriesLogo> for SeriesLogoResponse {
     }
 }
 
+// Rows provide the fields as `edition_id`, `edition_key` and `edition_name`.
+/// The edition an issue belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = series::EditionSummary)]
+pub struct EditionSummary {
+    #[sqlx(rename = "edition_id")]
+    pub id: u32,
+    /// Stable identity within the series; the name can change.
+    #[sqlx(rename = "edition_key")]
+    pub key: String,
+    #[sqlx(rename = "edition_name")]
+    pub name: String,
+}
+
+/// A story, independent of the editions in which it appeared.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, utoipa::ToSchema)]
+#[schema(as = series::NovelSummary)]
+pub struct NovelSummary {
+    pub id: u32,
+    pub title: String,
+}
+
 #[derive(Debug, sqlx::FromRow)]
 #[allow(dead_code)]
 pub struct Issue {
     pub id: u32,
     pub series_id: u32,
+    #[sqlx(flatten)]
+    pub edition: EditionSummary,
     #[allow(clippy::struct_field_names)]
     pub issue_number: u32,
+    #[allow(clippy::struct_field_names)]
+    pub issue_number_end: Option<u32>,
     pub title: String,
     pub published_at: Option<chrono::NaiveDate>,
     pub part_number: Option<u32>,
@@ -102,8 +128,15 @@ pub struct Issue {
 pub struct IssueResponse {
     pub id: u32,
     pub series_id: u32,
+    pub edition: EditionSummary,
+    /// Number within the edition. The same number can exist in every edition of a series.
     #[allow(clippy::struct_field_names)]
     pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    #[allow(clippy::struct_field_names)]
+    pub issue_number_end: Option<u32>,
+    /// Stories in the issue, in printed order.
+    pub novels: Vec<NovelSummary>,
     pub title: String,
     pub authors: Vec<String>,
     pub published_at: Option<chrono::NaiveDate>,
@@ -224,6 +257,7 @@ impl IssueResponse {
     /// Build an `IssueResponse` from an `Issue` row plus its related data.
     pub fn from_issue_with_relations(
         i: &Issue,
+        novels: Vec<NovelSummary>,
         authors: Vec<String>,
         cover_artists: Vec<String>,
         keywords: Vec<String>,
@@ -232,7 +266,10 @@ impl IssueResponse {
         Self {
             id: i.id,
             series_id: i.series_id,
+            edition: i.edition.clone(),
             issue_number: i.issue_number,
+            issue_number_end: i.issue_number_end,
+            novels,
             title: i.title.clone(),
             authors,
             published_at: i.published_at,
@@ -323,7 +360,13 @@ mod tests {
         let issue = Issue {
             id: 1,
             series_id: 1,
+            edition: EditionSummary {
+                id: 3,
+                key: "2".to_string(),
+                name: "2. Auflage".to_string(),
+            },
             issue_number: 42,
+            issue_number_end: Some(43),
             title: "Die Welt bricht auseinander".to_string(),
             published_at: None,
             part_number: Some(1),
@@ -342,12 +385,19 @@ mod tests {
         };
         let resp = IssueResponse::from_issue_with_relations(
             &issue,
+            vec![NovelSummary {
+                id: 7,
+                title: "Die Welt bricht auseinander".to_string(),
+            }],
             vec!["Jo Zybell".to_string()],
             vec!["Koveck".to_string()],
             vec!["Erde".to_string(), "Parallelwelt".to_string()],
             vec!["Jubiläumsausgabe".to_string()],
         );
         assert_eq!(resp.issue_number, 42);
+        assert_eq!(resp.issue_number_end, Some(43));
+        assert_eq!(resp.edition.key, "2");
+        assert_eq!(resp.novels[0].id, 7);
         assert_eq!(resp.title, "Die Welt bricht auseinander");
         assert_eq!(resp.authors, vec!["Jo Zybell"]);
         assert_eq!(resp.cover_artists, vec!["Koveck"]);

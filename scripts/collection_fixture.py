@@ -7,7 +7,7 @@ import json
 import re
 import unicodedata
 
-VERSION = 2
+VERSION = 3
 OWN_ENTRIES = 10_000
 FOREIGN_ENTRIES = 100_000
 SERIES = {1: ("Maddrax fixture", "maddrax"), 2: ("John Sinclair fixture", "john-sinclair")}
@@ -197,9 +197,16 @@ def fixture_sql(catalogue, collection):
     yield from insert_batches("series", ("id", "name", "slug", "active", "total_issues"),
                               [(i, name, slug, 1, 3500) for i, (name, slug) in SERIES.items()]
                               + [(3, "Hidden fixture", "hidden-fixture", 0, 1)])
-    yield from insert_batches("issues", ("id", "series_id", "issue_number", "title", "published_at"),
-                              [(i["issue_id"], i["series_id"], i["issue_number"], i["title"], "2025-01-01")
-                               for i in catalogue] + [(7001, 3, 1, "Hidden issue", "2025-01-01")])
+    # The database creates the main edition of every series, but its ID is not fixed.
+    yield "UPDATE editions SET id = series_id + 100;"
+    issues = [(i["issue_id"], i["series_id"], i["issue_number"], i["title"]) for i in catalogue]
+    issues.append((7001, 3, 1, "Hidden issue"))
+    yield from insert_batches("issues", ("id", "series_id", "edition_id", "issue_number", "title", "published_at"),
+                              ((identifier, series, series + 100, number, title, "2025-01-01")
+                               for identifier, series, number, title in issues))
+    yield from insert_batches("novels", ("id", "title"), ((identifier, title) for identifier, _, _, title in issues))
+    yield from insert_batches("issue_novels", ("issue_id", "position", "novel_id"),
+                              ((identifier, 1, identifier) for identifier, *_ in issues))
     yield from insert_batches("persons", ("id", "name"),
                               list(enumerate(AUTHORS, 1)) + [(5, "Cover Artist Only")])
     people = {name: i for i, name in enumerate(AUTHORS, 1)}

@@ -86,6 +86,7 @@ pub async fn count_trade_list_entries(
     Ok(count as u32)
 }
 
+/// Issues of the main edition that the user does not own.
 pub async fn find_wanted_candidates(
     pool: &MySqlPool,
     user_id: u32,
@@ -102,6 +103,7 @@ pub async fn find_wanted_candidates(
                  WHERE w.user_id = ? AND w.issue_id = i.id AND w.status = 'wanted')
                     AS wanted_entry_id
          FROM issues i
+         JOIN editions e ON e.id = i.edition_id AND e.is_main
          JOIN series s ON s.id = i.series_id
          WHERE s.slug = ? AND s.active = TRUE
            AND NOT EXISTS (
@@ -141,6 +143,7 @@ pub async fn count_wanted_candidates(
     let count = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*)
          FROM issues i
+         JOIN editions e ON e.id = i.edition_id AND e.is_main
          JOIN series s ON s.id = i.series_id
          WHERE s.slug = ? AND s.active = TRUE
            AND NOT EXISTS (
@@ -353,6 +356,7 @@ mod tests {
     use sqlx::mysql::MySqlPoolOptions;
 
     use super::*;
+    use crate::db::test_fixtures::insert_issue;
 
     fn entry(id: u32, status: &str) -> ExistingEntryStatus {
         ExistingEntryStatus {
@@ -695,19 +699,6 @@ mod tests {
             .last_insert_id()
             .try_into()
             .expect("series fixture ID must fit into u32")
-    }
-
-    async fn insert_issue(pool: &MySqlPool, series_id: u32, number: u32, title: &str) -> u32 {
-        sqlx::query("INSERT INTO issues (series_id, issue_number, title) VALUES (?, ?, ?)")
-            .bind(series_id)
-            .bind(number)
-            .bind(title)
-            .execute(pool)
-            .await
-            .expect("issue fixture must be inserted")
-            .last_insert_id()
-            .try_into()
-            .expect("issue fixture ID must fit into u32")
     }
 
     async fn insert_collection_entry(

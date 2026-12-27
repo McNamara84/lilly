@@ -3,6 +3,7 @@ pub mod collection;
 pub mod collection_transfer;
 pub mod community;
 pub mod demo;
+pub mod editions;
 pub mod feedback;
 pub mod import_jobs;
 pub mod import_review;
@@ -12,6 +13,7 @@ pub mod list_shares;
 pub mod media;
 pub mod messaging;
 pub mod notifications;
+pub mod novels;
 pub mod oauth;
 pub mod passkeys;
 pub mod password_reset_tokens;
@@ -31,6 +33,9 @@ pub mod users;
 
 #[cfg(test)]
 pub(crate) mod test_cleanup;
+
+#[cfg(test)]
+pub(crate) mod test_fixtures;
 
 #[cfg(test)]
 static TEST_MIGRATION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

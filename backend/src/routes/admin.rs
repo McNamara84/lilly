@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::AppState;
 use crate::auth::middleware::AdminUser;
-use crate::db::{admin_warnings, feedback, import_jobs, import_review, issues, series};
+use crate::db::{admin_warnings, editions, feedback, import_jobs, import_review, issues, series};
 use crate::error::AppError;
 use crate::models::admin_warning::AdminWarnings;
 use crate::models::import_review::{
@@ -788,9 +788,10 @@ async fn get_import_series_issues(
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Import job {id} not found")))?;
 
-    let total = issues::count_issues_by_series(&state.inner.pool, job.series_id).await?;
+    let edition_id = editions::find_main_edition_id(&state.inner.pool, job.series_id).await?;
+    let total = issues::count_issues_by_edition(&state.inner.pool, edition_id).await?;
     let issue_list =
-        issues::find_issues_by_series(&state.inner.pool, job.series_id, page, per_page).await?;
+        issues::find_issues_by_edition(&state.inner.pool, edition_id, page, per_page).await?;
     let data = issues::build_issue_responses(&state.inner.pool, &issue_list).await?;
 
     Ok(Json(PaginatedIssueResponse {

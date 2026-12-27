@@ -125,7 +125,7 @@ pub async fn classify_entry(
         entry_id: None,
     };
     let issue: Option<(u32, bool, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT i.id, s.active, i.source_key, i.source_record_id FROM issues i JOIN series s ON s.id = i.series_id WHERE s.slug = ? AND i.issue_number = ?")
+        "SELECT i.id, s.active, i.source_key, i.source_record_id FROM issues i JOIN editions e ON e.id = i.edition_id AND e.is_main JOIN series s ON s.id = i.series_id WHERE s.slug = ? AND i.issue_number = ?")
         .bind(&entry.series_slug).bind(entry.issue_number).fetch_optional(&mut *connection).await?;
     let Some((issue_id, active, source_key, source_record_id)) = issue else {
         result.status = "invalid".to_string();

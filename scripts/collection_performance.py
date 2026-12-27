@@ -42,7 +42,8 @@ RELEASE_DATABASE = "lilly_release"
 # Every table the collection search reads; the query capture enforces this in each run.
 # Keep a table until no released version reads it any more. The session check also reads
 # one row of users by its primary key, which is too cheap to matter.
-SEARCH_TABLES = ("series", "issues", "persons", "issue_persons", "collection_entries")
+SEARCH_TABLES = ("series", "editions", "issues", "novels", "issue_novels", "persons", "issue_persons",
+                 "collection_entries")
 # EX_TEMPFAIL: the runner was too slow to judge the change. This is never a success.
 EXIT_CODES = {"passed": 0, "inconclusive": 75}
 SMOKE_SCENARIOS = (

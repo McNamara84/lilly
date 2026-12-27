@@ -164,7 +164,9 @@ bekannte Zahl. Eine unbekannte Gesamtzahl bleibt `null` und wird in der Oberflä
 | ------------------ | ------------ | ------------------------------------------ | ------------------------------------------------------------- |
 | `id`               | INT UNSIGNED | PK, AUTO_INC                               | Primärschlüssel                                               |
 | `series_id`        | INT UNSIGNED | FK, NOT NULL                               | Fremdschlüssel auf series.id                                  |
-| `issue_number`     | INT UNSIGNED | NOT NULL                                   | Heftnummer innerhalb der Serie                                |
+| `edition_id`       | INT UNSIGNED | FK, NOT NULL                               | Auflage, muss zur selben Serie gehören                        |
+| `issue_number`     | INT UNSIGNED | NOT NULL                                   | Heftnummer innerhalb der Auflage                              |
+| `issue_number_end` | INT UNSIGNED | NULL, größer als `issue_number`            | Letzte Nummer eines Hefts mit mehreren Nummern (Doppelband)   |
 | `title`            | VARCHAR(500) | NOT NULL                                   | Titel des Heftes                                              |
 | `author`           | VARCHAR(500) | NULL                                       | Autor(en), kommasepariert                                     |
 | `published_at`     | DATE         | NULL                                       | Ersterscheinungsdatum                                         |
@@ -176,9 +178,41 @@ bekannte Zahl. Eine unbekannte Gesamtzahl bleibt `null` und wird in der Oberflä
 | `source_wiki_url`  | VARCHAR(500) | NULL                                       | Link zum Wiki-Eintrag des Heftes                              |
 | `created_at`       | TIMESTAMP    | NOT NULL                                   | Import-Zeitpunkt                                              |
 
-_Unique Indizes: `(series_id, issue_number)` verhindert doppelte Hefteinträge pro Serie;
+_Unique Indizes: `(edition_id, issue_number)` verhindert doppelte Hefteinträge pro Auflage;
 `(source_key, source_record_id)` verhindert doppelte Quellenidentitäten. Eine Check-Constraint
 erlaubt für die beiden Provenienzfelder nur gemeinsam `NULL` oder gemeinsam gesetzte Werte._
+
+#### 4.2.1 Auflagen und Romane
+
+Ein Heft gehört zu genau einer Auflage und enthält einen oder mehrere Romane (DI-041). Derselbe Roman
+kann in mehreren Auflagen unter verschiedenen Nummern erscheinen.
+
+```mermaid
+erDiagram
+    series ||--|{ editions : "hat"
+    editions ||--o{ issues : "enthält"
+    issues ||--|{ issue_novels : "enthält"
+    novels ||--o{ issue_novels : "erscheint in"
+    issues ||--o{ collection_entries : "Exemplar von"
+```
+
+- `editions`: `series_id`, `edition_key` (stabiler Schlüssel innerhalb der Serie, z. B. `2`), `name`,
+  `identification` (optionales Erkennungsmerkmal, z. B. „grüner Rand“), `sort_order`, `is_main`, `active`,
+  `source_url` und Zeitstempel. Ein Trigger legt die Hauptauflage mit Schlüssel `1` zusammen mit der
+  Serie an. Die Datenbank lehnt eine zweite Hauptauflage ebenso ab wie das Löschen oder Umwandeln der
+  vorhandenen.
+- `novels`: `title`, `source_key` und `source_record_id` (paarweise gesetzt und eindeutig) sowie
+  `created_at`. Autoren, Datum, Cover und Schlagwörter bleiben am Heft.
+- `issue_novels`: `issue_id`, `position` (ab 1) und `novel_id`. Ein Heft enthält jeden Roman höchstens
+  einmal. Ein Roman lässt sich nicht löschen, solange ihn ein Heft enthält.
+
+Der Import findet den Roman zuerst über das vorhandene Heft, dann über die Quellenidentität und legt ihn
+sonst neu an. So bleibt er auch bei einer umbenannten Wikiseite derselbe.
+
+Der Import füllt nur die Hauptauflage. Jede Abfrage nach Serie oder Nummer nennt deshalb die Auflage:
+Heftliste, fehlende Hefte, Wunschkandidaten, Statistiken, Lesefortschritt und Sammlungsdateien verwenden
+die Hauptauflage, die eigene Sammlung enthält Exemplare aller Auflagen. Weitere Auflagen folgen nach dem
+[Umsetzungsplan](editions-plan.md).
 
 ### 4.3 Tabelle: `users`
 
@@ -533,13 +567,13 @@ Veröffentlichungsereignisse bleiben als append-only Historie erhalten: Serien m
 
 ### 5.2 Abgeleiteter Status "Fehlend" (missing)
 
-Der Status `missing` wird **nicht** in der Datenbank gespeichert. Er ist ein abgeleiteter (virtueller) Status, der sich aus der Differenz zwischen der Gesamtmenge der Hefte einer Serie (`issues`-Tabelle) und den Sammlungseinträgen des Nutzers (`collection_entries`-Tabelle) ergibt.
+Der Status `missing` wird **nicht** in der Datenbank gespeichert. Er ist ein abgeleiteter (virtueller) Status, der sich aus der Differenz zwischen der Gesamtmenge der Hefte der Hauptauflage einer Serie (`issues`-Tabelle) und den Sammlungseinträgen des Nutzers (`collection_entries`-Tabelle) ergibt.
 
 **Berechnung:** Ein Heft gilt als `missing`, wenn für die Kombination `(user_id, issue_id)` kein Eintrag in `collection_entries` existiert.
 
 **API-Verhalten bei `GET /api/v1/me/collection?status=missing`:**
 
-Wird der Filter `status=missing` angefragt, führt das Backend einen LEFT JOIN von `issues` (gefiltert nach Serie) auf `collection_entries` (gefiltert nach User) durch und liefert nur die Hefte zurück, die **keinen** zugehörigen Sammlungseintrag haben. Die Response enthält dann Issue-Objekte ohne `collection_entry`-Daten.
+Wird der Filter `status=missing` angefragt, führt das Backend einen LEFT JOIN von `issues` (gefiltert nach Serie und Hauptauflage) auf `collection_entries` (gefiltert nach User) durch und liefert nur die Hefte zurück, die **keinen** zugehörigen Sammlungseintrag haben. Die Response enthält dann Issue-Objekte ohne `collection_entry`-Daten.
 
 **API-Verhalten bei `GET /api/v1/series/{slug}/issues` (authentifiziert):**
 
@@ -551,8 +585,8 @@ Die Statistik trennt physische Exemplare von logischen Ausgaben:
 
 - `total_physical_owned` zählt jeden Sammlungseintrag mit Status `owned` oder `duplicate`.
   Mehrere physische Exemplare derselben Ausgabe werden mehrfach gezählt; `wanted` zählt nicht.
-- `total_owned` und `series_stats[].owned_count` zählen unterschiedliche `issue_id`-Werte mit
-  Status `owned` oder `duplicate`. Dadurch erhöhen Doppelexemplare oder alternative Editionen den
+- `total_owned` und `series_stats[].owned_count` zählen unterschiedliche `issue_id`-Werte der
+  Hauptauflage mit Status `owned` oder `duplicate`. Dadurch erhöhen Doppelexemplare oder alternative Editionen den
   Serienfortschritt nicht mehrfach.
 - Ein Prozentwert wird nur bei einer bekannten positiven Gesamtzahl ausgegeben und auf höchstens
   100 Prozent begrenzt. Bei unbekannter Gesamtzahl bleiben Nenner und Prozentwert `null`.
@@ -568,9 +602,9 @@ berücksichtigt sowohl Sammlungsfotos als auch aktive Avatare.
 
 #### 5.2.2 Zählregeln für den Lesefortschritt
 
-- `read_count` zählt unterschiedliche als gelesen markierte Hefte. Besitz, Doppelexemplare und
+- `read_count` zählt unterschiedliche als gelesen markierte Hefte der Hauptauflage. Besitz, Doppelexemplare und
   Wunschliste haben keinen Einfluss.
-- `published_count` zählt die Hefte der Serie, deren Erscheinungsdatum heute (Europe/Berlin) oder
+- `published_count` zählt die Hefte der Hauptauflage, deren Erscheinungsdatum heute (Europe/Berlin) oder
   früher liegt. Angekündigte Hefte zählen ab ihrem Erscheinungstag. Hefte ohne bekanntes Datum
   gelten als erschienen, weil die Importe angekündigte Hefte bereits ausschließen.
 - Zähler und Nenner verwenden dieselbe Heftmenge. Ohne erschienene Hefte ist `progress_percent`

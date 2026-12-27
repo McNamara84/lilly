@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::models::collection::CollectionEntryRow;
+use crate::models::series::{EditionSummary, NovelSummary};
 use crate::models::trade_ratings::RatingSummary;
 
 pub const MIN_DISPLAY_NAME_LENGTH: usize = 2;
@@ -173,8 +174,13 @@ pub struct AvatarRow {
 #[schema(as = profile::PublicCollectionEntryResponse)]
 pub struct PublicCollectionEntryResponse {
     pub issue_id: u32,
+    pub edition: EditionSummary,
     pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    pub issue_number_end: Option<u32>,
     pub title: String,
+    /// Stories in the issue, in printed order.
+    pub novels: Vec<NovelSummary>,
     pub series_id: u32,
     pub series_name: String,
     pub series_slug: String,
@@ -191,8 +197,11 @@ impl From<&CollectionEntryRow> for PublicCollectionEntryResponse {
     fn from(row: &CollectionEntryRow) -> Self {
         Self {
             issue_id: row.issue_id,
+            edition: row.edition.clone(),
             issue_number: row.issue_number,
+            issue_number_end: row.issue_number_end,
             title: row.title.clone(),
+            novels: row.novels.0.clone(),
             series_id: row.series_id,
             series_name: row.series_name.clone(),
             series_slug: row.series_slug.clone(),
@@ -304,8 +313,15 @@ mod tests {
     fn public_collection_entry_serialization_omits_owner_and_internal_entry_id() {
         let response = PublicCollectionEntryResponse {
             issue_id: 4,
+            edition: EditionSummary {
+                id: 3,
+                key: "1".to_string(),
+                name: "1. Auflage".to_string(),
+            },
             issue_number: 12,
+            issue_number_end: None,
             title: "Test".to_string(),
+            novels: Vec::new(),
             series_id: 2,
             series_name: "Series".to_string(),
             series_slug: "series".to_string(),

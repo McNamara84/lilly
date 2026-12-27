@@ -302,7 +302,7 @@ async fn import_row(
     } else if let Some(entry) = &row.entry {
         let (mut result, _) = db::classify_entry(&mut tx, user_id, entry).await?;
         if result.status == "new" {
-            let issue_id: u32 = sqlx::query_scalar("SELECT i.id FROM issues i JOIN series s ON s.id = i.series_id WHERE s.slug = ? AND i.issue_number = ? AND s.active = TRUE")
+            let issue_id: u32 = sqlx::query_scalar("SELECT i.id FROM issues i JOIN editions e ON e.id = i.edition_id AND e.is_main JOIN series s ON s.id = i.series_id WHERE s.slug = ? AND i.issue_number = ? AND s.active = TRUE")
                     .bind(&entry.series_slug).bind(entry.issue_number).fetch_one(&mut *tx).await?;
             let auth = AuthUser {
                 user_id,
