@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use thiserror::Error;
 
+use crate::completeness::PublicationLine;
 use crate::types::{CoverFetchResult, IssueData, SeriesData, SourceReference};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +77,14 @@ pub trait WikiAdapter: Send + Sync {
     /// without covers.
     fn covers_permitted(&self) -> bool {
         false
+    }
+
+    /// Describe the one sequence of issues that this adapter imports.
+    ///
+    /// The completeness audit checks the source against it. The default is a
+    /// regular series that starts with issue 1 and dates every issue.
+    fn publication_line(&self) -> PublicationLine {
+        PublicationLine::REGULAR
     }
 
     /// Return pinned source records that must match before publication.
@@ -270,6 +279,35 @@ pub fn normalize_and_validate_issue(
     }
     validate_source_reference(descriptor, &issue.source)?;
     Ok(issue)
+}
+
+/// A source record that is safe to use, separated by whether it has been published.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreparedIssue {
+    Future(IssueData),
+    Published(IssueData),
+}
+
+/// Validate one record. An announced issue may still lack its bibliographic data.
+pub fn prepare_issue_for_import(
+    descriptor: SourceDescriptor,
+    expected_issue_number: u32,
+    issue: IssueData,
+    today: chrono::NaiveDate,
+) -> Result<PreparedIssue, AdapterError> {
+    if issue.published_at.is_some_and(|date| date > today) {
+        if issue.issue_number == 0 || issue.issue_number != expected_issue_number {
+            return Err(AdapterError::Parse(format!(
+                "Returned issue number {} does not match requested issue {expected_issue_number}",
+                issue.issue_number
+            )));
+        }
+        validate_source_reference(descriptor, &issue.source)?;
+        return Ok(PreparedIssue::Future(issue));
+    }
+
+    normalize_and_validate_issue(descriptor, expected_issue_number, issue)
+        .map(PreparedIssue::Published)
 }
 
 /// Validate a pinned reference issue when the adapter declares one for this number.

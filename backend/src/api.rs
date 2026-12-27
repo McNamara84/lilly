@@ -12,6 +12,7 @@ pub fn business_routes() -> OpenApiRouter<AppState> {
         .merge(routes::auth::openapi_router())
         .merge(routes::account_erasure::openapi_router())
         .merge(routes::passkeys::openapi_router())
+        .merge(routes::two_factor::openapi_router())
         .merge(routes::oauth::openapi_router())
         .merge(routes::series::openapi_router())
         .merge(routes::issue_reviews::openapi_router())
@@ -25,6 +26,7 @@ pub fn business_routes() -> OpenApiRouter<AppState> {
         .merge(routes::messages::openapi_router())
         .merge(routes::media::openapi_router())
         .merge(routes::notifications::openapi_router())
+        .merge(routes::feedback::openapi_router())
         .merge(routes::admin::openapi_router())
 }
 

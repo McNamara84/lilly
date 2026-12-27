@@ -1153,7 +1153,7 @@ async fn complete_recovery(
 
 /// Tell the account owner about a changed sign-in method. Delivery never blocks or fails the
 /// change itself.
-fn notify(state: &AppStateInner, account: &AccountRow, notice: SecurityNotice) {
+pub(crate) fn notify(state: &AppStateInner, account: &AccountRow, notice: SecurityNotice) {
     let mail = state.email_service.clone();
     let base_url = state.app_base_url.clone();
     let (email, display_name) = (account.email.clone(), account.display_name.clone());
@@ -1168,10 +1168,13 @@ fn notify(state: &AppStateInner, account: &AccountRow, notice: SecurityNotice) {
 }
 
 async fn cleanup(pool: &sqlx::MySqlPool, now: NaiveDateTime) -> Result<u64, sqlx::Error> {
-    db::delete_expired(pool, now, now - Duration::days(EVENT_RETENTION_DAYS)).await
+    let passkeys =
+        db::delete_expired(pool, now, now - Duration::days(EVENT_RETENTION_DAYS)).await?;
+    Ok(passkeys + crate::db::two_factor::delete_expired(pool, now).await?)
 }
 
-/// Remove expired ceremonies, recovery links and old audit events, also without any new traffic.
+/// Remove expired ceremonies, recovery links, unfinished two-factor steps and old audit events,
+/// also without any new traffic.
 pub fn spawn_worker(state: Arc<AppStateInner>) {
     tokio::spawn(async move {
         let mut interval =
@@ -1180,8 +1183,8 @@ pub fn spawn_worker(state: Arc<AppStateInner>) {
             interval.tick().await;
             match cleanup(&state.pool, Utc::now().naive_utc()).await {
                 Ok(0) => {}
-                Ok(removed) => tracing::debug!(removed, "Expired passkey data removed"),
-                Err(error) => tracing::error!(%error, "Passkey cleanup failed"),
+                Ok(removed) => tracing::debug!(removed, "Expired sign-in data removed"),
+                Err(error) => tracing::error!(%error, "Sign-in data cleanup failed"),
             }
         }
     });

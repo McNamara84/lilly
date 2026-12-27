@@ -43,6 +43,8 @@ export interface ReauthenticationOptions {
 	google: boolean;
 	github: boolean;
 	passkey: boolean;
+	/** The password has to be confirmed together with a code. */
+	two_factor: boolean;
 }
 
 export class TransferError extends Error {

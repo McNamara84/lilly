@@ -5,6 +5,8 @@ export interface LoginRequest {
 
 export interface LoginResponse {
 	message: string;
+	/** The password was correct, but no session exists until a code is confirmed. */
+	two_factor_required: boolean;
 	account_state?: 'pending_deletion';
 	scheduled_for?: string;
 }

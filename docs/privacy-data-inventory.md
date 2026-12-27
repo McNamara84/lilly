@@ -18,6 +18,9 @@ Nach Ablauf beansprucht ein Worker den Job atomar. Bevor er Daten löscht, schre
 | `users.webauthn_user_handle`, `passkey_credentials`  | zufälliger Konto-Wert, Credential-ID, öffentlicher Schlüssel, Zähler, Name und Zeitpunkte; nie private Schlüssel oder biometrische Daten | normale Anmeldung sperren                                               | kaskadierend löschen                                                                             |
 | `passkey_ceremonies`                                 | kurzlebiger Vorgang; bei Registrierung mit Name und E-Mail-Adresse, höchstens zehn Minuten zuzüglich Bereinigungslauf | kontobezogene Vorgänge sofort entfernen                                 | löschen/kaskadieren; reguläre TTL bleibt zusätzliche Grenze                                      |
 | `passkey_recovery_tokens`                            | gehashter Wiederherstellungslink und Nutzer-FK                    | sofort löschen                                                          | kaskadierend löschen                                                                             |
+| `two_factor_credentials`, `two_factor_setups`        | verschlüsseltes Geheimnis der Authenticator-App, letzter Zeitschritt und Aktivierung; im Export nur Aktivierung und Zahl der übrigen Codes | normale Anmeldung sperren                                               | kaskadierend löschen; begonnene Einrichtungen laufen nach zehn Minuten ab                        |
+| `two_factor_recovery_codes`                          | Hash und Verbrauch der Wiederherstellungscodes                    | normale Anmeldung sperren                                               | kaskadierend löschen                                                                             |
+| `two_factor_challenges`                              | begonnene Anmeldung ohne Code, höchstens zehn Minuten zuzüglich Bereinigungslauf | sofort entfernen                                                        | löschen/kaskadieren; reguläre TTL bleibt zusätzliche Grenze                                      |
 | `security_events`                                    | Aktion, Zeitpunkt und Fingerabdruck der Client-Adresse; Aktion und Zeitpunkt im Export enthalten | unverändert; nach 180 Tagen löschen                                     | kaskadierend löschen                                                                             |
 | `refresh_tokens`, `password_reset_tokens`            | Session-/Reset-Geheimnisse als Hash                               | sofort widerrufen beziehungsweise löschen                               | kaskadierend löschen                                                                             |
 | `pending_oauth_links`, `oauth_authorization_flows`   | E-Mail beziehungsweise kurzlebiger OAuth-Kontext                  | kontobezogene Vorgänge sofort entfernen                                 | löschen/kaskadieren; reguläre TTL bleibt zusätzliche Grenze                                      |
@@ -40,13 +43,16 @@ Nach Ablauf beansprucht ein Worker den Job atomar. Bevor er Daten löscht, schre
 | abgegebene `trade_ratings`                           | Bewertung eines anderen Kontos; im Export enthalten               | weiter im Durchschnitt des bewerteten Kontos                            | `rater_id` auf `NULL`; Werte bleiben ohne Bezug zum gelöschten Konto                             |
 | `issue_comments`                                     | öffentlicher Freitext zu einem Heft; im Export enthalten          | nicht mehr anzeigen; Name schon bei privatem Profil ausgeblendet        | kaskadierend löschen                                                                             |
 | `issue_ratings`                                      | Sterne zu einem Heft; im Export enthalten, nie namentlich sichtbar | nicht mehr im Durchschnitt                                              | kaskadierend löschen                                                                             |
+| `feedback_submissions`                               | Freitext und Routenmuster; Konto nur bei erlaubter Rückfrage, E-Mail-Adresse nur bei freiwilliger Angabe ohne Anmeldung | unverändert; Text und Antwortangaben nach der letzten Zustellung löschen, spätestens nach 14 Tagen | mit Kontobezug kaskadierend löschen; Vermerke ohne Kontobezug nach 30 Tagen löschen              |
+| `feedback_deliveries`                                | Admin als Empfänger, Status und Fehlerart; keine Adresse          | nicht mehr zustellen                                                    | kaskadierend löschen; sonst nach 30 Tagen                                                        |
+| Postfächer der Admins                                | zugestellte Feedback-E-Mails mit Text und gegebenenfalls Antwortadresse | außerhalb von LILLY                                                     | Admins löschen erledigte Meldungen selbst; LILLY hat keinen Zugriff                              |
 | Zwischenspeicher der Community-Statistik             | Konto-IDs aktiver Tauschpartner und Zähler                        | Name und Verweis sofort ausblenden                                      | nach höchstens 15 Minuten neu berechnet; keine dauerhafte Ablage                                 |
 | `import_jobs.started_by` und `cancel_requested_by`   | Admin-Akteur                                                      | unverändert                                                             | Nutzer-FK auf `NULL`, technischen Lauf behalten                                                  |
 | `series_publication_events`, `role_change_events`    | Audit-Akteur beziehungsweise Ziel                                 | unverändert                                                             | Nutzer-FK auf `NULL`, technische Auditentscheidung behalten                                      |
 | Backend-Arbeitsspeicher                              | Rate-Limit-Fingerprints, kurzlebiger Zustand                      | normale Zugriffe werden über Kontostatus abgewiesen                     | keine dauerhafte Ablage; Prozessneustart leert den Speicher                                      |
 | Browser IndexedDB                                    | Katalog, private Sammlung, Mutationswarteschlange, Konflikte      | auf dem anfordernden Client sofort löschen                              | auf weiteren Clients beim nächsten bestätigten Fehler zum deaktivierten Konto löschen            |
 | Service Worker / CacheStorage                        | App-Shell und öffentliche Referenzcover                           | alle `lilly-*`-Caches vorsorglich löschen                               | private API-Antworten werden grundsätzlich nicht gecacht                                         |
-| Anwendungslogs                                       | technische IDs und Fehlerkategorien                               | keine neuen Inhalte protokollieren                                      | bestehende Betriebsrotation; keine E-Mail, Tokens, Storage-Keys, Nachrichten- oder Kommentartexte hinzufügen |
+| Anwendungslogs                                       | technische IDs und Fehlerkategorien                               | keine neuen Inhalte protokollieren                                      | bestehende Betriebsrotation; keine E-Mail, Tokens, Codes, Storage-Keys, Nachrichten-, Kommentar- oder Feedbacktexte hinzufügen |
 | Datenbank-/Medienbackups                             | historischer Snapshot                                             | reguläre Aufbewahrung maximal 14 Tage                                   | nicht nachträglich verändern; Restore-Ledger vor Freigabe zwingend abspielen                     |
 | Restore-Ledger                                       | zufälliger 256-Bit-`erasure_subject`                              | append-only Eintrag unmittelbar vor finaler Löschung                    | getrennt persistent erhalten; niemals durch älteren Snapshot ersetzen; aktuelles Betriebsmodell ausschließlich lokal |
 
@@ -69,7 +75,8 @@ Datenbankzeilen ungeprüft exportiert.
 | Schreib-Leases im Backend | Nur laufende technische Auftragskennungen, keine Inhalte. | Prozesslokal bis zum Ende des Dateiproduzenten; sie verhindern ein Rennen zwischen Erstellung und Bereinigung. |
 
 Auskunftsprojektionen umfassen auch eigene Einwilligungen, Provideridentitäten,
-Passkey-Namen und -Zeitpunkte, Sicherheitsereignisse,
+Passkey-Namen und -Zeitpunkte, den Stand des zweiten Faktors, noch gespeichertes Feedback mit
+Kontobezug, Sicherheitsereignisse,
 Session-Metadaten, bestätigte Offline-Mutationen, Benachrichtigungen, Historie und
 administrative Aktivitäten. Gemeinsame Tausch-/Nachrichteninhalte werden nur aus
 der Teilnehmerperspektive ausgegeben. Bibliografische Importdetailbefunde und
@@ -78,13 +85,15 @@ abgeleitete Katalog-/Match-Fingerprints bleiben technische beziehungsweise
 
 Das Link-Token aus `list_shares` und geheime Werte aus `refresh_tokens`, `password_reset_tokens`,
 `account_erasure_recovery_tokens`, `passkey_recovery_tokens`, `passkey_ceremonies`,
+`two_factor_credentials`, `two_factor_setups`, `two_factor_recovery_codes`, `two_factor_challenges`,
 `oauth_authorization_flows` und `pending_oauth_links` werden nicht ausgegeben. Das gilt auch für
 Passwort-Hashes, Credential-IDs, öffentliche Schlüssel und User-Handles von Passkeys,
 Anforderungs-Fingerprints, den zufälligen `erasure_subject`, Ledgerdaten und interne
 Storage-Schlüssel. Ephemere Sicherheitszustände, Logs mit ausschließlich
 technischen Fehlerkategorien und abgeleitete Browser-Caches sind keine zusätzlichen
 unverändert kopierten Exportdatensätze. Kommentare und Bewertungen zu Heften sowie
-Tauschbewertungen sind enthalten.
+Tauschbewertungen sind enthalten. Feedback ohne erlaubte Rückfrage lässt sich keinem Konto zuordnen
+und fehlt deshalb im Export.
 
 Das serverseitige Archiv enthält den bestätigten Serverstand. Noch nicht
 synchronisierte lokale Browseränderungen sind darin nicht enthalten; beim

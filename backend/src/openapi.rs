@@ -71,6 +71,10 @@ pub fn configure(spec: &mut utoipa::openapi::OpenApi) {
             "passkeyCeremonyCookie",
             crate::routes::passkeys::CEREMONY_COOKIE,
         ),
+        (
+            "twoFactorChallengeCookie",
+            crate::routes::two_factor::CHALLENGE_COOKIE,
+        ),
     ] {
         components.add_security_scheme(
             name,

@@ -4,6 +4,7 @@ import { expect, test } from './fixtures';
 
 const MEMBER_CONTROLS = [
 	'LILLY',
+	'Feedback',
 	'Übersicht',
 	'Sammlung',
 	'Tausch',

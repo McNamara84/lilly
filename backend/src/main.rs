@@ -228,6 +228,7 @@ async fn main() {
     services::account_erasure::spawn_worker(app_state.inner.clone());
     services::data_transfer::spawn_worker(app_state.inner.clone());
     services::passkeys::spawn_worker(app_state.inner.clone());
+    services::feedback::spawn_worker(app_state.inner.clone());
 
     let app = api::application(app_state, config.api_docs_enabled);
 

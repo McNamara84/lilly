@@ -19,7 +19,9 @@ const mocks = vi.hoisted(() => ({
 	revoke: vi.fn(),
 	add: vi.fn(),
 	confirm: vi.fn(),
-	supported: vi.fn()
+	supported: vi.fn(),
+	twoFactor: vi.fn(),
+	disableTwoFactor: vi.fn()
 }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => `/${path}` }));
@@ -38,6 +40,10 @@ vi.mock('#lib/api/passkeys.js', () => ({
 	renamePasskey: mocks.rename,
 	deletePasskey: mocks.remove,
 	revokeOtherSessions: mocks.revoke
+}));
+vi.mock('#lib/api/two-factor.js', () => ({
+	fetchTwoFactorStatus: mocks.twoFactor,
+	disableTwoFactor: mocks.disableTwoFactor
 }));
 vi.mock('#lib/passkeys/browser.js', () => ({ passkeysSupported: mocks.supported }));
 vi.mock('#lib/passkeys/ceremonies.js', () => ({
@@ -67,6 +73,12 @@ beforeEach(() => {
 	mocks.fetchAuthOptions.mockResolvedValue({ passkeys: true });
 	mocks.reauthentication.mockResolvedValue({ ...methods, passkey: true });
 	mocks.list.mockResolvedValue(listOf([laptop, phone]));
+	mocks.twoFactor.mockResolvedValue({
+		enabled: false,
+		enabled_at: null,
+		recovery_codes_left: 0,
+		password_sign_in: true
+	});
 	HTMLDialogElement.prototype.showModal = function () {
 		this.open = true;
 	};
@@ -279,6 +291,43 @@ describe('reauthentication form', () => {
 		expect(mocks.startOAuth).toHaveBeenCalledWith('github', 'reauth');
 		expect(sessionStorage.getItem('lilly-reauth-return')).toBe('account/security');
 		window.location.hash = '';
+	});
+
+	it('asks for a code only while the second factor is active', async () => {
+		mocks.reauthentication.mockReset().mockResolvedValueOnce({
+			...methods,
+			recent_authentication: false,
+			two_factor: true
+		});
+		mocks.reauthentication.mockResolvedValue({ ...methods, two_factor: true });
+		mocks.password
+			.mockRejectedValueOnce(Object.assign(new Error('raw'), { code: 'TWO_FACTOR_CODE_INVALID' }))
+			.mockResolvedValue(undefined);
+		mocks.twoFactor.mockResolvedValue({
+			enabled: true,
+			enabled_at: '2026-12-20T10:00:00Z',
+			recovery_codes_left: 10,
+			password_sign_in: true
+		});
+		render(SecurityPage);
+		const submit = await screen.findByTestId('security-confirm-password');
+		await userEvent.type(screen.getByLabelText('Aktuelles Passwort'), 'secret');
+		expect(submit).toBeDisabled();
+		await userEvent.type(screen.getByTestId('two-factor-code'), '123456');
+		await userEvent.click(submit);
+		expect(mocks.password).toHaveBeenCalledWith('secret', '123456');
+		expect(await screen.findByRole('alert')).toHaveTextContent('Dieser Code stimmt nicht');
+		await userEvent.type(screen.getByLabelText('Aktuelles Passwort'), 'secret');
+		await userEvent.type(screen.getByTestId('two-factor-code'), '654321');
+		await userEvent.click(submit);
+		expect(await screen.findByText('Deine Anmeldung ist bestätigt.')).toBeInTheDocument();
+
+		mocks.reauthentication.mockResolvedValue({ ...methods, recent_authentication: false });
+		await userEvent.click(screen.getByTestId('two-factor-disable'));
+		await userEvent.type(screen.getByTestId('two-factor-code'), '111111');
+		await userEvent.click(screen.getByTestId('two-factor-change-submit'));
+		expect(await screen.findByTestId('security-reauth')).toBeInTheDocument();
+		expect(screen.queryByTestId('two-factor-code')).not.toBeInTheDocument();
 	});
 
 	it('hides the passkey button in browsers without support', async () => {

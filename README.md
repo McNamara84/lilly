@@ -124,6 +124,7 @@ Publication dates may be unknown and are backfilled by later imports. Invalid su
 
 - Registration via email/password, passkey, or OAuth Authorization Code + PKCE (Google, GitHub)
 - Passkey management with several passkeys per account, email recovery, and an option to end other sessions
+- Optional two-factor authentication for password sign-ins, with codes from an authenticator app and single-use recovery codes
 - Explicit, versioned privacy consent stored atomically with every new account
 - Secure account linking: matching provider emails never link or sign in automatically
 - Editable profile with display name, validated avatar upload, and optional coarse location
@@ -156,7 +157,7 @@ The following scale is the established standard in the German _Heftroman_ collec
 | **Backend**          | Rust + Axum                                       |
 | **Database**         | MariaDB 13.1 (stable rolling release)              |
 | **DB Access**        | SQLx (parameterized queries, tested on MariaDB)   |
-| **Auth**             | JWT + argon2id, OAuth2 (Google, GitHub), passkeys |
+| **Auth**             | JWT + argon2id, OAuth2 (Google, GitHub), passkeys, optional TOTP |
 | **API**              | REST, documented via OpenAPI 3.1 / Swagger        |
 | **Reverse Proxy**    | Caddy v2 + Traefik (production HTTPS)              |
 | **Wiki Importer**    | Rust adapters run by the backend scheduler        |
@@ -234,7 +235,7 @@ lilly/
 ├── backend/               # Rust / Axum REST API
 ├── importer-core/         # Source-independent adapter contract and validation
 ├── importer-adapters/     # Built-in source parsers and deterministic fixtures
-├── importer/              # Wiki data importer CLI (placeholder)
+├── importer/              # Command line audit of the wiki sources
 ├── deploy/                # Production stack, deployment, backup and restore scripts
 ├── scripts/               # OpenAPI export, acceptance runners and their tests
 ├── docs/                  # Requirements, architecture and guides (mostly German)
@@ -347,7 +348,7 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 GITHUB_OAUTH_CLIENT_ID=
 GITHUB_OAUTH_CLIENT_SECRET=
-PRIVACY_POLICY_VERSION=2026-12-29
+PRIVACY_POLICY_VERSION=2026-12-30
 ```
 
 Google uses `openid email profile`; GitHub uses `read:user user:email`. LILLY accepts only a
@@ -377,6 +378,21 @@ addresses, or origins without HTTPS. See the
 [deployment runbook](docs/server-deployment.md#passkeys) for operation and the
 [architecture document](docs/architecture.md#541-passkeys) for the security rules.
 
+### Two-factor authentication
+
+People with a password can add an authenticator app under `/account/security`. No setting is needed.
+**The app secrets are encrypted with a key derived from `JWT_SECRET`**, so codes stop working when that
+value changes; recovery codes stay valid. Neither a password reset nor an administrator can turn the
+second factor off. See the [deployment runbook](docs/server-deployment.md#second-factor) and the
+[architecture document](docs/architecture.md#542-zweiter-faktor).
+
+### Feedback
+
+Every page has a feedback dialog. Messages are mailed to all active administrators with a verified
+address, so a working `SMTP_*` configuration and at least one such administrator are required. Mails
+that could not be delivered appear under `/admin/warnings`. See the
+[deployment runbook](docs/server-deployment.md#feedback).
+
 ### Password recovery and rate limiting
 
 Verified password accounts can request a reset from `/forgot-password`. LILLY always returns the
@@ -387,8 +403,8 @@ reset ends all sessions at once, including access tokens that were already issue
 valid.
 
 The backend applies a central in-memory sliding-window limiter to public and authenticated API
-traffic, with tighter policies for registration, login, verification mail, OAuth, passkeys, refresh
-and both password-reset steps. A rejected request returns HTTP 429, a `Retry-After` header and a matching
+traffic, with tighter policies for registration, login, verification mail, OAuth, passkeys, the second
+factor, refresh, feedback and both password-reset steps. A rejected request returns HTTP 429, a `Retry-After` header and a matching
 `retry_after_seconds` JSON value. Configure limits as `MAX_REQUESTS/WINDOW_SECONDS` and trust
 forwarding headers only from explicit proxy networks:
 
@@ -401,6 +417,8 @@ RATE_LIMIT_PASSKEY_REGISTER=10/900
 RATE_LIMIT_PASSKEY_LOGIN=60/900
 RATE_LIMIT_PASSKEY_MANAGE=30/900
 RATE_LIMIT_PASSKEY_RECOVERY=10/900
+RATE_LIMIT_TWO_FACTOR=10/900
+RATE_LIMIT_FEEDBACK=5/3600
 RATE_LIMIT_PUBLIC_API=120/60
 RATE_LIMIT_AUTHENTICATED_API=600/60
 ```

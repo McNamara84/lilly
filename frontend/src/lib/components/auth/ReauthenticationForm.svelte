@@ -2,9 +2,11 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { reauthenticateWithPassword } from '#lib/api/account-erasure.js';
 	import { startOAuth, type OAuthProvider } from '#lib/api/auth.js';
+	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { confirmWithPasskey } from '#lib/passkeys/ceremonies.js';
 	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { twoFactorErrorMessage } from '#lib/two-factor/errors.js';
 	import { rememberReauthReturn, type ReauthReturnPage } from '#lib/utils/reauth-return.js';
 
 	interface Methods {
@@ -12,6 +14,7 @@
 		google: boolean;
 		github: boolean;
 		passkey?: boolean;
+		two_factor?: boolean;
 	}
 
 	let {
@@ -38,6 +41,7 @@
 	} = $props();
 
 	let password = $state('');
+	let code = $state('');
 	let supported = $state(true);
 	let disposed = false;
 
@@ -46,7 +50,7 @@
 	});
 	onDestroy(() => {
 		disposed = true;
-		password = '';
+		password = code = '';
 	});
 
 	async function confirm(request: () => Promise<void>, describe: (cause: unknown) => string) {
@@ -58,15 +62,15 @@
 		} catch (cause) {
 			if (!disposed) onerror(describe(cause));
 		} finally {
-			password = '';
+			password = code = '';
 			busy = false;
 		}
 	}
 
 	const confirmPassword = () =>
 		confirm(
-			() => reauthenticateWithPassword(password),
-			(cause) => (cause instanceof Error ? cause.message : 'Die Bestätigung ist fehlgeschlagen.')
+			() => reauthenticateWithPassword(password, code),
+			(cause) => twoFactorErrorMessage(cause, 'Die Bestätigung ist fehlgeschlagen.')
 		);
 
 	const confirmPasskey = () =>
@@ -119,10 +123,13 @@
 				disabled={busy || disabled}
 				required
 			/>
+			{#if methods.two_factor}
+				<TwoFactorCodeInput id="{id}-code" bind:value={code} disabled={busy || disabled} />
+			{/if}
 			<button
 				type="submit"
 				class="btn variant-filled"
-				disabled={busy || disabled || !password}
+				disabled={busy || disabled || !password || (methods.two_factor && !code.trim())}
 				data-testid="{id}-confirm-password"
 			>
 				Anmeldung bestätigen

@@ -16,6 +16,7 @@ pub mod auth;
 pub mod collection;
 pub mod collection_transfer;
 pub mod community;
+pub mod feedback;
 pub mod health;
 pub mod issue_reviews;
 pub mod list_shares;
@@ -28,6 +29,7 @@ pub mod profiles;
 pub mod reading;
 pub mod series;
 pub mod trades;
+pub mod two_factor;
 
 #[derive(Clone)]
 pub struct AppState {

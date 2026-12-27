@@ -19,6 +19,7 @@ NETWORK_CLIENT = re.compile(
     r"|\bimport smtplib\b|\bimport http\.client\b|\burllib\.request\b|\bimport requests\b"
 )
 TEST_MODULE = re.compile(r"^#\[cfg\(test\)\]\n(?:pub(?:\(\w+\))? )?mod \w+ \{", re.MULTILINE)
+TEST_FILE = re.compile(r"^#\[cfg\(test\)\]\n(?:pub(?:\(\w+\))? )?mod (\w+);", re.MULTILINE)
 TRACKER = re.compile(
     r"analytics|gtag|tag-?manager|matomo|piwik|plausible|posthog|mixpanel|amplitude|segment"
     r"|hotjar|sentry|datadog|newrelic|bugsnag|adsense|doubleclick|facebook|fingerprintjs"
@@ -40,8 +41,15 @@ def tracked(*patterns):
 def shipped_sources():
     """Yield repository path and code of everything that runs in production, without tests."""
     text = {".rs", ".svelte", ".ts", ".js", ".css", ".html", ".svg", ".webmanifest", ".py", ".sh"}
-    for path in tracked("backend/src", "importer*/src/*", "frontend/src", "frontend/static", "deploy"):
-        if path.suffix not in text:
+    paths = tracked("backend/src", "importer*/src/*", "frontend/src", "frontend/static", "deploy")
+    # Files that the crate only includes under #[cfg(test)].
+    test_files = {
+        path.parent / f"{name}.rs"
+        for path in paths if path.name in {"mod.rs", "lib.rs", "main.rs"}
+        for name in TEST_FILE.findall(read(path))
+    }
+    for path in paths:
+        if path.suffix not in text or path in test_files:
             continue
         source = TEST_MODULE.split(read(path), maxsplit=1)[0]
         code = re.sub(r"^\s*(?://|\*|/\*).*$", "", source, flags=re.MULTILINE)
@@ -68,6 +76,11 @@ class OutboundConnectionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.documented = set(re.findall(r"`([^`]+)`", read(INVENTORY)))
         cls.sources = dict(shipped_sources())
+
+    def test_only_test_files_are_left_out(self):
+        self.assertNotIn("backend/src/services/smtp_test_support.rs", self.sources)
+        for shipped in ("backend/src/services/email.rs", "backend/src/services/feedback.rs"):
+            self.assertIn(shipped, self.sources)
 
     def test_detection_covers_remote_resources_and_ignores_local_names(self):
         self.assertEqual(external_hosts('<img src="//cdn.tracker.io/a.png">'), {"cdn.tracker.io"})

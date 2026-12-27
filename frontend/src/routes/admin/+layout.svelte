@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { getAdminWarnings, loadAdminWarnings } from '#lib/stores/admin-warnings.svelte.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -6,6 +8,7 @@
 	let { children } = $props();
 
 	const auth = getAuthState();
+	const warnings = getAdminWarnings();
 
 	$effect(() => {
 		if (!auth.isLoading) {
@@ -15,6 +18,11 @@
 				goto(resolve('/'));
 			}
 		}
+	});
+
+	// Every change of the admin page refreshes the number next to the link.
+	$effect(() => {
+		if (auth.isAdmin && page.url.pathname) void loadAdminWarnings();
 	});
 </script>
 
@@ -36,6 +44,14 @@
 				data-testid="admin-nav-import"
 			>
 				Import
+			</a>
+			<a
+				href={resolve('admin/warnings')}
+				class="text-sm font-medium px-3 py-1.5 rounded-lg transition-colors"
+				style="color: var(--text-secondary); background-color: var(--surface-raised);"
+				data-testid="admin-nav-warnings"
+			>
+				Hinweise{warnings.count > 0 ? ` (${warnings.count})` : ''}
 			</a>
 		</nav>
 		{@render children()}

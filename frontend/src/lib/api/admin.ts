@@ -393,3 +393,42 @@ export async function fetchImportSchedule(): Promise<ImportScheduleStatus> {
 	});
 	return handleResponse<ImportScheduleStatus>(response);
 }
+
+export interface FailedFeedbackDelivery {
+	id: number;
+	recipient_name: string;
+	category: 'bug' | 'idea' | 'usability' | 'other' | null;
+	failure: string | null;
+	attempts: number;
+	/** False once the text was erased after its retention period. */
+	retryable: boolean;
+	submitted_at: string;
+}
+
+export interface SeriesWarning {
+	series_name: string;
+	series_slug: string;
+	import_job_id: number;
+	import_failed: boolean;
+	error_message: string | null;
+	findings: { code: string; severity: 'warning' | 'blocking'; message: string }[];
+	checked_at: string;
+}
+
+export interface AdminWarnings {
+	feedback_deliveries: FailedFeedbackDelivery[];
+	series: SeriesWarning[];
+}
+
+export async function fetchAdminWarnings(): Promise<AdminWarnings> {
+	const response = await fetch(`${API_BASE}/admin/warnings`, { credentials: 'same-origin' });
+	return handleResponse<AdminWarnings>(response);
+}
+
+export async function retryFeedbackDelivery(id: number): Promise<void> {
+	const response = await fetch(`${API_BASE}/admin/feedback-deliveries/${id}/retry`, {
+		method: 'POST',
+		credentials: 'same-origin'
+	});
+	if (!response.ok) await handleResponse(response);
+}

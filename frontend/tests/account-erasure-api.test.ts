@@ -14,6 +14,15 @@ vi.stubGlobal('fetch', fetchMock);
 describe('account-erasure API', () => {
 	beforeEach(() => fetchMock.mockReset());
 
+	it('sends the code of the second factor together with the password', async () => {
+		fetchMock.mockResolvedValue({ ok: true, json: async () => ({ message: 'ok' }) });
+		await reauthenticateWithPassword('very secret', '123456');
+		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+			password: 'very secret',
+			code: '123456'
+		});
+	});
+
 	it('loads options and the recovery-scoped status with credentials', async () => {
 		fetchMock
 			.mockResolvedValueOnce({ ok: true, json: async () => ({ password: true }) })
@@ -94,6 +103,7 @@ describe('account-erasure API', () => {
 				google: true,
 				github: false,
 				passkey: false,
+				two_factor: false,
 				confirmation_phrase: 'KONTO LÖSCHEN',
 				grace_days: 7
 			})

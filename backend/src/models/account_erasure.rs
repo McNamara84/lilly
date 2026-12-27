@@ -25,6 +25,10 @@ impl RequestAccountDeletion {
 #[schema(as = account_erasure::PasswordReauthenticationRequest)]
 pub struct PasswordReauthenticationRequest {
     pub password: String,
+    /// Required if two-factor authentication is enabled.
+    #[serde(default)]
+    #[schema(min_length = 1, max_length = 32)]
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
@@ -47,6 +51,8 @@ pub struct AccountDeletionOptionsResponse {
     pub google: bool,
     pub github: bool,
     pub passkey: bool,
+    /// The password must be confirmed together with a code of the second factor.
+    pub two_factor: bool,
     pub confirmation_phrase: &'static str,
     pub grace_days: i64,
 }

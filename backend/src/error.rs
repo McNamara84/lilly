@@ -43,6 +43,9 @@ pub enum AppError {
     #[allow(dead_code)]
     NotFound(String),
 
+    #[error("{message}")]
+    ServiceUnavailable { message: String, code: String },
+
     #[error("Internal server error")]
     InternalError(#[source] anyhow::Error),
 }
@@ -120,6 +123,12 @@ impl IntoResponse for AppError {
                 None,
             ),
             AppError::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone(), None, None),
+            AppError::ServiceUnavailable { message, code } => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                message.clone(),
+                Some(code.clone()),
+                None,
+            ),
             AppError::InternalError(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Internal server error".to_string(),

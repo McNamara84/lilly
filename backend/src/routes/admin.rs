@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use super::AppState;
 use crate::auth::middleware::AdminUser;
-use crate::db::{import_jobs, import_review, issues, series};
+use crate::db::{admin_warnings, feedback, import_jobs, import_review, issues, series};
 use crate::error::AppError;
+use crate::models::admin_warning::AdminWarnings;
 use crate::models::import_review::{
     ActivateImportRequest, ActivationResponse, PaginatedReviewItems, ReviewSummary,
 };
@@ -27,6 +28,7 @@ pub fn router() -> Router<AppState> {
 
 pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::new()
+        .routes(utoipa_axum::routes!(warnings))
         .routes(utoipa_axum::routes!(list_all_series))
         .routes(utoipa_axum::routes!(activate_series))
         .routes(utoipa_axum::routes!(deactivate_series))
@@ -42,6 +44,36 @@ pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(get_import_review_items))
         .routes(utoipa_axum::routes!(activate_import))
         .routes(utoipa_axum::routes!(get_import_series_issues))
+}
+
+/// More failures than this mean that no mail works at all.
+const SHOWN_FEEDBACK_DELIVERIES: u32 = 50;
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/warnings",
+    operation_id = "admin_warnings",
+    tag = "admin",
+    summary = "List operational warnings",
+    description = "List feedback mails that were not delivered and published series whose source is no longer complete. Contains neither feedback texts nor addresses. Requires the Admin role.",
+    security(("accessCookie" = [])),
+    responses(
+        (status = 200, description = "Successful operation", body = AdminWarnings),
+        (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
+        (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
+        (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
+        (status = 500, description = "Internal server error", body = crate::openapi::ApiError)
+    )
+)]
+async fn warnings(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+) -> Result<Json<AdminWarnings>, AppError> {
+    let pool = &state.inner.pool;
+    Ok(Json(AdminWarnings {
+        feedback_deliveries: feedback::failed_deliveries(pool, SHOWN_FEEDBACK_DELIVERIES).await?,
+        series: admin_warnings::incomplete_series(pool).await?,
+    }))
 }
 
 #[utoipa::path(

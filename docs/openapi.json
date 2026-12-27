@@ -114,6 +114,10 @@
           },
           "recent_authentication": {
             "type": "boolean"
+          },
+          "two_factor": {
+            "description": "The password must be confirmed together with a code of the second factor.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -122,6 +126,7 @@
           "google",
           "github",
           "passkey",
+          "two_factor",
           "confirmation_phrase",
           "grace_days"
         ],
@@ -214,6 +219,15 @@
       },
       "account_erasure.PasswordReauthenticationRequest": {
         "properties": {
+          "code": {
+            "description": "Required if two-factor authentication is enabled.",
+            "maxLength": 32,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "password": {
             "type": "string"
           }
@@ -254,6 +268,29 @@
           "display_name",
           "version",
           "source_key"
+        ],
+        "type": "object"
+      },
+      "admin.AdminWarnings": {
+        "properties": {
+          "feedback_deliveries": {
+            "description": "Feedback mails that were not delivered, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/feedback.FailedFeedbackDelivery"
+            },
+            "type": "array"
+          },
+          "series": {
+            "description": "Published series whose latest import failed or found an incomplete source.",
+            "items": {
+              "$ref": "#/components/schemas/admin.SeriesWarning"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "feedback_deliveries",
+          "series"
         ],
         "type": "object"
       },
@@ -340,6 +377,72 @@
             "type": "object"
           }
         ]
+      },
+      "admin.SeriesFinding": {
+        "description": "One result of the completeness audit.",
+        "properties": {
+          "code": {
+            "pattern": "^(gap|duplicate|malformed_value|missing_date|unsupported_structure|outdated)$",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "pattern": "^(warning|blocking)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "type": "object"
+      },
+      "admin.SeriesWarning": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/admin.SeriesFinding"
+            },
+            "type": "array"
+          },
+          "import_failed": {
+            "description": "The import stopped before it could check the source.",
+            "type": "boolean"
+          },
+          "import_job_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "series_name": {
+            "type": "string"
+          },
+          "series_slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "series_name",
+          "series_slug",
+          "import_job_id",
+          "import_failed",
+          "findings",
+          "checked_at"
+        ],
+        "type": "object"
       },
       "admin.StartImportRequest": {
         "properties": {
@@ -1008,6 +1111,10 @@
           },
           "recent_authentication": {
             "type": "boolean"
+          },
+          "two_factor": {
+            "description": "The password must be confirmed together with a code of the second factor.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1015,7 +1122,8 @@
           "password",
           "google",
           "github",
-          "passkey"
+          "passkey",
+          "two_factor"
         ],
         "type": "object"
       },
@@ -1474,6 +1582,136 @@
           "series_name",
           "series_slug",
           "member_count"
+        ],
+        "type": "object"
+      },
+      "feedback.FailedFeedbackDelivery": {
+        "description": "A mail that needs attention. Neither the message nor addresses are part of it.",
+        "properties": {
+          "attempts": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "category": {
+            "pattern": "^(bug|idea|usability|other)$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure": {
+            "description": "Kind of the last failure.",
+            "pattern": "^(not_configured|address_invalid|rejected|unreachable|recipient_unavailable|expired)$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "recipient_name": {
+            "type": "string"
+          },
+          "retryable": {
+            "description": "False once the content was erased.",
+            "type": "boolean"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recipient_name",
+          "attempts",
+          "retryable",
+          "submitted_at"
+        ],
+        "type": "object"
+      },
+      "feedback.FeedbackCategory": {
+        "enum": [
+          "bug",
+          "idea",
+          "usability",
+          "other"
+        ],
+        "type": "string"
+      },
+      "feedback.FeedbackRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "app_version": {
+            "maxLength": 50,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/feedback.FeedbackCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contact_email": {
+            "description": "Voluntary address for a reply. Only for people without a session.",
+            "maxLength": 254,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "reply_to_account": {
+            "description": "Signed-in people decide whether administrators may reply to their verified address.",
+            "type": "boolean"
+          },
+          "route": {
+            "description": "Pattern of the current route such as `/series/[slug]`, never the actual address.",
+            "maxLength": 200,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "submission_id": {
+            "description": "Random UUID per message. Repeating a request with the same ID sends nothing twice.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "website": {
+            "description": "Trap for automated submissions. People never see this field.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "submission_id",
+          "message"
+        ],
+        "type": "object"
+      },
+      "feedback.FeedbackResponse": {
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
         ],
         "type": "object"
       },
@@ -5190,6 +5428,123 @@
         ],
         "type": "object"
       },
+      "two_factor.QrCodeImage": {
+        "description": "A QR code as one SVG path, so the browser needs neither a library nor a third party to draw it.",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Width and height in modules, including the quiet zone.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size",
+          "path"
+        ],
+        "type": "object"
+      },
+      "two_factor.RecoveryCodesResponse": {
+        "properties": {
+          "recovery_codes": {
+            "description": "Shown exactly once. LILLY stores only hashes.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "recovery_codes"
+        ],
+        "type": "object"
+      },
+      "two_factor.TwoFactorCodeRequest": {
+        "additionalProperties": false,
+        "description": "A code from the authenticator app or one of the recovery codes.",
+        "properties": {
+          "code": {
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "two_factor.TwoFactorSetupRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "current_code": {
+            "description": "Required if a second factor is already active and shall be replaced.",
+            "maxLength": 32,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "two_factor.TwoFactorSetupResponse": {
+        "description": "The new secret. It is shown exactly once and active only after a code was confirmed.",
+        "properties": {
+          "expires_in_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "otpauth_uri": {
+            "type": "string"
+          },
+          "qr_code": {
+            "$ref": "#/components/schemas/two_factor.QrCodeImage"
+          },
+          "secret": {
+            "description": "Base32 for typing it into an app by hand.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "otpauth_uri",
+          "qr_code",
+          "expires_in_seconds"
+        ],
+        "type": "object"
+      },
+      "two_factor.TwoFactorStatusResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "enabled_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password_sign_in": {
+            "description": "The second factor protects the password. Accounts without a password cannot enable it.",
+            "type": "boolean"
+          },
+          "recovery_codes_left": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "recovery_codes_left",
+          "password_sign_in"
+        ],
+        "type": "object"
+      },
       "user.LoginRequest": {
         "properties": {
           "email": {
@@ -5225,10 +5580,15 @@
               "string",
               "null"
             ]
+          },
+          "two_factor_required": {
+            "description": "The password was correct, but there is no session yet. Finish the sign-in with a code.",
+            "type": "boolean"
           }
         },
         "required": [
-          "message"
+          "message",
+          "two_factor_required"
         ],
         "type": "object"
       },
@@ -5398,6 +5758,11 @@
       "refreshCookie": {
         "in": "cookie",
         "name": "refresh_token",
+        "type": "apiKey"
+      },
+      "twoFactorChallengeCookie": {
+        "in": "cookie",
+        "name": "two_factor_challenge",
         "type": "apiKey"
       }
     }
@@ -5572,6 +5937,109 @@
           }
         ],
         "summary": "List adapters",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/feedback-deliveries/{id}/retry": {
+      "post": {
+        "description": "Queue a failed feedback mail again. Not possible once the content was erased. Requires the Admin role.",
+        "operationId": "feedback_retry_delivery",
+        "parameters": [
+          {
+            "description": "Delivery ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "State conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Retry a failed feedback mail",
         "tags": [
           "admin"
         ]
@@ -7340,9 +7808,86 @@
         ]
       }
     },
+    "/api/v1/admin/warnings": {
+      "get": {
+        "description": "List feedback mails that were not delivered and published series whose source is no longer complete. Contains neither feedback texts nor addresses. Requires the Admin role.",
+        "operationId": "admin_warnings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/admin.AdminWarnings"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "List operational warnings",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
-        "description": "Login.",
+        "description": "Sign in with a password. If the account uses two-factor authentication, the response has two_factor_required and a short-lived cookie instead of a session; finish the sign-in at /api/v1/auth/login/two-factor.",
         "operationId": "auth_login",
         "requestBody": {
           "content": {
@@ -7470,6 +8015,143 @@
         "summary": "Login",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login/two-factor": {
+      "post": {
+        "description": "Send a code from the authenticator app or a recovery code after the password was accepted. Issues the ordinary session. After five wrong codes the password has to be entered again.",
+        "operationId": "two_factor_finish_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/two_factor.TwoFactorCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/user.LoginResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "State conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "twoFactorChallengeCookie": []
+          }
+        ],
+        "summary": "Finish sign-in with second factor",
+        "tags": [
+          "two_factor"
         ]
       }
     },
@@ -9416,7 +10098,7 @@
     },
     "/api/v1/auth/reauth/password": {
       "post": {
-        "description": "Reauthenticate password. Requires an active account; resource ownership and visibility are checked by the backend.",
+        "description": "Confirm the password and renew the time of credential verification. Accounts with two-factor authentication also have to send a code.",
         "operationId": "account_erasure_reauthenticate_password",
         "requestBody": {
           "content": {
@@ -10059,6 +10741,144 @@
         "summary": "Get community statistics",
         "tags": [
           "community"
+        ]
+      }
+    },
+    "/api/v1/feedback": {
+      "post": {
+        "description": "Send a message to all active administrators by mail. Works with and without a session. The answer never tells who receives the message. Repeating a request with the same submission_id sends nothing twice.",
+        "operationId": "feedback_submit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/feedback.FeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/feedback.FeedbackResponse"
+                }
+              }
+            },
+            "description": "Feedback accepted for delivery"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A reply to the account needs a valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Feedback cannot be delivered right now"
+          }
+        },
+        "security": [
+          {},
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Send feedback",
+        "tags": [
+          "feedback"
         ]
       }
     },
@@ -18062,6 +18882,624 @@
         "summary": "Rate trade partner",
         "tags": [
           "trades"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor": {
+      "get": {
+        "description": "Whether the own account uses a second factor and how many recovery codes are left.",
+        "operationId": "two_factor_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/two_factor.TwoFactorStatusResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Read two-factor status",
+        "tags": [
+          "two_factor"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor/confirm": {
+      "post": {
+        "description": "Activate the new secret with a code generated from it. The setup must have been started by the same session. Returns recovery codes exactly once.",
+        "operationId": "two_factor_confirm_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/two_factor.TwoFactorCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/two_factor.RecoveryCodesResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Confirm two-factor setup",
+        "tags": [
+          "two_factor"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor/disable": {
+      "post": {
+        "description": "Remove the second factor and all recovery codes. Requires credentials verified within ten minutes and a code.",
+        "operationId": "two_factor_disable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/two_factor.TwoFactorCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "State conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Disable two-factor authentication",
+        "tags": [
+          "two_factor"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor/recovery-codes": {
+      "post": {
+        "description": "Replace all recovery codes. Requires credentials verified within ten minutes and a code. Returns the new codes exactly once.",
+        "operationId": "two_factor_renew_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/two_factor.TwoFactorCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/two_factor.RecoveryCodesResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "State conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Renew recovery codes",
+        "tags": [
+          "two_factor"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor/setup": {
+      "post": {
+        "description": "Create a secret for an authenticator app. Requires credentials verified within ten minutes and, to replace an active second factor, one of its codes. The secret is returned once and stays inactive until it is confirmed.",
+        "operationId": "two_factor_start_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/two_factor.TwoFactorSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/two_factor.TwoFactorSetupResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "State conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Start two-factor setup",
+        "tags": [
+          "two_factor"
         ]
       }
     },

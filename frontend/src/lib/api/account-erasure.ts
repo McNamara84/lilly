@@ -15,6 +15,8 @@ export interface AccountDeletionOptions {
 	google: boolean;
 	github: boolean;
 	passkey: boolean;
+	/** The password has to be confirmed together with a code. */
+	two_factor: boolean;
 	confirmation_phrase: string;
 	grace_days: number;
 }
@@ -49,12 +51,12 @@ export async function fetchAccountDeletionStatus(): Promise<AccountDeletionStatu
 	return handleResponse<AccountDeletionStatus>(response);
 }
 
-export async function reauthenticateWithPassword(password: string): Promise<void> {
+export async function reauthenticateWithPassword(password: string, code?: string): Promise<void> {
 	const response = await fetch(`${API_BASE}/auth/reauth/password`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
-		body: JSON.stringify({ password })
+		body: JSON.stringify(code ? { password, code } : { password })
 	});
 	await handleResponse<{ message: string }>(response);
 }

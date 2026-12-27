@@ -39,7 +39,7 @@ vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
 }));
 
-const mockPage = vi.hoisted(() => ({ url: new URL('http://localhost/') }));
+const mockPage = vi.hoisted(() => ({ url: new URL('http://localhost/'), route: { id: '/' } }));
 vi.mock('$app/state', () => ({ page: mockPage }));
 
 function renderLayout() {
@@ -88,6 +88,18 @@ describe('Layout', () => {
 		});
 		mockInitAuth.mockResolvedValue(undefined);
 		mockPerformLogout.mockResolvedValue(undefined);
+	});
+
+	it.each([
+		['a visitor', { isAuthenticated: false, user: null }],
+		['a member', { isAuthenticated: true, user: { id: 1, display_name: 'Collector' } }],
+		['an administrator', { isAuthenticated: true, isAdmin: true, user: { id: 2, role: 'admin' } }]
+	])('offers feedback to %s exactly once without opening it', (_, state) => {
+		mockGetAuthState.mockReturnValue({ isLoading: false, ...state });
+		renderLayout();
+		const trigger = within(screen.getByRole('banner')).getByRole('button', { name: 'Feedback' });
+		expect(trigger).toBeVisible();
+		expect(screen.queryByTestId('feedback-dialog')).not.toBeInTheDocument();
 	});
 
 	it('renders the LILLY header link', () => {

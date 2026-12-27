@@ -1,7 +1,9 @@
+pub mod admin_warnings;
 pub mod collection;
 pub mod collection_transfer;
 pub mod community;
 pub mod demo;
+pub mod feedback;
 pub mod import_jobs;
 pub mod import_review;
 pub mod issue_reviews;
@@ -23,6 +25,7 @@ pub mod trade_matching;
 pub mod trade_ratings;
 pub mod trade_workflow;
 pub mod trades;
+pub mod two_factor;
 pub mod users;
 
 #[cfg(test)]

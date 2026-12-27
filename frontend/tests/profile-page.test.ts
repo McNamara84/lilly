@@ -298,11 +298,42 @@ describe('Profile Page', () => {
 		await user.type(screen.getByTestId('account-deletion-confirmation'), 'KONTO LÖSCHEN');
 		await user.click(screen.getByTestId('confirm-account-deletion'));
 
-		await waitFor(() => expect(mockReauthenticateWithPassword).toHaveBeenCalledWith('very secret'));
+		await waitFor(() =>
+			expect(mockReauthenticateWithPassword).toHaveBeenCalledWith('very secret', '')
+		);
 		expect(mockReauthenticateWithPassword.mock.invocationCallOrder[0]).toBeLessThan(
 			mockRequestAccountDeletion.mock.invocationCallOrder[0]
 		);
 		expect(mockDeactivateAccountLocally).toHaveBeenCalledOnce();
+	});
+
+	it('asks for a code and does not send it again when the deletion fails', async () => {
+		mockFetchDeletionOptions.mockResolvedValue({
+			recent_authentication: false,
+			password: true,
+			google: false,
+			github: false,
+			passkey: false,
+			two_factor: true,
+			confirmation_phrase: 'KONTO LÖSCHEN',
+			grace_days: 7
+		});
+		mockRequestAccountDeletion.mockRejectedValueOnce(new Error('Bitte später erneut versuchen.'));
+		render(ProfilePage);
+		const user = userEvent.setup();
+
+		await user.click(await screen.findByTestId('open-account-deletion'));
+		await user.type(screen.getByLabelText('Passwort'), 'very secret');
+		await user.type(screen.getByTestId('two-factor-code'), '123456');
+		await user.type(screen.getByTestId('account-deletion-confirmation'), 'KONTO LÖSCHEN');
+		await user.click(screen.getByTestId('confirm-account-deletion'));
+		expect(await screen.findByText('Bitte später erneut versuchen.')).toBeInTheDocument();
+		expect(mockReauthenticateWithPassword).toHaveBeenCalledWith('very secret', '123456');
+		expect(screen.queryByTestId('two-factor-code')).not.toBeInTheDocument();
+
+		await user.click(screen.getByTestId('confirm-account-deletion'));
+		await waitFor(() => expect(mockDeactivateAccountLocally).toHaveBeenCalledOnce());
+		expect(mockReauthenticateWithPassword).toHaveBeenCalledOnce();
 	});
 
 	it('starts OAuth reauthentication with a linked provider', async () => {

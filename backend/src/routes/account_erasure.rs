@@ -22,6 +22,7 @@ use crate::services::account_erasure::{
     RECOVERY_COOKIE, cancel, clear_recovery_cookie, recovery_jar, schedule,
 };
 use crate::services::rate_limit::{PeerAddress, RateLimitPolicy};
+use crate::services::two_factor;
 
 #[cfg(test)]
 #[allow(dead_code)]
@@ -109,6 +110,7 @@ async fn deletion_options(
         google: methods.google,
         github: methods.github,
         passkey: methods.passkey && state.inner.passkeys.is_some(),
+        two_factor: methods.two_factor,
         confirmation_phrase: ACCOUNT_DELETION_CONFIRMATION,
         grace_days: ACCOUNT_DELETION_GRACE_DAYS,
     }))
@@ -231,6 +233,7 @@ async fn cancel_deletion(
         jar,
         Json(LoginResponse {
             message: "Account deletion cancelled".to_string(),
+            two_factor_required: false,
             account_state: None,
             scheduled_for: None,
         }),
@@ -243,7 +246,7 @@ async fn cancel_deletion(
     operation_id = "account_erasure_reauthenticate_password",
     tag = "account_erasure",
     summary = "Reauthenticate password",
-    description = "Reauthenticate password. Requires an active account; resource ownership and visibility are checked by the backend.",
+    description = "Confirm the password and renew the time of credential verification. Accounts with two-factor authentication also have to send a code.",
     security(("accessCookie" = [])),
     request_body = PasswordReauthenticationRequest,
     responses(
@@ -299,6 +302,13 @@ async fn reauthenticate_password(
     {
         return Err(invalid_credentials());
     }
+    two_factor::verify_reauthentication(
+        &state.inner,
+        client.fingerprint(),
+        &auth,
+        payload.code.as_deref(),
+    )
+    .await?;
     let jar = super::auth::authenticated_jar(&state, jar, &user).await?;
     Ok((
         jar,

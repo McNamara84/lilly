@@ -6,6 +6,9 @@ pub mod community;
 pub mod data_export;
 pub mod data_transfer;
 pub mod email;
+pub mod feedback;
+#[cfg(test)]
+mod feedback_tests;
 pub mod import;
 pub mod import_scheduler;
 pub mod issue_reviews;
@@ -17,12 +20,17 @@ mod passkey_tests;
 pub mod passkeys;
 pub mod publication;
 pub mod rate_limit;
+#[cfg(test)]
+mod smtp_test_support;
 pub mod trade_matching;
 pub mod trade_ratings;
 pub mod trades;
 pub(crate) mod transaction_retry;
 #[cfg(test)]
 pub(crate) mod transfer_tests;
+pub mod two_factor;
+#[cfg(test)]
+mod two_factor_tests;
 pub mod webauthn;
 #[cfg(test)]
 pub(crate) mod webauthn_test_support;

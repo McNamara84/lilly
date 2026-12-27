@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import LoginPage from '../src/routes/login/+page.svelte';
 import { PasskeyCancelled, PasskeyError } from '#lib/passkeys/errors.js';
+import { TwoFactorError } from '#lib/two-factor/errors.js';
 
 const pageState = vi.hoisted(() => ({
 	url: new URL('http://localhost/login')
@@ -44,6 +45,9 @@ vi.mock('#lib/passkeys/ceremonies.js', () => ({
 	offerPasskeyAutofill: passkeys.offer,
 	registerWithPasskey: passkeys.register
 }));
+
+const twoFactor = vi.hoisted(() => ({ finishTwoFactorLogin: vi.fn() }));
+vi.mock('#lib/api/two-factor.js', () => twoFactor);
 
 describe('Login Page', () => {
 	beforeEach(async () => {
@@ -273,7 +277,7 @@ describe('Login Page', () => {
 	it('calls login API on valid form submission', async () => {
 		const { login } = await import('#lib/api/auth.js');
 		const mockLogin = vi.mocked(login);
-		mockLogin.mockResolvedValue({ message: 'Login successful' });
+		mockLogin.mockResolvedValue({ message: 'Login successful', two_factor_required: false });
 
 		render(LoginPage);
 		const user = userEvent.setup();
@@ -292,7 +296,10 @@ describe('Login Page', () => {
 		pageState.url = new URL('http://localhost/login?return_to=%2Foauth%2Flink');
 		const { login } = await import('#lib/api/auth.js');
 		const { goto } = await import('$app/navigation');
-		vi.mocked(login).mockResolvedValue({ message: 'Login successful' });
+		vi.mocked(login).mockResolvedValue({
+			message: 'Login successful',
+			two_factor_required: false
+		});
 		render(LoginPage);
 		const user = userEvent.setup();
 
@@ -303,12 +310,69 @@ describe('Login Page', () => {
 		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/oauth/link'));
 	});
 
+	describe('with a second factor', () => {
+		async function enterPassword() {
+			const { login } = await import('#lib/api/auth.js');
+			vi.mocked(login).mockResolvedValue({ message: 'Code needed', two_factor_required: true });
+			render(LoginPage);
+			await userEvent.type(screen.getByLabelText(/e-mail/i), 'demo@lilly.app');
+			await userEvent.type(screen.getByLabelText(/passwort/i), 'demo1234');
+			await userEvent.click(screen.getByTestId('submit-button'));
+			return screen.findByTestId('two-factor-code');
+		}
+
+		it('creates the session only after the code', async () => {
+			const { goto } = await import('$app/navigation');
+			const { initAuth } = await import('#lib/stores/auth.svelte.js');
+			const code = await enterPassword();
+			expect(code).toHaveFocus();
+			expect(code).toHaveAttribute('autocomplete', 'one-time-code');
+			expect(screen.queryByTestId('login-form')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('oauth-google')).not.toBeInTheDocument();
+			expect(initAuth).not.toHaveBeenCalled();
+
+			twoFactor.finishTwoFactorLogin
+				.mockRejectedValueOnce(new TwoFactorError('Falscher Code', 'TWO_FACTOR_CODE_INVALID'))
+				.mockResolvedValue({ message: 'ok', two_factor_required: false });
+			await userEvent.type(code, '111111');
+			await userEvent.click(screen.getByTestId('two-factor-login-submit'));
+			expect(await screen.findByTestId('two-factor-login-error')).toHaveTextContent(
+				'Falscher Code'
+			);
+			expect(code).toHaveValue('');
+			expect(code).toHaveFocus();
+			await userEvent.type(code, '123456{Enter}');
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/'));
+			expect(twoFactor.finishTwoFactorLogin).toHaveBeenLastCalledWith('123456');
+			expect(initAuth).toHaveBeenCalledWith(true);
+		});
+
+		it('returns to the password when the server ended the attempt or the user asks', async () => {
+			const code = await enterPassword();
+			twoFactor.finishTwoFactorLogin.mockRejectedValue(
+				new TwoFactorError('Bitte erneut anmelden.', 'TWO_FACTOR_CHALLENGE_INVALID')
+			);
+			await userEvent.type(code, '123456{Enter}');
+			expect(await screen.findByTestId('login-error')).toHaveTextContent('Bitte erneut anmelden.');
+			expect(screen.getByLabelText(/e-mail/i)).toHaveValue('demo@lilly.app');
+			expect(screen.getByLabelText(/passwort/i)).toHaveValue('');
+			expect(screen.getByLabelText(/passwort/i)).toHaveFocus();
+
+			await userEvent.type(screen.getByLabelText(/passwort/i), 'demo1234');
+			await userEvent.click(screen.getByTestId('submit-button'));
+			await userEvent.click(await screen.findByTestId('two-factor-login-restart'));
+			expect(screen.getByTestId('login-form')).toBeInTheDocument();
+			expect(screen.queryByTestId('login-error')).not.toBeInTheDocument();
+		});
+	});
+
 	it('purges local account data and opens recovery for a pending deletion', async () => {
 		const { login } = await import('#lib/api/auth.js');
 		const { goto } = await import('$app/navigation');
 		const { deactivateAccountLocally } = await import('#lib/stores/auth.svelte.js');
 		vi.mocked(login).mockResolvedValue({
 			message: 'Account deletion is pending',
+			two_factor_required: false,
 			account_state: 'pending_deletion',
 			scheduled_for: '2026-08-24T08:00:00Z'
 		});

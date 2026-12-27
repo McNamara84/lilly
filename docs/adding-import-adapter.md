@@ -1,9 +1,13 @@
 # Neuen Import-Adapter hinzufügen
 
 Quellenspezifischer Code liegt ausschließlich im Crate `importer-adapters`. Das Crate
-`importer-core` definiert nur den stabilen Vertrag, Datentypen, Normalisierung und die
-wiederverwendbare Vertragsprüfung. Das Backend kennt konkrete Adapter nur über
+`importer-core` definiert nur den stabilen Vertrag, Datentypen, Normalisierung sowie die
+wiederverwendbaren Vertrags- und Vollständigkeitsprüfungen. Das Backend kennt konkrete Adapter nur über
 `lilly_importer_adapters::builtin_registry()`.
+
+Eine Serie kommt nur in LILLY, wenn ihre Quelle nachweislich vollständig ist. Dieser Nachweis steht
+in [Abschnitt 5](#5-vollständigkeit-nachweisen). Ist schon im Wiki erkennbar, dass Hefte fehlen, lohnt
+sich die Arbeit am Adapter noch nicht.
 
 ## 1. Quelle und Identität festlegen
 
@@ -27,6 +31,31 @@ const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 `source_key`, `series_slug` und `series_record_id` sind persistierte Identitäten. Eine
 spätere Änderung benötigt eine Datenmigration. Alle Serien- und Heft-URLs müssen HTTPS
 verwenden und exakt zu `allowed_host` gehören.
+
+### Publikationslinie
+
+Ein Adapter importiert genau eine Publikationslinie, also eine Heftfolge mit einer Zählung.
+Neustarts, Ableger und Nachdrucke sind eigene Linien mit eigenem Adapter und eigener Serie. Ohne
+Angabe gilt `PublicationLine::REGULAR`: reguläre Heftserie, Erstauflage, fortlaufend ab Heft 1. Bei
+Abweichungen beschreibt `publication_line()` die Linie:
+
+```rust
+fn publication_line(&self) -> PublicationLine {
+    PublicationLine {
+        name: "Zweite Auflage",
+        numbering: "Eigene Zählung ab Heft 1",
+        // Only with a source that proves it.
+        explained_gaps: &[ExplainedGap {
+            first: 13,
+            last: 13,
+            reason: "Nie erschienen, laut Verlagsangabe in Heft 14",
+        }],
+        ..PublicationLine::REGULAR
+    }
+}
+```
+
+`requires_dates: false` ist allein den beiden Startserien vorbehalten, die es vor dieser Prüfung gab.
 
 ## 2. Trait implementieren
 
@@ -75,7 +104,8 @@ impl WikiAdapter for ExampleAdapter {
 ```
 
 Ohne `covers_permitted()` gilt eine Serie als nicht freigegeben: Die Metadaten werden
-importiert, Cover nicht. Freigaben und das Vorgehen für ein Serienlogo stehen in
+importiert, Cover nicht. So bleibt es bei jedem Verlag, den die Freigabe nicht umfasst. Angaben zur
+Lizenz einzelner Cover speichert LILLY nicht. Freigaben und das Vorgehen für ein Serienlogo stehen in
 [media-permissions.md](media-permissions.md). Für Bastei-Serien liefert
 `series_media::BASTEI_LUEBBE` den einheitlichen Verlagsnamen.
 
@@ -87,11 +117,16 @@ mit Bilddaten und Identität. Mehrdeutige Antworten und alle Abruffehler müssen
 So kann sie Altbestände korrigieren, ohne unveränderte Bilddateien erneut zu laden.
 
 Pflichtfelder eines Hefts sind positive Heftnummer, Titel, mindestens ein Autor
-und vollständige Provenienz. Das Erscheinungsdatum ist optional: fehlende oder ausdrücklich
-unbekannte Angaben bleiben `None`, vorhandene vollständige Angaben müssen gültig sein.
-Ein späterer Vollscan ergänzt das Datum bei unveränderter Heft-ID. Adapter liefern Transportfehler als
-`AdapterError::Network`, nicht gefundene Datensätze als `NotFound` und eine Antwort, die sich
-gar nicht als Heft interpretieren lässt, als `Parse`. Ausdrücklich temporäre Quellenausfälle
+und vollständige Provenienz. Ein fehlendes oder ausdrücklich unbekanntes Erscheinungsdatum bleibt
+`None` und verhindert den Import des Hefts nicht; vorhandene vollständige Angaben müssen gültig sein.
+Ein späterer Vollscan ergänzt das Datum bei unveränderter Heft-ID. Neue Serien bestehen die
+Vollständigkeitsprüfung aber nur, wenn jedes erschienene Heft ein Datum hat.
+
+Autoren stammen aus den Angaben zum einzelnen Heft. Eine Angabe zur ganzen Serie darf der Adapter nur
+übernehmen, wenn die Quelle eindeutig sagt, dass sie für alle Hefte gilt.
+
+Adapter liefern Transportfehler als `AdapterError::Network`, nicht gefundene Datensätze als
+`NotFound` und eine Antwort, die sich gar nicht als Heft interpretieren lässt, als `Parse`. Ausdrücklich temporäre Quellenausfälle
 werden als `TemporarilyUnavailable` geliefert, damit die Orchestrierung begrenzt und mit
 ansteigenden Pausen wiederholen kann. Eine syntaktisch interpretierbare
 Antwort darf fehlende Pflichtfelder zunächst als leere Werte beziehungsweise `None` abbilden.
@@ -141,7 +176,7 @@ am Backend sind für einen weiteren eingebauten Adapter nicht nötig. Welche Abh
 erlaubt sind und wann `version()` steigt, steht unter
 [Modulgrenzen und Versionierung](architecture.md#64-modulgrenzen-und-versionierung).
 
-Vor dem Merge:
+Vor dem Merge muss außerdem die [Vollständigkeit](#5-vollständigkeit-nachweisen) nachgewiesen sein:
 
 ```bash
 cargo fmt --all -- --check
@@ -154,10 +189,62 @@ neue Adapter bei deaktiviertem Scheduler manuell importiert, fachlich geprüft, 
 unverändert ausgeführt und erst anschließend über `IMPORT_SCHEDULED_ADAPTERS` für geplante
 Läufe freigeschaltet. Ist die Variable leer, laufen alle registrierten Adapter nach Zeitplan.
 
-## 5. Adapter entfernen oder abschalten
+## 5. Vollständigkeit nachweisen
+
+### Prüfung ausführen
+
+Der Befehl liest die echte Quelle und benötigt weder Datenbank noch laufendes LILLY. `<adapter>` ist
+der registrierte Name:
+
+```bash
+cargo run --locked --release -p lilly-importer -- audit <adapter>
+```
+
+Er schreibt zwei Dateien nach `docs/import-audits/`: `<slug>.json` für die Tests und `<slug>.md` zum
+Lesen. Exitcode 0 bedeutet bestanden, 1 nicht bestanden, 2 Abbruch, zum Beispiel weil das Wiki nicht
+antwortet. Wegen der Abfragepausen dauert es je Heft mindestens eine halbe Sekunde.
+
+Der Bericht nennt Quellseite, Abrufzeit, Serie, Publikationslinie, Zählweise, Startheft, Status,
+Zahl der erschienenen Hefte, neuestes Heft, angekündigte Hefte und alle Befunde.
+
+### Kriterien
+
+| Befund | Bedeutung | Wirkung |
+| --- | --- | --- |
+| `gap` | Eine Nummer zwischen Startheft und neuestem Heft fehlt, die Quelle nennt mehr Hefte als sie auflistet, oder sie listet kein erschienenes Heft. | blockiert; bei einer laufenden Serie nach dem neuesten Heft nur Warnung |
+| `duplicate` | Eine Nummer steht doppelt in der Liste, oder zwei Nummern teilen sich eine Quellseite. | blockiert |
+| `malformed_value` | Nummer, Titel, Autoren, Datum oder Herkunft sind unbrauchbar, oder ein Heft mit künftigem Datum liegt vor bereits erschienenen. | blockiert |
+| `missing_date` | Ein erschienenes Heft hat kein Datum. | blockiert; bei den Startserien nur Hinweis |
+| `unsupported_structure` | Hefte liegen vor dem Startheft, oder ein Datum springt mehr als ein Jahr zurück. Das deutet auf einen Neustart oder Nachdruck hin. | vor dem Startheft blockierend, sonst Warnung |
+| `outdated` | Das neueste Heft einer laufenden Serie ist älter als 90 Tage. | Warnung |
+
+- Eine belegte Lücke gehört mit Begründung in `explained_gaps`. „Fehlt im Wiki“ ist keine Begründung;
+  dann fehlt das Heft in der Quelle, und die Serie wartet.
+- Angekündigte Hefte stehen gesondert im Bericht und zählen nicht als erschienen.
+- Fehlende Cover machen eine Serie nicht unvollständig.
+- Warnungen beurteilt eine Person. Das Ergebnis gehört in den Pull Request.
+
+### Was die Prüfung erzwingt
+
+- Der Test `every_adapter_has_a_passed_audit` in `importer-adapters` verlangt für jeden registrierten
+  Adapter einen bestandenen Bericht, der zu Quelle und Publikationslinie passt. Ohne ihn scheitert die
+  CI.
+- Jeder Import prüft die Quelle erneut und speichert die Befunde in der Phase `completeness`.
+  Blockierende Befunde verhindern die Freigabe einer neuen Serie; sie bleibt für Nutzer unsichtbar.
+- Bei einer bereits freigegebenen Serie erscheinen offene Befunde für Admins unter `/admin/warnings`.
+  Die Serie bleibt sichtbar, und es werden keine Daten gelöscht.
+
+### Wann neu geprüft wird
+
+Vor jedem Feature-Release, nach einer erkennbaren Änderung der Quellstruktur und nach jeder Änderung an
+Feldzuordnung oder Publikationslinie. Den Befehl für jede Serie ausführen und beide Dateien einchecken.
+Besteht eine bereits unterstützte Serie nicht mehr, wird der Bericht nicht von Hand geändert: Ursache in
+der Quelle oder im Adapter klären und dort beheben.
+
+## 6. Adapter entfernen oder abschalten
 
 - **Nur den Zeitplan abschalten:** den Namen aus `IMPORT_SCHEDULED_ADAPTERS` streichen. Manuelle
   Importe bleiben möglich.
-- **Modul entfernen:** Registrierung und Modul löschen. Die Serie und alle Sammlungen bleiben
+- **Modul entfernen:** Registrierung, Modul und Bericht unter `docs/import-audits/` löschen. Die Serie und alle Sammlungen bleiben
   erhalten, nur neue Importe dieser Serie sind nicht mehr möglich. Ein noch eingeplanter Name
   wird protokolliert und übersprungen.
