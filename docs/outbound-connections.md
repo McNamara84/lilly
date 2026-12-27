@@ -69,9 +69,9 @@ Freigabe ist standardmäßig aus und einzeln widerrufbar.
 | Freigabe | Endpunkt | Sichtbare Daten |
 | --- | --- | --- |
 | Profil öffentlich | `/api/v1/users/{user_id}/profile`, `/api/v1/users/{user_id}/avatar` | Anzeigename, Avatar, Standort, Mitgliedsdatum, durchschnittliche Tauschbewertungen. Die Statistik (`/api/v1/community/statistics`) nennt aktive Tauschpartner mit Namen. |
-| Sammlung öffentlich | `/api/v1/users/{user_id}/collection`, `/api/v1/users/{user_id}/collection/stats` | Exemplare mit Status, Zustand, Edition und Heftnotiz. Die Oberfläche warnt vor der Freigabe der Notizen. Statistik nur, wenn auch das Profil öffentlich ist. |
+| Sammlung öffentlich | `/api/v1/users/{user_id}/collection`, `/api/v1/users/{user_id}/collection/stats` | Exemplare mit Status, Zustand, Auflage und Heftnotiz. Die Oberfläche warnt vor der Freigabe der Notizen. Statistik nur, wenn auch das Profil öffentlich ist. |
 | Profil und Sammlung öffentlich | `/api/v1/users` | Eintrag in der Liste öffentlicher Sammlungen |
-| Wunschliste per Link | `/api/v1/shared-lists/{token}` | Hefte der Liste, auf Wunsch die Edition. Anzeigename nur bei öffentlichem Profil. |
+| Wunschliste per Link | `/api/v1/shared-lists/{token}` | Hefte der Liste, auf Wunsch die Auflage. Anzeigename nur bei öffentlichem Profil. |
 | Tauschliste per Link | `/api/v1/shared-lists/{token}` | Wie die Wunschliste, auf Wunsch zusätzlich der Zustand |
 
 E-Mail-Adresse, private Fotos und Anmeldedaten sind in keiner dieser Ansichten enthalten.

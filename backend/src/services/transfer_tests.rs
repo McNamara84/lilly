@@ -429,7 +429,7 @@ async fn all_visible_messages_and_audit_data_export_without_other_accounts_priva
     }
     sqlx::query("INSERT INTO messages (thread_id, sender_id, client_message_id, content) VALUES (?, ?, '00000000-0000-4000-8000-000000000001', 'UNRELATED-PRIVATE-MESSAGE')")
         .bind(unrelated).bind(fixture.admin).execute(&fixture.state.inner.pool).await.unwrap();
-    sqlx::query("INSERT INTO trade_items (trade_id, issue_id, offered_by_user_id, receiving_user_id, copy_number_snapshot, condition_grade_snapshot, edition_label_snapshot) VALUES (?, ?, ?, ?, 1, 'Z1', 'Shared edition')")
+    sqlx::query("INSERT INTO trade_items (trade_id, issue_id, offered_by_user_id, receiving_user_id, copy_number_snapshot, condition_grade_snapshot, edition_specified_snapshot, wanted_issue_id_snapshot, wanted_edition_specified_snapshot) VALUES (?, ?, ?, ?, 1, 'Z1', TRUE, issue_id, FALSE)")
         .bind(trade).bind(fixture.issues[0]).bind(fixture.other).bind(fixture.owner).execute(&fixture.state.inner.pool).await.unwrap();
     sqlx::query(
         "INSERT INTO trade_completion_confirmations (trade_id, user_id) VALUES (?, ?), (?, ?)",
@@ -717,29 +717,23 @@ async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
         .await;
     let pool = &fixture.state.inner.pool;
     let mut own_entries = Vec::new();
-    for (user, issue, status, grade, edition) in [
-        (
-            fixture.owner,
-            fixture.issues[0],
-            "duplicate",
-            "Z2",
-            Some("Own offered edition"),
-        ),
-        (fixture.other, fixture.issues[0], "wanted", "Z3", None),
-        (
-            fixture.other,
-            fixture.issues[1],
-            "duplicate",
-            "Z1",
-            Some("Partner's private edition"),
-        ),
-        (fixture.owner, fixture.issues[1], "wanted", "Z4", None),
+    for (user, issue, status, grade, edition_specified) in [
+        (fixture.owner, fixture.issues[0], "duplicate", "Z2", false),
+        (fixture.other, fixture.issues[0], "wanted", "Z3", false),
+        (fixture.other, fixture.issues[1], "duplicate", "Z1", true),
+        (fixture.owner, fixture.issues[1], "wanted", "Z4", true),
     ] {
-        let entry_id = sqlx::query("INSERT INTO collection_entries (user_id, issue_id, copy_number, status, condition_grade, edition_label) VALUES (?, ?, 1, ?, ?, ?)")
-            .bind(user).bind(issue).bind(status).bind(grade).bind(edition)
+        let entry_id = sqlx::query("INSERT INTO collection_entries (user_id, issue_id, copy_number, status, condition_grade, edition_specified) VALUES (?, ?, 1, ?, ?, ?)")
+            .bind(user).bind(issue).bind(status).bind(grade).bind(edition_specified)
             .execute(pool).await.unwrap().last_insert_id();
         if user == fixture.owner {
-            own_entries.push((issue, entry_id, status == "duplicate", grade, edition));
+            own_entries.push((
+                issue,
+                entry_id,
+                status == "duplicate",
+                grade,
+                edition_specified,
+            ));
         }
     }
     crate::services::trade_matching::reconcile_user(pool, fixture.owner)
@@ -795,7 +789,7 @@ async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
     let match_items = archive_json(&fixture, &job.id, "data/match_items.json");
     let match_items = match_items.as_array().unwrap();
     assert_eq!(match_items.len(), own_entries.len());
-    for (issue, entry_id, is_offering, grade, edition) in own_entries {
+    for (issue, entry_id, is_offering, grade, edition_specified) in own_entries {
         let item = match_items
             .iter()
             .find(|item| item["issue_id"] == issue)
@@ -803,7 +797,8 @@ async fn export_covers_session_offline_matching_and_catalogue_actor_metadata() {
         assert_eq!(item["own_entry_id"], entry_id);
         assert_eq!(item["is_offering"], is_offering);
         assert_eq!(item["condition_grade"], grade);
-        assert_eq!(item["edition_label"], serde_json::json!(edition));
+        assert_eq!(item["edition"], "1. Auflage");
+        assert_eq!(item["edition_specified"], edition_specified);
     }
     let manifest = archive_json(&fixture, &job.id, "manifest.json");
     assert_eq!(manifest["counts"]["matches"], 1);
@@ -1492,13 +1487,12 @@ async fn cleanup_waits_until_a_detached_file_producer_finishes() {
 
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
-async fn editions_keep_photos_status_notes_and_progress_independent() {
+async fn copies_keep_photos_status_notes_and_progress_independent() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let fixture = Fixture::new().await;
     let first = fixture.entry("photo-first", 1);
     let mut second = fixture.entry("photo-second", 1);
     second.copy_number = 2;
-    second.edition_label = Some("Variant edition".to_string());
     fixture.import(&[first, second], "json").await;
     let ids: Vec<u32> = sqlx::query_scalar(
         "SELECT id FROM collection_entries WHERE user_id = ? ORDER BY copy_number",
@@ -1612,13 +1606,12 @@ pub(crate) async fn value(response: axum::response::Response) -> Value {
 }
 
 #[tokio::test]
-async fn imports_preserve_editions_repeat_across_formats_and_tombstone_deleted_copies() {
+async fn imports_preserve_copies_repeat_across_formats_and_tombstone_deleted_copies() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let fixture = Fixture::new().await;
     let first = fixture.entry("first", 1);
     let mut second = fixture.entry("second", 1);
     second.copy_number = 2;
-    second.edition_label = Some("Variant".to_string());
     second.notes = Some("Private second copy".to_string());
     let job = fixture
         .import(&[first.clone(), second.clone()], "csv")
@@ -1684,6 +1677,120 @@ async fn imports_preserve_editions_repeat_across_formats_and_tombstone_deleted_c
             title: Some("Transfer issue 1".to_string()),
             ..second.clone()
         }));
+    fixture.finish().await;
+}
+
+/// See `add_second_edition` for the issues.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn files_carry_the_edition_and_its_marker() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let fixture = Fixture::new().await;
+    let pool = &fixture.state.inner.pool;
+    let second = fixture.add_second_edition().await;
+    let entry = |key: &str, edition: Option<&str>, number, status: &str, specified| TransferEntry {
+        edition: edition.map(str::to_string),
+        edition_specified: specified,
+        status: status.to_string(),
+        condition_grade: (status != "wanted").then(|| "Z2".to_string()),
+        ..fixture.entry(key, number)
+    };
+    let entries = [
+        entry("known", Some("2"), 11, "owned", Some(true)),
+        // An unknown edition belongs to the issue of the main edition with the same novel.
+        entry("unknown", Some("2"), 11, "owned", Some(false)),
+        entry("default-copy", None, 2, "duplicate", None),
+        entry("default-wish", None, 4, "wanted", None),
+        entry("specific-wish", Some("2"), 13, "wanted", None),
+    ];
+    let job = fixture.import(&entries, "csv").await;
+    let counts = db::response(pool, job, 1, Utc::now().naive_utc())
+        .await
+        .unwrap()
+        .counts;
+    assert_eq!(counts.created, 5);
+    let stored: Vec<(String, u32, bool)> = sqlx::query_as(
+        "SELECT k.copy_key, ce.issue_id, ce.edition_specified
+         FROM collection_entries ce JOIN collection_transfer_keys k ON k.entry_id = ce.id
+         WHERE ce.user_id = ? ORDER BY ce.id",
+    )
+    .bind(fixture.owner)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let expected = [
+        ("known", second.issues[0], true),
+        ("unknown", fixture.issues[0], false),
+        ("default-copy", fixture.issues[1], true),
+        ("default-wish", fixture.issues[3], false),
+        ("specific-wish", second.issues[2], true),
+    ];
+    assert_eq!(
+        stored,
+        expected.map(|(key, issue, specified)| (key.to_string(), issue, specified))
+    );
+
+    // Neither the original file nor an export of the result changes anything.
+    let mut connection = pool.acquire().await.unwrap();
+    let exported = db::export_entries(&mut connection, fixture.owner)
+        .await
+        .unwrap();
+    drop(connection);
+    assert_eq!(
+        exported
+            .iter()
+            .map(|entry| (
+                entry.edition.as_deref().unwrap(),
+                entry.issue_number,
+                entry.edition_specified.unwrap()
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("1", 1, false),
+            ("1", 2, true),
+            ("1", 4, false),
+            ("2", 11, true),
+            ("2", 13, true)
+        ]
+    );
+    for (file, kind) in [
+        (&entries[..], "json"),
+        (&exported, "csv"),
+        (&exported, "json"),
+    ] {
+        let job = fixture.import(file, kind).await;
+        let counts = db::response(pool, job, 1, Utc::now().naive_utc())
+            .await
+            .unwrap()
+            .counts;
+        assert_eq!((counts.unchanged, counts.created), (5, 0), "{kind}");
+    }
+
+    // A different edition is a different value, and a withdrawn one cannot be imported.
+    let changed = entry("default-copy", None, 2, "duplicate", Some(false));
+    let job = fixture.import(&[changed], "json").await;
+    let response = db::response(pool, job, 1, Utc::now().naive_utc())
+        .await
+        .unwrap();
+    assert_eq!(response.counts.conflict, 1);
+    fixture.set_edition_active(second.id, false).await;
+    // The export still matches after the choice of editions is gone.
+    let main_edition: Vec<_> = exported
+        .into_iter()
+        .filter(|entry| entry.edition.as_deref() == Some("1"))
+        .collect();
+    let job = fixture.import(&main_edition, "json").await;
+    let response = db::response(pool, job, 1, Utc::now().naive_utc())
+        .await
+        .unwrap();
+    assert_eq!(response.counts.unchanged, 3);
+    let job = fixture
+        .import(&[entry("late", Some("2"), 12, "owned", None)], "json")
+        .await;
+    let response = db::response(pool, job, 1, Utc::now().naive_utc())
+        .await
+        .unwrap();
+    assert_eq!(response.results[0].code.as_deref(), Some("issue_not_found"));
     fixture.finish().await;
 }
 
@@ -1909,7 +2016,7 @@ async fn transfer_routes_download_templates_confirm_imports_and_list_private_exp
     let original = changed.clone();
     changed.notes = Some("Conflicting file row".to_string());
     let source = serde_json::to_vec(
-        &serde_json::json!({"format":"lilly.collection", "format_version":1,
+        &serde_json::json!({"format":"lilly.collection", "format_version":2,
         "entries":[entry, entry, original, changed, {"copy_key":"invalid"}]}),
     )
     .unwrap();
@@ -2158,7 +2265,7 @@ async fn multipart_upload_rejects_missing_duplicate_unexpected_and_oversized_fil
 async fn multipart_request_limit_counts_headers_with_or_without_content_length() {
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let mut fixture = Fixture::new().await;
-    let document = r#"{"format":"lilly.collection","format_version":1,"entries":[]}"#;
+    let document = r#"{"format":"lilly.collection","format_version":2,"entries":[]}"#;
     Arc::get_mut(&mut fixture.state.inner)
         .unwrap()
         .transfer_config

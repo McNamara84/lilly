@@ -36,7 +36,6 @@ test('personal ZIP contains the actual own data and files and denies other accou
 			copy_number: 210,
 			status: 'owned',
 			condition_grade: 'Z2',
-			edition_label: 'Export edition',
 			notes: 'Personal export proof'
 		}
 	});
@@ -104,14 +103,16 @@ test('personal ZIP contains the actual own data and files and denies other accou
 		) as {
 			files: string[];
 			account: Array<{ email: string }>;
-			collection: { entries: Array<{ notes: string }> };
+			collection: {
+				entries: Array<{ notes: string; edition: string; edition_specified: boolean }>;
+			};
 			photos: Array<{ entry_id: number }>;
 			manifest: { format: string };
 		};
 		expect(inspected.account[0].email).toBe(own.email);
 		expect(
-			inspected.collection.entries.some((item) => item.notes === 'Personal export proof')
-		).toBe(true);
+			inspected.collection.entries.find((item) => item.notes === 'Personal export proof')
+		).toMatchObject({ edition: '1', edition_specified: true });
 		expect(inspected.photos.some((item) => item.entry_id === entry.id)).toBe(true);
 		expect(inspected.files.some((name) => name.startsWith('files/photos/'))).toBe(true);
 		expect(inspected.manifest.format).toBe('lilly.personal-data');

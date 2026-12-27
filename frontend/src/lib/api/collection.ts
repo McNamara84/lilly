@@ -13,7 +13,7 @@ import {
 	synchronizeCollection
 } from '#lib/offline/collection.js';
 import { isNetworkFailure } from '#lib/offline/network.js';
-import type { Novel } from '#lib/api/series.js';
+import type { EditionSummary, Novel } from '#lib/api/series.js';
 import { offlineSessionVersion, isCurrentOfflineSession } from '#lib/offline/session.js';
 import type { CollectionSyncResponse, OfflineSnapshot } from '#lib/offline/types.js';
 
@@ -26,7 +26,12 @@ const API_BASE = '/api/v1';
 export interface CollectionEntry {
 	id: number;
 	issue_id: number;
+	/** Absent in entries stored offline by an earlier version. */
+	edition?: EditionSummary | null;
+	/** False if the edition of a copy is unknown or a wish accepts any edition. */
+	edition_specified?: boolean;
 	issue_number: number;
+	issue_number_end?: number | null;
 	title: string;
 	/** In printed order. Absent in entries stored offline by an earlier version. */
 	novels?: Novel[];
@@ -36,7 +41,6 @@ export interface CollectionEntry {
 	cover_url: string | null;
 	cover_local_path: string | null;
 	copy_number: number | null;
-	edition_label: string | null;
 	condition_grade: ConditionGrade | null;
 	status: CollectionStatus;
 	notes: string | null;
@@ -80,14 +84,23 @@ export interface AddCollectionEntryRequest {
 	status?: PersistedCollectionStatus;
 	notes?: string;
 	copy_number?: number;
-	edition_label?: string;
+	/** Defaults to true, and to false for a wish. */
+	edition_specified?: boolean;
+}
+
+/** What the issue editor saves. A new entry names its issue. */
+export interface CollectionEntryForm extends UpdateCollectionEntryRequest {
+	status: PersistedCollectionStatus;
+	notes: string;
 }
 
 export interface UpdateCollectionEntryRequest {
 	condition_grade?: ConditionGrade;
 	status?: PersistedCollectionStatus;
 	notes?: string;
-	edition_label?: string;
+	/** Moves the entry to the issue of another edition with one of its novels. */
+	issue_id?: number;
+	edition_specified?: boolean;
 	base_revision?: number;
 }
 
@@ -97,6 +110,8 @@ export type CollectionStatus = PersistedCollectionStatus | 'missing';
 export interface CollectionQueryParams {
 	series_slug?: string;
 	issue_id?: number;
+	/** Together with `issue_id`: entries for its novels in all editions. */
+	any_edition?: boolean;
 	status?: string;
 	issue_number?: number;
 	condition?: string;
@@ -358,8 +373,9 @@ export async function fetchCollectionEntryByIssue(
 	return handleResponse<CollectionEntry | null>(response);
 }
 
+/** Entries for the novels of an issue, in whatever edition. */
 export async function fetchCollectionEntriesByIssue(issueId: number): Promise<CollectionEntry[]> {
-	return fetchAllCollectionPages({ issue_id: issueId });
+	return fetchAllCollectionPages({ issue_id: issueId, any_edition: true });
 }
 
 export async function fetchOfflineSnapshot(): Promise<OfflineSnapshot> {

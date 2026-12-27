@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
@@ -58,12 +59,14 @@
 			{#each offers as offer (offer.entry_id)}
 				<article class="glass-elevated rounded-xl p-4" data-testid="offer-card">
 					<p class="text-xs" style="color: var(--text-secondary);">
-						{offer.series_name} #{offer.issue_number}
+						{offer.series_name} #{issueNumberLabel(offer)}
 					</p>
 					<h2 class="font-semibold">{offer.title}</h2>
 					<p class="mt-1 text-sm">Zustand {offer.condition_grade}</p>
 					<p class="mt-1 text-xs" style="color: var(--text-secondary);">
-						{offer.edition_label ? `${offer.edition_label} · ` : ''}Exemplar {offer.copy_number}
+						{[editionLabel(offer, 'duplicate'), `Exemplar ${offer.copy_number}`]
+							.filter(Boolean)
+							.join(' · ')}
 					</p>
 					<button
 						type="button"

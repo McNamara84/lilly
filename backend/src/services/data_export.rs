@@ -120,11 +120,12 @@ const DATASETS: &[(&str, &str)] = &[
     ),
     (
         "match_items",
-        "SELECT JSON_OBJECT('match_id', mi.match_id, 'issue_id', mi.issue_id, 'is_offering', mi.offered_by_user_id = ?, 'own_entry_id', ce.id, 'condition_grade', ce.condition_grade, 'edition_label', ce.edition_label) \
+        "SELECT JSON_OBJECT('match_id', mi.match_id, 'issue_id', mi.issue_id, 'is_offering', mi.offered_by_user_id = ?, 'own_entry_id', ce.id, 'condition_grade', ce.condition_grade, 'own_issue_id', ce.issue_id, 'edition', e.name, 'edition_specified', ce.edition_specified IS TRUE) \
          FROM trade_match_items mi JOIN trade_matches m ON m.id = mi.match_id \
          JOIN collection_entries ce \
            ON ce.id = CASE WHEN mi.offered_by_user_id = ? THEN mi.offer_entry_id ELSE mi.wanted_entry_id END \
           AND ce.user_id = ? \
+         JOIN issues i ON i.id = ce.issue_id JOIN editions e ON e.id = i.edition_id \
          WHERE m.user_low_id = ? OR m.user_high_id = ? ORDER BY mi.id",
     ),
     (
@@ -133,7 +134,7 @@ const DATASETS: &[(&str, &str)] = &[
     ),
     (
         "trade_items",
-        "SELECT JSON_OBJECT('trade_id', ti.trade_id, 'issue_id', ti.issue_id, 'is_outgoing', ti.offered_by_user_id = ?, 'copy_number', ti.copy_number_snapshot, 'condition_grade', ti.condition_grade_snapshot, 'edition_label', ti.edition_label_snapshot, 'created_at', ti.created_at) FROM trade_items ti JOIN trades t ON t.id = ti.trade_id WHERE t.initiator_id = ? OR t.responder_id = ? ORDER BY ti.id",
+        "SELECT JSON_OBJECT('trade_id', ti.trade_id, 'issue_id', ti.issue_id, 'is_outgoing', ti.offered_by_user_id = ?, 'copy_number', ti.copy_number_snapshot, 'condition_grade', ti.condition_grade_snapshot, 'edition', e.name, 'edition_specified', ti.edition_specified_snapshot IS TRUE, 'wanted_issue_id', ti.wanted_issue_id_snapshot, 'wanted_edition_specified', ti.wanted_edition_specified_snapshot IS TRUE, 'created_at', ti.created_at) FROM trade_items ti JOIN trades t ON t.id = ti.trade_id JOIN issues i ON i.id = ti.issue_id JOIN editions e ON e.id = i.edition_id WHERE t.initiator_id = ? OR t.responder_id = ? ORDER BY ti.id",
     ),
     (
         "confirmations",

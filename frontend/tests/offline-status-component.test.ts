@@ -54,7 +54,6 @@ const serverEntry = {
 	cover_url: null,
 	cover_local_path: null,
 	copy_number: 1,
-	edition_label: null,
 	condition_grade: 'Z3',
 	status: 'owned',
 	notes: null,

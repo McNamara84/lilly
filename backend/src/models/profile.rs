@@ -187,7 +187,8 @@ pub struct PublicCollectionEntryResponse {
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
+    /// False when the edition of a copy is unknown or a wish accepts any edition.
+    pub edition_specified: bool,
     pub condition_grade: Option<String>,
     pub status: String,
     pub notes: Option<String>,
@@ -208,7 +209,7 @@ impl From<&CollectionEntryRow> for PublicCollectionEntryResponse {
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
             copy_number: row.copy_number,
-            edition_label: row.edition_label.clone(),
+            edition_specified: row.edition_specified,
             condition_grade: row.condition_grade.clone(),
             status: row.status.clone(),
             notes: row.notes.clone(),
@@ -317,6 +318,8 @@ mod tests {
                 id: 3,
                 key: "1".to_string(),
                 name: "1. Auflage".to_string(),
+                is_main: true,
+                is_only: true,
             },
             issue_number: 12,
             issue_number_end: None,
@@ -328,7 +331,7 @@ mod tests {
             cover_url: None,
             cover_local_path: None,
             copy_number: 1,
-            edition_label: Some("1. Auflage".to_string()),
+            edition_specified: true,
             condition_grade: Some("Z2".to_string()),
             status: "owned".to_string(),
             notes: Some("Public note".to_string()),
@@ -336,7 +339,8 @@ mod tests {
 
         let value = serde_json::to_value(response).unwrap();
         assert_eq!(value["notes"], "Public note");
-        assert_eq!(value["edition_label"], "1. Auflage");
+        assert_eq!(value["edition"]["name"], "1. Auflage");
+        assert_eq!(value["edition_specified"], true);
         assert!(value.get("id").is_none());
         assert!(value.get("user_id").is_none());
         assert!(value.get("email").is_none());

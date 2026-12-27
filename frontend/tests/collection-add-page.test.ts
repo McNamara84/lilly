@@ -4,6 +4,13 @@ import { userEvent } from '@testing-library/user-event';
 import { tick } from 'svelte';
 import AddPage from '../src/routes/collection/add/+page.svelte';
 import { novelsOf, readingProgress, readingStatus, settle } from './fixtures/reading';
+import {
+	firstDragons,
+	firstSkulls,
+	secondSkulls,
+	sinclairEntry,
+	thirdSkulls
+} from './fixtures/editions';
 
 const mockGetAuthState = vi.fn();
 
@@ -114,7 +121,6 @@ function makeEntry(overrides: Record<string, unknown> = {}) {
 		cover_url: null,
 		cover_local_path: null,
 		copy_number: 1,
-		edition_label: null,
 		condition_grade: 'Z2',
 		status: 'owned',
 		notes: null,
@@ -254,8 +260,7 @@ describe('Collection Add Page', () => {
 				issue_id: 100,
 				condition_grade: 'Z2',
 				status: 'owned',
-				notes: 'Signierte Ausgabe',
-				edition_label: ''
+				notes: 'Signierte Ausgabe'
 			});
 		});
 		expect(firstCell).toHaveAttribute('data-status', 'owned');
@@ -283,8 +288,7 @@ describe('Collection Add Page', () => {
 			expect(mockUpdateCollectionEntry).toHaveBeenCalledWith(10, {
 				condition_grade: 'Z4',
 				status: 'wanted',
-				notes: 'Neu',
-				edition_label: ''
+				notes: 'Neu'
 			})
 		);
 		expect(screen.getAllByTestId('series-status-cell')[0]).toHaveAttribute('data-status', 'wanted');
@@ -292,23 +296,46 @@ describe('Collection Add Page', () => {
 
 	it('selects another existing copy and can start an additional one', async () => {
 		const firstEntry = makeEntry();
-		const secondEntry = makeEntry({
-			id: 11,
-			copy_number: 2,
-			edition_label: 'Variantcover 2024'
-		});
+		const secondEntry = makeEntry({ id: 11, copy_number: 2, notes: 'Variantcover 2024' });
 		mockFetchAllCollectionEntries.mockResolvedValue([firstEntry, secondEntry]);
 		render(AddPage);
 		const user = userEvent.setup();
 		await selectMaddrax(user);
 
 		await user.click(screen.getAllByTestId('series-status-cell')[0]);
-		await user.click(screen.getByRole('button', { name: /Variantcover 2024/ }));
-		expect(screen.getByTestId('edition-input')).toHaveValue('Variantcover 2024');
+		await user.click(screen.getByRole('button', { name: /Exemplar 2/ }));
+		expect(screen.getByTestId('notes-textarea')).toHaveValue('Variantcover 2024');
 
 		await user.click(screen.getByTestId('add-copy-button'));
 		expect(screen.getByTestId('save-button')).toHaveTextContent('Hinzufügen');
-		expect(screen.getByTestId('edition-input')).toHaveValue('');
+		expect(screen.getByTestId('notes-textarea')).toHaveValue('');
+	});
+
+	it('shows and moves a copy of another edition at the issue of the main edition', async () => {
+		const copy = sinclairEntry(10, secondSkulls);
+		mockFetchAllSeriesIssues.mockResolvedValue([firstSkulls, firstDragons]);
+		mockFetchAllCollectionEntries.mockResolvedValue([copy]);
+		mockUpdateCollectionEntry.mockResolvedValue(sinclairEntry(10, thirdSkulls));
+		render(AddPage);
+		const user = userEvent.setup();
+		await selectMaddrax(user);
+
+		const [skulls, dragons] = screen.getAllByTestId('series-status-cell');
+		expect(skulls).toHaveAttribute('data-status', 'owned');
+		expect(dragons).toHaveAttribute('data-status', 'missing');
+		await user.click(skulls);
+		expect(screen.getByTestId('edition-entry-option')).toHaveTextContent('Band 12 · Exemplar 1');
+		await user.selectOptions(screen.getByTestId('edition-select'), '3. Auflage, Band 7');
+		await user.click(screen.getByTestId('save-button'));
+
+		expect(mockUpdateCollectionEntry).toHaveBeenCalledWith(
+			10,
+			expect.objectContaining({ issue_id: thirdSkulls.id, edition_specified: true })
+		);
+		await waitFor(() =>
+			expect(screen.getByTestId('toast')).toHaveTextContent('Heft #7 aktualisiert')
+		);
+		expect(skulls).toHaveAttribute('data-status', 'owned');
 	});
 
 	it('keeps unrelated entries while updating and replaces an active toast', async () => {

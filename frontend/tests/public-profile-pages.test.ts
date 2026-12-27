@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import PublicProfilePage from '../src/routes/users/[id]/+page.svelte';
 import PublicCollectionPage from '../src/routes/users/[id]/collection/+page.svelte';
 import { noRatings } from './fixtures/ratings';
+import { secondSkulls } from './fixtures/editions';
 
 const mocks = vi.hoisted(() => ({
 	page: { params: { id: '7' } },
@@ -302,7 +303,7 @@ describe('Public Collection Page', () => {
 
 	it('shows edition and copy details when they are public', async () => {
 		mocks.fetchPublicCollection.mockResolvedValue({
-			data: [collectionEntry({ edition_label: '1. Auflage', copy_number: 2 })],
+			data: [collectionEntry({ edition: secondSkulls.edition, copy_number: 2 })],
 			page: 1,
 			per_page: 100,
 			total: 1
@@ -310,10 +311,10 @@ describe('Public Collection Page', () => {
 
 		render(PublicCollectionPage);
 
-		expect(await screen.findByText('1. Auflage · Exemplar 2')).toBeInTheDocument();
+		expect(await screen.findByText('2. Auflage · Exemplar 2')).toBeInTheDocument();
 	});
 
-	it('distinguishes multiple public copies even without edition labels', async () => {
+	it('distinguishes multiple public copies of a series with one edition', async () => {
 		mocks.fetchPublicCollection.mockResolvedValue({
 			data: [collectionEntry({ copy_number: 1 }), collectionEntry({ copy_number: 2 })],
 			page: 1,

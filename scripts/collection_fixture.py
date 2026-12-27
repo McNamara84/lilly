@@ -7,7 +7,7 @@ import json
 import re
 import unicodedata
 
-VERSION = 3
+VERSION = 4
 OWN_ENTRIES = 10_000
 FOREIGN_ENTRIES = 100_000
 SERIES = {1: ("Maddrax fixture", "maddrax"), 2: ("John Sinclair fixture", "john-sinclair")}
@@ -60,7 +60,7 @@ def entries(catalogue):
             condition = None if status == "wanted" and index % 2 else f"Z{index % 5}"
             created = date(2025, 1, 1) + timedelta(days=index % 365)
             result.append({**issue, "id": identifier, "copy_number": copy,
-                           "edition_label": f"Edition {copy}", "condition_grade": condition,
+                           "edition_specified": True, "condition_grade": condition,
                            "status": status, "notes": "Fixture note " + "x" * (index % 160),
                            "created_at": f"{created.isoformat()}T12:00:00"})
     assert len(result) == OWN_ENTRIES
@@ -106,7 +106,7 @@ def expected(catalogue, collection, params):
     missing = params.get("status") == "missing"
     if missing:
         owned = {row["issue_id"] for row in collection}
-        rows = [{**issue, "id": 0, "copy_number": None, "edition_label": None,
+        rows = [{**issue, "id": 0, "copy_number": None, "edition_specified": False,
                  "condition_grade": None, "status": "missing", "notes": None, "created_at": None}
                 for issue in catalogue if issue["issue_id"] not in owned]
     else:
@@ -144,7 +144,7 @@ def expected(catalogue, collection, params):
     per_page = min(100, max(1, int(params.get("per_page", 50))))
     offset = min(1_000_000, (page - 1) * per_page)
     fields = ("id", "issue_id", "issue_number", "title", "series_id", "series_name", "series_slug",
-              "copy_number", "edition_label", "condition_grade", "status", "notes", "created_at")
+              "copy_number", "edition_specified", "condition_grade", "status", "notes", "created_at")
     return dict(page=page, per_page=per_page, total=total,
                 data=[{key: row[key] for key in fields} for row in rows[offset:offset + per_page]])
 
@@ -214,9 +214,9 @@ def fixture_sql(catalogue, collection):
                               ((i["issue_id"], people[name], "author") for i in catalogue for name in i["authors"]))
     yield from insert_batches("issue_persons", ("issue_id", "person_id", "role"),
                               ((i["issue_id"], 5, "cover_artist") for i in catalogue))
-    columns = ("id", "user_id", "issue_id", "copy_number", "edition_label", "condition_grade", "status", "notes", "created_at")
+    columns = ("id", "user_id", "issue_id", "copy_number", "edition_specified", "condition_grade", "status", "notes", "created_at")
     yield from insert_batches("collection_entries", columns,
-                              ((r["id"], 1, r["issue_id"], r["copy_number"], r["edition_label"],
+                              ((r["id"], 1, r["issue_id"], r["copy_number"], int(r["edition_specified"]),
                                 r["condition_grade"], r["status"], r["notes"], r["created_at"].replace("T", " "))
                                for r in collection))
     yield "COMMIT;"

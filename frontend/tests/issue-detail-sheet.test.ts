@@ -3,9 +3,11 @@ import { render, screen, fireEvent } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueDetailSheet from '../src/lib/components/collection/IssueDetailSheet.svelte';
 import type { Issue } from '#lib/api/series.js';
-import type { CollectionEntry } from '#lib/api/collection.js';
+import type { CollectionEntry, CollectionEntryForm } from '#lib/api/collection.js';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
+import { firstSkulls, secondSkulls, sinclairEntry, thirdSkulls } from './fixtures/editions';
+import { entry as onlyEditionEntry, issue as onlyEditionIssue } from './fixtures/offline';
 
 const sampleIssue: Issue = {
 	id: 42,
@@ -36,7 +38,6 @@ const sampleEntry: CollectionEntry = {
 	cover_url: null,
 	cover_local_path: null,
 	copy_number: 1,
-	edition_label: '1. Auflage',
 	condition_grade: 'Z3',
 	status: 'duplicate',
 	notes: 'My note',
@@ -55,12 +56,17 @@ describe('IssueDetailSheet', () => {
 		async (field) => {
 			const update = mockWaitingUpdate();
 			render(IssueDetailSheet, {
-				props: { issue: sampleIssue, collection_entry: sampleEntry, onclose, onsave }
+				props: {
+					issue: firstSkulls,
+					collection_entry: sinclairEntry(1, firstSkulls, { status: 'duplicate' }),
+					onclose,
+					onsave
+				}
 			});
 			const user = userEvent.setup();
 			if (field === 'notes') await user.type(screen.getByTestId('notes-textarea'), ' unsaved');
 			else if (field === 'edition')
-				await user.type(screen.getByTestId('edition-input'), ' unsaved');
+				await user.selectOptions(screen.getByTestId('edition-select'), 'Auflage unbekannt');
 			else if (field === 'status') await user.click(screen.getByTestId('status-owned'));
 			else await user.click(screen.getByTestId('condition-chip-Z1'));
 			await activateWaitingServiceWorker();
@@ -101,8 +107,7 @@ describe('IssueDetailSheet', () => {
 						...sampleEntry,
 						status,
 						condition_grade: null,
-						notes: null,
-						edition_label: null
+						notes: null
 					},
 					onclose,
 					onsave
@@ -112,8 +117,8 @@ describe('IssueDetailSheet', () => {
 			expect(update.confirm).not.toHaveBeenCalled();
 			expect(update.postMessage).toHaveBeenCalledWith('SKIP_WAITING');
 			update.postMessage.mockClear();
-			await fireEvent.input(screen.getByTestId('edition-input'), {
-				target: { value: 'Special edition' }
+			await fireEvent.input(screen.getByTestId('notes-textarea'), {
+				target: { value: 'Variantcover' }
 			});
 			await activateWaitingServiceWorker();
 			expect(update.confirm).toHaveBeenCalledOnce();
@@ -135,13 +140,7 @@ describe('IssueDetailSheet', () => {
 		expect(update.postMessage).toHaveBeenCalledWith('SKIP_WAITING');
 	});
 	let onclose: () => void;
-	let onsave: (data: {
-		issue_id: number;
-		condition_grade?: string;
-		status?: string;
-		notes?: string;
-		edition_label?: string;
-	}) => void;
+	let onsave: (data: CollectionEntryForm) => void;
 	let ondelete: () => void;
 
 	beforeEach(() => {
@@ -255,8 +254,7 @@ describe('IssueDetailSheet', () => {
 			issue_id: 42,
 			condition_grade: 'Z2',
 			status: 'owned',
-			notes: '',
-			edition_label: ''
+			notes: ''
 		});
 	});
 
@@ -267,23 +265,18 @@ describe('IssueDetailSheet', () => {
 
 		const notesTextarea = screen.getByTestId('notes-textarea') as HTMLTextAreaElement;
 		expect(notesTextarea.value).toBe('My note');
-		expect(screen.getByTestId('edition-input')).toHaveValue('1. Auflage');
 	});
 
-	it('selects existing editions and starts another copy', async () => {
-		const secondEntry = {
-			...sampleEntry,
-			id: 2,
-			copy_number: 2,
-			edition_label: 'Variantcover 2024'
-		};
+	it('selects copies of all editions and starts another copy', async () => {
+		const firstEntry = sinclairEntry(1, firstSkulls);
+		const secondEntry = sinclairEntry(2, secondSkulls);
 		const onselectentry = vi.fn();
 		const onaddcopy = vi.fn();
 		render(IssueDetailSheet, {
 			props: {
-				issue: sampleIssue,
-				collection_entry: sampleEntry,
-				collection_entries: [sampleEntry, secondEntry],
+				issue: firstSkulls,
+				collection_entry: firstEntry,
+				collection_entries: [firstEntry, secondEntry],
 				onselectentry,
 				onaddcopy,
 				onclose,
@@ -292,23 +285,23 @@ describe('IssueDetailSheet', () => {
 		});
 		const user = userEvent.setup();
 
-		expect(screen.getByTestId('edition-entry-list')).toHaveTextContent('1. Auflage');
-		expect(screen.getByTestId('edition-entry-list')).toHaveTextContent('Variantcover 2024');
-		await user.click(screen.getByRole('button', { name: /Variantcover 2024/ }));
+		expect(
+			screen.getAllByTestId('edition-entry-option').map((option) => option.textContent?.trim())
+		).toEqual([
+			expect.stringMatching(/^1\. Auflage\s+Exemplar 1$/),
+			expect.stringMatching(/^2\. Auflage\s+Band 12 · Exemplar 1$/)
+		]);
+		await user.click(screen.getByRole('button', { name: /2\. Auflage/ }));
 		expect(onselectentry).toHaveBeenCalledWith(secondEntry);
 		await user.click(screen.getByRole('button', { name: /Weiteres Exemplar/ }));
 		expect(onaddcopy).toHaveBeenCalledOnce();
 	});
 
-	it('renders edition fallbacks and tolerates an absent selection callback', async () => {
-		const entryWithoutEdition = {
-			...sampleEntry,
-			edition_label: null,
-			copy_number: null
-		};
+	it('names no edition without a choice and tolerates an absent selection callback', async () => {
+		const entryWithoutEdition = { ...onlyEditionEntry, copy_number: null };
 		render(IssueDetailSheet, {
 			props: {
-				issue: sampleIssue,
+				issue: onlyEditionIssue,
 				collection_entry: entryWithoutEdition,
 				collection_entries: [entryWithoutEdition],
 				onclose,
@@ -317,25 +310,98 @@ describe('IssueDetailSheet', () => {
 		});
 
 		const option = screen.getByTestId('edition-entry-option');
-		expect(option).toHaveTextContent('Edition nicht angegeben');
-		expect(option).toHaveTextContent('Exemplar –');
+		expect(option).toHaveTextContent(/^Exemplar –$/);
+		expect(screen.getByTestId('issue-detail-sheet')).not.toHaveTextContent('Auflage');
+		expect(screen.queryByTestId('edition-select')).not.toBeInTheDocument();
 		await userEvent.setup().click(option);
 		expect(screen.queryByTestId('add-copy-button')).not.toBeInTheDocument();
 	});
 
-	it('saves and Unicode-limits an edition label', async () => {
-		render(IssueDetailSheet, {
-			props: { issue: sampleIssue, collection_entry: null, onclose, onsave }
-		});
-		const input = screen.getByTestId('edition-input') as HTMLInputElement;
-		await fireEvent.input(input, { target: { value: '📚'.repeat(121) } });
+	describe('choice of the edition', () => {
+		const choices = () =>
+			screen.getAllByRole('option').map((option) => (option as HTMLOptionElement).text);
 
-		expect(Array.from(input.value)).toHaveLength(120);
-		expect(screen.getByText(/120\/120/)).toBeInTheDocument();
-		await userEvent.setup().click(screen.getByTestId('save-button'));
-		expect(onsave).toHaveBeenCalledWith(
-			expect.objectContaining({ edition_label: '📚'.repeat(120) })
-		);
+		it('offers all editions of the novel and starts a copy with the opened issue', async () => {
+			render(IssueDetailSheet, {
+				props: { issue: secondSkulls, collection_entry: null, onclose, onsave }
+			});
+			const user = userEvent.setup();
+
+			expect(screen.getByTestId('sheet-issue-number')).toHaveTextContent('#12 · 2. Auflage');
+			expect(choices()).toEqual([
+				'Auflage unbekannt',
+				'1. Auflage, Band 58',
+				'2. Auflage, Band 12, grüner Rand',
+				'3. Auflage, Band 7'
+			]);
+			expect(screen.getByLabelText('Auflage')).toHaveDisplayValue(
+				'2. Auflage, Band 12, grüner Rand'
+			);
+			await user.selectOptions(screen.getByLabelText('Auflage'), '3. Auflage, Band 7');
+			await user.click(screen.getByTestId('save-button'));
+
+			expect(onsave).toHaveBeenCalledWith(
+				expect.objectContaining({ issue_id: thirdSkulls.id, edition_specified: true })
+			);
+		});
+
+		it('starts a wish with any edition until the user chooses one', async () => {
+			render(IssueDetailSheet, {
+				props: { issue: firstSkulls, collection_entry: null, onclose, onsave }
+			});
+			const user = userEvent.setup();
+
+			await user.click(screen.getByTestId('status-wanted'));
+			expect(screen.getByTestId('edition-select')).toHaveDisplayValue('Jede Auflage');
+			expect(choices()).not.toContain('Auflage unbekannt');
+			await user.click(screen.getByTestId('status-owned'));
+			expect(screen.getByTestId('edition-select')).toHaveDisplayValue('1. Auflage, Band 58');
+
+			await user.click(screen.getByTestId('status-wanted'));
+			await user.click(screen.getByTestId('save-button'));
+			expect(onsave).toHaveBeenLastCalledWith(
+				expect.objectContaining({ issue_id: firstSkulls.id, edition_specified: false })
+			);
+
+			await user.selectOptions(screen.getByTestId('edition-select'), '1. Auflage, Band 58');
+			await user.click(screen.getByTestId('save-button'));
+			expect(onsave).toHaveBeenLastCalledWith(
+				expect.objectContaining({ issue_id: firstSkulls.id, edition_specified: true })
+			);
+		});
+
+		it('changes the edition of an existing copy only when the user does', async () => {
+			render(IssueDetailSheet, {
+				props: {
+					issue: firstSkulls,
+					collection_entry: sinclairEntry(1, firstSkulls, { edition_specified: false }),
+					onclose,
+					onsave
+				}
+			});
+			const user = userEvent.setup();
+
+			expect(screen.getByTestId('edition-select')).toHaveDisplayValue('Auflage unbekannt');
+			await user.click(screen.getByTestId('save-button'));
+			expect(onsave).toHaveBeenLastCalledWith({
+				condition_grade: 'Z2',
+				status: 'owned',
+				notes: ''
+			});
+
+			await user.selectOptions(
+				screen.getByTestId('edition-select'),
+				'2. Auflage, Band 12, grüner Rand'
+			);
+			await user.click(screen.getByTestId('save-button'));
+			expect(onsave).toHaveBeenLastCalledWith({
+				condition_grade: 'Z2',
+				status: 'owned',
+				notes: '',
+				issue_id: secondSkulls.id,
+				edition_specified: true
+			});
+		});
 	});
 
 	it('normalizes a virtual entry with absent editable values to defaults', () => {
@@ -532,7 +598,7 @@ describe('IssueDetailSheet', () => {
 		});
 
 		const textarea = screen.getByTestId('notes-textarea');
-		expect(textarea).toHaveAttribute('placeholder', 'Optionale Notizen...');
+		expect(textarea).toHaveAttribute('placeholder', 'Optional, z. B. Variantcover oder Aufkleber');
 	});
 
 	it('includes notes when saving with text', async () => {

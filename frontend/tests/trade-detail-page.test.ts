@@ -5,6 +5,8 @@ import { userEvent } from '@testing-library/user-event';
 import TradeDetailPage from '../src/routes/trades/[id]/+page.svelte';
 import { stubDialogs } from './fixtures/dialog';
 import { noRatings } from './fixtures/ratings';
+import { secondSkulls } from './fixtures/editions';
+import { entry as onlyEditionEntry } from './fixtures/offline';
 
 const mockPage = writable({ params: { id: '8' } });
 const pageState = fromStore(mockPage);
@@ -63,8 +65,9 @@ const item = {
 	cover_url: null,
 	cover_local_path: null,
 	copy_number: 1,
-	edition_label: null,
-	wanted_edition_label: null,
+	edition: onlyEditionEntry.edition!,
+	edition_specified: true,
+	wanted_edition_specified: true,
 	condition_grade: 'Z2' as const
 };
 
@@ -133,13 +136,13 @@ describe('Trade detail page', () => {
 	it('renders the immutable proposal snapshot and message thread', async () => {
 		mocks.fetchTrade.mockResolvedValue({
 			...proposedTrade,
-			my_offers: [{ ...item, edition_label: '1. Auflage' }]
+			my_offers: [{ ...item, edition: secondSkulls.edition! }]
 		});
 		const view = render(TradeDetailPage);
 
 		await waitFor(() => expect(screen.getByText('Tausch mit Mira')).toBeInTheDocument());
 		expect(mocks.fetchTrade).toHaveBeenCalledWith(8);
-		expect(screen.getByText('Maddrax #42: Dunkle Zukunft · Z2 · 1. Auflage')).toBeInTheDocument();
+		expect(screen.getByText('Maddrax #42: Dunkle Zukunft · Z2 · 2. Auflage')).toBeInTheDocument();
 		expect(screen.getByText('Maddrax #7: Die Gruft · Z2')).toBeInTheDocument();
 		expect(screen.getByTestId('message-thread')).toBeInTheDocument();
 		expect(screen.getByText('Vorgeschlagen am 10.8.2026, 10:00:00')).toBeInTheDocument();

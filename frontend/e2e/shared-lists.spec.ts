@@ -12,7 +12,6 @@ test('a trade list is shared by link, stays up to date and disappears when disab
 			issue_id: issue.id,
 			status: 'duplicate',
 			condition_grade: 'Z3',
-			edition_label: 'E2E-Freigabe',
 			notes: 'E2E-PRIVATE-NOTIZ'
 		}
 	});

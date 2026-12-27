@@ -23,7 +23,7 @@ test('collection reloads offline and a merged create/edit syncs exactly once', a
 	context,
 	browserName
 }) => {
-	const editionMarker = `Offline E2E ${Date.now()}`;
+	const marker = `Offline E2E ${Date.now()}`;
 	let createdEntryId: number | null = null;
 
 	try {
@@ -101,14 +101,13 @@ test('collection reloads offline and a merged create/edit syncs exactly once', a
 		const targetCell = page.getByTestId('series-status-cell').nth(missingCellIndex);
 		await missingCell.click();
 		await page.getByTestId('status-owned').click();
-		await page.getByTestId('edition-input').fill(editionMarker);
-		await page.getByTestId('notes-textarea').fill('offline angelegt');
+		await page.getByTestId('notes-textarea').fill(`${marker} angelegt`);
 		await page.getByTestId('save-button').click();
 		await expect(page.getByTestId('toast')).toContainText('hinzugefügt');
 
 		// Edit the still-local entry. This must merge into its create mutation.
 		await targetCell.click();
-		await page.getByTestId('notes-textarea').fill('offline angelegt und geändert');
+		await page.getByTestId('notes-textarea').fill(`${marker} geändert`);
 		await page.getByTestId('save-button').click();
 		await expect(page.getByTestId('toast')).toContainText('aktualisiert');
 		await expect(page.getByTestId('offline-status')).toContainText('ausstehend');
@@ -121,11 +120,11 @@ test('collection reloads offline and a merged create/edit syncs exactly once', a
 		const collection = await page.request.get('/api/v1/me/collection?per_page=100');
 		expect(collection.ok()).toBe(true);
 		const body = (await collection.json()) as {
-			data: { id: number; edition_label: string | null; notes: string | null }[];
+			data: { id: number; notes: string | null }[];
 		};
-		const matches = body.data.filter((entry) => entry.edition_label === editionMarker);
+		const matches = body.data.filter((entry) => entry.notes?.startsWith(marker));
 		expect(matches).toHaveLength(1);
-		expect(matches[0].notes).toBe('offline angelegt und geändert');
+		expect(matches[0].notes).toBe(`${marker} geändert`);
 		createdEntryId = matches[0].id;
 	} finally {
 		await context.setOffline(false);

@@ -1,34 +1,27 @@
 use chrono::{Duration, NaiveDateTime};
 use sqlx::{MySqlConnection, MySqlPool};
 
+use crate::db::editions::{self, EntryTarget};
 use crate::error::AppError;
 use crate::models::collection_transfer::{
     JobResponse, ResultCounts, RowResult, TransferEntry, TransferJob,
 };
-use crate::services::collection_transfer::same_values;
-
-macro_rules! entry_select {
-    ($suffix:literal) => {
-        concat!(
-            "SELECT k.copy_key, s.slug AS series_slug, i.issue_number,
-    ce.copy_number, ce.status,
-    CASE WHEN i.source_key IS NOT NULL AND i.source_record_id IS NOT NULL THEN i.source_key END AS source_key,
-    CASE WHEN i.source_key IS NOT NULL AND i.source_record_id IS NOT NULL THEN i.source_record_id END AS source_record_id, ce.condition_grade,
-    ce.edition_label, ce.notes, s.name AS series_name, i.title
-    FROM collection_entries ce JOIN issues i ON i.id = ce.issue_id
-    JOIN series s ON s.id = i.series_id JOIN collection_transfer_keys k ON k.entry_id = ce.id",
-            $suffix
-        )
-    };
-}
 
 pub async fn export_entries(
     connection: &mut MySqlConnection,
     user_id: u32,
 ) -> Result<Vec<TransferEntry>, sqlx::Error> {
-    sqlx::query_as::<_, TransferEntry>(entry_select!(
-        " WHERE ce.user_id = ? ORDER BY s.slug, i.issue_number, ce.copy_number"
-    ))
+    sqlx::query_as::<_, TransferEntry>(
+        "SELECT k.copy_key, s.slug AS series_slug, e.edition_key AS edition, i.issue_number,
+    ce.copy_number, ce.status, ce.edition_specified,
+    CASE WHEN i.source_key IS NOT NULL AND i.source_record_id IS NOT NULL THEN i.source_key END AS source_key,
+    CASE WHEN i.source_key IS NOT NULL AND i.source_record_id IS NOT NULL THEN i.source_record_id END AS source_record_id, ce.condition_grade,
+    ce.notes, s.name AS series_name, i.title
+    FROM collection_entries ce JOIN issues i ON i.id = ce.issue_id
+    JOIN editions e ON e.id = i.edition_id
+    JOIN series s ON s.id = i.series_id JOIN collection_transfer_keys k ON k.entry_id = ce.id
+    WHERE ce.user_id = ? ORDER BY s.slug, e.sort_order, i.issue_number, ce.copy_number",
+    )
     .bind(user_id)
     .fetch_all(connection)
     .await
@@ -112,11 +105,13 @@ async fn create_job_once(
     Ok(())
 }
 
+/// Compares a record with the collection. Besides the result, it returns the issue and edition with
+/// which the record would be stored.
 pub async fn classify_entry(
     connection: &mut MySqlConnection,
     user_id: u32,
     entry: &TransferEntry,
-) -> Result<(RowResult, Option<u32>), AppError> {
+) -> Result<(RowResult, Option<EntryTarget>), AppError> {
     let mut result = RowResult {
         row_number: 0,
         copy_key: Some(entry.copy_key.clone()),
@@ -125,8 +120,8 @@ pub async fn classify_entry(
         entry_id: None,
     };
     let issue: Option<(u32, bool, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT i.id, s.active, i.source_key, i.source_record_id FROM issues i JOIN editions e ON e.id = i.edition_id AND e.is_main JOIN series s ON s.id = i.series_id WHERE s.slug = ? AND i.issue_number = ?")
-        .bind(&entry.series_slug).bind(entry.issue_number).fetch_optional(&mut *connection).await?;
+        "SELECT i.id, s.active, i.source_key, i.source_record_id FROM issues i JOIN editions e ON e.id = i.edition_id AND e.active AND IF(? IS NULL, e.is_main, e.edition_key = ?) JOIN series s ON s.id = i.series_id WHERE s.slug = ? AND i.issue_number = ?")
+        .bind(&entry.edition).bind(&entry.edition).bind(&entry.series_slug).bind(entry.issue_number).fetch_optional(&mut *connection).await?;
     let Some((issue_id, active, source_key, source_record_id)) = issue else {
         result.status = "invalid".to_string();
         result.code = Some("issue_not_found".to_string());
@@ -147,6 +142,17 @@ pub async fn classify_entry(
         );
         return Ok((result, None));
     }
+    let requested = EntryTarget {
+        issue_id,
+        // A wish without an edition accepts any, like in the application.
+        edition_specified: entry
+            .edition_specified
+            .unwrap_or(entry.status != "wanted" || entry.edition.is_some()),
+    };
+    let target =
+        editions::resolve_entry_target(&mut *connection, issue_id, requested.edition_specified)
+            .await?
+            .unwrap_or(requested);
     let key: Option<Option<u32>> = sqlx::query_scalar(
         "SELECT entry_id FROM collection_transfer_keys WHERE user_id = ? AND copy_key = ?",
     )
@@ -157,18 +163,18 @@ pub async fn classify_entry(
     if let Some(reference) = key {
         result.entry_id = reference;
         let existing = if let Some(id) = reference {
-            sqlx::query_as::<_, TransferEntry>(entry_select!(" WHERE ce.user_id = ? AND ce.id = ?"))
-                .bind(user_id)
-                .bind(id)
-                .fetch_optional(&mut *connection)
-                .await?
+            find_stored_values(&mut *connection, user_id, id).await?
         } else {
             None
         };
-        if existing
-            .as_ref()
-            .is_some_and(|existing| same_values(existing, entry))
-        {
+        // The stored edition can stem from a time when the series had other active editions.
+        if existing.as_ref().is_some_and(|existing| {
+            [target, requested].contains(&existing.target())
+                && existing.copy_number == entry.copy_number
+                && existing.status == entry.status
+                && existing.condition_grade == entry.condition_grade
+                && existing.notes == entry.notes
+        }) {
             result.status = "unchanged".to_string();
         } else {
             result.status = "conflict".to_string();
@@ -183,13 +189,47 @@ pub async fn classify_entry(
         }
     } else {
         let occupied: Option<u32> = sqlx::query_scalar("SELECT id FROM collection_entries WHERE user_id = ? AND issue_id = ? AND copy_number = ?")
-            .bind(user_id).bind(issue_id).bind(entry.copy_number).fetch_optional(connection).await?;
+            .bind(user_id).bind(target.issue_id).bind(entry.copy_number).fetch_optional(connection).await?;
         if occupied.is_some() {
             result.status = "conflict".to_string();
             result.code = Some("copy_number_occupied".to_string());
         }
     }
-    Ok((result, Some(issue_id)))
+    Ok((result, Some(target)))
+}
+
+#[derive(sqlx::FromRow)]
+struct StoredValues {
+    issue_id: u32,
+    edition_specified: bool,
+    copy_number: u8,
+    status: String,
+    condition_grade: Option<String>,
+    notes: Option<String>,
+}
+
+impl StoredValues {
+    const fn target(&self) -> EntryTarget {
+        EntryTarget {
+            issue_id: self.issue_id,
+            edition_specified: self.edition_specified,
+        }
+    }
+}
+
+async fn find_stored_values(
+    connection: &mut MySqlConnection,
+    user_id: u32,
+    entry_id: u32,
+) -> Result<Option<StoredValues>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT issue_id, edition_specified, copy_number, status, condition_grade, notes
+         FROM collection_entries WHERE user_id = ? AND id = ?",
+    )
+    .bind(user_id)
+    .bind(entry_id)
+    .fetch_optional(connection)
+    .await
 }
 
 pub async fn store_result(

@@ -210,9 +210,14 @@ Der Import findet den Roman zuerst über das vorhandene Heft, dann über die Que
 sonst neu an. So bleibt er auch bei einer umbenannten Wikiseite derselbe.
 
 Der Import füllt nur die Hauptauflage. Jede Abfrage nach Serie oder Nummer nennt deshalb die Auflage:
-Heftliste, fehlende Hefte, Wunschkandidaten, Statistiken, Lesefortschritt und Sammlungsdateien verwenden
-die Hauptauflage, die eigene Sammlung enthält Exemplare aller Auflagen. Weitere Auflagen folgen nach dem
-[Umsetzungsplan](editions-plan.md).
+Heftliste, fehlende Hefte, Wunschkandidaten, Statistiken und Lesefortschritt verwenden die Hauptauflage.
+Ob ein Roman vorhanden ist, richtet sich nach allen Auflagen. Die eigene Sammlung, Tausche,
+Sammlungsdateien und der Offline-Bestand enthalten Hefte aller Auflagen. Weitere Auflagen folgen nach
+dem [Umsetzungsplan](editions-plan.md).
+
+Eine Heftantwort nennt unter `edition` die eigene Auflage. `editions` enthält alle sichtbaren Hefte mit
+einem gemeinsamen Roman, das Heft selbst eingeschlossen. Die Liste ist leer, wenn es nichts auszuwählen
+gibt; dann zeigt der Hefteditor kein Auswahlfeld.
 
 ### 4.3 Tabelle: `users`
 
@@ -304,16 +309,16 @@ Alle Fremdschlüssel beider Abschnitte auf `users` kaskadieren bei der Kontolös
 | ----------------- | ---------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`              | INT UNSIGNED     | PK, AUTO_INC    | Primärschlüssel                                                                                                                         |
 | `user_id`         | INT UNSIGNED     | FK, NOT NULL    | Fremdschlüssel auf users.id (ON DELETE CASCADE)                                                                                         |
-| `issue_id`        | INT UNSIGNED     | FK, NOT NULL    | Fremdschlüssel auf issues.id                                                                                                            |
+| `issue_id`        | INT UNSIGNED     | FK, NOT NULL    | Fremdschlüssel auf issues.id; das Heft bestimmt die Auflage                                                                             |
 | `copy_number`     | TINYINT UNSIGNED | NOT NULL, DEF 1 | Technische Exemplarnummer; bei automatischer Vergabe die kleinste freie Nummer von 1 bis 255                                            |
-| `edition_label`   | VARCHAR(120)     | NULL            | Optionale, getrimmte Editionsbezeichnung; leerer Text wird als `NULL` gespeichert                                                       |
+| `edition_specified` | BOOLEAN          | NOT NULL, DEF 1 | `FALSE` bedeutet „Auflage unbekannt“, bei Wünschen „Jede Auflage“ (siehe [5.3](#53-abgeleitete-tausch--und-wunschlisten))               |
 | `condition_grade` | ENUM             | NULL            | 'Z0' \| 'Z1' \| 'Z2' \| 'Z3' \| 'Z4'; nur bei `wanted` optional, bei `owned` und `duplicate` durch die Domänenvalidierung verpflichtend |
 | `status`          | ENUM             | NOT NULL        | 'owned' \| 'duplicate' \| 'wanted'                                                                                                      |
 | `notes`           | TEXT             | NULL            | Persönliche Notizen                                                                                                                     |
 | `created_at`      | TIMESTAMP        | NOT NULL        | Zeitpunkt der Erfassung                                                                                                                 |
 | `updated_at`      | TIMESTAMP        | NOT NULL        | Letzte Änderung                                                                                                                         |
 
-_Unique Index: `(user_id, issue_id, copy_number)` – ein Nutzer kann dasselbe Heft mehrfach erfassen, aber jedes physische Exemplar ist unabhängig von seiner optionalen Editionsbezeichnung eindeutig identifiziert. Der zusätzliche Index `(status, issue_id, user_id)` beschleunigt Angebots-, Wunsch- und Matching-Abfragen._
+_Unique Index: `(user_id, issue_id, copy_number)` – ein Nutzer kann dasselbe Heft mehrfach erfassen, und jedes physische Exemplar bleibt eindeutig identifiziert. Der zusätzliche Index `(status, issue_id, user_id)` beschleunigt Angebots-, Wunsch- und Matching-Abfragen._
 
 #### 4.4.1 Tabelle: `novel_reading_status`
 
@@ -333,7 +338,7 @@ _Eine Zeile bedeutet „gelesen“, eine fehlende Zeile „ungelesen“. Der Sta
 | `list_type`      | ENUM         | PK               | 'wanted' \| 'trade'                                                          |
 | `share_token`    | CHAR(43)     | UNIQUE, NOT NULL | Zufälliger geheimer Teil des Links (32 Bytes, Base64url)                     |
 | `enabled`        | BOOLEAN      | NOT NULL, DEF 0  | Link ist erreichbar                                                          |
-| `show_edition`   | BOOLEAN      | NOT NULL, DEF 0  | Edition öffentlich zeigen                                                    |
+| `show_edition`   | BOOLEAN      | NOT NULL, DEF 0  | Auflage öffentlich zeigen                                                    |
 | `show_condition` | BOOLEAN      | NOT NULL, DEF 0  | Zustand öffentlich zeigen; nur für die Tauschliste                           |
 | `created_at`     | DATETIME     | NOT NULL         | Erste Speicherung                                                            |
 | `updated_at`     | DATETIME     | NOT NULL         | Letzte Änderung                                                              |
@@ -397,7 +402,7 @@ Die verbleibenden Tabellen folgen demselben Muster. Hier eine kompakte Übersich
 
 **trade_items**
 
-- Unveränderliche Snapshots der vereinbarten Ausgabe, Zustandsnote und angebotenen/gewünschten Edition; die Referenz auf den abgegebenen Sammlungseintrag darf beim Abschluss durch `ON DELETE SET NULL` entfallen.
+- Unveränderliche Snapshots des angebotenen und des gesuchten Hefts, der Zustandsnote und beider Angaben zur Auflage (`edition_specified_snapshot`, `wanted_issue_id_snapshot`, `wanted_edition_specified_snapshot`); die Referenz auf den abgegebenen Sammlungseintrag darf beim Abschluss durch `ON DELETE SET NULL` entfallen.
 
 **trade_completion_confirmations**
 
@@ -485,7 +490,7 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **POST**            | `/api/v1/novel-comments/{id}/reports`             | Ja           | Fremden Kommentar melden                                                                |
 | **GET**             | `/api/v1/me/collection`                           | Ja           | Eigene Sammlung (Filter, Paginierung)                                                   |
 | **POST**            | `/api/v1/me/collection`                           | Ja           | Heft zur Sammlung hinzufügen                                                            |
-| **PATCH**           | `/api/v1/me/collection/{id}`                      | Ja           | Eintrag ändern (Zustand, Status, Edition, Notizen)                                      |
+| **PATCH**           | `/api/v1/me/collection/{id}`                      | Ja           | Eintrag ändern (Zustand, Status, Auflage, Notizen)                                      |
 | **DELETE**          | `/api/v1/me/collection/{id}`                      | Ja           | Eintrag entfernen                                                                       |
 | **POST**            | `/api/v1/me/collection/{id}/photos`               | Ja           | Foto hochladen (multipart/form-data)                                                    |
 | **GET**             | `/api/v1/me/collection/{id}/photos`               | Ja           | Eigene Fotos des exakten Sammlungsexemplars auflisten                                   |
@@ -569,11 +574,11 @@ Veröffentlichungsereignisse bleiben als append-only Historie erhalten: Serien m
 
 Der Status `missing` wird **nicht** in der Datenbank gespeichert. Er ist ein abgeleiteter (virtueller) Status, der sich aus der Differenz zwischen der Gesamtmenge der Hefte der Hauptauflage einer Serie (`issues`-Tabelle) und den Sammlungseinträgen des Nutzers (`collection_entries`-Tabelle) ergibt.
 
-**Berechnung:** Ein Heft gilt als `missing`, wenn für die Kombination `(user_id, issue_id)` kein Eintrag in `collection_entries` existiert.
+**Berechnung:** Ein Heft der Hauptauflage gilt als `missing`, solange die Sammlungseinträge des Nutzers nicht alle seine Romane enthalten. Einträge aller Auflagen und jedes Status zählen. Wer den Roman als Nachdruck besitzt, dem fehlt er also nicht.
 
 **API-Verhalten bei `GET /api/v1/me/collection?status=missing`:**
 
-Wird der Filter `status=missing` angefragt, führt das Backend einen LEFT JOIN von `issues` (gefiltert nach Serie und Hauptauflage) auf `collection_entries` (gefiltert nach User) durch und liefert nur die Hefte zurück, die **keinen** zugehörigen Sammlungseintrag haben. Die Response enthält dann Issue-Objekte ohne `collection_entry`-Daten.
+Wird der Filter `status=missing` angefragt, vergleicht das Backend die Romane der Hefte (gefiltert nach Serie und Hauptauflage) über `issue_novels` mit den Sammlungseinträgen des Nutzers und liefert nur Hefte zurück, die diese **nicht** vollständig abdecken. Die Response enthält dann Issue-Objekte ohne `collection_entry`-Daten.
 
 **API-Verhalten bei `GET /api/v1/series/{slug}/issues` (authentifiziert):**
 
@@ -585,9 +590,10 @@ Die Statistik trennt physische Exemplare von logischen Ausgaben:
 
 - `total_physical_owned` zählt jeden Sammlungseintrag mit Status `owned` oder `duplicate`.
   Mehrere physische Exemplare derselben Ausgabe werden mehrfach gezählt; `wanted` zählt nicht.
-- `total_owned` und `series_stats[].owned_count` zählen unterschiedliche `issue_id`-Werte der
-  Hauptauflage mit Status `owned` oder `duplicate`. Dadurch erhöhen Doppelexemplare oder alternative Editionen den
-  Serienfortschritt nicht mehrfach.
+- `total_owned` und `series_stats[].owned_count` zählen Hefte der Hauptauflage, deren Romane in
+  irgendeiner Auflage mit Status `owned` oder `duplicate` vorhanden sind. Dadurch erhöhen Doppelexemplare
+  oder Nachdrucke den Serienfortschritt nicht mehrfach. Romane, die in der Hauptauflage fehlen, zählen nur
+  als Exemplar.
 - Ein Prozentwert wird nur bei einer bekannten positiven Gesamtzahl ausgegeben und auf höchstens
   100 Prozent begrenzt. Bei unbekannter Gesamtzahl bleiben Nenner und Prozentwert `null`.
 - Die eigene Statistik ist immer authentifiziert abrufbar. Die Profilstatistik ist öffentlich nur
@@ -619,9 +625,20 @@ berücksichtigt sowohl Sammlungsfotos als auch aktive Avatare.
 
 Tauschangebote und Wünsche verwenden `collection_entries` als einzige Datenquelle. Ein Eintrag mit Status `duplicate` ist automatisch ein aktives Angebot; `wanted` ist automatisch ein aktiver Wunsch. Statuswechsel und Löschungen benötigen daher weder Synchronisationsjobs noch zusätzliche Listentabellen.
 
-Neue Wünsche werden ohne Zustandsbewertung gespeichert, weil noch kein physisches Exemplar vorliegt. Beim Wechsel eines solchen Eintrags auf `owned` oder `duplicate` muss die Anfrage einen gültigen Zustand Z0–Z4 enthalten. Ein vorhandener Zustand sowie Notizen und Fotos bleiben bei Statuswechseln erhalten. Ein Wunsch ohne Edition ist ein Platzhalter für jede Edition; mit `edition_label` wird nur eine gleich bezeichnete angebotene Edition berücksichtigt.
+Neue Wünsche werden ohne Zustandsbewertung gespeichert, weil noch kein physisches Exemplar vorliegt. Beim Wechsel eines solchen Eintrags auf `owned` oder `duplicate` muss die Anfrage einen gültigen Zustand Z0–Z4 enthalten. Ein vorhandener Zustand sowie Notizen und Fotos bleiben bei Statuswechseln erhalten.
 
-Die Kandidatenabfrage verlangt `series_slug`, berücksichtigt nur aktive Serien und schließt eigene `owned`- und `duplicate`-Einträge aus. Bereits gesuchte Hefte bleiben mit `is_wanted = true` sichtbar. Die Bulk-Anlage dedupliziert höchstens 100 positive Heft-IDs, sperrt Hefte in stabiler Reihenfolge und meldet pro ID `created`, `unchanged` oder `rejected`. Diese Listenendpunkte sind privat.
+Bei Serien mit mehreren aktiven Auflagen legt `edition_specified` fest, wie genau ein Eintrag ist:
+
+| Status | `TRUE` | `FALSE` |
+| --- | --- | --- |
+| `owned`, `duplicate` | Auflage bekannt | Auflage unbekannt |
+| `wanted` | nur diese Auflage | jede Auflage |
+
+- Ohne Angabe gilt `TRUE` für Exemplare und `FALSE` für neue Wünsche. Hat die Serie nur eine aktive Auflage, setzt der Server immer `TRUE`.
+- Bei `FALSE` verweist der Eintrag auf das Heft der Hauptauflage mit denselben Romanen, sonst auf das der niedrigsten Auflage.
+- Ein anderes Heft im `PATCH` ordnet das Exemplar einer anderen Auflage zu. Beide Hefte brauchen einen gemeinsamen Roman, sonst antwortet die API mit `400 edition_without_common_novel`. Zustand, Notizen und Fotos bleiben, die Exemplarnummer wird die kleinste freie des neuen Hefts.
+
+Die Kandidatenabfrage verlangt `series_slug`, berücksichtigt nur Hefte der Hauptauflage aktiver Serien und schließt Romane aus, die in irgendeiner Auflage vorhanden sind. Bereits gesuchte Hefte bleiben mit `is_wanted = true` sichtbar. Die Bulk-Anlage dedupliziert höchstens 100 positive Heft-IDs, sperrt Hefte in stabiler Reihenfolge und meldet pro ID `created`, `unchanged` oder `rejected`. Diese Listenendpunkte sind privat.
 
 #### 5.3.1 Öffentliche Links
 
@@ -629,7 +646,7 @@ Wunschliste und Tauschliste lassen sich unabhängig voneinander über `/shared/{
 
 - Der Link enthält ein zufälliges Token und keine Konto-ID. Unbekannte, abgeschaltete und fehlerhafte Links sowie Links deaktivierter Konten liefern dieselbe `404`-Antwort. Aus einem Link lässt sich keine andere Ressource ableiten.
 - Die Liste wird bei jedem Aufruf live aus `collection_entries` gelesen und mit `Cache-Control: no-store` ausgeliefert. Statuswechsel, Löschungen und ausgeblendete Serien wirken dadurch sofort. Durch einen angenommenen Tausch reservierte Einträge erscheinen nicht.
-- Öffentlich sind Serie, Nummer, Titel, Cover und Anzahl gleicher Einträge. Edition und Zustand erscheinen nur nach ausdrücklicher Wahl. Die Wunschliste zeigt nie einen Zustand, weil er wie eine Anforderung wirken würde.
+- Öffentlich sind Serie, Nummer, Titel, Cover und Anzahl gleicher Einträge. Auflage und Zustand erscheinen nur nach ausdrücklicher Wahl. Die Wunschliste zeigt nie einen Zustand, weil er wie eine Anforderung wirken würde.
 - Der Anzeigename mit Profillink erscheint nur bei öffentlichem Profil. Notizen, Fotos, E-Mail-Adresse, Exemplarnummern und interne Eintrags-IDs sind nie enthalten.
 
 Ein angenommener Tausch wird erst nach Bestätigung beider Teilnehmer abgeschlossen. Die zweite Bestätigung validiert die reservierten Sammlungseinträge gegen die unveränderlichen Item-Snapshots und überträgt beide Richtungen innerhalb derselben Transaktion. Empfangene Exemplare werden `owned`; persönliche Absendernotizen und -fotos wechseln nicht den Besitzer. Abgeschlossene und abgebrochene Tausche sind über `scope=closed` weiterhin mit ihrem Nachrichten-Thread abrufbar.
@@ -899,7 +916,7 @@ SvelteKit baut `frontend/src/service-worker/index.ts` zusammen mit dem versionie
 
 ### 7.2 Offline-Fähigkeit
 
-- **Lesen:** Ein authentifizierter Snapshot enthält ausschließlich den aktuellen Benutzerbezug, die aktiven MVP-Kataloge und die eigene Sammlung. `profiles`, `series`, `issues`, `collection_entries`, `mutations`, `conflicts` und `metadata` sind getrennte IndexedDB-Stores; private Schlüssel enthalten immer die Benutzer-ID.
+- **Lesen:** Ein authentifizierter Snapshot enthält ausschließlich den aktuellen Benutzerbezug, die aktiven MVP-Kataloge und die eigene Sammlung. `profiles`, `series`, `issues`, `collection_entries`, `mutations`, `conflicts` und `metadata` sind getrennte IndexedDB-Stores; private Schlüssel enthalten immer die Benutzer-ID. Der Snapshot (`schema_version` 2) umfasst die Hefte aller aktiven Auflagen, damit die Auswahl der Auflage und die Ermittlung fehlender Hefte offline gelten. Beim Wechsel auf Version 2 der lokalen Datenbank verwirft die App den alten Bestand einmalig und lädt ihn neu; noch nicht übertragene Änderungen und Konflikte bleiben erhalten.
 - **Offline-Auth:** Nur ein echter Netzwerkfehler darf den zuletzt online bestätigten Benutzerkontext wiederherstellen. Eine 401-/Refresh-Ablehnung öffnet niemals eine Offline-Sitzung.
 - **Schreiben:** Eintrag und Mutation werden in einer gemeinsamen IndexedDB-Transaktion mit Client-UUID und Basisrevision gespeichert. Pakete enthalten höchstens 100 Mutationen. Bereits versuchte Payloads bleiben unveränderlich; spätere Änderungen hängen mit neuer UUID von der bestätigten Server-ID/Revision ab. Eine pro Benutzer atomar beanspruchte Sperre koordiniert Tabs (60 Sekunden Laufzeit, Verlängerung alle 20 Sekunden); nach einem Tab-Abbruch ist sie wieder übernehmbar. Snapshots und Listen erhalten offene Änderungen, Konflikte und deren Katalogreferenzen. Sync startet beim App-Start, beim `online`-Ereignis und manuell. Alle fünf Sekunden werden ausstehende Änderungen erneut übertragen oder die Erreichbarkeit geprüft.
 - **Idempotenz und Konflikte:** Das Backend speichert `(user_id, mutation_id)` samt Request-Fingerprint und Ergebnis. Wiederholungen ändern nichts doppelt; veraltete Revisionen werden geparkt. Der Nutzer entscheidet sichtbar zwischen Serverstand und erneutem Anwenden des lokalen Stands.

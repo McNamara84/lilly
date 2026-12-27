@@ -1,6 +1,6 @@
 # Matching, Tausche und Nachrichten
 
-Dieses Dokument beschreibt den mit Issues #18, #32, #33 und #34 umgesetzten Tauschablauf – von der editionsbewussten Match-Ermittlung bis zur atomaren Übertragung nach beidseitiger Bestätigung.
+Dieses Dokument beschreibt den mit Issues #18, #32, #33, #34 und #174 umgesetzten Tauschablauf – von der Match-Ermittlung nach Auflage und Roman bis zur atomaren Übertragung nach beidseitiger Bestätigung.
 
 LILLY ist eine reine Tauschplattform. Angebote, Wünsche, Matches und Tausche enthalten keine Preise, Gebote oder Zahlungen. Wie die API mit solchen Angaben umgeht, steht unter [Nur Tausch, keine Preise](api.md#nur-tausch-keine-preise).
 
@@ -10,9 +10,16 @@ Ein Match zwischen zwei Konten entsteht nur, wenn beide Richtungen gleichzeitig 
 
 - Konto A besitzt mindestens einen `duplicate`-Eintrag zu einem `wanted`-Eintrag von Konto B.
 - Konto B besitzt mindestens einen `duplicate`-Eintrag zu einem `wanted`-Eintrag von Konto A.
-- Das angebotene und gesuchte Heft muss dieselbe `issue_id` besitzen.
-- Ein Wunsch ohne `edition_label` akzeptiert jede Edition. Ist eine Edition angegeben, matcht nur ein Angebot mit derselben, bei der Eingabe getrimmten Bezeichnung. Der MariaDB-Vergleich ist gemäß der verwendeten Collation nicht case-sensitiv.
-- Selbst-Matches und Einträge in inaktiven Serien sind ausgeschlossen.
+- Das Angebot passt zur gesuchten Auflage:
+
+| Wunsch | Passendes Angebot |
+| --- | --- |
+| Bestimmte Auflage | Genau dieses Heft mit bekannter Auflage |
+| Jede Auflage | Jedes Heft, das alle Romane des gesuchten Hefts enthält, auch bei unbekannter Auflage |
+
+- Selbst-Matches sowie Angebote aus inaktiven Serien oder Auflagen sind ausgeschlossen.
+
+Die Zuteilung läuft je Tauschrichtung. Wünsche für eine bestimmte Auflage kommen vor Wünschen für jede Auflage; danach entscheidet die niedrigere Eintrags-ID. Ein später zugeteilter Wunsch kann einen früheren auf ein anderes passendes Angebot verschieben, nimmt ihm aber nie das letzte. Kein Angebot und kein Wunsch kommt in einem Match zweimal vor. Ein Doppelband erfüllt deshalb nur einen Wunsch, auch wenn er zu mehreren passt.
 
 Pro ungeordnetem Kontopaar existiert genau ein persistentes Match. Seine Items werden aus den aktuellen Collection Entries projiziert. Ein SHA-256-Fingerprint erkennt Änderungen; `revision` steigt bei jeder fachlichen Änderung. Verliert das Paar eine Richtung, wird das Match `stale`. Wird es später wieder vollständig, wird derselbe Datensatz reaktiviert.
 
@@ -43,15 +50,15 @@ Aus einem aktiven Match kann ein Teilnehmer ausgewählte Items beider Richtungen
 | `cancelled` | Ein Teilnehmer hat abgebrochen oder ein vorgeschlagenes Item wurde relevant geändert. |
 | `completed` | Beide Teilnehmer haben den Erhalt bestätigt; die Sammlungen wurden atomar übertragen. |
 
-Nur der Empfänger darf `proposed` annehmen. Annahmen sind idempotent. Beide Teilnehmer dürfen einen vorgeschlagenen oder angenommenen Tausch abbrechen. Ein Eintrag darf nicht gleichzeitig durch zwei angenommene Tausche reserviert sein. Status-, Zustands-, Editions- oder Löschmutationen an reservierten Einträgen liefern `409 entry_reserved_by_trade`. Ein vorgeschlagener Tausch wird bei einer relevanten Mutation stattdessen mit `items_changed` abgebrochen; sein Thread bleibt bestehen.
+Nur der Empfänger darf `proposed` annehmen. Annahmen sind idempotent. Beide Teilnehmer dürfen einen vorgeschlagenen oder angenommenen Tausch abbrechen. Ein Eintrag darf nicht gleichzeitig durch zwei angenommene Tausche reserviert sein. Status-, Zustands-, Auflagen- oder Löschmutationen an reservierten Einträgen liefern `409 entry_reserved_by_trade`. Ein vorgeschlagener Tausch wird bei einer relevanten Mutation stattdessen mit `items_changed` abgebrochen; sein Thread bleibt bestehen.
 
 ## Abschluss und Sammlungsübertragung
 
 Nach der Annahme bestätigt jeder Teilnehmer den Erhalt über `POST /api/v1/me/trades/{trade_id}/complete`. Die erste Bestätigung ist idempotent, hält den Tausch im Status `accepted` und verändert noch keine Sammlung. Erst die zweite Bestätigung führt die Übertragung in einer einzigen Datenbanktransaktion aus und setzt den Tausch auf `completed`. Ein Abbruch bleibt bis zu diesem Zeitpunkt möglich.
 
-Vor der Übertragung werden Eigentümer, Status, Ausgabe, Zustand und Edition aller reservierten Einträge gegen den unveränderlichen Tausch-Snapshot geprüft. Bei einer Abweichung liefert die API `409 trade_items_changed`; auch die zweite Bestätigung wird dann zurückgerollt. Parallele Wiederholungen werden über die gesperrte Tauschzeile serialisiert und erzeugen keine doppelten Exemplare.
+Vor der Übertragung werden Eigentümer, Status, Heft, Zustand und die Angabe zur Auflage aller reservierten Einträge, Angebote wie Wünsche, gegen den unveränderlichen Tausch-Snapshot geprüft. Bei einer Abweichung liefert die API `409 trade_items_changed`; auch die zweite Bestätigung wird dann zurückgerollt. Parallele Wiederholungen werden über die gesperrte Tauschzeile serialisiert und erzeugen keine doppelten Exemplare.
 
-Abgegebene `duplicate`-Einträge werden entfernt. Der jeweilige Wunscheintrag des Empfängers wird zu `owned` und übernimmt Zustand sowie Edition aus dem Snapshot; weitere empfangene Exemplare erhalten die kleinste freie `copy_number`. Eine eigene Notiz am Wunscheintrag bleibt bestehen. Persönliche Notizen und Fotos des Absenders werden nicht übertragen. Die Fotos werden über die persistente Medien-Löschwarteschlange entfernt.
+Abgegebene `duplicate`-Einträge werden entfernt. Der jeweilige Wunscheintrag des Empfängers wird zu `owned` und übernimmt Heft, Auflage und Zustand aus dem Snapshot. Weicht das erhaltene Heft vom gesuchten ab, erhält der Eintrag dort die kleinste freie `copy_number`. Weitere Wünsche, die ein Doppelband nebenbei erfüllt, bleiben bestehen. Eine eigene Notiz am Wunscheintrag bleibt bestehen. Persönliche Notizen und Fotos des Absenders werden nicht übertragen. Die Fotos werden über die persistente Medien-Löschwarteschlange entfernt.
 
 ## Bewertung nach dem Abschluss
 

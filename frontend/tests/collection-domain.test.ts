@@ -18,10 +18,25 @@ import {
 	limitCollectionNote
 } from '#lib/collection/notes.js';
 import {
-	MAX_EDITION_LABEL_LENGTH,
-	countEditionLabelCharacters,
-	limitEditionLabel
+	changedEntryEdition,
+	editionLabel,
+	editionOptionLabel,
+	editionOptions,
+	entriesForNovels,
+	initialEditionChoice,
+	issueNumberLabel,
+	newEntryEdition
 } from '#lib/collection/editions.js';
+import {
+	firstDragons,
+	firstSkulls,
+	secondDouble,
+	secondSkulls,
+	sinclairEntry,
+	thirdMurderer,
+	thirdSkulls
+} from './fixtures/editions';
+import { entry as onlyEditionEntry, issue as onlyEditionIssue } from './fixtures/offline';
 
 function issue(id: number, issueNumber: number): Issue {
 	return {
@@ -55,7 +70,6 @@ function entry(id: number, issueId: number, status: CollectionEntry['status']): 
 		cover_url: null,
 		cover_local_path: null,
 		copy_number: 1,
-		edition_label: null,
 		condition_grade: 'Z2',
 		status,
 		notes: null,
@@ -104,16 +118,109 @@ describe('collection notes', () => {
 });
 
 describe('edition labels', () => {
-	it('counts Unicode code points consistently with the backend', () => {
-		expect(countEditionLabelCharacters('1. Auflage 📚')).toBe(12);
-		expect(countEditionLabelCharacters('📚'.repeat(MAX_EDITION_LABEL_LENGTH))).toBe(120);
+	it('names a certain edition and explains an uncertain one', () => {
+		const specified = sinclairEntry(1, secondSkulls);
+		const unspecified = { ...specified, edition_specified: false };
+
+		expect(editionLabel(specified, 'owned')).toBe('2. Auflage');
+		expect(editionLabel(unspecified, 'owned')).toBe('Auflage unbekannt');
+		expect(editionLabel(unspecified, 'duplicate')).toBe('Auflage unbekannt');
+		expect(editionLabel(unspecified, 'wanted')).toBe('Jede Auflage');
 	});
 
-	it('limits labels without splitting surrogate pairs', () => {
-		const limited = limitEditionLabel('📚'.repeat(MAX_EDITION_LABEL_LENGTH + 1));
+	it('stays silent when the edition says nothing', () => {
+		expect(editionLabel(onlyEditionEntry, 'owned')).toBeNull();
+		expect(editionLabel({ edition: null, edition_specified: null }, 'owned')).toBeNull();
+		expect(editionLabel({}, 'owned')).toBeNull();
+		expect(editionLabel(sinclairEntry(1, firstSkulls), 'missing')).toBeNull();
+	});
 
-		expect(countEditionLabelCharacters(limited)).toBe(MAX_EDITION_LABEL_LENGTH);
-		expect(limited.endsWith('📚')).toBe(true);
+	it('describes every option with its name, issue number and identifying feature', () => {
+		expect(editionOptions(firstSkulls, null).map(editionOptionLabel)).toEqual([
+			'1. Auflage, Band 58',
+			'2. Auflage, Band 12, grüner Rand',
+			'3. Auflage, Band 7'
+		]);
+		expect(editionOptions(firstDragons, null).map(editionOptionLabel)).toEqual([
+			'1. Auflage, Band 59',
+			'2. Auflage, Band 13/14, grüner Rand'
+		]);
+	});
+
+	it('writes the numbers of issues that carry several', () => {
+		expect(issueNumberLabel({ issue_number: 7 })).toBe('7');
+		expect(issueNumberLabel({ issue_number: 7, issue_number_end: null })).toBe('7');
+		expect(issueNumberLabel({ issue_number: 750, issue_number_end: 751 })).toBe('750/751');
+		expect(issueNumberLabel({ issue_number: 1, issue_number_end: 3 })).toBe('1–3');
+	});
+});
+
+describe('choice of the edition', () => {
+	const ids = (options: { issue_id: number }[]) => options.map(({ issue_id }) => issue_id);
+
+	it('offers nothing in a series with one edition or without editions in the catalogue', () => {
+		expect(editionOptions(onlyEditionIssue, null)).toEqual([]);
+		expect(editionOptions(onlyEditionIssue, onlyEditionEntry)).toEqual([]);
+		expect(editionOptions(issue(1, 1), null)).toEqual([]);
+		expect(newEntryEdition(onlyEditionIssue, 'any')).toEqual({ issue_id: onlyEditionIssue.id });
+	});
+
+	it('also offers novels that only later editions contain', () => {
+		expect(ids(editionOptions(thirdMurderer, null))).toEqual([secondDouble.id, thirdMurderer.id]);
+	});
+
+	it('offers an entry only issues with one of its own novels', () => {
+		const dragons = sinclairEntry(1, firstDragons);
+
+		expect(ids(editionOptions(secondDouble, dragons))).toEqual([firstDragons.id, secondDouble.id]);
+	});
+
+	it('keeps the issue of an entry selectable after its edition was deactivated', () => {
+		const deactivated = { ...firstSkulls, editions: firstSkulls.editions!.slice(0, 2) };
+		const entry = sinclairEntry(1, thirdSkulls);
+
+		const options = editionOptions(deactivated, entry);
+
+		expect(ids(options)).toEqual([firstSkulls.id, secondSkulls.id, thirdSkulls.id]);
+		expect(options[2]).toMatchObject({ issue_number: 7, novel_ids: [1] });
+	});
+
+	it('starts a copy with the opened issue and a wish with any edition', () => {
+		expect(initialEditionChoice(secondSkulls, null, 'owned')).toBe(secondSkulls.id);
+		expect(initialEditionChoice(secondSkulls, null, 'duplicate')).toBe(secondSkulls.id);
+		expect(initialEditionChoice(secondSkulls, null, 'wanted')).toBe('any');
+		expect(newEntryEdition(secondSkulls, 'any')).toEqual({
+			issue_id: secondSkulls.id,
+			edition_specified: false
+		});
+		expect(newEntryEdition(secondSkulls, thirdSkulls.id)).toEqual({
+			issue_id: thirdSkulls.id,
+			edition_specified: true
+		});
+	});
+
+	it('sends the edition of an existing entry only when it changes', () => {
+		const known = sinclairEntry(1, secondSkulls);
+		const unknown = sinclairEntry(2, firstSkulls, { edition_specified: false });
+
+		expect(changedEntryEdition(firstSkulls, known, secondSkulls.id)).toEqual({});
+		expect(changedEntryEdition(firstSkulls, unknown, 'any')).toEqual({});
+		expect(changedEntryEdition(firstSkulls, known, 'any')).toEqual({ edition_specified: false });
+		expect(changedEntryEdition(firstSkulls, unknown, firstSkulls.id)).toEqual({
+			issue_id: firstSkulls.id,
+			edition_specified: true
+		});
+	});
+
+	it('finds the entries of all editions, including those stored without novels', () => {
+		const entries = [
+			sinclairEntry(1, firstSkulls, { novels: undefined }),
+			sinclairEntry(2, thirdSkulls),
+			sinclairEntry(3, firstDragons)
+		];
+
+		expect(entriesForNovels(entries, firstSkulls).map(({ id }) => id)).toEqual([1, 2]);
+		expect(entriesForNovels(entries, secondDouble).map(({ id }) => id)).toEqual([3]);
 	});
 });
 
@@ -164,6 +271,18 @@ describe('series grid domain', () => {
 
 		expect(result).toHaveLength(1);
 		expect(result[0]).toMatchObject({ status: 'duplicate', entry: { id: 2 } });
+	});
+
+	it('shows an entry of another edition at every issue with one of its novels', () => {
+		const other = sinclairEntry(1, thirdSkulls, { status: 'wanted' });
+		const double = sinclairEntry(2, secondDouble);
+
+		const result = buildSeriesGridItems([firstSkulls, firstDragons], [other, double]);
+
+		expect(result.map(({ status, entry: shown }) => [status, shown?.id])).toEqual([
+			['wanted', 1],
+			['owned', 2]
+		]);
 	});
 
 	it('uses the issue id to order equal issue numbers deterministically', () => {

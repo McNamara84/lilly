@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { fetchSharedList, type SharedList } from '#lib/api/list-shares.js';
@@ -16,6 +17,7 @@
 
 	const token = $derived(page.params.token ?? '');
 	const totalPages = $derived(list ? Math.max(1, Math.ceil(list.total / PER_PAGE)) : 1);
+	const entryStatus = $derived(list?.list_type === 'wanted' ? 'wanted' : 'duplicate');
 	const heading = $derived(
 		!list
 			? 'Geteilte Liste'
@@ -96,22 +98,23 @@
 				aria-busy={loading}
 				data-testid="shared-list-entries"
 			>
-				{#each list.data as entry (JSON.stringify( [entry.issue_id, entry.condition_grade, entry.edition_label] ))}
+				{#each list.data as entry (JSON.stringify( [entry.issue_id, entry.condition_grade, entry.edition_specified] ))}
 					<li class="glass-elevated flex gap-4 rounded-lg p-4" data-testid="shared-list-entry">
 						<IssueCover
 							src={entry.cover_local_path}
 							issue_number={entry.issue_number}
+							issue_number_end={entry.issue_number_end}
 							title={entry.title}
 							series_name={entry.series_name}
 							class="h-36 w-24 shrink-0 rounded"
 						/>
 						<div class="min-w-0">
 							<p class="text-xs" style="color: var(--text-secondary);">
-								{entry.series_name} #{entry.issue_number}
+								{entry.series_name} #{issueNumberLabel(entry)}
 							</p>
 							<h2 class="font-semibold break-words">{entry.title}</h2>
-							{#if entry.edition_label}
-								<p class="mt-2 text-xs break-words">Edition: {entry.edition_label}</p>
+							{#if editionLabel(entry, entryStatus)}
+								<p class="mt-2 text-xs break-words">{editionLabel(entry, entryStatus)}</p>
 							{/if}
 							{#if entry.condition_grade}
 								<p class="mt-1 text-xs">

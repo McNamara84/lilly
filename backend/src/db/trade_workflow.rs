@@ -1,6 +1,7 @@
 use serde_json::json;
 use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder, Transaction};
 
+use crate::db::editions::{EntryTarget, edition_columns};
 use crate::db::notifications;
 use crate::models::trade_matching::{TradeItemViewRow, TradeListRow, TradePageParams, TradeRecord};
 
@@ -19,11 +20,12 @@ pub struct ProposalItemRow {
     pub offer_entry_id: u32,
     pub wanted_entry_id: u32,
     pub issue_id: u32,
+    pub wanted_issue_id: u32,
     pub offered_by_user_id: u32,
     pub wanted_by_user_id: u32,
     pub copy_number: u8,
-    pub edition_label: Option<String>,
-    pub wanted_edition_label: Option<String>,
+    pub edition_specified: bool,
+    pub wanted_edition_specified: bool,
     pub condition_grade: String,
 }
 
@@ -43,17 +45,29 @@ pub struct CompletionItemRow {
     pub offered_by_user_id: Option<u32>,
     pub receiving_user_id: Option<u32>,
     pub condition_grade_snapshot: String,
-    pub edition_label_snapshot: Option<String>,
-    pub wanted_edition_label_snapshot: Option<String>,
+    pub edition_specified_snapshot: bool,
+    pub wanted_issue_id_snapshot: u32,
+    pub wanted_edition_specified_snapshot: bool,
     pub offer_user_id: Option<u32>,
     pub offer_issue_id: Option<u32>,
     pub offer_status: Option<String>,
     pub offer_condition_grade: Option<String>,
-    pub offer_edition_label: Option<String>,
+    pub offer_edition_specified: Option<bool>,
     pub wanted_user_id: Option<u32>,
     pub wanted_issue_id: Option<u32>,
     pub wanted_status: Option<String>,
-    pub wanted_edition_label: Option<String>,
+    pub wanted_copy_number: Option<u8>,
+    pub wanted_edition_specified: Option<bool>,
+}
+
+impl CompletionItemRow {
+    /// Issue and edition that the receiving member gets.
+    pub const fn received(&self) -> EntryTarget {
+        EntryTarget {
+            issue_id: self.issue_id,
+            edition_specified: self.edition_specified_snapshot,
+        }
+    }
 }
 
 pub async fn lock_match_for_participant(
@@ -82,9 +96,10 @@ pub async fn find_proposal_items_for_update(
 ) -> Result<Vec<ProposalItemRow>, sqlx::Error> {
     sqlx::query_as::<_, ProposalItemRow>(
         "SELECT mi.offer_entry_id, mi.wanted_entry_id, mi.issue_id,
+                wanted.issue_id AS wanted_issue_id,
                 mi.offered_by_user_id, mi.wanted_by_user_id,
-                offer.copy_number, offer.edition_label,
-                wanted.edition_label AS wanted_edition_label,
+                offer.copy_number, offer.edition_specified,
+                wanted.edition_specified AS wanted_edition_specified,
                 offer.condition_grade
          FROM trade_match_items mi
          JOIN collection_entries offer ON offer.id = mi.offer_entry_id
@@ -129,9 +144,9 @@ pub async fn insert_trade_item(
         "INSERT INTO trade_items
             (trade_id, offer_entry_id, wanted_entry_id, issue_id,
              offered_by_user_id, receiving_user_id, copy_number_snapshot,
-             edition_label_snapshot, wanted_edition_label_snapshot,
-             condition_grade_snapshot)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             edition_specified_snapshot, wanted_issue_id_snapshot,
+             wanted_edition_specified_snapshot, condition_grade_snapshot)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(trade_id)
     .bind(item.offer_entry_id)
@@ -140,8 +155,9 @@ pub async fn insert_trade_item(
     .bind(item.offered_by_user_id)
     .bind(item.wanted_by_user_id)
     .bind(item.copy_number)
-    .bind(&item.edition_label)
-    .bind(&item.wanted_edition_label)
+    .bind(item.edition_specified)
+    .bind(item.wanted_issue_id)
+    .bind(item.wanted_edition_specified)
     .bind(&item.condition_grade)
     .execute(connection)
     .await?;
@@ -207,14 +223,16 @@ pub async fn lock_trade_entry_references(
     Ok(())
 }
 
+/// Offered and wanted issues of a trade. They differ when a wish accepts any edition.
 pub async fn find_trade_issue_ids(
     connection: &mut MySqlConnection,
     trade_id: u32,
 ) -> Result<Vec<u32>, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT DISTINCT issue_id FROM trade_items
-         WHERE trade_id = ? ORDER BY issue_id",
+        "SELECT issue_id FROM trade_items WHERE trade_id = ?
+         UNION SELECT wanted_issue_id_snapshot FROM trade_items WHERE trade_id = ?",
     )
+    .bind(trade_id)
     .bind(trade_id)
     .fetch_all(connection)
     .await
@@ -227,15 +245,15 @@ pub async fn find_completion_items(
     sqlx::query_as::<_, CompletionItemRow>(
         "SELECT ti.offer_entry_id, ti.wanted_entry_id, ti.issue_id,
                 ti.offered_by_user_id, ti.receiving_user_id,
-                ti.condition_grade_snapshot, ti.edition_label_snapshot,
-                ti.wanted_edition_label_snapshot,
+                ti.condition_grade_snapshot, ti.edition_specified_snapshot,
+                ti.wanted_issue_id_snapshot, ti.wanted_edition_specified_snapshot,
                 offer.user_id AS offer_user_id, offer.issue_id AS offer_issue_id,
                 offer.status AS offer_status,
                 offer.condition_grade AS offer_condition_grade,
-                offer.edition_label AS offer_edition_label,
+                offer.edition_specified AS offer_edition_specified,
                 wanted.user_id AS wanted_user_id, wanted.issue_id AS wanted_issue_id,
-                wanted.status AS wanted_status,
-                wanted.edition_label AS wanted_edition_label
+                wanted.status AS wanted_status, wanted.copy_number AS wanted_copy_number,
+                wanted.edition_specified AS wanted_edition_specified
          FROM trade_items ti
          LEFT JOIN collection_entries offer ON offer.id = ti.offer_entry_id
          LEFT JOIN collection_entries wanted ON wanted.id = ti.wanted_entry_id
@@ -277,20 +295,26 @@ pub async fn count_completion_confirmations(
     Ok(count as u8)
 }
 
+/// Turns a wish into the copy that its owner received. The received issue can belong to another
+/// edition than the wish, so the copy number has to be free there.
 pub async fn update_wanted_entry_to_owned(
     connection: &mut MySqlConnection,
     entry_id: u32,
     receiving_user_id: u32,
+    received: EntryTarget,
+    copy_number: u8,
     condition_grade: &str,
-    edition_label: Option<&str>,
 ) -> Result<bool, sqlx::Error> {
     let result = sqlx::query(
         "UPDATE collection_entries
-         SET status = 'owned', condition_grade = ?, edition_label = ?
+         SET status = 'owned', issue_id = ?, copy_number = ?, edition_specified = ?,
+             condition_grade = ?
          WHERE id = ? AND user_id = ? AND status = 'wanted'",
     )
+    .bind(received.issue_id)
+    .bind(copy_number)
+    .bind(received.edition_specified)
     .bind(condition_grade)
-    .bind(edition_label)
     .bind(entry_id)
     .bind(receiving_user_id)
     .execute(connection)
@@ -490,25 +514,34 @@ pub async fn find_trade_for_participant(
     .await
 }
 
+macro_rules! select_trade_items {
+    () => {
+        concat!(
+            "SELECT ti.trade_id, ti.offer_entry_id, ti.wanted_entry_id, ti.issue_id,
+                    ti.offered_by_user_id, ti.receiving_user_id,
+                    i.issue_number, i.issue_number_end, i.title, s.id AS series_id,
+                    s.name AS series_name, s.slug AS series_slug,
+                    i.cover_url, i.cover_local_path, ti.copy_number_snapshot, ",
+            edition_columns!(),
+            ", ti.edition_specified_snapshot, ti.wanted_edition_specified_snapshot,
+                    ti.condition_grade_snapshot
+             FROM trade_items ti
+             JOIN issues i ON i.id = ti.issue_id
+             JOIN editions e ON e.id = i.edition_id
+             JOIN series s ON s.id = i.series_id"
+        )
+    };
+}
+
 pub async fn find_trade_items(
     pool: &MySqlPool,
     trade_id: u32,
 ) -> Result<Vec<TradeItemViewRow>, sqlx::Error> {
-    sqlx::query_as::<_, TradeItemViewRow>(
-        "SELECT ti.trade_id, ti.offer_entry_id, ti.wanted_entry_id, ti.issue_id,
-                ti.offered_by_user_id, ti.receiving_user_id,
-                i.issue_number, i.title, s.id AS series_id,
-                s.name AS series_name, s.slug AS series_slug,
-                i.cover_url, i.cover_local_path, ti.copy_number_snapshot,
-                ti.edition_label_snapshot, ti.wanted_edition_label_snapshot,
-                ti.condition_grade_snapshot
-         FROM trade_items ti
-         JOIN issues i ON i.id = ti.issue_id
-         JOIN series s ON s.id = i.series_id
-         WHERE ti.trade_id = ?
-         ORDER BY ti.offered_by_user_id, s.name, i.issue_number,
-                  ti.copy_number_snapshot",
-    )
+    sqlx::query_as::<_, TradeItemViewRow>(concat!(
+        select_trade_items!(),
+        " WHERE ti.trade_id = ?
+          ORDER BY ti.offered_by_user_id, s.name, i.issue_number, ti.copy_number_snapshot"
+    ))
     .bind(trade_id)
     .fetch_all(pool)
     .await
@@ -521,19 +554,8 @@ pub async fn find_trade_items_for_trades(
     if trade_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let mut query = QueryBuilder::<MySql>::new(
-        "SELECT ti.trade_id, ti.offer_entry_id, ti.wanted_entry_id, ti.issue_id,
-                ti.offered_by_user_id, ti.receiving_user_id,
-                i.issue_number, i.title, s.id AS series_id,
-                s.name AS series_name, s.slug AS series_slug,
-                i.cover_url, i.cover_local_path, ti.copy_number_snapshot,
-                ti.edition_label_snapshot, ti.wanted_edition_label_snapshot,
-                ti.condition_grade_snapshot
-         FROM trade_items ti
-         JOIN issues i ON i.id = ti.issue_id
-         JOIN series s ON s.id = i.series_id
-         WHERE ti.trade_id IN (",
-    );
+    let mut query =
+        QueryBuilder::<MySql>::new(concat!(select_trade_items!(), " WHERE ti.trade_id IN ("));
     let mut separated = query.separated(", ");
     for trade_id in trade_ids {
         separated.push_bind(trade_id);

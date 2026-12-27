@@ -164,6 +164,14 @@ describe('IssueCover', () => {
 		expect(placeholder).toHaveTextContent('#42 Kein Cover');
 	});
 
+	it('names both numbers of a double issue', () => {
+		render(IssueCover, { props: { ...props, src: null, issue_number_end: 43 } });
+
+		expect(screen.getByRole('img', { name: 'Kein Cover verfügbar' })).toHaveTextContent(
+			'#42/43 Kein Cover'
+		);
+	});
+
 	it('replaces a broken image and tries a new source again', async () => {
 		const view = render(IssueCover, { props });
 

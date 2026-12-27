@@ -1,4 +1,5 @@
 import type { CollectionStats, PersistedCollectionStatus } from '#lib/api/collection.js';
+import type { EditionSummary } from '#lib/api/series.js';
 import type { RatingSummary } from '#lib/api/trades.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 
@@ -33,6 +34,7 @@ export interface PublicProfile {
 export interface PublicCollectionEntry {
 	issue_id: number;
 	issue_number: number;
+	issue_number_end?: number | null;
 	title: string;
 	series_id: number;
 	series_name: string;
@@ -40,7 +42,9 @@ export interface PublicCollectionEntry {
 	cover_url: string | null;
 	cover_local_path: string | null;
 	copy_number: number;
-	edition_label: string | null;
+	edition: EditionSummary;
+	/** False if the edition of a copy is unknown or a wish accepts any edition. */
+	edition_specified: boolean;
 	condition_grade: ConditionGrade | null;
 	status: PersistedCollectionStatus;
 	notes: string | null;

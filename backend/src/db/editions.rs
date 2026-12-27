@@ -4,7 +4,34 @@
 //! neither a second one nor its removal. Code that selects issues by series or number has to name
 //! an edition, because every edition can contain the same number.
 
-use sqlx::{Executor, MySql};
+use std::collections::HashMap;
+
+use sqlx::{Executor, MySql, MySqlConnection, MySqlPool, QueryBuilder};
+
+use super::novels::representative_issue_id;
+use crate::models::series::IssueEdition;
+
+/// SQL condition: the series of the joined edition `e` has another active edition.
+macro_rules! has_other_edition {
+    () => {
+        "EXISTS (SELECT 1 FROM editions other
+                 WHERE other.series_id = e.series_id AND other.active AND other.id <> e.id)"
+    };
+}
+pub(super) use has_other_edition;
+
+/// Columns of an `EditionSummary` from the joined edition `e`.
+macro_rules! edition_columns {
+    () => {
+        concat!(
+            "e.id AS edition_id, e.edition_key, e.name AS edition_name,
+             e.is_main AS edition_is_main, NOT ",
+            $crate::db::editions::has_other_edition!(),
+            " AS edition_is_only"
+        )
+    };
+}
+pub(super) use edition_columns;
 
 pub async fn find_main_edition_id<'e, E>(executor: E, series_id: u32) -> Result<u32, sqlx::Error>
 where
@@ -14,6 +41,102 @@ where
         .bind(series_id)
         .fetch_one(executor)
         .await
+}
+
+/// Issue of a collection entry, and whether its edition is certain. An uncertain edition means
+/// "unknown" for a copy and "any" for a wish.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryTarget {
+    pub issue_id: u32,
+    pub edition_specified: bool,
+}
+
+/// Decides how an entry for an issue is stored, or returns `None` if the issue is not visible.
+///
+/// Without a certain edition, the entry refers to the issue that stands for all editions with the
+/// same novels. A series with a single active edition leaves nothing uncertain.
+pub async fn resolve_entry_target(
+    connection: &mut MySqlConnection,
+    issue_id: u32,
+    edition_specified: bool,
+) -> Result<Option<EntryTarget>, sqlx::Error> {
+    let found: Option<(bool, u32)> = sqlx::query_as(concat!(
+        "SELECT ",
+        has_other_edition!(),
+        ", COALESCE(",
+        representative_issue_id!("i.id"),
+        ", i.id)
+         FROM issues i
+         JOIN editions e ON e.id = i.edition_id AND e.active
+         JOIN series s ON s.id = i.series_id AND s.active
+         WHERE i.id = ?"
+    ))
+    .bind(issue_id)
+    .fetch_optional(connection)
+    .await?;
+    Ok(found.map(|(has_choice, representative)| {
+        if has_choice && !edition_specified {
+            EntryTarget {
+                issue_id: representative,
+                edition_specified: false,
+            }
+        } else {
+            EntryTarget {
+                issue_id,
+                edition_specified: true,
+            }
+        }
+    }))
+}
+
+/// Visible issues that share a novel with one of the given issues, grouped by the given issue.
+/// Issues without an alternative are left out.
+pub async fn find_editions_by_issues(
+    pool: &MySqlPool,
+    issue_ids: &[u32],
+) -> Result<HashMap<u32, Vec<IssueEdition>>, sqlx::Error> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        requested_issue_id: u32,
+        #[sqlx(flatten)]
+        edition: IssueEdition,
+    }
+
+    let mut editions: HashMap<u32, Vec<IssueEdition>> = HashMap::new();
+    if issue_ids.is_empty() {
+        return Ok(editions);
+    }
+    let mut query = QueryBuilder::new(concat!(
+        "SELECT DISTINCT contents.issue_id AS requested_issue_id, i.id AS issue_id, ",
+        edition_columns!(),
+        ", e.identification, i.issue_number, i.issue_number_end, e.sort_order,
+                (SELECT JSON_ARRAYAGG(printed.novel_id ORDER BY printed.position)
+                 FROM issue_novels printed WHERE printed.issue_id = i.id) AS novel_ids
+         FROM issue_novels contents
+         JOIN issue_novels shared ON shared.novel_id = contents.novel_id
+         JOIN issues i ON i.id = shared.issue_id
+         JOIN editions e ON e.id = i.edition_id AND e.active
+         JOIN series s ON s.id = i.series_id AND s.active
+         WHERE ",
+        has_other_edition!(),
+        " AND contents.issue_id IN ("
+    ));
+    let mut separated = query.separated(", ");
+    for issue_id in issue_ids {
+        separated.push_bind(issue_id);
+    }
+    separated.push_unseparated(
+        ") ORDER BY requested_issue_id, e.is_main DESC, e.sort_order, i.issue_number, i.id",
+    );
+    let rows: Vec<Row> = query.build_query_as().fetch_all(pool).await?;
+    for row in rows {
+        editions
+            .entry(row.requested_issue_id)
+            .or_default()
+            .push(row.edition);
+    }
+    editions.retain(|issue_id, found| found.iter().any(|edition| edition.issue_id != *issue_id));
+    Ok(editions)
 }
 
 #[cfg(test)]
@@ -142,7 +265,7 @@ mod tests {
     /// double issue 4/5, which contains the novels of the issues 3 and 2 in that order.
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
-    async fn further_editions_share_novels_and_leave_series_figures_unchanged() {
+    async fn further_editions_share_novels_and_count_towards_the_main_edition() {
         let Ok(database_url) = std::env::var("DATABASE_URL") else {
             return;
         };
@@ -223,7 +346,7 @@ mod tests {
             ["Three", "Two"]
         );
 
-        // One copy of each edition with the number 1, one of the double issue.
+        // One copy of each edition with the number 1, later one of the double issue.
         let user_id: u32 = sqlx::query("INSERT INTO users (email, display_name) VALUES (?, 'E')")
             .bind(format!("editions-{suffix}@example.test"))
             .execute(&pool)
@@ -232,7 +355,7 @@ mod tests {
             .last_insert_id()
             .try_into()
             .unwrap();
-        for issue_id in [main_issues[0], reprint_id, double_id] {
+        let add_copy = async |issue_id| {
             collection::add_entry(
                 &pool,
                 NewCollectionEntry {
@@ -242,12 +365,14 @@ mod tests {
                     condition_grade: Some("Z1"),
                     status: "owned",
                     notes: None,
-                    edition_label: None,
+                    edition_specified: true,
                 },
             )
             .await
             .unwrap();
-        }
+        };
+        add_copy(main_issues[0]).await;
+        add_copy(reprint_id).await;
         reading::mark_read(&pool, user_id, novels[0]).await.unwrap();
 
         let mut params = CollectionQueryParams {
@@ -256,6 +381,66 @@ mod tests {
             per_page: 50,
             ..Default::default()
         };
+        let candidates = TradeListQueryParams {
+            series_slug: Some(slug.clone()),
+            q: None,
+            page: 1,
+            per_page: 50,
+        };
+        // Gaps, totals, and progress describe the main edition, but a novel counts in any edition.
+        let assert_figures = async |missing_issues: &[u32], copies: i64, owned: i64| {
+            let missing = collection::find_missing_issues(&pool, user_id, &params)
+                .await
+                .unwrap();
+            assert_eq!(
+                missing
+                    .iter()
+                    .map(|issue| issue.issue_id)
+                    .collect::<Vec<_>>(),
+                missing_issues
+            );
+            assert!(missing.iter().all(|issue| issue.edition.id == main_id));
+            let gaps = u32::try_from(missing_issues.len()).unwrap();
+            assert_eq!(
+                collection::count_missing_issues(&pool, user_id, &params)
+                    .await
+                    .unwrap(),
+                gaps
+            );
+            let totals = collection::get_collection_stats(&pool, user_id)
+                .await
+                .unwrap();
+            assert_eq!(
+                (totals.total_physical_owned, totals.total_owned),
+                (copies, owned)
+            );
+            let series = collection::get_series_stats(&pool, user_id).await.unwrap();
+            assert_eq!(series.len(), 1);
+            assert_eq!(
+                (series[0].imported_total, series[0].owned_count),
+                (3, owned)
+            );
+            let wanted = trades::find_wanted_candidates(&pool, user_id, &candidates)
+                .await
+                .unwrap();
+            assert_eq!(
+                wanted
+                    .iter()
+                    .map(|issue| issue.issue_id)
+                    .collect::<Vec<_>>(),
+                missing_issues
+            );
+            assert_eq!(
+                trades::count_wanted_candidates(&pool, user_id, &candidates)
+                    .await
+                    .unwrap(),
+                gaps
+            );
+        };
+        assert_figures(&main_issues[1..], 2, 1).await;
+        add_copy(double_id).await;
+        assert_figures(&[], 3, 3).await;
+
         let page = collection::find_collection_entries(&pool, user_id, &params)
             .await
             .unwrap();
@@ -281,19 +466,7 @@ mod tests {
             );
         }
 
-        // Gaps, totals, and progress describe the main edition only.
-        let missing = collection::find_missing_issues(&pool, user_id, &params)
-            .await
-            .unwrap();
-        assert_eq!(
-            missing
-                .iter()
-                .map(|issue| issue.issue_id)
-                .collect::<Vec<_>>(),
-            main_issues[1..]
-        );
-        assert_eq!(missing[0].edition.id, main_id);
-        assert_eq!(missing[0].novels[0].id, novels[1]);
+        // The number of the reprint equals that of the original.
         params.issue_number = Some(1);
         assert_eq!(
             collection::count_collection_entries(&pool, user_id, &params)
@@ -301,20 +474,6 @@ mod tests {
                 .unwrap(),
             2
         );
-        params.issue_number = None;
-        assert_eq!(
-            collection::count_missing_issues(&pool, user_id, &params)
-                .await
-                .unwrap(),
-            2
-        );
-        let totals = collection::get_collection_stats(&pool, user_id)
-            .await
-            .unwrap();
-        assert_eq!((totals.total_physical_owned, totals.total_owned), (3, 1));
-        let series = collection::get_series_stats(&pool, user_id).await.unwrap();
-        assert_eq!(series.len(), 1);
-        assert_eq!((series[0].imported_total, series[0].owned_count), (3, 1));
         let today = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
         let progress = reading::find_series_progress(&pool, user_id, Some(novels[0]), today)
             .await
@@ -323,57 +482,48 @@ mod tests {
             (progress[0].read_count, progress[0].published_count),
             (1, 3)
         );
-        let candidates = TradeListQueryParams {
-            series_slug: Some(slug.clone()),
-            q: None,
-            page: 1,
-            per_page: 50,
-        };
-        let wanted = trades::find_wanted_candidates(&pool, user_id, &candidates)
-            .await
-            .unwrap();
-        assert_eq!(
-            wanted
-                .iter()
-                .map(|issue| issue.issue_id)
-                .collect::<Vec<_>>(),
-            main_issues[1..]
-        );
-        assert_eq!(
-            trades::count_wanted_candidates(&pool, user_id, &candidates)
-                .await
-                .unwrap(),
-            2
-        );
-
-        // The number in a collection file means the main edition: that copy exists already.
+        // Without an edition, the number in a collection file means the main edition.
         let mut connection = pool.acquire().await.unwrap();
         let entry = TransferEntry {
             copy_key: format!("editions-{suffix}"),
             series_slug: slug,
+            edition: None,
             issue_number: 1,
             copy_number: 1,
             status: "owned".to_string(),
             source_key: None,
             source_record_id: None,
             condition_grade: Some("Z1".to_string()),
-            edition_label: None,
+            edition_specified: None,
             notes: None,
             series_name: None,
             title: None,
         };
-        let (_, issue_id) = collection_transfer::classify_entry(&mut connection, user_id, &entry)
-            .await
-            .unwrap();
-        let double = TransferEntry {
-            issue_number: 4,
-            ..entry
-        };
-        let (rejected, _) = collection_transfer::classify_entry(&mut connection, user_id, &double)
-            .await
-            .unwrap();
-        assert_eq!(issue_id, Some(main_issues[0]));
-        assert_eq!(rejected.code.as_deref(), Some("issue_not_found"));
+        for (edition, issue_number, expected) in [
+            (None, 1, Some(main_issues[0])),
+            (Some("1"), 1, Some(main_issues[0])),
+            (Some("2"), 1, Some(reprint_id)),
+            (Some("2"), 4, Some(double_id)),
+            (None, 4, None),
+            (Some("3"), 1, None),
+        ] {
+            let entry = TransferEntry {
+                edition: edition.map(str::to_string),
+                issue_number,
+                ..entry.clone()
+            };
+            let (result, target) =
+                collection_transfer::classify_entry(&mut connection, user_id, &entry)
+                    .await
+                    .unwrap();
+            assert_eq!(target.map(|target| target.issue_id), expected);
+            let code = if expected.is_some() {
+                "copy_number_occupied"
+            } else {
+                "issue_not_found"
+            };
+            assert_eq!(result.code.as_deref(), Some(code));
+        }
         drop(connection);
 
         sqlx::query("DELETE FROM users WHERE id = ?")
@@ -382,5 +532,75 @@ mod tests {
             .await
             .unwrap();
         delete_series(&pool, series_id).await;
+    }
+
+    /// See `Fixture::add_second_edition` for the issues.
+    #[tokio::test]
+    async fn entries_without_a_certain_edition_refer_to_the_issue_for_all_editions() {
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = crate::services::transfer_tests::Fixture::new().await;
+        let pool = &fixture.state.inner.pool;
+        let resolve = async |issue_id, edition_specified| {
+            let mut connection = pool.acquire().await.unwrap();
+            resolve_entry_target(&mut connection, issue_id, edition_specified)
+                .await
+                .unwrap()
+                .map(|target| (target.issue_id, target.edition_specified))
+        };
+        let [first, second] = [fixture.issues[0], fixture.issues[1]];
+        assert_eq!(resolve(first, false).await, Some((first, true)));
+
+        let edition = fixture.add_second_edition().await;
+        let [reprint, double, only_here] = edition.issues[..] else {
+            panic!("the fixture has three issues");
+        };
+        // The same novel is also in a third edition, which comes later.
+        let third = insert_edition(pool, fixture.series, "3").await;
+        sqlx::query("UPDATE editions SET sort_order = 3 WHERE id = ?")
+            .bind(third)
+            .execute(pool)
+            .await
+            .unwrap();
+        let later = insert_empty_issue(pool, fixture.series, third, 1, "Later")
+            .await
+            .unwrap();
+        add_novels(pool, later, &[edition.own_novel]).await;
+
+        assert_eq!(resolve(reprint, true).await, Some((reprint, true)));
+        assert_eq!(resolve(reprint, false).await, Some((first, false)));
+        assert_eq!(resolve(first, false).await, Some((first, false)));
+        assert_eq!(resolve(later, false).await, Some((only_here, false)));
+        assert_eq!(resolve(u32::MAX, true).await, None);
+
+        // The issue editor offers all issues with a common novel, the main edition first.
+        let choices =
+            find_editions_by_issues(pool, &[second, double, only_here, fixture.issues[3]])
+                .await
+                .unwrap();
+        let issues_of = |issue_id: u32| -> Vec<u32> {
+            let editions = choices.get(&issue_id).into_iter().flatten();
+            editions.map(|edition| edition.issue_id).collect()
+        };
+        assert_eq!(issues_of(second), [second, double]);
+        assert_eq!(issues_of(double), [second, fixture.issues[2], double]);
+        assert_eq!(choices[&second][1].novel_ids.0, fixture.novels[1..3]);
+        assert_eq!(issues_of(only_here), [only_here, later]);
+        assert_eq!(issues_of(fixture.issues[3]), [] as [u32; 0]);
+
+        for id in [edition.id, third] {
+            fixture.set_edition_active(id, false).await;
+        }
+        assert_eq!(resolve(reprint, true).await, None);
+        assert_eq!(resolve(first, false).await, Some((first, true)));
+        assert!(
+            find_editions_by_issues(pool, &[first, reprint])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        fixture.finish().await;
     }
 }

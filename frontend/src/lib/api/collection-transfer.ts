@@ -64,7 +64,8 @@ const errors: Record<string, string> = {
 	invalid_utf8: 'Die Datei muss als UTF-8 gespeichert sein.',
 	invalid_csv_header: 'Die CSV-Spalten entsprechen nicht der LILLY-Vorlage.',
 	invalid_csv_structure: 'Die CSV-Datei enthält fehlerhafte Anführungszeichen oder Datensätze.',
-	unsupported_format_version: 'Diese Formatversion wird nicht unterstützt.',
+	unsupported_format_version:
+		'Diese Datei hat eine ältere oder unbekannte Formatversion. Bitte exportiere deine Sammlung neu oder nutze die aktuelle Vorlage.',
 	unsupported_text_encoding: 'Die Textkodierung der CSV-Datei wird nicht unterstützt.',
 	preview_expired: 'Die Vorschau ist abgelaufen. Bitte lade die Datei erneut hoch.',
 	transfer_active: 'Ein Auftrag läuft bereits. Bitte warte auf dessen Ergebnis.',
@@ -233,7 +234,7 @@ export function transferRowReason(code: string | null): string {
 					copy_number_occupied: 'Diese Exemplarnummer gehört bereits zu einem anderen Eintrag.',
 					duplicate_file_row: 'Identische Zeile ist bereits in dieser Datei enthalten.',
 					duplicate_key_conflict: 'Dieselbe Kennung kommt mit widersprüchlichen Daten vor.',
-					issue_not_found: 'Das Heft ist nicht im Katalog vorhanden.',
+					issue_not_found: 'Das Heft oder die Auflage ist nicht im Katalog vorhanden.',
 					series_inactive: 'Die Serie ist noch nicht freigegeben.',
 					source_identity_mismatch: 'Die Quellenangaben passen nicht zum angegebenen Heft.',
 					invalid_copy_key: 'Die Exemplar-Kennung fehlt oder enthält unzulässige Zeichen.',
@@ -241,7 +242,7 @@ export function transferRowReason(code: string | null): string {
 					invalid_status_condition: 'Status oder Zustand ist ungültig oder fehlt.',
 					invalid_source_identity: 'Die Quellenangaben müssen vollständig angegeben werden.',
 					invalid_notes: 'Die Notiz überschreitet die erlaubte Länge.',
-					invalid_edition: 'Die Editionsbezeichnung überschreitet die erlaubte Länge.',
+					invalid_edition: 'Die Kennung der Auflage ist ungültig.',
 					invalid_fields: 'Pflichtfelder fehlen oder enthalten ungültige Werte.'
 				} as Record<string, string>
 			)[code]) ||

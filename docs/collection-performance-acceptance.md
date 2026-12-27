@@ -30,13 +30,14 @@ automatischen Wiederholungen oder verworfenen langsamen Antworten.
 
 ## Referenzdaten und Szenarien
 
-Die deterministische Fixture-Version 3 enthält 7.000 aktive Kataloghefte in zwei
+Die deterministische Fixture-Version 4 enthält 7.000 aktive Kataloghefte in zwei
 Serien sowie eine zusätzliche inaktive Serie. Jedes Heft gehört zur Hauptauflage und
-enthält einen Roman; Version 2 kannte beides noch nicht. 5.000 verschiedene gesammelte Hefte
+enthält einen Roman. Die Einträge haben eine bekannte Auflage; bis Version 3 trugen sie
+stattdessen eine freie Editionsbezeichnung. 5.000 verschiedene gesammelte Hefte
 ergeben mit einem bis drei Exemplaren genau **10.000 eigene Einträge**. Die Daten
 variieren Besitzstatus, Zustandsnoten einschließlich zulässiger fehlender Noten,
-Titel, Autoren, Mitautoren, Coverzeichner, Umlaute, Akzente, Erfassungsdatum,
-Editionsbezeichnung und Notizlänge.
+Titel, Autoren, Mitautoren, Coverzeichner, Umlaute, Akzente, Erfassungsdatum
+und Notizlänge.
 
 Der erste Durchlauf verwendet nur diese Sammlung. Danach werden **100.000 fremde
 Einträge** von 100 Konten mit unterschiedlichen Besitzstatus und Zustandsnoten
@@ -72,8 +73,14 @@ tiefen Offsets konnte der Optimierer diese Reihenfolge zuvor umkehren und trotz
 der Seitenauswahl nochmals alle 10.000 vollständigen Sammlungseinträge lesen.
 Der Performance-Runner prüft deshalb in beiden Datenphasen zusätzlich, dass die
 äußeren Sammlungszugriffe höchstens der normalisierten Seitengröße entsprechen.
-Die Kandidatensuche innerhalb der materialisierten Seite und der gesonderte
-Anti-Join für fehlende Hefte bleiben davon ausgenommen.
+Die Kandidatensuche innerhalb der materialisierten Seite und die gesonderte
+Abfrage der fehlenden Hefte bleiben davon ausgenommen.
+
+Die Zählung aller Exemplare, die Autorenränge und die Prüfung auf fehlende Hefte
+schreiben den Index `idx_collection_user_issue_copy` mit `FORCE INDEX` vor. Ohne
+diese Vorgabe hängt es von den zufällig gezogenen Stichproben der Tabellenstatistik
+ab, ob MariaDB nur die Einträge des Nutzers oder die Einträge aller Nutzer liest.
+In den Referenzdaten sind das 20.000 oder über 100.000 Zeilen je Teilabfrage.
 
 Für die Autorensortierung erhält jede Person, die an einem eigenen Heft als Autor
 beteiligt ist, einmal je Abfrage einen numerischen Rang unter der vereinbarten

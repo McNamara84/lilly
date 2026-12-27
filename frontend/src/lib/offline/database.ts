@@ -14,7 +14,8 @@ import type {
 } from './types';
 
 const DATABASE_NAME = 'lilly-offline';
-const DATABASE_VERSION = 1;
+/** Version 2 added the editions to the catalogue and to collection entries. */
+const DATABASE_VERSION = 2;
 
 const STORES = {
 	profiles: 'profiles',
@@ -25,6 +26,8 @@ const STORES = {
 	conflicts: 'conflicts',
 	metadata: 'metadata'
 } as const;
+
+const SNAPSHOT_KEY_PREFIX = 'snapshot:';
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 const snapshotTransactions = new Set<IDBTransaction>();
@@ -51,6 +54,33 @@ function createUserStore(database: IDBDatabase, name: string, keyPath: string): 
 	return store;
 }
 
+/**
+ * Removes everything that the next snapshot brings back in the current format. Local changes that
+ * the server does not know yet stay.
+ */
+function dropServerData(transaction: IDBTransaction): void {
+	transaction.objectStore(STORES.series).clear();
+	transaction.objectStore(STORES.issues).clear();
+	deleteRecords(
+		transaction.objectStore(STORES.collection),
+		(entry: StoredCollectionEntry) =>
+			entry.sync_state !== 'pending' && entry.sync_state !== 'conflict'
+	);
+	deleteRecords(transaction.objectStore(STORES.metadata), (metadata: OfflineMetadata) =>
+		metadata.key.startsWith(SNAPSHOT_KEY_PREFIX)
+	);
+}
+
+function deleteRecords<T>(store: IDBObjectStore, isOutdated: (record: T) => boolean): void {
+	const request = store.openCursor();
+	request.addEventListener('success', () => {
+		const cursor = request.result;
+		if (!cursor) return;
+		if (isOutdated(cursor.value as T)) cursor.delete();
+		cursor.continue();
+	});
+}
+
 function openDatabase(): Promise<IDBDatabase> {
 	if (databasePromise) return databasePromise;
 	if (typeof indexedDB === 'undefined') {
@@ -59,8 +89,12 @@ function openDatabase(): Promise<IDBDatabase> {
 
 	databasePromise = new Promise((resolve, reject) => {
 		const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-		request.addEventListener('upgradeneeded', () => {
+		request.addEventListener('upgradeneeded', (event) => {
 			const database = request.result;
+			if (event.oldVersion > 0) {
+				if (request.transaction) dropServerData(request.transaction);
+				return;
+			}
 			createUserStore(database, STORES.profiles, 'user_id');
 			createUserStore(database, STORES.series, 'key');
 			createUserStore(database, STORES.issues, 'key');
@@ -90,7 +124,7 @@ function userKey(userId: number, entityId: number): string {
 }
 
 function snapshotMetadataKey(userId: number): string {
-	return `snapshot:${userId}`;
+	return `${SNAPSHOT_KEY_PREFIX}${userId}`;
 }
 
 export async function saveConfirmedProfile(profile: MeResponse): Promise<void> {

@@ -199,13 +199,13 @@ mod tests {
     async fn insert_entry(
         fixture: &Fixture,
         user: u32,
-        issue: usize,
+        issue: u32,
         copy: u8,
         status: &str,
-        edition: Option<&str>,
+        edition_specified: bool,
     ) -> u32 {
-        let id = sqlx::query("INSERT INTO collection_entries (user_id, issue_id, copy_number, status, condition_grade, edition_label, notes) VALUES (?, ?, ?, ?, 'Z2', ?, 'PRIVATE-NOTE')")
-            .bind(user).bind(fixture.issues[issue]).bind(copy).bind(status).bind(edition)
+        let id = sqlx::query("INSERT INTO collection_entries (user_id, issue_id, copy_number, status, condition_grade, edition_specified, notes) VALUES (?, ?, ?, ?, 'Z2', ?, 'PRIVATE-NOTE')")
+            .bind(user).bind(issue).bind(copy).bind(status).bind(edition_specified)
             .execute(&fixture.state.inner.pool).await.unwrap().last_insert_id();
         u32::try_from(id).unwrap()
     }
@@ -223,10 +223,34 @@ mod tests {
     async fn lists_are_private_by_default_and_shared_independently() {
         let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
         let fixture = Fixture::new().await;
-        insert_entry(&fixture, fixture.owner, 0, 1, "wanted", None).await;
-        insert_entry(&fixture, fixture.owner, 1, 1, "duplicate", None).await;
-        insert_entry(&fixture, fixture.owner, 2, 1, "owned", None).await;
-        insert_entry(&fixture, fixture.other, 3, 1, "wanted", None).await;
+        insert_entry(
+            &fixture,
+            fixture.owner,
+            fixture.issues[0],
+            1,
+            "wanted",
+            true,
+        )
+        .await;
+        insert_entry(
+            &fixture,
+            fixture.owner,
+            fixture.issues[1],
+            1,
+            "duplicate",
+            true,
+        )
+        .await;
+        insert_entry(&fixture, fixture.owner, fixture.issues[2], 1, "owned", true).await;
+        insert_entry(
+            &fixture,
+            fixture.other,
+            fixture.issues[3],
+            1,
+            "wanted",
+            true,
+        )
+        .await;
 
         let uri = "/api/v1/me/list-shares";
         let (status, body) = call(&fixture, Some(fixture.owner), "GET", uri, None).await;
@@ -263,7 +287,15 @@ mod tests {
     async fn disabling_hides_the_link_keeps_the_entries_and_restores_the_same_link() {
         let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
         let fixture = Fixture::new().await;
-        insert_entry(&fixture, fixture.owner, 0, 1, "duplicate", None).await;
+        insert_entry(
+            &fixture,
+            fixture.owner,
+            fixture.issues[0],
+            1,
+            "duplicate",
+            true,
+        )
+        .await;
         let token =
             share(&fixture, fixture.owner, "trade", true, true, true).await["token"].clone();
         // Repeating the request keeps the link.
@@ -296,38 +328,30 @@ mod tests {
     async fn only_published_details_leave_the_server() {
         let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
         let fixture = Fixture::new().await;
-        insert_entry(
-            &fixture,
-            fixture.owner,
-            0,
-            1,
-            "duplicate",
-            Some("Erstauflage"),
-        )
-        .await;
-        insert_entry(
-            &fixture,
-            fixture.owner,
-            0,
-            2,
-            "duplicate",
-            Some("Nachdruck"),
-        )
-        .await;
-        insert_entry(
-            &fixture,
-            fixture.owner,
-            0,
-            3,
-            "duplicate",
-            Some("Nachdruck"),
-        )
-        .await;
+        // One copy of the main edition, three of the reprint, one of them of uncertain edition.
+        let reprint = fixture.add_second_edition().await.issues[0];
+        for (issue, copy, edition_specified) in [
+            (fixture.issues[0], 1, true),
+            (reprint, 1, true),
+            (reprint, 2, true),
+            (fixture.issues[0], 2, false),
+        ] {
+            insert_entry(
+                &fixture,
+                fixture.owner,
+                issue,
+                copy,
+                "duplicate",
+                edition_specified,
+            )
+            .await;
+        }
 
         let token =
             share(&fixture, fixture.owner, "trade", true, false, false).await["token"].clone();
         let (_, list) = open(&fixture, &token, "").await;
-        // Without the details, the copies cannot be told apart and form one row.
+        // Without the details, the copies cannot be told apart and form one row. Not even the
+        // number of the reprint appears.
         assert_eq!(
             list,
             json!({
@@ -337,7 +361,8 @@ mod tests {
                     "issue_id": fixture.issues[0], "issue_number": 1,
                     "title": "Transfer issue 1", "series_name": fixture.slug,
                     "series_slug": fixture.slug, "cover_local_path": null,
-                    "edition_label": null, "condition_grade": null, "copies": 3
+                    "issue_number_end": null, "edition": null, "edition_specified": null,
+                    "condition_grade": null, "copies": 4
                 }],
                 "page": 1, "per_page": 24, "total": 1
             })
@@ -345,19 +370,37 @@ mod tests {
 
         share(&fixture, fixture.owner, "trade", true, true, false).await;
         let (_, list) = open(&fixture, &token, "").await;
-        assert_eq!(list["total"], 2);
-        assert_eq!(list["data"][0]["edition_label"], "Erstauflage");
-        assert_eq!(list["data"][1]["edition_label"], "Nachdruck");
-        assert_eq!(list["data"][1]["copies"], 2);
-        assert_eq!(list["data"][1]["condition_grade"], Value::Null);
-        let (_, second_page) = open(&fixture, &token, "?page=2&per_page=1").await;
-        assert_eq!(second_page["data"], json!([list["data"][1]]));
-        assert_eq!(second_page["total"], 2);
+        assert_eq!(list["total"], 3);
+        let rows: Vec<_> = list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["issue_number"].as_u64().unwrap(),
+                    row["edition"]["name"].as_str().unwrap(),
+                    row["edition_specified"].as_bool().unwrap(),
+                    row["copies"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (1, "1. Auflage", true, 1),
+                (1, "1. Auflage", false, 1),
+                (11, "2. Auflage", true, 2)
+            ]
+        );
+        assert_eq!(list["data"][2]["condition_grade"], Value::Null);
+        let (_, last_page) = open(&fixture, &token, "?page=3&per_page=1").await;
+        assert_eq!(last_page["data"], json!([list["data"][2]]));
+        assert_eq!(last_page["total"], 3);
 
         share(&fixture, fixture.owner, "trade", true, false, true).await;
         let (_, list) = open(&fixture, &token, "").await;
         assert_eq!(list["data"][0]["condition_grade"], "Z2");
-        assert_eq!(list["data"][0]["edition_label"], Value::Null);
+        assert_eq!(list["data"][0]["edition"], Value::Null);
 
         // The owner's name follows the visibility of the profile.
         sqlx::query("UPDATE users SET profile_public = TRUE WHERE id = ?")
@@ -382,8 +425,24 @@ mod tests {
         let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
         let fixture = Fixture::new().await;
         let pool = &fixture.state.inner.pool;
-        let offer = insert_entry(&fixture, fixture.owner, 0, 1, "duplicate", None).await;
-        let wish = insert_entry(&fixture, fixture.owner, 1, 1, "wanted", None).await;
+        let offer = insert_entry(
+            &fixture,
+            fixture.owner,
+            fixture.issues[0],
+            1,
+            "duplicate",
+            true,
+        )
+        .await;
+        let wish = insert_entry(
+            &fixture,
+            fixture.owner,
+            fixture.issues[1],
+            1,
+            "wanted",
+            true,
+        )
+        .await;
         let trade =
             share(&fixture, fixture.owner, "trade", true, false, false).await["token"].clone();
         let wanted =
@@ -403,7 +462,7 @@ mod tests {
         let trade_id = sqlx::query("INSERT INTO trades (match_id, initiator_id, responder_id, status) VALUES (?, ?, ?, 'proposed')")
             .bind(match_id).bind(fixture.owner).bind(fixture.other)
             .execute(pool).await.unwrap().last_insert_id();
-        sqlx::query("INSERT INTO trade_items (trade_id, offer_entry_id, wanted_entry_id, issue_id, offered_by_user_id, receiving_user_id, copy_number_snapshot, condition_grade_snapshot) VALUES (?, ?, NULL, ?, ?, ?, 1, 'Z2'), (?, NULL, ?, ?, ?, ?, 1, 'Z2')")
+        sqlx::query("INSERT INTO trade_items (trade_id, offer_entry_id, wanted_entry_id, issue_id, offered_by_user_id, receiving_user_id, copy_number_snapshot, condition_grade_snapshot, edition_specified_snapshot, wanted_issue_id_snapshot, wanted_edition_specified_snapshot) VALUES (?, ?, NULL, ?, ?, ?, 1, 'Z2', TRUE, issue_id, TRUE), (?, NULL, ?, ?, ?, ?, 1, 'Z2', TRUE, issue_id, TRUE)")
             .bind(trade_id).bind(offer).bind(fixture.issues[0]).bind(fixture.owner).bind(fixture.other)
             .bind(trade_id).bind(wish).bind(fixture.issues[1]).bind(fixture.other).bind(fixture.owner)
             .execute(pool).await.unwrap();

@@ -1,3 +1,4 @@
+import type { EditionSummary } from '#lib/api/series.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 
 const API_BASE = '/api/v1';
@@ -20,11 +21,14 @@ export type ListShares = Record<SharedListType, ListShare>;
 export interface SharedListEntry {
 	issue_id: number;
 	issue_number: number;
+	issue_number_end?: number | null;
 	title: string;
 	series_name: string;
 	series_slug: string;
 	cover_local_path: string | null;
-	edition_label: string | null;
+	/** Null if the owner does not publish editions. */
+	edition: EditionSummary | null;
+	edition_specified: boolean | null;
 	condition_grade: ConditionGrade | null;
 	/** Entries that look the same with the published details. */
 	copies: number;

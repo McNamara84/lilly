@@ -360,23 +360,19 @@ async fn complete_trade_once(
     let mut consumed_wanted_ids = BTreeSet::new();
     for item in &items {
         let wanted_entry_id = item.wanted_entry_id.ok_or_else(trade_items_changed)?;
-        if consumed_wanted_ids.insert(wanted_entry_id) {
-            if !trade_workflow::update_wanted_entry_to_owned(
-                &mut transaction,
-                wanted_entry_id,
-                item.receiving_user_id.ok_or_else(trade_items_changed)?,
-                &item.condition_grade_snapshot,
-                item.edition_label_snapshot.as_deref(),
-            )
-            .await?
+        let receiving_user_id = item.receiving_user_id.ok_or_else(trade_items_changed)?;
+        let received = item.received();
+        let is_first_use = consumed_wanted_ids.insert(wanted_entry_id);
+        let copy_number = match item.wanted_copy_number {
+            Some(copy_number)
+                if is_first_use && item.wanted_issue_id == Some(received.issue_id) =>
             {
-                return Err(trade_items_changed());
+                copy_number
             }
-        } else {
-            let copy_number = collection::next_copy_number_on_connection(
+            _ => collection::next_copy_number_on_connection(
                 &mut transaction,
-                item.receiving_user_id.ok_or_else(trade_items_changed)?,
-                item.issue_id,
+                receiving_user_id,
+                received.issue_id,
             )
             .await?
             .ok_or_else(|| {
@@ -384,17 +380,32 @@ async fn complete_trade_once(
                     "No free copy number is available for the received issue",
                     "collection_capacity_exceeded",
                 )
-            })?;
+            })?,
+        };
+        if is_first_use {
+            if !trade_workflow::update_wanted_entry_to_owned(
+                &mut transaction,
+                wanted_entry_id,
+                receiving_user_id,
+                received,
+                copy_number,
+                &item.condition_grade_snapshot,
+            )
+            .await?
+            {
+                return Err(trade_items_changed());
+            }
+        } else {
             collection::add_entry_on_connection(
                 &mut transaction,
                 collection::NewCollectionEntry {
-                    user_id: item.receiving_user_id.ok_or_else(trade_items_changed)?,
-                    issue_id: item.issue_id,
+                    user_id: receiving_user_id,
+                    issue_id: received.issue_id,
                     copy_number,
                     condition_grade: Some(&item.condition_grade_snapshot),
                     status: "owned",
                     notes: None,
-                    edition_label: item.edition_label_snapshot.as_deref(),
+                    edition_specified: received.edition_specified,
                 },
             )
             .await?;
@@ -439,13 +450,13 @@ fn validate_completion_item(item: &trade_workflow::CompletionItemRow) -> Result<
         && item.offer_issue_id == Some(item.issue_id)
         && item.offer_status.as_deref() == Some("duplicate")
         && item.offer_condition_grade.as_deref() == Some(item.condition_grade_snapshot.as_str())
-        && item.offer_edition_label == item.edition_label_snapshot;
+        && item.offer_edition_specified == Some(item.edition_specified_snapshot);
     let wanted_valid = item.wanted_entry_id.is_some()
         && item.receiving_user_id.is_some()
         && item.wanted_user_id == item.receiving_user_id
-        && item.wanted_issue_id == Some(item.issue_id)
+        && item.wanted_issue_id == Some(item.wanted_issue_id_snapshot)
         && item.wanted_status.as_deref() == Some("wanted")
-        && item.wanted_edition_label == item.wanted_edition_label_snapshot;
+        && item.wanted_edition_specified == Some(item.wanted_edition_specified_snapshot);
     if offer_valid && wanted_valid {
         Ok(())
     } else {

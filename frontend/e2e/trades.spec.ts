@@ -7,8 +7,8 @@ type TradeFixtureItem = {
 	wanted_entry_id: number;
 	issue_id: number;
 	condition_grade: string;
-	edition_label: string | null;
-	wanted_edition_label: string | null;
+	edition_specified: boolean;
+	wanted_edition_specified: boolean;
 };
 
 type AcceptedTradeFixture = {
@@ -42,7 +42,7 @@ async function restoreCompletedTradeFixture(
 			data: {
 				issue_id: received.issue_id,
 				status: 'wanted',
-				edition_label: received.wanted_edition_label ?? '',
+				edition_specified: received.wanted_edition_specified,
 				notes: wantedNotes
 			}
 		})
@@ -53,7 +53,7 @@ async function restoreCompletedTradeFixture(
 				issue_id: offered.issue_id,
 				status: 'duplicate',
 				condition_grade: offered.condition_grade,
-				edition_label: offered.edition_label ?? '',
+				edition_specified: offered.edition_specified,
 				notes: offerNotes
 			}
 		})
@@ -205,13 +205,15 @@ test.describe('Trade lists', () => {
 			acceptedTrade = trade;
 			expect(trade.my_offers[0]).toMatchObject({
 				condition_grade: 'Z2',
-				edition_label: 'E2E-Variantcover',
-				wanted_edition_label: 'E2E-Variantcover'
+				edition: { name: '1. Auflage', is_only: true },
+				edition_specified: true,
+				wanted_edition_specified: true
 			});
 			expect(trade.partner_offers[0]).toMatchObject({
 				condition_grade: 'Z1',
-				edition_label: 'E2E-Erstauflage',
-				wanted_edition_label: 'E2E-Erstauflage'
+				edition: { name: '1. Auflage', is_only: true },
+				edition_specified: true,
+				wanted_edition_specified: true
 			});
 			const message = await partner.post(`/api/v1/me/messages/${trade.thread_id}`, {
 				data: {
@@ -273,7 +275,7 @@ test.describe('Trade lists', () => {
 					id: number;
 					status: string;
 					condition_grade: string | null;
-					edition_label: string | null;
+					edition_specified: boolean;
 				}>;
 			};
 			expect(receivedBody.data).toContainEqual(
@@ -281,7 +283,7 @@ test.describe('Trade lists', () => {
 					id: trade.my_offers[0].wanted_entry_id,
 					status: 'owned',
 					condition_grade: trade.my_offers[0].condition_grade,
-					edition_label: trade.my_offers[0].edition_label
+					edition_specified: trade.my_offers[0].edition_specified
 				})
 			);
 			const sentCollection = await page.request.get(

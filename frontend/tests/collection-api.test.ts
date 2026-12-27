@@ -32,7 +32,6 @@ const sampleEntry = {
 	cover_url: null,
 	cover_local_path: null,
 	copy_number: 1,
-	edition_label: null,
 	condition_grade: 'Z2',
 	status: 'owned',
 	notes: null,
@@ -193,13 +192,13 @@ describe('Collection API', () => {
 				condition_grade: 'Z0',
 				notes: 'First edition',
 				copy_number: 2,
-				edition_label: 'Variantcover 2024'
+				edition_specified: false
 			});
 
 			const body = JSON.parse(mockFetch.mock.calls[0][1].body);
 			expect(body.notes).toBe('First edition');
 			expect(body.copy_number).toBe(2);
-			expect(body.edition_label).toBe('Variantcover 2024');
+			expect(body.edition_specified).toBe(false);
 		});
 
 		it('throws on validation error', async () => {
@@ -255,12 +254,15 @@ describe('Collection API', () => {
 			expect(result.status).toBe('wanted');
 		});
 
-		it('updates and explicitly clears an edition label', async () => {
-			mockFetch.mockResolvedValue(jsonResponse({ ...sampleEntry, edition_label: null }));
+		it('moves an entry to the issue of another edition', async () => {
+			mockFetch.mockResolvedValue(jsonResponse({ ...sampleEntry, issue_id: 43 }));
 
-			await updateCollectionEntry(1, { edition_label: '' });
+			await updateCollectionEntry(1, { issue_id: 43, edition_specified: true });
 
-			expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ edition_label: '' });
+			expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
+				issue_id: 43,
+				edition_specified: true
+			});
 		});
 
 		it('throws on not found', async () => {
@@ -419,12 +421,12 @@ describe('Collection API', () => {
 			await expect(fetchCollectionEntriesByIssue(42)).resolves.toHaveLength(155);
 			expect(mockFetch).toHaveBeenNthCalledWith(
 				1,
-				'/api/v1/me/collection?issue_id=42&page=1&per_page=100',
+				'/api/v1/me/collection?issue_id=42&any_edition=true&page=1&per_page=100',
 				{ credentials: 'same-origin' }
 			);
 			expect(mockFetch).toHaveBeenNthCalledWith(
 				2,
-				'/api/v1/me/collection?issue_id=42&page=2&per_page=100',
+				'/api/v1/me/collection?issue_id=42&any_edition=true&page=2&per_page=100',
 				{ credentials: 'same-origin' }
 			);
 		});

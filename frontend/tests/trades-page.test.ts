@@ -7,6 +7,8 @@ import WantedPage from '../src/routes/trades/wanted/+page.svelte';
 import TradeMatchCard from '../src/lib/components/trade/TradeMatchCard.svelte';
 import TradeSummaryCard from '../src/lib/components/trade/TradeSummaryCard.svelte';
 import { noRatings } from './fixtures/ratings';
+import { secondSkulls } from './fixtures/editions';
+import { entry as onlyEditionEntry } from './fixtures/offline';
 
 const mocks = vi.hoisted(() => ({
 	getAuthState: vi.fn(),
@@ -69,8 +71,9 @@ const myOffer = {
 	cover_url: null,
 	cover_local_path: null,
 	copy_number: 2,
-	edition_label: '1. Auflage',
-	wanted_edition_label: null,
+	edition: secondSkulls.edition!,
+	edition_specified: true,
+	wanted_edition_specified: false,
 	condition_grade: 'Z2' as const
 };
 
@@ -475,18 +478,21 @@ describe('Trade cards', () => {
 		view.unmount();
 	});
 
-	it('renders matches whose offered copies have no edition label', () => {
+	it('names the offered edition unless the series has only one', () => {
 		const view = render(TradeMatchCard, {
 			match: {
 				...match,
-				my_offers: [{ ...myOffer, edition_label: null }],
-				partner_offers: [{ ...partnerOffer, edition_label: null }]
+				my_offers: [{ ...myOffer, edition: onlyEditionEntry.edition! }],
+				partner_offers: [
+					partnerOffer,
+					{ ...partnerOffer, entry_id: 21, title: 'Fundstück', edition_specified: false }
+				]
 			}
 		});
 
 		expect(screen.getByText('Dunkle Zukunft · Z2')).toBeInTheDocument();
-		expect(screen.getByText('Gesuchtes Heft · Z1')).toBeInTheDocument();
-		expect(screen.queryByText('1. Auflage', { exact: false })).not.toBeInTheDocument();
+		expect(screen.getByText('Gesuchtes Heft · Z1 · 2. Auflage')).toBeInTheDocument();
+		expect(screen.getByText('Fundstück · Z1 · Auflage unbekannt')).toBeInTheDocument();
 		view.unmount();
 	});
 
@@ -600,18 +606,33 @@ describe('Trade list management pages', () => {
 		expect(screen.getByText('Deine Wunschliste ist leer.')).toBeInTheDocument();
 	});
 
-	it('renders offer and wanted cards without optional edition labels', async () => {
-		mocks.fetchTradeOffers.mockResolvedValue(page([{ ...offer, edition_label: null }]));
+	it('names editions on offer and wanted cards unless the series has only one', async () => {
+		const edition = onlyEditionEntry.edition!;
+		mocks.fetchTradeOffers.mockResolvedValue(
+			page([
+				{ ...offer, edition },
+				{ ...offer, entry_id: 11 },
+				{ ...offer, entry_id: 12, edition_specified: false }
+			])
+		);
 		const offersView = render(OffersPage);
-		await waitFor(() => expect(screen.getByTestId('offer-card')).toBeInTheDocument());
-		expect(screen.queryByText('1. Auflage', { exact: false })).not.toBeInTheDocument();
-		expect(screen.getByText('Exemplar 2')).toBeInTheDocument();
+		expect(await screen.findByText('Exemplar 2')).toBeInTheDocument();
+		expect(screen.getByText('2. Auflage · Exemplar 2')).toBeInTheDocument();
+		expect(screen.getByText('Auflage unbekannt · Exemplar 2')).toBeInTheDocument();
 		offersView.unmount();
 
-		mocks.fetchWantedEntries.mockResolvedValue(page([{ ...wanted, edition_label: null }]));
+		mocks.fetchWantedEntries.mockResolvedValue(
+			page([
+				{ ...wanted, edition },
+				{ ...wanted, entry_id: 21 },
+				{ ...wanted, entry_id: 22, edition_specified: false }
+			])
+		);
 		const wantedView = render(WantedPage);
-		await waitFor(() => expect(screen.getByTestId('wanted-card')).toBeInTheDocument());
-		expect(screen.queryByText(/Gewünschte Edition/)).not.toBeInTheDocument();
+		const cards = await screen.findAllByTestId('wanted-card');
+		expect(cards[0]).not.toHaveTextContent('Auflage');
+		expect(cards[1]).toHaveTextContent('2. Auflage');
+		expect(cards[2]).toHaveTextContent('Jede Auflage');
 		wantedView.unmount();
 	});
 

@@ -115,9 +115,17 @@ describe('offline collection queue', () => {
 					id: 21,
 					issue_number: 2,
 					title: 'Die fehlende Ausgabe',
+					novels: [{ id: 22, title: 'Die fehlende Ausgabe' }],
 					authors: ['Ian Rolf Hill']
 				},
-				{ ...issue, id: 22, series_id: 999, issue_number: 3, title: 'Unbekannte Serie' }
+				{
+					...issue,
+					id: 22,
+					series_id: 999,
+					issue_number: 3,
+					title: 'Unbekannte Serie',
+					novels: undefined
+				}
 			]
 		});
 
@@ -234,8 +242,7 @@ describe('offline collection queue', () => {
 	it('merges repeated edits into one pending update', async () => {
 		await queueCollectionUpdate(1, entry.id, { notes: 'erste Änderung' });
 		const second = await queueCollectionUpdate(1, entry.id, {
-			condition_grade: 'Z0',
-			edition_label: '  Erstauflage  '
+			condition_grade: 'Z0'
 		});
 
 		expect(await listMutations(1)).toHaveLength(1);
@@ -243,11 +250,10 @@ describe('offline collection queue', () => {
 			operation: 'update',
 			changes: {
 				notes: 'erste Änderung',
-				condition_grade: 'Z0',
-				edition_label: '  Erstauflage  '
+				condition_grade: 'Z0'
 			}
 		});
-		expect(second.entry).toMatchObject({ edition_label: 'Erstauflage', sync_state: 'pending' });
+		expect(second.entry).toMatchObject({ condition_grade: 'Z0', sync_state: 'pending' });
 	});
 
 	it('rejects updates for missing entries and orphaned temporary entries', async () => {

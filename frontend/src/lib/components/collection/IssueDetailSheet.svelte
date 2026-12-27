@@ -1,5 +1,9 @@
 <script lang="ts">
-	import type { CollectionEntry, PersistedCollectionStatus } from '#lib/api/collection.js';
+	import type {
+		CollectionEntry,
+		CollectionEntryForm,
+		PersistedCollectionStatus
+	} from '#lib/api/collection.js';
 	import type { ConditionGrade } from '#lib/collection/conditions.js';
 	import {
 		MAX_COLLECTION_NOTE_LENGTH,
@@ -9,11 +13,16 @@
 	import type { NovelReadingStatus } from '#lib/api/reading.js';
 	import type { Issue } from '#lib/api/series.js';
 	import {
-		MAX_EDITION_LABEL_LENGTH,
-		countEditionLabelCharacters,
-		limitEditionLabel
+		changedEntryEdition,
+		editionLabel,
+		editionOptions,
+		initialEditionChoice,
+		issueNumberLabel,
+		newEntryEdition,
+		type EditionChoice
 	} from '#lib/collection/editions.js';
 	import ConditionChips from './ConditionChips.svelte';
+	import EditionSelect from './EditionSelect.svelte';
 	import IssueCover from './IssueCover.svelte';
 	import ReadingStatus from './ReadingStatus.svelte';
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
@@ -28,13 +37,8 @@
 		collection_entry: CollectionEntry | null;
 		collection_entries?: CollectionEntry[];
 		onclose: () => void;
-		onsave: (data: {
-			issue_id: number;
-			condition_grade?: ConditionGrade;
-			status: PersistedCollectionStatus;
-			notes: string;
-			edition_label: string;
-		}) => void;
+		/** A new entry names its issue, an existing one only a changed edition. */
+		onsave: (data: CollectionEntryForm) => void;
 		ondelete?: () => void;
 		onselectentry?: (entry: CollectionEntry) => void;
 		onaddcopy?: () => void;
@@ -59,23 +63,28 @@
 	let conditionGrade = $state<ConditionGrade>('Z2');
 	let status = $state<PersistedCollectionStatus>('owned');
 	let notes = $state('');
-	let editionLabel = $state('');
+	/** Null until the user chooses, because the default for a new entry follows its status. */
+	let chosenEdition = $state<EditionChoice | null>(null);
 	const ENTRY_STATUSES = ['owned', 'duplicate', 'wanted'] as const;
 
 	// Sync state when props change
 	$effect(() => {
+		if (!issue) return;
 		conditionGrade = collection_entry?.condition_grade ?? 'Z2';
 		status =
 			collection_entry && collection_entry.status !== 'missing' ? collection_entry.status : 'owned';
 		notes = collection_entry?.notes ?? '';
-		editionLabel = collection_entry?.edition_label ?? '';
+		chosenEdition = null;
 	});
 
 	const isOpen = $derived(issue !== null);
 	const isEditing = $derived(collection_entry !== null && collection_entry.id > 0);
 	const needsCondition = $derived(status !== 'wanted' || collection_entry?.condition_grade != null);
 	const noteLength = $derived(countCollectionNoteCharacters(notes));
-	const editionLabelLength = $derived(countEditionLabelCharacters(editionLabel));
+	const savedEntry = $derived(isEditing ? collection_entry : null);
+	const editions = $derived(issue ? editionOptions(issue, savedEntry) : []);
+	const initialEdition = $derived(issue ? initialEditionChoice(issue, savedEntry, status) : 'any');
+	const edition = $derived(chosenEdition ?? initialEdition);
 	const unsavedChanges = $derived(
 		status !==
 			(collection_entry && collection_entry.status !== 'missing'
@@ -83,17 +92,18 @@
 				: 'owned') ||
 			(needsCondition && conditionGrade !== (collection_entry?.condition_grade ?? 'Z2')) ||
 			notes !== (collection_entry?.notes ?? '') ||
-			editionLabel !== (collection_entry?.edition_label ?? '')
+			edition !== initialEdition
 	);
 
 	function handleSave() {
 		if (!issue) return;
 		onsave({
-			issue_id: issue.id,
 			condition_grade: needsCondition ? conditionGrade : undefined,
 			status,
 			notes,
-			edition_label: editionLabel
+			...(savedEntry
+				? changedEntryEdition(issue, savedEntry, edition)
+				: newEntryEdition(issue, edition))
 		});
 	}
 
@@ -105,12 +115,6 @@
 		const textarea = event.currentTarget as HTMLTextAreaElement;
 		notes = limitCollectionNote(textarea.value);
 		if (textarea.value !== notes) textarea.value = notes;
-	}
-
-	function handleEditionInput(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
-		editionLabel = limitEditionLabel(input.value);
-		if (input.value !== editionLabel) input.value = editionLabel;
 	}
 </script>
 
@@ -148,13 +152,18 @@
 				<IssueCover
 					src={issue.cover_local_path}
 					issue_number={issue.issue_number}
+					issue_number_end={issue.issue_number_end}
 					title={issue.title}
 					{series_name}
 					class="w-24 h-36 rounded-lg flex-shrink-0"
 					priority
 				/>
 				<div>
-					<p class="text-xs" style="color: var(--text-tertiary);">#{issue.issue_number}</p>
+					<p class="text-xs" style="color: var(--text-tertiary);" data-testid="sheet-issue-number">
+						{[`#${issueNumberLabel(issue)}`, editionLabel(issue, 'owned')]
+							.filter(Boolean)
+							.join(' · ')}
+					</p>
 					<h2 class="text-lg font-bold" style="color: var(--text-primary);">{issue.title}</h2>
 					{#if issue.authors?.length}
 						<p class="text-sm mt-1" style="color: var(--text-secondary);">
@@ -187,7 +196,7 @@
 				{#if collection_entries.length > 0}
 					<div class="mb-5" data-testid="edition-entry-list">
 						<h3 class="mb-2 text-sm font-semibold" style="color: var(--text-primary);">
-							Exemplare und Editionen
+							Deine Exemplare
 						</h3>
 						<div class="flex flex-wrap gap-2">
 							{#each collection_entries as entry (entry.id)}
@@ -201,10 +210,14 @@
 										: 'background: var(--glass); color: var(--text-secondary);'}
 									data-testid="edition-entry-option"
 								>
-									<span class="block font-semibold">
-										{entry.edition_label ?? 'Edition nicht angegeben'}
+									{#if editionLabel(entry, entry.status)}
+										<span class="block font-semibold">{editionLabel(entry, entry.status)}</span>
+									{/if}
+									<span class="block">
+										{entry.issue_id === issue.id
+											? ''
+											: `Band ${issueNumberLabel(entry)} · `}Exemplar {entry.copy_number ?? '–'}
 									</span>
-									<span class="block">Exemplar {entry.copy_number ?? '–'}</span>
 								</button>
 							{/each}
 							{#if onaddcopy}
@@ -262,26 +275,15 @@
 					</p>
 				{/if}
 
-				<label
-					for="entry-edition"
-					class="block text-xs mt-4 mb-1"
-					style="color: var(--text-tertiary);"
-				>
-					Edition oder Auflage
-				</label>
-				<input
-					id="entry-edition"
-					value={editionLabel}
-					oninput={handleEditionInput}
-					aria-describedby="entry-edition-hint"
-					class="w-full rounded-lg p-2 text-sm"
-					style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
-					placeholder="z. B. 1. Auflage oder Variantcover 2024"
-					data-testid="edition-input"
-				/>
-				<p id="entry-edition-hint" class="mt-1 text-[10px]" style="color: var(--text-tertiary);">
-					Optional; leer lassen für eine beliebige oder unbekannte Edition. {editionLabelLength}/{MAX_EDITION_LABEL_LENGTH}
-				</p>
+				{#if editions.length > 0}
+					<EditionSelect
+						id="entry-edition"
+						options={editions}
+						value={edition}
+						{status}
+						onchange={(choice) => (chosenEdition = choice)}
+					/>
+				{/if}
 
 				<!-- Notes -->
 				<label
@@ -299,7 +301,7 @@
 					aria-describedby="entry-notes-hint"
 					class="w-full rounded-lg p-2 text-sm resize-none"
 					style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
-					placeholder="Optionale Notizen..."
+					placeholder="Optional, z. B. Variantcover oder Aufkleber"
 					data-testid="notes-textarea"></textarea>
 				<p id="entry-notes-hint" class="mt-1 text-[10px]" style="color: var(--text-tertiary);">
 					Leeren und speichern entfernt die Notiz. {noteLength}/{MAX_COLLECTION_NOTE_LENGTH}

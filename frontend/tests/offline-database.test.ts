@@ -98,7 +98,7 @@ describe('offline database', () => {
 	it('ignores malformed snapshot metadata', async () => {
 		await replaceOfflineSnapshot(snapshot(1));
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open('lilly-offline', 1);
+			const request = indexedDB.open('lilly-offline');
 			request.addEventListener('success', () => resolve(request.result), { once: true });
 			request.addEventListener('error', () => reject(request.error), { once: true });
 		});

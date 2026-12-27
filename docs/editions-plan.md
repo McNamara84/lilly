@@ -1,7 +1,7 @@
 # Umsetzungsplan: Auflagen
 
 Stand: 27.12.2026. Der Plan ersetzt das Freitextfeld „Edition oder Auflage“ durch gepflegte Auflagen, damit
-LILLY auch Serien mit mehreren Auflagen vollständig abbildet. Die Schritte 1 und 2 sind umgesetzt, die Schritte 3 bis 6
+LILLY auch Serien mit mehreren Auflagen vollständig abbildet. Die Schritte 1 bis 3 sind umgesetzt, die Schritte 4 bis 6
 beschreiben noch nicht vorhandene Funktionen.
 
 - [Ziel und Umfang](#ziel-und-umfang)
@@ -32,7 +32,7 @@ Bei Serien mit nur einer Auflage wie Maddrax ändert sich die Bedienung nicht. D
 - neue Serien wie Perry Rhodan; das Modell berücksichtigt aber deren Fälle,
 - Taschenbücher, Jubiläumsbände, Classics, Sonder-Editionen und Sammelbände,
 - Cover der späteren Auflagen und eine Oberfläche, über die Mitglieder Katalogdaten ergänzen,
-- Übernahme alter Freitexte. Es gibt noch keine Produktivdaten, daher entfällt `edition_label` ersatzlos.
+- Übernahme alter Freitexte. Es gibt noch keine Produktivdaten, daher entfiel `edition_label` ersatzlos.
 
 ## Warum das bisherige Modell nicht reichte
 
@@ -90,7 +90,7 @@ Tabellen und Spalten beschreibt die [Architektur](architecture.md#421-auflagen-u
 
 ### Auflage eines Exemplars
 
-`collection_entries` erhält `edition_specified`. Das Feld ersetzt die heutige Bedeutung eines leeren Freitexts:
+`collection_entries.edition_specified` ersetzt die frühere Bedeutung eines leeren Freitexts:
 
 | Status | `edition_specified = TRUE` | `edition_specified = FALSE` |
 |---|---|---|
@@ -99,7 +99,7 @@ Tabellen und Spalten beschreibt die [Architektur](architecture.md#421-auflagen-u
 
 - Bei `FALSE` verweist der Eintrag auf das Heft der Hauptauflage. Fehlt der Roman dort, gilt die niedrigste Auflage, die ihn enthält.
 - Hat eine Serie nur eine aktive Auflage, ist der Wert immer `TRUE`. Das setzt der Server durch.
-- Neue Wünsche gelten bei mehreren Auflagen zunächst für jede Auflage, wie bisher ein leeres Feld.
+- Neue Wünsche gelten bei mehreren Auflagen zunächst für jede Auflage, wie früher ein leeres Feld.
 - Variantcover und Aufkleber gehören in die Notiz. Ein weiteres Textfeld ist nicht nötig.
 
 ### Tausch
@@ -109,7 +109,7 @@ Tabellen und Spalten beschreibt die [Architektur](architecture.md#421-auflagen-u
 | Bestimmte Auflage | Genau dieses Heft mit bekannter Auflage |
 | Jede Auflage | Jedes Heft, das alle Romane des gesuchten Hefts enthält, auch bei unbekannter Auflage |
 
-- Bestimmte Wünsche werden weiterhin vor allgemeinen zugeteilt. Die Zuteilung läuft künftig je Tauschrichtung und nicht mehr je Heft, weil ein Doppelband zu mehreren Wünschen passen kann.
+- Bestimmte Wünsche werden weiterhin vor allgemeinen zugeteilt. Die Zuteilung läuft je Tauschrichtung und nicht je Heft, weil ein Doppelband zu mehreren Wünschen passen kann.
 - Beim Abschluss übernimmt der erfüllte Wunsch das erhaltene Heft: `issue_id`, `edition_specified`, Zustand und eine neue freie `copy_number`.
 - Weitere Wünsche, die ein Doppelband nebenbei erfüllt, bleiben bestehen. LILLY löscht keine Wünsche ungefragt.
 
@@ -117,7 +117,7 @@ Tabellen und Spalten beschreibt die [Architektur](architecture.md#421-auflagen-u
 
 | Anzeige | Zählt |
 |---|---|
-| Serienfortschritt | Romane der Hauptauflage, die in irgendeiner Auflage vorhanden sind. Der Nenner bleibt wie heute. |
+| Serienfortschritt | Hefte der Hauptauflage, deren Romane in irgendeiner Auflage vorhanden sind. Der Nenner bleibt die Heftzahl der Serie. |
 | Fortschritt einer Auflage | Vorhandene Hefte dieser Auflage. Exemplare unbekannter Auflage zählen hier nicht mit. |
 | Lesefortschritt | Gelesene Romane der Hauptauflage |
 | Exemplare | Jedes Exemplar einzelner Hefte, unverändert |
@@ -136,7 +136,7 @@ Auflage, die Antwort nennt dafür die Herkunft des Covers. Gibt es kein Heft in 
 ## Umsetzung in sechs Schritten
 
 Jeder Schritt ist ein eigener Pull Request mit Tests, Dokumentation und aktualisiertem OpenAPI-Vertrag. Die Abnahmekriterien
-stehen im jeweiligen Issue. Dort sind auch die neuen Anforderungsnummern vergeben; SV-009 wird mit Schritt 3 neu gefasst.
+stehen im jeweiligen Issue. Dort sind auch die neuen Anforderungsnummern vergeben.
 
 ```mermaid
 flowchart LR
@@ -173,20 +173,16 @@ Issue: [#173](https://github.com/McNamara84/lilly/issues/173) (`SV-012`)
 
 **Fertig, wenn** derselbe Roman in zwei Auflagen denselben Lesestatus, Durchschnitt und Kommentarstand zeigt und Kontolöschung, Datenauskunft und Meldungen damit getestet sind.
 
-### Schritt 3: Sammlung und Tausch
+### Schritt 3: Sammlung und Tausch (umgesetzt)
 
 Issue: [#174](https://github.com/McNamara84/lilly/issues/174) (`SV-013`)
 
-- Migration: `edition_label` aus `collection_entries` sowie beide Label-Snapshots aus `trade_items` entfernen. `collection_entries` erhält `edition_specified`, `trade_items` die Snapshots `edition_specified_snapshot`, `wanted_issue_id_snapshot` und `wanted_edition_specified_snapshot`.
-- `normalize_edition_label`, `frontend/src/lib/collection/editions.ts` und alle Freitextfelder löschen.
-- Zuteilung in `backend/src/db/trade_matching.rs` nach den [Tauschregeln](#tausch) umbauen. Fingerabdruck, Zusammenfassungen und die Sperren in `lock_reconciliation_users_for_issues` müssen alle Hefte mit demselben Roman einbeziehen.
-- Abschluss in `backend/src/services/trades.rs` anpassen. `validate_completion_item` verlangt heute, dass Angebot und Wunsch dasselbe Heft betreffen.
-- Fehlende Hefte, Wunschkandidaten und Statistiken nach den [Zählregeln](#fortschritt-und-zählung) rechnen.
-- Im Hefteditor (`IssueDetailSheet.svelte` und `issues/[id]`) ein Auswahlfeld „Auflage“ anzeigen, sobald der Roman in mehreren aktiven Auflagen vorliegt. Es nennt Auflage, Nummer und Erkennungsmerkmal, etwa „2. Auflage, Band 58, grüner Rand“. Dazu kommt „Auflage unbekannt“ oder bei Wünschen „Jede Auflage“.
-- Beim Wechsel der Auflage zieht ein Exemplar samt Fotos und Notiz auf das andere Heft um und erhält dort die kleinste freie Exemplarnummer. Reservierte Exemplare bleiben gesperrt.
-- Geteilte Listen, öffentliche Sammlungen und Tauschkarten zeigen den Auflagennamen. Die Einstellung `show_edition` bleibt.
-- Übertragungsformat auf Version 2 anheben: `edition` (Schlüssel, ohne Angabe die Hauptauflage) und `edition_specified` ersetzen `edition_label`. Dateien der Version 1 werden mit verständlicher Meldung abgelehnt.
-- Offline: `DATABASE_VERSION` und `schema_version` erhöhen und den lokalen Bestand einmalig neu laden. `queue.ts` und `types.ts` übernehmen die neuen Felder.
+- `edition_specified` ersetzt das Freitextfeld in Sammlung, API und Tausch-Snapshots. `backend/src/db/editions.rs` legt an einer Stelle fest, auf welches Heft ein Eintrag ohne bestimmte Auflage verweist.
+- Die Zuteilung in `backend/src/db/trade_matching.rs` folgt den [Tauschregeln](#tausch). Beim Abschluss wird der Wunsch zum erhaltenen Heft.
+- Fehlende Hefte, Wunschkandidaten, Statistiken und die Community-Liste folgen den [Zählregeln](#fortschritt-und-zählung).
+- Der Hefteditor und die Heftseite bieten das Auswahlfeld „Auflage“ an, sobald der Roman in mehreren aktiven Auflagen vorliegt. Beim Wechsel zieht das Exemplar samt Fotos und Notiz auf das andere Heft um.
+- Übertragungsformat Version 2 mit `edition` und `edition_specified`. Dateien der Version 1 werden mit verständlicher Meldung abgelehnt.
+- Offline-Bestand mit den Heften aller aktiven Auflagen; der alte Bestand wird einmalig neu geladen.
 
 **Fertig, wenn** es kein Freitextfeld für Auflagen mehr gibt und Tests jede Zeile der Tauschregeln, den Abschluss mit anderem Heft, den Auflagenwechsel sowie Offline- und Dateiübertragung abdecken.
 
@@ -288,7 +284,7 @@ Ersatzroman. Widerspricht eine Stichprobe der Ableitung, bleibt die Auflage gesp
 |---|---|
 | Eine vergessene Abfrage mischt Auflagen, etwa bei Gesamtzahlen. | Beispielmodul mit mehreren Auflagen und gleichen Nummern läuft ab Schritt 4 in jedem CI-Lauf. |
 | Der Offline-Bestand wächst um etwa die Hälfte. | Leistungsabnahme vor Schritt 6; bei Bedarf nur Auflagen laden, die jemand sammelt. |
-| Tauschabgleich wird durch die Romansuche langsamer. | Index `(novel_id, issue_id)` und Messung mit dem vorhandenen Leistungsbestand. |
+| Tauschabgleich wird durch die Romansuche langsamer. | Index `(novel_id, issue_id)`. Messung in Schritt 3 mit dem Leistungsbestand und einer zweiten Auflage: rund 300 statt 100 Millisekunden bei 30.000 passenden Paaren eines Kontos. |
 | Falsche Ableitung erzeugt falsche Katalogdaten. | Auflagen bleiben bis zur Prüfung gesperrt; der Adapter nennt für jede Regel die Quelle. |
 | Eine ältere Version startet nach der Migration nicht mehr. | Vor der Alpha vertretbar. In den Pull Requests zu Schritt 2 und 3 ausdrücklich nennen. |
 
@@ -298,4 +294,5 @@ Ersatzroman. Widerspricht eine Stichprobe der Ableitung, bleibt die Auflage gesp
 |---|---|
 | Vor oder nach der Alpha? | Mindestens Schritt 1 bis 3 vorher, weil sie gespeicherte Daten, API und Dateiformat ändern. Schritt 4 bis 6 sind Ergänzungen und können folgen. |
 | Welcher Alpha-Termin gilt? | Der Meilenstein nennt den 31.12.2026, die Versionshinweise den 08.02.2027. Vor dem Start angleichen. |
+| Was wird aus Wünschen, die vor der Freigabe einer weiteren Auflage erfasst wurden? | Solange eine Serie nur eine Auflage hat, speichert LILLY jeden Wunsch als „nur diese Auflage“. Bei der ersten Freigabe einer weiteren Auflage (Schritt 4) alle Wünsche der Serie auf „Jede Auflage“ setzen, weil niemand die Wahl hatte. |
 | API-Version | `/api/v1` ohne Übergangsphase ändern. Einziger bekannter Client ist die eigene Oberfläche, und die Alpha ist noch nicht erschienen. |

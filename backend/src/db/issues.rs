@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+use crate::db::editions::{self, edition_columns};
 use crate::db::novels;
 use crate::models::series::{Issue, IssueResponse};
 use sqlx::{MySqlConnection, MySqlPool};
@@ -7,8 +8,9 @@ use sqlx::{MySqlConnection, MySqlPool};
 macro_rules! select_issues {
     ($filter:literal) => {
         concat!(
-            "SELECT i.id, i.series_id, e.id AS edition_id, e.edition_key, e.name AS edition_name, \
-             i.issue_number, i.issue_number_end, i.title, i.published_at, i.part_number, \
+            "SELECT i.id, i.series_id, ",
+            edition_columns!(),
+            ", i.issue_number, i.issue_number_end, i.title, i.published_at, i.part_number, \
              i.part_total, i.cycle, i.cover_url, i.cover_local_path, i.cover_source_file, \
              i.cover_source_sha1, i.cover_source_updated_at, i.source_key, i.source_record_id, \
              i.source_wiki_url, i.metadata_synced_at, i.created_at \
@@ -77,6 +79,20 @@ pub async fn find_all_issues_by_edition(
         "WHERE i.edition_id = ? ORDER BY i.issue_number"
     ))
     .bind(edition_id)
+    .fetch_all(pool)
+    .await
+}
+
+/// Issues of all active editions, starting with the main edition.
+pub async fn find_visible_issues_by_series(
+    pool: &MySqlPool,
+    series_id: u32,
+) -> Result<Vec<Issue>, sqlx::Error> {
+    sqlx::query_as::<_, Issue>(select_issues!(
+        "WHERE i.series_id = ? AND e.active
+         ORDER BY e.is_main DESC, e.sort_order, i.edition_id, i.issue_number"
+    ))
+    .bind(series_id)
     .fetch_all(pool)
     .await
 }
@@ -471,9 +487,14 @@ pub async fn build_issue_response(
         .await?
         .remove(&issue.id)
         .unwrap_or_default();
+    let editions = editions::find_editions_by_issues(pool, &[issue.id])
+        .await?
+        .remove(&issue.id)
+        .unwrap_or_default();
     Ok(IssueResponse::from_issue_with_relations(
         issue,
         novels,
+        editions,
         authors,
         cover_artists,
         keywords,
@@ -534,6 +555,7 @@ pub async fn build_issue_responses(
     let note_rows = q.fetch_all(pool).await?;
 
     let mut novels_map = novels::find_novels_by_issues(pool, &ids).await?;
+    let mut editions_map = editions::find_editions_by_issues(pool, &ids).await?;
 
     // Group by issue_id
     let mut authors_map: std::collections::HashMap<u32, Vec<String>> =
@@ -568,6 +590,7 @@ pub async fn build_issue_responses(
             IssueResponse::from_issue_with_relations(
                 issue,
                 novels_map.remove(&issue.id).unwrap_or_default(),
+                editions_map.remove(&issue.id).unwrap_or_default(),
                 authors_map.remove(&issue.id).unwrap_or_default(),
                 cover_artists_map.remove(&issue.id).unwrap_or_default(),
                 keywords_map.remove(&issue.id).unwrap_or_default(),

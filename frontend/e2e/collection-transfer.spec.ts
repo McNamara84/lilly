@@ -20,23 +20,23 @@ test('preview, mixed additive import, repeat and complete exports work through t
 		copy_key: key,
 		series_slug: selected,
 		issue_number: issue.issue_number,
+		edition: '1',
 		copy_number: 200,
 		status: 'owned',
+		edition_specified: true,
 		condition_grade: 'Z1',
-		edition_label: 'E2E Erstauflage',
 		notes: 'Private Notiz; Grüße 🦇\nzweite Zeile'
 	};
 	const second = {
 		...entry,
 		copy_key: `${key}-second`,
 		copy_number: 201,
-		edition_label: 'E2E Variantcover',
 		condition_grade: 'Z3'
 	};
 	const missing = { ...entry, copy_key: `${key}-missing`, issue_number: 999_999 };
 	const document = {
 		format: 'lilly.collection',
-		format_version: 1,
+		format_version: 2,
 		exported_at: null,
 		entries: [entry, second, missing]
 	};
@@ -125,5 +125,18 @@ test('malformed imports show a useful error without changing the collection', as
 	});
 	await page.getByTestId('collection-import-preview').click();
 	await expect(page.getByRole('alert')).toContainText('CSV-Spalten');
+	await expect(page.getByTestId('collection-import-confirm')).toHaveCount(0);
+
+	// Files from the time before editions carry a free text that has no counterpart any more.
+	await page.getByLabel('Dateiformat').selectOption('json');
+	await page.getByTestId('collection-import-file').setInputFiles({
+		name: 'old.json',
+		mimeType: 'application/json',
+		buffer: Buffer.from(
+			JSON.stringify({ format: 'lilly.collection', format_version: 1, entries: [] })
+		)
+	});
+	await page.getByTestId('collection-import-preview').click();
+	await expect(page.getByRole('alert')).toContainText('ältere oder unbekannte Formatversion');
 	await expect(page.getByTestId('collection-import-confirm')).toHaveCount(0);
 });

@@ -1,9 +1,28 @@
 use sqlx::{MySql, MySqlConnection, MySqlPool, Transaction};
 
+use crate::db::collection::{NewCollectionEntry, add_entry_on_connection};
+use crate::db::editions::{self, edition_columns};
+use crate::db::novels::{contains_all_novels, is_covered_by_entries};
+use crate::db::trade_matching::lock_reconciliation_users_for_issues;
 use crate::models::trades::{
     BulkWantedResponse, TradeListEntryRow, TradeListQueryParams, WantedCandidateRow,
     WantedMutationResult, WantedRejection,
 };
+
+/// Oldest wish of the bound user whose issue contains every novel of the joined issue `i`.
+macro_rules! wish_for_issue {
+    () => {
+        concat!(
+            "(SELECT MIN(wish.id) FROM issue_novels contents
+              JOIN issue_novels shared ON shared.novel_id = contents.novel_id
+              JOIN collection_entries wish ON wish.issue_id = shared.issue_id
+              WHERE contents.issue_id = i.id AND contents.position = 1
+                AND wish.user_id = ? AND wish.status = 'wanted' AND ",
+            contains_all_novels!("wish.issue_id", "i.id"),
+            ")"
+        )
+    };
+}
 
 pub async fn find_trade_list_entries(
     pool: &MySqlPool,
@@ -14,14 +33,16 @@ pub async fn find_trade_list_entries(
     let series_slug = params.series_slug();
     let search = params.search();
 
-    sqlx::query_as::<_, TradeListEntryRow>(
-        "SELECT ce.id AS entry_id, ce.issue_id, i.issue_number, i.title,
+    sqlx::query_as::<_, TradeListEntryRow>(concat!(
+        "SELECT ce.id AS entry_id, ce.issue_id, i.issue_number, i.issue_number_end, i.title,
                 s.id AS series_id, s.name AS series_name, s.slug AS series_slug,
-                i.cover_url, i.cover_local_path, ce.copy_number, ce.edition_label,
-                ce.condition_grade,
+                i.cover_url, i.cover_local_path, ce.copy_number, ",
+        edition_columns!(),
+        ", ce.edition_specified, ce.condition_grade,
                 u.id AS owner_id, u.display_name AS owner_display_name
          FROM collection_entries ce
          JOIN issues i ON i.id = ce.issue_id
+         JOIN editions e ON e.id = i.edition_id
          JOIN series s ON s.id = i.series_id
          JOIN users u ON u.id = ce.user_id
          WHERE ce.user_id = ? AND ce.status = ? AND s.active = TRUE
@@ -33,9 +54,9 @@ pub async fn find_trade_list_entries(
                     WHERE ip.issue_id = i.id AND ip.role = 'author'
                       AND p.name COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ?, '%')
                 ))
-         ORDER BY s.name ASC, i.issue_number ASC, ce.copy_number ASC, ce.id ASC
-         LIMIT ? OFFSET ?",
-    )
+         ORDER BY s.name ASC, i.issue_number ASC, e.sort_order ASC, ce.copy_number ASC, ce.id ASC
+         LIMIT ? OFFSET ?"
+    ))
     .bind(user_id)
     .bind(status)
     .bind(series_slug)
@@ -86,7 +107,7 @@ pub async fn count_trade_list_entries(
     Ok(count as u32)
 }
 
-/// Issues of the main edition that the user does not own.
+/// Issues of the main edition whose novels the user does not own in any edition.
 pub async fn find_wanted_candidates(
     pool: &MySqlPool,
     user_id: u32,
@@ -95,23 +116,18 @@ pub async fn find_wanted_candidates(
     let series_slug = params.series_slug().unwrap_or_default();
     let search = params.search();
 
-    sqlx::query_as::<_, WantedCandidateRow>(
-        "SELECT i.id AS issue_id, i.issue_number, i.title,
+    sqlx::query_as::<_, WantedCandidateRow>(concat!(
+        "SELECT i.id AS issue_id, i.issue_number, i.issue_number_end, i.title,
                 s.id AS series_id, s.name AS series_name, s.slug AS series_slug,
-                i.cover_url, i.cover_local_path,
-                (SELECT MIN(w.id) FROM collection_entries w
-                 WHERE w.user_id = ? AND w.issue_id = i.id AND w.status = 'wanted')
-                    AS wanted_entry_id
+                i.cover_url, i.cover_local_path, ",
+        wish_for_issue!(),
+        " AS wanted_entry_id
          FROM issues i
          JOIN editions e ON e.id = i.edition_id AND e.is_main
          JOIN series s ON s.id = i.series_id
-         WHERE s.slug = ? AND s.active = TRUE
-           AND NOT EXISTS (
-               SELECT 1 FROM collection_entries owned
-               WHERE owned.user_id = ? AND owned.issue_id = i.id
-                 AND owned.status IN ('owned', 'duplicate')
-           )
-           AND (? IS NULL OR i.title LIKE CONCAT('%', ?, '%')
+         WHERE s.slug = ? AND s.active = TRUE AND NOT ",
+        is_covered_by_entries!("AND ce.status IN ('owned', 'duplicate')"),
+        " AND (? IS NULL OR i.title LIKE CONCAT('%', ?, '%')
                 OR EXISTS (
                     SELECT 1 FROM issue_persons ip
                     JOIN persons p ON p.id = ip.person_id
@@ -119,10 +135,11 @@ pub async fn find_wanted_candidates(
                       AND p.name COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ?, '%')
                 ))
          ORDER BY i.issue_number ASC, i.id ASC
-         LIMIT ? OFFSET ?",
-    )
+         LIMIT ? OFFSET ?"
+    ))
     .bind(user_id)
     .bind(series_slug)
+    .bind(user_id)
     .bind(user_id)
     .bind(search)
     .bind(search)
@@ -140,26 +157,23 @@ pub async fn count_wanted_candidates(
 ) -> Result<u32, sqlx::Error> {
     let series_slug = params.series_slug().unwrap_or_default();
     let search = params.search();
-    let count = sqlx::query_scalar::<_, i64>(
+    let count = sqlx::query_scalar::<_, i64>(concat!(
         "SELECT COUNT(*)
          FROM issues i
          JOIN editions e ON e.id = i.edition_id AND e.is_main
          JOIN series s ON s.id = i.series_id
-         WHERE s.slug = ? AND s.active = TRUE
-           AND NOT EXISTS (
-               SELECT 1 FROM collection_entries owned
-               WHERE owned.user_id = ? AND owned.issue_id = i.id
-                 AND owned.status IN ('owned', 'duplicate')
-           )
-           AND (? IS NULL OR i.title LIKE CONCAT('%', ?, '%')
+         WHERE s.slug = ? AND s.active = TRUE AND NOT ",
+        is_covered_by_entries!("AND ce.status IN ('owned', 'duplicate')"),
+        " AND (? IS NULL OR i.title LIKE CONCAT('%', ?, '%')
                 OR EXISTS (
                     SELECT 1 FROM issue_persons ip
                     JOIN persons p ON p.id = ip.person_id
                     WHERE ip.issue_id = i.id AND ip.role = 'author'
                       AND p.name COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ?, '%')
-                ))",
-    )
+                ))"
+    ))
     .bind(series_slug)
+    .bind(user_id)
     .bind(user_id)
     .bind(search)
     .bind(search)
@@ -171,35 +185,6 @@ pub async fn count_wanted_candidates(
     Ok(count as u32)
 }
 
-#[derive(Debug, sqlx::FromRow)]
-struct ExistingEntryStatus {
-    id: u32,
-    status: String,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum WantedDecision {
-    Create,
-    Unchanged(u32),
-    RejectAlreadyOwned,
-}
-
-fn decide_wanted_mutation(entries: &[ExistingEntryStatus]) -> WantedDecision {
-    if entries
-        .iter()
-        .any(|entry| matches!(entry.status.as_str(), "owned" | "duplicate"))
-    {
-        return WantedDecision::RejectAlreadyOwned;
-    }
-
-    entries
-        .iter()
-        .find(|entry| entry.status == "wanted")
-        .map_or(WantedDecision::Create, |entry| {
-            WantedDecision::Unchanged(entry.id)
-        })
-}
-
 #[allow(dead_code)]
 pub async fn add_wanted_entries(
     pool: &MySqlPool,
@@ -207,11 +192,17 @@ pub async fn add_wanted_entries(
     issue_ids: &[u32],
 ) -> Result<BulkWantedResponse, sqlx::Error> {
     let mut transaction = pool.begin().await?;
+    lock_reconciliation_users_for_issues(&mut transaction, user_id, issue_ids).await?;
     let response = add_wanted_entries_in_transaction(&mut transaction, user_id, issue_ids).await?;
     transaction.commit().await?;
     Ok(response)
 }
 
+/// Adds wishes that accept any edition. An issue whose novels the user owns or wants in whichever
+/// edition is left alone.
+///
+/// The caller has to hold the locks of `lock_reconciliation_users_for_issues`. They serialize
+/// concurrent requests for the same novels, so the checks below see all earlier entries.
 pub async fn add_wanted_entries_in_transaction(
     transaction: &mut Transaction<'_, MySql>,
     user_id: u32,
@@ -220,102 +211,56 @@ pub async fn add_wanted_entries_in_transaction(
     let mut response = BulkWantedResponse::default();
 
     for &issue_id in issue_ids {
-        // Lock the issue row so concurrent bulk requests serialize per issue.
-        // Normalized issue IDs are sorted, keeping the lock order stable.
-        let active_issue_id = sqlx::query_scalar::<_, u32>(
-            "SELECT i.id FROM issues i
-             JOIN series s ON s.id = i.series_id
-             WHERE i.id = ? AND s.active = TRUE
-             FOR UPDATE",
-        )
-        .bind(issue_id)
-        .fetch_optional(&mut **transaction)
-        .await?;
-
-        if active_issue_id.is_none() {
+        let Some(target) =
+            editions::resolve_entry_target(&mut *transaction, issue_id, false).await?
+        else {
             response.rejected.push(WantedRejection {
                 issue_id,
                 reason: "issue_not_found",
             });
             continue;
-        }
-
-        let entries = sqlx::query_as::<_, ExistingEntryStatus>(
-            "SELECT id, status FROM collection_entries
-             WHERE user_id = ? AND issue_id = ?
-             ORDER BY copy_number ASC
-             FOR UPDATE",
-        )
+        };
+        let (is_owned, wanted_entry_id): (bool, Option<u32>) = sqlx::query_as(concat!(
+            "SELECT ",
+            is_covered_by_entries!("AND ce.status IN ('owned', 'duplicate')"),
+            ", ",
+            wish_for_issue!(),
+            " FROM issues i WHERE i.id = ?"
+        ))
         .bind(user_id)
-        .bind(issue_id)
-        .fetch_all(&mut **transaction)
+        .bind(user_id)
+        .bind(user_id)
+        .bind(target.issue_id)
+        .fetch_one(&mut **transaction)
         .await?;
 
-        match decide_wanted_mutation(&entries) {
-            WantedDecision::RejectAlreadyOwned => response.rejected.push(WantedRejection {
+        if is_owned {
+            response.rejected.push(WantedRejection {
                 issue_id,
                 reason: "already_owned",
-            }),
-            WantedDecision::Unchanged(entry_id) => {
-                response
-                    .unchanged
-                    .push(WantedMutationResult { issue_id, entry_id });
-            }
-            WantedDecision::Create => {
-                let result = sqlx::query(
-                    "INSERT INTO collection_entries
-                        (user_id, issue_id, copy_number, condition_grade, status, notes)
-                     VALUES (?, ?, 1, NULL, 'wanted', NULL)",
-                )
-                .bind(user_id)
-                .bind(issue_id)
-                .execute(&mut **transaction)
-                .await;
-
-                match result {
-                    Ok(result) => {
-                        #[allow(clippy::cast_possible_truncation)]
-                        let entry_id = result.last_insert_id() as u32;
-                        response
-                            .created
-                            .push(WantedMutationResult { issue_id, entry_id });
-                    }
-                    Err(error)
-                        if matches!(
-                            &error,
-                            sqlx::Error::Database(database_error)
-                                if database_error.kind()
-                                    == sqlx::error::ErrorKind::UniqueViolation
-                        ) =>
-                    {
-                        let concurrent_entries = sqlx::query_as::<_, ExistingEntryStatus>(
-                            "SELECT id, status FROM collection_entries
-                             WHERE user_id = ? AND issue_id = ?
-                             ORDER BY copy_number ASC",
-                        )
-                        .bind(user_id)
-                        .bind(issue_id)
-                        .fetch_all(&mut **transaction)
-                        .await?;
-
-                        match decide_wanted_mutation(&concurrent_entries) {
-                            WantedDecision::Unchanged(entry_id) => {
-                                response
-                                    .unchanged
-                                    .push(WantedMutationResult { issue_id, entry_id });
-                            }
-                            WantedDecision::RejectAlreadyOwned => {
-                                response.rejected.push(WantedRejection {
-                                    issue_id,
-                                    reason: "already_owned",
-                                });
-                            }
-                            WantedDecision::Create => return Err(error),
-                        }
-                    }
-                    Err(error) => return Err(error),
-                }
-            }
+            });
+        } else if let Some(entry_id) = wanted_entry_id {
+            response
+                .unchanged
+                .push(WantedMutationResult { issue_id, entry_id });
+        } else {
+            let entry_id = add_entry_on_connection(
+                &mut *transaction,
+                NewCollectionEntry {
+                    user_id,
+                    issue_id: target.issue_id,
+                    // Any other entry for this issue would have been found above.
+                    copy_number: 1,
+                    condition_grade: None,
+                    status: "wanted",
+                    notes: None,
+                    edition_specified: target.edition_specified,
+                },
+            )
+            .await?;
+            response
+                .created
+                .push(WantedMutationResult { issue_id, entry_id });
         }
     }
 
@@ -357,38 +302,6 @@ mod tests {
 
     use super::*;
     use crate::db::test_fixtures::insert_issue;
-
-    fn entry(id: u32, status: &str) -> ExistingEntryStatus {
-        ExistingEntryStatus {
-            id,
-            status: status.to_string(),
-        }
-    }
-
-    #[test]
-    fn wanted_mutation_creates_without_existing_entries() {
-        assert_eq!(decide_wanted_mutation(&[]), WantedDecision::Create);
-    }
-
-    #[test]
-    fn wanted_mutation_is_idempotent_for_existing_wanted_entry() {
-        assert_eq!(
-            decide_wanted_mutation(&[entry(7, "wanted")]),
-            WantedDecision::Unchanged(7)
-        );
-    }
-
-    #[test]
-    fn wanted_mutation_rejects_any_owned_or_duplicate_copy() {
-        assert_eq!(
-            decide_wanted_mutation(&[entry(7, "wanted"), entry(8, "owned")]),
-            WantedDecision::RejectAlreadyOwned
-        );
-        assert_eq!(
-            decide_wanted_mutation(&[entry(9, "duplicate")]),
-            WantedDecision::RejectAlreadyOwned
-        );
-    }
 
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
@@ -674,6 +587,85 @@ mod tests {
             .execute(&pool)
             .await
             .expect("series fixtures must be deleted");
+    }
+
+    /// See `Fixture::add_second_edition` for the issues.
+    #[tokio::test]
+    async fn wishes_accept_any_edition_and_leave_out_known_novels() {
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = crate::services::transfer_tests::Fixture::new().await;
+        let pool = &fixture.state.inner.pool;
+        let edition = fixture.add_second_edition().await;
+        let [reprint, double, only_here] = edition.issues[..] else {
+            panic!("the fixture has three issues");
+        };
+        insert_collection_entry(pool, fixture.owner, reprint, "owned", Some("Z2")).await;
+        let wish = insert_collection_entry(pool, fixture.owner, double, "wanted", None).await;
+
+        let params = TradeListQueryParams {
+            series_slug: Some(fixture.slug.clone()),
+            page: 1,
+            per_page: 50,
+            ..TradeListQueryParams::default()
+        };
+        let candidates = find_wanted_candidates(pool, fixture.owner, &params)
+            .await
+            .unwrap();
+        let candidates: Vec<_> = candidates
+            .iter()
+            .map(|candidate| (candidate.issue_id, candidate.wanted_entry_id))
+            .collect();
+        let mut expected = vec![
+            (fixture.issues[1], Some(wish)),
+            (fixture.issues[2], Some(wish)),
+        ];
+        expected.extend(fixture.issues[3..].iter().map(|issue| (*issue, None)));
+        assert_eq!(candidates, expected);
+
+        let result = add_wanted_entries(
+            pool,
+            fixture.owner,
+            &[
+                fixture.issues[0],
+                fixture.issues[1],
+                fixture.issues[3],
+                fixture.issues[3],
+                only_here,
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.rejected.len(), 1);
+        assert_eq!(result.rejected[0].issue_id, fixture.issues[0]);
+        assert_eq!(result.rejected[0].reason, "already_owned");
+        assert_eq!(
+            result
+                .unchanged
+                .iter()
+                .map(|item| (item.issue_id, item.entry_id))
+                .collect::<Vec<_>>(),
+            [
+                (fixture.issues[1], wish),
+                (fixture.issues[3], result.created[0].entry_id)
+            ]
+        );
+        let rows = find_trade_list_entries(pool, fixture.owner, "wanted", &params)
+            .await
+            .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.issue_id, row.edition.is_main, row.edition_specified))
+                .collect::<Vec<_>>(),
+            [
+                (fixture.issues[3], true, false),
+                (double, false, true),
+                (only_here, false, false)
+            ]
+        );
+        fixture.finish().await;
     }
 
     async fn insert_user(pool: &MySqlPool, email: &str, display_name: &str) -> u32 {

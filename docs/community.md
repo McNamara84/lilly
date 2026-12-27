@@ -39,7 +39,7 @@ Rangliste.
 | `totals.copies` | alle vorhandenen Exemplare dieser Konten, einschließlich doppelter | aktueller Stand |
 | `totals.completed_trades` | abgeschlossene Tausche | seit dem Start |
 | `popular_series` | Konten mit mindestens einem vorhandenen Heft der Serie; jedes Konto zählt einmal je Serie | aktueller Stand |
-| `wanted_issues` | Konten, die das Heft auf der Wunschliste haben; mehrere Editionen eines Hefts zählen einmal | aktueller Stand |
+| `wanted_issues` | Konten, die den Roman suchen, gleich in welcher Auflage; mehrere Wünsche eines Kontos zählen einmal. Genannt wird das Heft der Hauptauflage, wenn es eines gibt | aktueller Stand |
 | `active_traders` | abgeschlossene Tausche je beteiligtem Konto | letzte 90 Tage nach `completed_at` |
 
 **Aktualisierung:** Der erste Aufruf nach Ablauf von 15 Minuten berechnet alle Werte neu,

@@ -571,6 +571,7 @@ async fn delete_wanted_entry(
         &mut transaction,
         auth.user_id,
         entry_id,
+        None,
     )
     .await?;
     let photo_storage_keys =

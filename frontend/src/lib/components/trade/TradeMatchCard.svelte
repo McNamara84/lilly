@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
 	import { createTradeProposal, type Trade, type TradeMatch } from '#lib/api/trades.js';
 	import RatingSummary from './RatingSummary.svelte';
@@ -92,11 +93,11 @@
 							<img src={item.cover_local_path} alt="" class="h-12 w-8 rounded object-cover" />
 						{/if}
 						<span class="min-w-0 text-sm">
-							<span class="block truncate">{item.series_name} #{item.issue_number}</span>
+							<span class="block truncate">{item.series_name} #{issueNumberLabel(item)}</span>
 							<span class="block text-xs" style="color: var(--text-secondary);">
-								{item.title} · {item.condition_grade}{item.edition_label
-									? ` · ${item.edition_label}`
-									: ''}
+								{[item.title, item.condition_grade, editionLabel(item, 'duplicate')]
+									.filter(Boolean)
+									.join(' · ')}
 							</span>
 						</span>
 					</label>
@@ -121,11 +122,11 @@
 							<img src={item.cover_local_path} alt="" class="h-12 w-8 rounded object-cover" />
 						{/if}
 						<span class="min-w-0 text-sm">
-							<span class="block truncate">{item.series_name} #{item.issue_number}</span>
+							<span class="block truncate">{item.series_name} #{issueNumberLabel(item)}</span>
 							<span class="block text-xs" style="color: var(--text-secondary);">
-								{item.title} · {item.condition_grade}{item.edition_label
-									? ` · ${item.edition_label}`
-									: ''}
+								{[item.title, item.condition_grade, editionLabel(item, 'duplicate')]
+									.filter(Boolean)
+									.join(' · ')}
 							</span>
 						</span>
 					</label>

@@ -1,3 +1,4 @@
+import type { EditionSummary } from '#lib/api/series.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 
 const API_BASE = '/api/v1';
@@ -6,6 +7,7 @@ export interface TradeOffer {
 	entry_id: number;
 	issue_id: number;
 	issue_number: number;
+	issue_number_end?: number | null;
 	title: string;
 	series_id: number;
 	series_name: string;
@@ -13,7 +15,9 @@ export interface TradeOffer {
 	cover_url: string | null;
 	cover_local_path: string | null;
 	copy_number: number;
-	edition_label: string | null;
+	edition: EditionSummary;
+	/** False if the edition of the copy is unknown. */
+	edition_specified: boolean;
 	condition_grade: ConditionGrade;
 	offering_user_id: number;
 	offering_user_display_name: string;
@@ -23,6 +27,7 @@ export interface WantedEntry {
 	entry_id: number;
 	issue_id: number;
 	issue_number: number;
+	issue_number_end?: number | null;
 	title: string;
 	series_id: number;
 	series_name: string;
@@ -30,13 +35,16 @@ export interface WantedEntry {
 	cover_url: string | null;
 	cover_local_path: string | null;
 	copy_number: number;
-	edition_label: string | null;
+	edition: EditionSummary;
+	/** False if the wish accepts any edition. */
+	edition_specified: boolean;
 	condition_grade: ConditionGrade | null;
 }
 
 export interface WantedCandidate {
 	issue_id: number;
 	issue_number: number;
+	issue_number_end?: number | null;
 	title: string;
 	series_id: number;
 	series_name: string;
@@ -107,6 +115,7 @@ export interface MatchIssue {
 	wanted_entry_id: number;
 	issue_id: number;
 	issue_number: number;
+	issue_number_end?: number | null;
 	title: string;
 	series_id: number;
 	series_name: string;
@@ -114,8 +123,12 @@ export interface MatchIssue {
 	cover_url: string | null;
 	cover_local_path: string | null;
 	copy_number: number;
-	edition_label: string | null;
-	wanted_edition_label: string | null;
+	/** Edition of the offered issue. */
+	edition: EditionSummary;
+	/** False if the owner does not know the edition of the copy. */
+	edition_specified: boolean;
+	/** False if the wish accepts any edition. */
+	wanted_edition_specified: boolean;
 	condition_grade: ConditionGrade;
 }
 
@@ -140,6 +153,7 @@ export interface TradeItem {
 	wanted_entry_id: number | null;
 	issue_id: number;
 	issue_number: number;
+	issue_number_end?: number | null;
 	title: string;
 	series_id: number;
 	series_name: string;
@@ -147,8 +161,12 @@ export interface TradeItem {
 	cover_url: string | null;
 	cover_local_path: string | null;
 	copy_number: number;
-	edition_label: string | null;
-	wanted_edition_label: string | null;
+	/** Edition of the offered issue. */
+	edition: EditionSummary;
+	/** False if the owner does not know the edition of the copy. */
+	edition_specified: boolean;
+	/** False if the wish accepts any edition. */
+	wanted_edition_specified: boolean;
 	condition_grade: ConditionGrade;
 }
 

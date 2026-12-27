@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -92,7 +93,13 @@
 	}
 
 	function itemLabel(item: TradeItem): string {
-		return `${item.series_name} #${item.issue_number}: ${item.title} · ${item.condition_grade}${item.edition_label ? ` · ${item.edition_label}` : ''}`;
+		return [
+			`${item.series_name} #${issueNumberLabel(item)}: ${item.title}`,
+			item.condition_grade,
+			editionLabel(item, 'duplicate')
+		]
+			.filter(Boolean)
+			.join(' · ');
 	}
 </script>
 

@@ -272,10 +272,9 @@ describe('queue ownership and interrupted synchronization', () => {
 	it('normalizes cleared optional text and broadcasts changes only when the APIs are available', async () => {
 		vi.stubGlobal('BroadcastChannel', undefined);
 		vi.stubGlobal('window', undefined);
-		await queueCollectionUpdate(1, entry.id, { notes: '   ', edition_label: '  ' });
+		await queueCollectionUpdate(1, entry.id, { notes: '   ' });
 		expect((await database.listStoredCollectionEntries(1))[0]).toMatchObject({
 			notes: null,
-			edition_label: null,
 			sync_state: 'pending'
 		});
 	});

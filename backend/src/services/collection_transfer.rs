@@ -1,24 +1,23 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::error::AppError;
-use crate::models::collection::{
-    normalize_collection_note, normalize_edition_label, validate_status_condition,
-};
+use crate::models::collection::{normalize_collection_note, validate_status_condition};
 use crate::models::collection_transfer::{
     CollectionDocument, FORMAT_NAME, FORMAT_VERSION, ParsedRow, TransferEntry,
 };
 
-const CSV_FIELDS: [&str; 14] = [
+const CSV_FIELDS: [&str; 15] = [
     "format_version",
     "copy_key",
     "series_slug",
+    "edition",
     "issue_number",
     "copy_number",
     "status",
+    "edition_specified",
     "source_key",
     "source_record_id",
     "condition_grade",
-    "edition_label",
     "notes",
     "series_name",
     "title",
@@ -33,10 +32,23 @@ const REQUIRED_FIELDS: [&str; 6] = [
     "status",
 ];
 
+/// Column that only files of version 1 contain.
+const FIRST_VERSION_FIELD: &str = "edition_label";
+
 fn invalid_file(code: &str) -> AppError {
     AppError::BadRequestWithCode {
-        message: "Use a valid version 1 LILLY CSV or JSON collection file".to_string(),
+        message: format!("Use a valid version {FORMAT_VERSION} LILLY CSV or JSON collection file"),
         code: code.to_string(),
+    }
+}
+
+fn unsupported_version() -> AppError {
+    AppError::BadRequestWithCode {
+        message: format!(
+            "Only files of format version {FORMAT_VERSION} can be imported. Export the \
+             collection again, or download the current template"
+        ),
+        code: "unsupported_format_version".to_string(),
     }
 }
 
@@ -58,8 +70,11 @@ pub fn parse_document(
         "json" => {
             let document: CollectionDocument =
                 serde_json::from_str(text).map_err(|_| invalid_file("invalid_document"))?;
-            if document.format != FORMAT_NAME || document.format_version != FORMAT_VERSION {
-                return Err(invalid_file("unsupported_format_version"));
+            if document.format != FORMAT_NAME {
+                return Err(invalid_file("invalid_document"));
+            }
+            if document.format_version != FORMAT_VERSION {
+                return Err(unsupported_version());
             }
             document.entries
         }
@@ -120,8 +135,11 @@ fn normalize_entry(mut entry: TransferEntry) -> Result<TransferEntry, String> {
     entry.notes = normalize_collection_note(entry.notes.as_deref())
         .map_err(|_| "invalid_notes".to_string())?
         .map(str::to_string);
-    entry.edition_label = normalize_edition_label(entry.edition_label.as_deref())
-        .map_err(|_| "invalid_edition".to_string())?;
+    if entry.edition.as_deref().is_some_and(|key| {
+        key.is_empty() || key.len() > 32 || !key.bytes().all(|byte| byte.is_ascii_graphic())
+    }) {
+        return Err("invalid_edition".to_string());
+    }
     if entry.source_key.is_some() != entry.source_record_id.is_some()
         || entry.source_key.as_deref().is_some_and(str::is_empty)
         || entry.source_record_id.as_deref().is_some_and(str::is_empty)
@@ -159,12 +177,13 @@ fn classify_duplicate_keys(rows: &mut [ParsedRow]) {
 
 pub fn same_values(left: &TransferEntry, right: &TransferEntry) -> bool {
     left.series_slug == right.series_slug
+        && left.edition == right.edition
+        && left.edition_specified == right.edition_specified
         && left.issue_number == right.issue_number
         && left.copy_number == right.copy_number
         && left.status == right.status
         && left.condition_grade == right.condition_grade
         && left.notes == right.notes
-        && left.edition_label == right.edition_label
 }
 
 // Quotes alone do not prevent spreadsheet formulas. An explicit encoding flag
@@ -225,6 +244,17 @@ fn validate_csv_syntax(text: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Spreadsheets rewrite `true` in the language of the user, for example as `WAHR`.
+fn parse_boolean(cell: &str) -> serde_json::Value {
+    match cell.to_ascii_lowercase().as_str() {
+        "" => serde_json::Value::Null,
+        "true" | "wahr" | "1" => serde_json::Value::Bool(true),
+        "false" | "falsch" | "0" => serde_json::Value::Bool(false),
+        // Not a boolean, so the record is reported as invalid.
+        _ => serde_json::Value::String(cell.to_string()),
+    }
+}
+
 fn parse_csv(text: &str) -> Result<Vec<serde_json::Value>, AppError> {
     validate_csv_syntax(text)?;
     let mut reader = csv::ReaderBuilder::new()
@@ -235,6 +265,9 @@ fn parse_csv(text: &str) -> Result<Vec<serde_json::Value>, AppError> {
         .map_err(|_| invalid_file("invalid_csv_header"))?
         .clone();
     let unique: HashSet<&str> = headers.iter().collect();
+    if unique.contains(FIRST_VERSION_FIELD) {
+        return Err(unsupported_version());
+    }
     if unique.len() != headers.len()
         || headers.iter().any(|h| !CSV_FIELDS.contains(&h))
         || REQUIRED_FIELDS.iter().any(|field| !unique.contains(field))
@@ -245,8 +278,8 @@ fn parse_csv(text: &str) -> Result<Vec<serde_json::Value>, AppError> {
     for row in reader.records() {
         let row = row.map_err(|_| invalid_file("invalid_csv_structure"))?;
         let fields: HashMap<&str, &str> = headers.iter().zip(row.iter()).collect();
-        if fields.get("format_version") != Some(&"1") {
-            return Err(invalid_file("unsupported_format_version"));
+        if fields.get("format_version") != Some(&FORMAT_VERSION.to_string().as_str()) {
+            return Err(unsupported_version());
         }
         let encoded = match fields.get("text_encoding").copied().unwrap_or("") {
             "" | "plain" => false,
@@ -262,6 +295,8 @@ fn parse_csv(text: &str) -> Result<Vec<serde_json::Value>, AppError> {
             let field = if ["issue_number", "copy_number"].contains(&name) {
                 cell.parse::<u32>()
                     .map_or(serde_json::Value::Null, serde_json::Value::from)
+            } else if name == "edition_specified" {
+                parse_boolean(&cell)
             } else if cell.is_empty() && !REQUIRED_FIELDS.contains(&name) {
                 serde_json::Value::Null
             } else {
@@ -306,10 +341,13 @@ pub fn encode_document(
         let cells: Vec<String> = CSV_FIELDS
             .iter()
             .map(|name| match *name {
-                "format_version" => "1".to_string(),
+                "format_version" => FORMAT_VERSION.to_string(),
                 "text_encoding" => "spreadsheet-safe-v1".to_string(),
                 "issue_number" => entry.issue_number.to_string(),
                 "copy_number" => entry.copy_number.to_string(),
+                "edition_specified" => entry
+                    .edition_specified
+                    .map_or_else(String::new, |specified| specified.to_string()),
                 _ => escape_cell(
                     value
                         .get(*name)
@@ -335,11 +373,12 @@ pub fn template_entry() -> TransferEntry {
     TransferEntry {
         copy_key: "bestand-0001".to_string(),
         series_slug: "maddrax".to_string(),
+        edition: Some("1".to_string()),
         issue_number: 1,
         copy_number: 1,
         status: "owned".to_string(),
+        edition_specified: Some(true),
         condition_grade: Some("Z2".to_string()),
-        edition_label: Some("Erstauflage".to_string()),
         notes: None,
         source_key: None,
         source_record_id: None,
@@ -416,10 +455,10 @@ mod tests {
     fn csv_rejects_records_with_missing_or_extra_columns() {
         let header =
             "format_version;copy_key;series_slug;issue_number;copy_number;status;condition_grade";
-        let valid = "1;first;maddrax;1;1;owned;Z2";
+        let valid = "2;first;maddrax;1;1;owned;Z2";
         for malformed in [
-            "1;second;maddrax;2;1;owned",
-            "1;second;maddrax;2;1;owned;Z2;unexpected",
+            "2;second;maddrax;2;1;owned",
+            "2;second;maddrax;2;1;owned;Z2;unexpected",
         ] {
             let csv = format!("{header}\n{valid}\n{malformed}\n");
             assert!(
@@ -431,7 +470,7 @@ mod tests {
             );
         }
 
-        let csv = format!("{header}\n{valid}\n1;second;maddrax;2;invalid;owned;Z2\n");
+        let csv = format!("{header}\n{valid}\n2;second;maddrax;2;invalid;owned;Z2\n");
         let rows = parse(csv.as_bytes(), "csv").unwrap();
         assert_eq!(rows.len(), 2);
         assert!(rows[0].entry.is_some());
@@ -443,7 +482,7 @@ mod tests {
         let entry = serde_json::to_value(template_entry()).unwrap();
         let mut invalid = entry.clone();
         invalid["copy_number"] = serde_json::json!(0);
-        let data = serde_json::json!({"format": FORMAT_NAME, "format_version": 1, "entries": [entry, invalid, {"user_id": 2}]});
+        let data = serde_json::json!({"format": FORMAT_NAME, "format_version": FORMAT_VERSION, "entries": [entry, invalid, {"user_id": 2}]});
         let rows = parse(data.to_string().as_bytes(), "json").unwrap();
         assert!(rows[0].entry.is_some());
         assert_eq!(rows[1].code.as_deref(), Some("invalid_issue_identity"));
@@ -482,7 +521,7 @@ mod tests {
         }
         for bytes in [
             b"not-json".as_slice(),
-            b"{\"format\":\"lilly.collection\",\"format_version\":2,\"entries\":[]}",
+            b"{\"format\":\"lilly.collection\",\"format_version\":3,\"entries\":[]}",
             &[0xff],
         ] {
             assert!(parse(bytes, "json").is_err());
@@ -524,8 +563,54 @@ mod tests {
         let mut entry = base.clone();
         entry.notes = Some("x".repeat(10_001));
         assert_eq!(normalize_entry(entry).unwrap_err(), "invalid_notes");
-        let mut entry = base;
-        entry.edition_label = Some("x".repeat(121));
-        assert_eq!(normalize_entry(entry).unwrap_err(), "invalid_edition");
+        for invalid in ["", "zwei Worte", "ä", &"x".repeat(33)] {
+            let mut entry = base.clone();
+            entry.edition = Some(invalid.to_string());
+            assert_eq!(normalize_entry(entry).unwrap_err(), "invalid_edition");
+        }
+    }
+
+    /// Version 1 had a free text instead of a key, so its files are not interpreted.
+    #[test]
+    fn files_of_the_first_version_are_rejected_with_an_explanation() {
+        let csv = "format_version;copy_key;series_slug;issue_number;copy_number;status;source_key;\
+                   source_record_id;condition_grade;edition_label;notes;series_name;title;\
+                   exported_at\n1;a;maddrax;1;1;owned;;;Z2;Erstauflage;;;;\n";
+        let json = r#"{"format":"lilly.collection","format_version":1,"exported_at":null,
+            "entries":[{"copy_key":"a","series_slug":"maddrax","issue_number":1,"copy_number":1,
+            "status":"owned","condition_grade":"Z2","edition_label":"Erstauflage"}]}"#;
+        for (text, kind) in [(csv, "csv"), (json, "json")] {
+            let Err(AppError::BadRequestWithCode { message, code }) = parse(text.as_bytes(), kind)
+            else {
+                panic!("{kind} must be rejected");
+            };
+            assert_eq!(code, "unsupported_format_version");
+            assert!(message.contains("format version 2"), "{message}");
+        }
+    }
+
+    #[test]
+    fn spreadsheets_can_translate_the_edition_marker() {
+        let entry = TransferEntry {
+            edition_specified: Some(false),
+            ..template_entry()
+        };
+        let bytes = encode_document(&[entry], "csv", "now").unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        for (marker, expected) in [
+            ("false", Some(false)),
+            ("FALSCH", Some(false)),
+            ("0", Some(false)),
+            ("WAHR", Some(true)),
+            ("true", Some(true)),
+            ("", None),
+        ] {
+            let changed = text.replacen("false", marker, 1);
+            let records = parse(changed.as_bytes(), "csv").unwrap();
+            let entry = records[0].entry.as_ref().unwrap();
+            assert_eq!(entry.edition_specified, expected, "{marker}");
+        }
+        let changed = text.replacen("false", "vielleicht", 1);
+        assert!(parse(changed.as_bytes(), "csv").unwrap()[0].entry.is_none());
     }
 }

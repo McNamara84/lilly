@@ -39,13 +39,41 @@ export interface Novel {
 	title: string;
 }
 
+/** Every edition of a series numbers its issues on its own. */
+export interface EditionSummary {
+	id: number;
+	/** Stable identifier within the series, for example in collection files. */
+	key: string;
+	name: string;
+	is_main: boolean;
+	/** The series has no other active edition, so the name distinguishes nothing. */
+	is_only: boolean;
+}
+
+/** An issue with at least one common novel. */
+export interface IssueEdition {
+	issue_id: number;
+	edition: EditionSummary;
+	/** How collectors recognise the edition, for example a green border. */
+	identification: string | null;
+	issue_number: number;
+	issue_number_end: number | null;
+	novel_ids: number[];
+}
+
 export interface Issue {
 	id: number;
 	series_id: number;
+	/** Always sent by the server. */
+	edition?: EditionSummary;
 	issue_number: number;
+	/** Last number of an issue that carries several, such as a double issue. */
+	issue_number_end?: number | null;
 	title: string;
-	/** In printed order. Absent in catalogues stored offline by an earlier version. */
+	/** In printed order. */
 	novels?: Novel[];
+	/** This issue and those of other editions with one of its novels. Empty without a choice. */
+	editions?: IssueEdition[];
 	authors: string[];
 	published_at: string | null;
 	part_number: number | null;
@@ -112,6 +140,7 @@ export async function fetchSeriesIssues(
 	return handleResponse<PaginatedIssues>(response);
 }
 
+/** Issues of the main edition. */
 export async function fetchAllSeriesIssues(slug: string): Promise<Issue[]> {
 	try {
 		const allIssues: Issue[] = [];
@@ -133,7 +162,9 @@ export async function fetchAllSeriesIssues(slug: string): Promise<Issue[]> {
 		if (!profile) throw error;
 		const series = (await listStoredSeries(profile.id)).find((item) => item.slug === slug);
 		if (!series) return [];
-		return listStoredIssues(profile.id, series.id);
+		return (await listStoredIssues(profile.id, series.id)).filter(
+			(issue) => issue.edition?.is_main !== false
+		);
 	}
 }
 

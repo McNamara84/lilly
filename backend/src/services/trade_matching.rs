@@ -72,20 +72,25 @@ pub async fn prepare_entry_mutation(
     entry_id: u32,
 ) -> Result<(), AppError> {
     let mut transaction = pool.begin().await?;
-    prepare_entry_mutation_in_transaction(&mut transaction, user_id, entry_id).await?;
+    prepare_entry_mutation_in_transaction(&mut transaction, user_id, entry_id, None).await?;
     transaction.commit().await?;
     Ok(())
 }
 
+/// Locks everything that a change of the entry can affect and cancels proposals that contain it.
+/// An entry that moves to another issue affects the matches of that issue as well.
 pub async fn prepare_entry_mutation_in_transaction(
     transaction: &mut sqlx::Transaction<'_, sqlx::MySql>,
     user_id: u32,
     entry_id: u32,
+    target_issue_id: Option<u32>,
 ) -> Result<(), AppError> {
     let issue_id = trade_workflow::find_owned_entry_issue(transaction, user_id, entry_id)
         .await?
         .ok_or_else(resource_not_found)?;
-    trade_matching::lock_reconciliation_users_for_issues(transaction, user_id, &[issue_id]).await?;
+    let mut issue_ids = vec![issue_id];
+    issue_ids.extend(target_issue_id);
+    trade_matching::lock_reconciliation_users_for_issues(transaction, user_id, &issue_ids).await?;
     if !trade_workflow::lock_owned_entry(transaction, user_id, entry_id).await? {
         return Err(resource_not_found());
     }

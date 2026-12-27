@@ -1,5 +1,5 @@
 import type { CollectionEntry, CollectionStatus } from '#lib/api/collection.js';
-import type { Issue } from '#lib/api/series.js';
+import type { Issue, Novel } from '#lib/api/series.js';
 
 export interface SeriesGridItem {
 	issue: Issue;
@@ -27,21 +27,31 @@ export function effectiveCollectionEntry(
 	);
 }
 
+/** The issue itself also counts, because entries stored earlier can lack their novels. */
+function contentKeys(issueId: number, novels: readonly Novel[] = []): string[] {
+	return [`issue:${issueId}`, ...novels.map((novel) => `novel:${novel.id}`)];
+}
+
+/** Every issue shows the best entry for one of its novels, in whatever edition. */
 export function buildSeriesGridItems(
 	issues: readonly Issue[],
 	entries: readonly CollectionEntry[]
 ): SeriesGridItem[] {
-	const byIssue = new Map<number, CollectionEntry[]>();
+	const byContent = new Map<string, CollectionEntry[]>();
 	for (const entry of entries) {
-		const existing = byIssue.get(entry.issue_id);
-		if (existing) existing.push(entry);
-		else byIssue.set(entry.issue_id, [entry]);
+		for (const key of contentKeys(entry.issue_id, entry.novels)) {
+			const existing = byContent.get(key);
+			if (existing) existing.push(entry);
+			else byContent.set(key, [entry]);
+		}
 	}
 
 	return [...issues]
 		.sort((left, right) => left.issue_number - right.issue_number || left.id - right.id)
 		.map((issue) => {
-			const entry = effectiveCollectionEntry(byIssue.get(issue.id) ?? []);
+			const entry = effectiveCollectionEntry(
+				contentKeys(issue.id, issue.novels).flatMap((key) => byContent.get(key) ?? [])
+			);
 			return {
 				issue,
 				entry,

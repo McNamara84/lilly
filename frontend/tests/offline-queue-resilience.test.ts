@@ -56,7 +56,7 @@ describe('durable offline transactions', () => {
 
 	it('sends 101 changes in bounded batches and resumes only the failed batch', async () => {
 		for (let index = 0; index < 101; index++)
-			await queueCollectionCreate(1, { issue_id: issue.id, edition_label: `copy ${index}` });
+			await queueCollectionCreate(1, { issue_id: issue.id, notes: `copy ${index}` });
 		const send = vi
 			.fn()
 			.mockImplementationOnce(async (mutations) => applied(mutations))

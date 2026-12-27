@@ -107,7 +107,7 @@
 					class="h-5 w-5"
 					data-testid="list-share-edition"
 				/>
-				Edition anzeigen
+				Auflage anzeigen
 			</label>
 			{#if list === 'trade'}
 				<label class="flex cursor-pointer items-center gap-3">

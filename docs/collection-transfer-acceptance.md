@@ -1,6 +1,6 @@
-# Abnahme: Editionen, Sammlungsübertragung und persönliche Datenauskunft
+# Abnahme: Exemplare, Sammlungsübertragung und persönliche Datenauskunft
 
-Stand: 22. November 2026. Dieser Bericht ordnet die Akzeptanzkriterien von
+Stand: 22. November 2026, für die Auflagen aus dem Katalog (#174) am 27. Dezember 2026 angepasst. Dieser Bericht ordnet die Akzeptanzkriterien von
 [#18](https://github.com/McNamara84/lilly/issues/18),
 [#17](https://github.com/McNamara84/lilly/issues/17) und
 [#70](https://github.com/McNamara84/lilly/issues/70) der Implementierung und den
@@ -31,31 +31,32 @@ sichtbare Unterhaltungen einschließlich empfangener Nachrichten.
   [API-Vertrag](../frontend/e2e/api-contract.spec.ts) und
   [Offlinebetrieb](../frontend/e2e/pwa-offline.spec.ts).
 
-## #18: Editionen getrennt verwalten
+## #18: Exemplare und Auflagen getrennt verwalten
 
-Die vorhandene Exemplarfunktion wird weiterverwendet. Die neue dauerhafte
+Die vorhandene Exemplarfunktion wird weiterverwendet. Die dauerhafte
 Exemplar-Kennung ergänzt die bestehende Kombination aus Nutzer, Heft und
-Exemplarnummer; die Editionsbezeichnung ist weiterhin frei pflegbare Metadaten.
+Exemplarnummer. Die frei eingegebene Editionsbezeichnung ist seit
+[#174](https://github.com/McNamara84/lilly/issues/174) durch die Auflage aus dem Katalog ersetzt.
 
 | Akzeptanzkriterium | Implementierung und ausgeführter Nachweis |
 | --- | --- |
-| Mehrere Einträge desselben Hefts | Bestehende Sammlungsanlage und Detaildialog; Transfer-Test `editions_keep_photos_status_notes_and_progress_independent` und Editionsablauf in `collection.spec.ts`. |
-| Edition erkennbar | `edition_label` in Sammlung, Detaildialog und Transferformat; Browserablauf legt Erstauflage und Variantcover an und liest beide wieder aus. |
-| Eigene Zustände, Status, Notizen und Fotos | Editions-Integrationstest speichert unterschiedliche Werte und echte Fotos, bearbeitet ein Exemplar und prüft das andere unverändert. |
-| Unterscheidung in Sammlungsansichten | Bestehende Exemplarauswahl und Beschriftung; Editions-Browserablauf prüft Auswahl, Bearbeitung und Persistenz. |
-| Fortschritt zählt Heftnummer einmal | Editions-Integrationstest und Fortschrittsregressionen prüfen mehrere Exemplare und Statuswechsel. |
-| Wunsch- und Tauschansichten zeigen Edition | Bestehende Tauschprojektionen und Editions-Snapshots; reale Matching-/Tauschtests in `db/trade_matching.rs`, `trades.spec.ts` und Wunschlisten-Frontendtests. |
-| Löschen erhält andere Editionen | Editions-Integrationstest und Editions-Browserablauf löschen ein Exemplar und prüfen verbleibende Metadaten/Fotos. |
+| Mehrere Einträge desselben Hefts | Bestehende Sammlungsanlage und Detaildialog; Transfer-Test `copies_keep_photos_status_notes_and_progress_independent` und Exemplarablauf in `collection.spec.ts`. |
+| Auflage erkennbar | Auswahl im Detaildialog und auf der Heftseite, Name in Sammlung und Transferformat. Die Tests in `db/editions.rs` und `offline-editions.test.ts` prüfen Auswahl, Wechsel und die Angabe „Auflage unbekannt“. Variantcover und Aufkleber stehen in der Notiz. |
+| Eigene Zustände, Status, Notizen und Fotos | Integrationstest speichert unterschiedliche Werte und echte Fotos, bearbeitet ein Exemplar und prüft das andere unverändert. |
+| Unterscheidung in Sammlungsansichten | Bestehende Exemplarauswahl und Beschriftung; der Browserablauf prüft Auswahl, Bearbeitung und Persistenz. |
+| Fortschritt zählt jeden Roman einmal | Integrationstest und Fortschrittsregressionen prüfen mehrere Exemplare, Auflagen und Statuswechsel. |
+| Wunsch- und Tauschansichten zeigen die Auflage | Tauschprojektionen und Snapshots; reale Matching-/Tauschtests in `db/trade_matching.rs`, `trades.spec.ts` und Wunschlisten-Frontendtests. |
+| Löschen erhält andere Exemplare | Integrationstest und Browserablauf löschen ein Exemplar und prüfen verbleibende Metadaten/Fotos. |
 
 ## #17: Sammlung als CSV und JSON übertragen
 
 | Akzeptanzkriterium | Implementierung und ausgeführter Nachweis |
 | --- | --- |
 | Vollständiger UTF-8-CSV-/JSON-Export | Kontogebundene Exportprojektion ohne Listenpagination oder Suchfilter; Format-Roundtrip und tatsächliche Browserdownloads beider Formate. |
-| Stabile Heftreferenz, Serie, Nummer und persönliche Metadaten | Versioniertes Format mit Heftreferenz, optionaler Quellenreferenz und dauerhaftem `copy_key`; Roundtrip einschließlich Edition, Notiz, Status und Zustand. |
-| Import beider Formate ins eigene Konto | Vorschau und explizite Bestätigung; Transfer-Test `imports_preserve_editions_repeat_across_formats_and_tombstone_deleted_copies`. |
+| Stabile Heftreferenz, Serie, Nummer und persönliche Metadaten | Versioniertes Format mit Heftreferenz, optionaler Quellenreferenz und dauerhaftem `copy_key`; Roundtrip einschließlich Auflage, Notiz, Status und Zustand. |
+| Import beider Formate ins eigene Konto | Vorschau und explizite Bestätigung; Transfer-Test `imports_preserve_copies_repeat_across_formats_and_tombstone_deleted_copies`. |
 | Fehlerhafte Zeilen, unbekannte Hefte, ungültiger Status/Zustand | Format- und Integrationsprüfungen unterscheiden Dateifehler, Zeilenfehler, Katalog-/Quellenfehler und Konflikte; Oberfläche zeigt Zähler und paginierte Ergebnisse. |
-| Gültige Zeilen trotz anderer Fehler | Gemischte Integrationstests und Browserablauf mit zwei gültigen Editionen und unbekanntem Heft; nur gültige neue Exemplare entstehen. |
+| Gültige Zeilen trotz anderer Fehler | Gemischte Integrationstests und Browserablauf mit zwei gültigen Exemplaren und unbekanntem Heft; nur gültige neue Exemplare entstehen. |
 | Wiederholung erzeugt keine unbeabsichtigten Duplikate | Identische Dateien, Formatwechsel, vertauschte Reihenfolge, doppelte Zeilen, wiederholte Bestätigung, konkurrierende Importe und SQL-Fehler nach Teilfortschritt sind geprüft. Löschmarkierungen schützen bereits entfernte Kopien. |
 | Kein fremdes Zielkonto und kein fremder Export | Nutzerkennung ausschließlich aus der aktiven Sitzung; manipulierte/fremde Aufträge und Adminzugriffe auf fremde Transfers liefern keine Daten. Unbekannte Kontrollfelder werden abgelehnt. |
 
