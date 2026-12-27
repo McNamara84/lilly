@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SeriesStatusGrid from '#lib/components/collection/SeriesStatusGrid.svelte';
 import CollectionNote from '#lib/components/collection/CollectionNote.svelte';
 import type { CollectionEntry } from '#lib/api/collection.js';
 import type { Issue } from '#lib/api/series.js';
+import { firstDragons, firstSkulls, secondSkulls, sinclairEntry } from './fixtures/editions';
 import { novelsOf } from './fixtures/reading';
 
 function issue(id: number, issueNumber: number, title = `Heft ${issueNumber}`): Issue {
@@ -64,6 +65,47 @@ describe('SeriesStatusGrid', () => {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		}
 		expect(screen.getByLabelText('Legende der Sammlungszustände')).toBeInTheDocument();
+		expect(screen.queryByTestId('legend-other_edition')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('edition-progress')).not.toBeInTheDocument();
+	});
+
+	it('marks novels of other editions with a text, a letter and a symbol', () => {
+		const wish = sinclairEntry(2, firstDragons, { status: 'wanted', edition_specified: false });
+		render(SeriesStatusGrid, {
+			props: {
+				issues: [firstSkulls, firstDragons],
+				entries: [sinclairEntry(1, secondSkulls), wish],
+				onselect: vi.fn()
+			}
+		});
+
+		const [skulls, dragons] = screen.getAllByTestId('series-status-cell');
+		expect(skulls).toHaveAccessibleName(
+			'Heft #58 A: Die teuflischen Schädel. Status: Nur in anderer oder unbekannter Auflage. Details öffnen.'
+		);
+		expect(within(skulls).getByTestId('other-edition-mark')).toBeInTheDocument();
+		expect(dragons).toHaveAccessibleName(/Status: Gesucht, Jede Auflage\./);
+		expect(within(dragons).queryByTestId('other-edition-mark')).not.toBeInTheDocument();
+		expect(screen.getByTestId('legend-other_edition')).toHaveTextContent(
+			'Nur in anderer oder unbekannter Auflage'
+		);
+		expect(screen.getByTestId('edition-progress')).toHaveTextContent(
+			'0 von 2 Heften der 1. Auflage vorhanden, 1 weitere nur in anderer oder unbekannter Auflage.'
+		);
+	});
+
+	it('explains why copies of unknown edition do not count', () => {
+		render(SeriesStatusGrid, {
+			props: {
+				issues: [firstSkulls],
+				entries: [sinclairEntry(1, firstSkulls, { edition_specified: false })],
+				onselect: vi.fn()
+			}
+		});
+
+		expect(screen.getByTestId('edition-progress')).toHaveTextContent(
+			'Exemplare unbekannter Auflage zählen zum Fortschritt der Serie, aber zu keiner einzelnen Auflage.'
+		);
 	});
 
 	it('describes status and action in every cell accessible name', () => {

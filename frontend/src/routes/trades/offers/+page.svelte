@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
+	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
@@ -64,7 +64,7 @@
 					<h2 class="font-semibold">{offer.title}</h2>
 					<p class="mt-1 text-sm">Zustand {offer.condition_grade}</p>
 					<p class="mt-1 text-xs" style="color: var(--text-secondary);">
-						{[editionLabel(offer, 'duplicate'), `Exemplar ${offer.copy_number}`]
+						{[numberedEditionLabel(offer, 'duplicate'), `Exemplar ${offer.copy_number}`]
 							.filter(Boolean)
 							.join(' · ')}
 					</p>

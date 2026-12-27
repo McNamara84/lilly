@@ -30,6 +30,8 @@ struct PaginationParams {
     page: u32,
     #[serde(default = "default_per_page")]
     per_page: u32,
+    /// Key of a published edition, see `active_editions` of the series. Defaults to the main edition.
+    edition: Option<String>,
 }
 
 const fn default_page() -> u32 {
@@ -65,8 +67,9 @@ struct PaginatedResponse<T: Serialize> {
 )]
 async fn list_series(State(state): State<AppState>) -> Result<Json<Vec<SeriesResponse>>, AppError> {
     let all_series = series::find_all_series(&state.inner.pool, true).await?;
-    let response: Vec<SeriesResponse> = all_series.iter().map(SeriesResponse::from).collect();
-    Ok(Json(response))
+    Ok(Json(
+        series::build_series_responses(&state.inner.pool, &all_series).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -75,7 +78,7 @@ async fn list_series(State(state): State<AppState>) -> Result<Json<Vec<SeriesRes
     operation_id = "series_list_series_issues",
     tag = "series",
     summary = "List series issues",
-    description = "List the issues of the series' main edition.",
+    description = "List the issues of one edition of the series.",
     security(),
     params(("slug" = String, Path, description = "slug"), PaginationParams),
     responses(
@@ -102,7 +105,10 @@ async fn list_series_issues(
         return Err(AppError::NotFound(format!("Series '{slug}' not found")));
     }
 
-    let edition_id = editions::find_main_edition_id(&state.inner.pool, s.id).await?;
+    let edition_id = match params.edition.as_deref() {
+        Some(key) => find_edition_id(&state.inner.pool, &slug, key).await?,
+        None => editions::find_main_edition_id(&state.inner.pool, s.id).await?,
+    };
     let total = issues::count_issues_by_edition(&state.inner.pool, edition_id).await?;
     let issue_list =
         issues::find_issues_by_edition(&state.inner.pool, edition_id, page, per_page).await?;
@@ -114,6 +120,21 @@ async fn list_series_issues(
         per_page,
         total,
     }))
+}
+
+/// Edition that a request names, or 404 if it does not exist or is hidden.
+pub(super) async fn find_edition_id(
+    pool: &sqlx::MySqlPool,
+    series_slug: &str,
+    key: &str,
+) -> Result<u32, AppError> {
+    editions::find_active_edition_id(pool, series_slug, key)
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "Edition '{key}' of series '{series_slug}' not found"
+            ))
+        })
 }
 
 #[utoipa::path(
@@ -183,5 +204,81 @@ mod tests {
         assert_eq!(json["per_page"], 50);
         assert_eq!(json["total"], 3);
         assert_eq!(json["data"].as_array().unwrap().len(), 3);
+    }
+
+    /// See `Fixture::add_second_edition` for the issues.
+    #[tokio::test]
+    async fn series_name_their_editions_and_list_the_issues_of_each() {
+        use crate::services::transfer_tests::{Fixture, value};
+        use axum::body::Body;
+        use axum::http::StatusCode;
+
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let get = async |path: &str| {
+            let uri = format!("/api/v1/series{path}");
+            let response = fixture
+                .request(None, "GET", &uri, Body::empty(), false, None)
+                .await;
+            (response.status(), value(response).await)
+        };
+        let edition_keys = async || {
+            let (_, all) = get("").await;
+            let all = all.as_array().unwrap().clone();
+            let series = all
+                .iter()
+                .find(|series| series["slug"] == fixture.slug)
+                .unwrap();
+            series["active_editions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|edition| edition["key"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        let issues = async |query: &str| get(&format!("/{}/issues{query}", fixture.slug)).await;
+        let numbers = async |query: &str| {
+            let (status, page) = issues(query).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            let numbers: Vec<_> = page["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|issue| issue["issue_number"].as_u64().unwrap())
+                .collect();
+            (numbers, page["total"].as_u64().unwrap())
+        };
+
+        assert_eq!(edition_keys().await, ["1"]);
+        let second = fixture.add_second_edition().await;
+        let empty = crate::db::test_fixtures::insert_edition(
+            &fixture.state.inner.pool,
+            fixture.series,
+            "3",
+        )
+        .await;
+        assert_eq!(edition_keys().await, ["1", "2", "3"]);
+        assert_eq!(numbers("").await, (vec![1, 2, 3, 4], 4));
+        assert_eq!(numbers("?edition=1").await, (vec![1, 2, 3, 4], 4));
+        assert_eq!(numbers("?edition=2").await, (vec![11, 12, 13], 3));
+        assert_eq!(numbers("?edition=2&page=2&per_page=2").await, (vec![13], 3));
+        assert_eq!(numbers("?edition=3").await, (vec![], 0));
+
+        for id in [second.id, empty] {
+            fixture.set_edition_active(id, false).await;
+        }
+        assert_eq!(edition_keys().await, ["1"]);
+        for key in ["2", "9", ""] {
+            let (status, body) = issues(&format!("?edition={key}")).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{key}");
+            assert_eq!(
+                body["error"],
+                format!("Edition '{key}' of series '{}' not found", fixture.slug)
+            );
+        }
+        fixture.finish().await;
     }
 }

@@ -1,8 +1,8 @@
 # Umsetzungsplan: Auflagen
 
 Stand: 27.12.2026. Der Plan ersetzt das Freitextfeld „Edition oder Auflage“ durch gepflegte Auflagen, damit
-LILLY auch Serien mit mehreren Auflagen vollständig abbildet. Die Schritte 1 bis 4 sind umgesetzt, die Schritte 5
-und 6 beschreiben noch nicht vorhandene Funktionen.
+LILLY auch Serien mit mehreren Auflagen vollständig abbildet. Die Schritte 1 bis 5 sind umgesetzt, Schritt 6
+beschreibt noch nicht vorhandene Funktionen.
 
 - [Ziel und Umfang](#ziel-und-umfang)
 - [Warum das bisherige Modell nicht reichte](#warum-das-bisherige-modell-nicht-reichte)
@@ -206,14 +206,14 @@ Issue: [#175](https://github.com/McNamara84/lilly/issues/175) (`DI-042`)
 
 **Fertig, wenn** der Import des Beispielmoduls alle drei Auflagen anlegt, ein zweiter Lauf nichts ändert und eine fehlerhafte Auflage verborgen bleibt.
 
-### Schritt 5: Oberfläche für mehrere Auflagen
+### Schritt 5: Oberfläche für mehrere Auflagen (umgesetzt)
 
 Issue: [#176](https://github.com/McNamara84/lilly/issues/176) (`SV-014`)
 
 - Umschalter für die Auflage auf der Serienseite, im Heftraster und bei „Wünsche hinzufügen“. Die Auswahl steht in der Adresse, zum Beispiel `?edition=2`. Bei nur einer aktiven Auflage fehlt er.
-- `GET /api/v1/series/{slug}/issues`, die Sammlung, fehlende Hefte und Wunschkandidaten nehmen den Parameter `edition` an. Ohne Angabe gilt die Hauptauflage; eigene Exemplare erscheinen aus allen Auflagen.
+- `GET /api/v1/series/{slug}/issues`, die Sammlung, fehlende Hefte und Wunschkandidaten nehmen den Parameter `edition` an. Ohne Angabe gilt die Hauptauflage; eigene Exemplare erscheinen aus allen Auflagen. Eine gewählte Auflage wird streng ausgewertet: Es zählen nur Exemplare, die sicher zu ihr gehören. So lässt sich auch die Hauptauflage für sich vervollständigen.
 - Die Heftseite nennt unter „Auch erschienen als“ die anderen Auflagen mit Nummer.
-- Im Raster der Hauptauflage bekommt ein Roman, der nur in einer anderen Auflage vorhanden ist, eine eigene Kennzeichnung mit Text und Symbol, nicht nur über die Farbe.
+- Im Raster bekommt ein Roman, der nur in einer anderen oder unbekannten Auflage vorhanden ist, eine eigene Kennzeichnung mit Text und Symbol, nicht nur über die Farbe. Das gilt im Raster jeder Auflage.
 - Fortschritt zusätzlich je Auflage anzeigen, von der mindestens ein Exemplar vorhanden ist.
 - Nummernsuche: Treffer nennen immer die Auflage, weil „Band 58“ mehrdeutig ist.
 

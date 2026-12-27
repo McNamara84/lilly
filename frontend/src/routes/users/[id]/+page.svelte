@@ -79,7 +79,7 @@
 				</p>
 			</section>
 		{:else if error}
-			<p role="alert" style="color: var(--color-error);">{error}</p>
+			<p role="alert" style="color: var(--color-error-foreground);">{error}</p>
 		{:else if profile}
 			<header
 				class="glass-elevated mb-6 flex items-center gap-5 rounded-lg p-6"
@@ -142,6 +142,8 @@
 							total_count={series.total_in_series}
 							progress_percent={series.progress_percent}
 							duplicate_count={series.duplicate_count}
+							editions={series.editions}
+							unknown_edition_copies={series.unknown_edition_copies}
 						/>
 					{/each}
 					{#if stats.series_stats.length === 0}
@@ -153,7 +155,7 @@
 			{:else if collectionPrivate}
 				<p class="text-sm" style="color: var(--text-tertiary);">Die Sammlung ist privat.</p>
 			{:else if statsError}
-				<p role="alert" style="color: var(--color-error);">{statsError}</p>
+				<p role="alert" style="color: var(--color-error-foreground);">{statsError}</p>
 			{/if}
 		{/if}
 	</div>

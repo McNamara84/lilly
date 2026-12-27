@@ -3,12 +3,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import CollectionPage from '../src/routes/collection/+page.svelte';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
+import { secondSkulls, sinclair, sinclairEntry } from './fixtures/editions';
 import { novelsOf, readingStatus } from './fixtures/reading';
-import { setCollectionTestURL } from '../test-support/collection-navigation.svelte.js';
+import { setTestURL } from '../test-support/navigation.svelte.js';
 
 vi.mock('$app/state', async () => {
-	const { collectionTestPage } = await import('../test-support/collection-navigation.svelte.js');
-	return { page: collectionTestPage };
+	const { testPage } = await import('../test-support/navigation.svelte.js');
+	return { page: testPage };
 });
 
 const mockGetAuthState = vi.fn();
@@ -138,7 +139,7 @@ describe('Collection Page', () => {
 	});
 	beforeEach(() => {
 		vi.clearAllMocks();
-		setCollectionTestURL();
+		setTestURL('/collection');
 		mockFetchSeries.mockResolvedValue([]);
 		mockFetchCollection.mockResolvedValue({ data: [], page: 1, per_page: 20, total: 0 });
 		mockFetchCollectionEntriesByIssue.mockResolvedValue([sampleEntry]);
@@ -464,7 +465,7 @@ describe('Collection Page', () => {
 			render(CollectionPage);
 			await waitFor(() => expect(mockFetchCollection).toHaveBeenCalledTimes(1));
 			const previousSignal = mockFetchCollection.mock.calls[0][1] as AbortSignal;
-			setCollectionTestURL('/collection?title=Newest');
+			setTestURL('/collection?title=Newest');
 			await waitFor(() => expect(mockFetchCollection).toHaveBeenCalledTimes(2));
 			expect(previousSignal.aborted).toBe(true);
 			latest.resolve({
@@ -499,7 +500,7 @@ describe('Collection Page', () => {
 			mockFetchCollection.mockReturnValueOnce(previous.promise).mockReturnValueOnce(latest.promise);
 			render(CollectionPage);
 			await waitFor(() => expect(mockFetchCollection).toHaveBeenCalledTimes(1));
-			setCollectionTestURL('/collection?author=Latest');
+			setTestURL('/collection?author=Latest');
 			await waitFor(() => expect(mockFetchCollection).toHaveBeenCalledTimes(2));
 			if (outcome === 'success') {
 				previous.resolve({ data: [sampleEntry], page: 1, per_page: 50, total: 1 });
@@ -573,5 +574,42 @@ describe('Collection Page', () => {
 		expect(toggle).toHaveAttribute('aria-disabled', 'true');
 		expect(toggle).toHaveAccessibleDescription('Der Lesestatus ist gerade nicht verfügbar.');
 		expect(screen.getByTestId('save-button')).toBeEnabled();
+	});
+
+	it('explains what a chosen edition leaves out', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchSeries.mockResolvedValue([sinclair]);
+		const missing = sinclairEntry(0, secondSkulls, { status: 'missing', copy_number: null });
+		mockFetchCollection.mockResolvedValue({ data: [missing], page: 1, per_page: 20, total: 1 });
+		setTestURL('/collection?series_slug=john-sinclair&edition=2&status=missing');
+		render(CollectionPage);
+
+		expect(await screen.findByTestId('edition-hint')).toHaveTextContent(
+			'Hefte, die dir in der Ausgabe „2. Auflage“ fehlen.'
+		);
+		expect(mockFetchCollection.mock.calls[0][0]).toMatchObject({ edition: '2', status: 'missing' });
+		expect(screen.getByTestId('edition-label')).toHaveTextContent('2. Auflage');
+
+		setTestURL('/collection?series_slug=john-sinclair&edition=2');
+		await waitFor(() =>
+			expect(screen.getByTestId('edition-hint')).toHaveTextContent('unter „Alle Auflagen“')
+		);
+	});
+
+	it('replaces the technical message for an unknown edition', async () => {
+		const { goto } = await import('$app/navigation');
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchSeries.mockResolvedValue([sinclair]);
+		mockFetchCollection.mockRejectedValue(new Error("Edition '9' not found"));
+		setTestURL('/collection?series_slug=john-sinclair&edition=9');
+		render(CollectionPage);
+
+		expect(await screen.findByTestId('edition-unknown')).toHaveTextContent('nicht verfügbar');
+		expect(screen.queryByTestId('collection-error')).not.toBeInTheDocument();
+		await fireEvent.click(screen.getByRole('button', { name: 'Alle Auflagen anzeigen' }));
+		expect(goto).toHaveBeenCalledWith('/collection?series_slug=john-sinclair', {
+			replace: false,
+			reset: false
+		});
 	});
 });

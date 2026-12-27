@@ -1,6 +1,10 @@
 <script lang="ts">
 	import type { CollectionEntry } from '#lib/api/collection.js';
-	import { coverEditionNote, editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
+	import {
+		coverEditionNote,
+		issueNumberLabel,
+		numberedEditionLabel
+	} from '#lib/collection/editions.js';
 	import IssueCover from './IssueCover.svelte';
 
 	interface Props {
@@ -36,7 +40,10 @@
 					? 'Doppelt'
 					: 'Gesucht'
 	);
-	const edition = $derived(editionLabel(entry, entry.status));
+	const edition = $derived(numberedEditionLabel(entry, entry.status));
+	const editionText = $derived(
+		isMissing ? edition : `${edition} · Exemplar ${entry.copy_number ?? '–'}`
+	);
 	// Keep visible labels in DOM order so voice control can match the complete card text.
 	const accessibleName = $derived(
 		[
@@ -53,7 +60,7 @@
 					? 'Konflikt'
 					: null,
 			entry.title,
-			edition ? `${edition}, Exemplar ${entry.copy_number ?? '–'}` : null,
+			edition ? editionText : null,
 			`Status: ${statusLabel}`,
 			!edition ? `Exemplar ${entry.copy_number ?? '–'}` : null,
 			entry.series_name
@@ -67,8 +74,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
 	class="relative rounded-lg overflow-hidden {sizeClasses} {interactive ? 'cursor-pointer' : ''}"
-	class:opacity-40={isMissing}
-	style={isMissing ? 'border: 2px dashed var(--glass-border);' : ''}
+	style={isMissing ? 'border: 2px dashed var(--text-tertiary);' : ''}
 	role={interactive ? 'button' : undefined}
 	tabindex={interactive ? 0 : undefined}
 	onclick={interactive ? onclick : undefined}
@@ -85,7 +91,7 @@
 	data-entry-id={entry.id}
 >
 	<!-- Cover image -->
-	<div class="aspect-[2/3] bg-gray-800 rounded-lg overflow-hidden">
+	<div class={['aspect-[2/3] rounded-lg overflow-hidden', !isMissing && 'bg-gray-800']}>
 		<IssueCover
 			src={entry.cover_local_path}
 			cover_edition={entry.cover_edition}
@@ -95,6 +101,7 @@
 			series_name={entry.series_name}
 			class="w-full h-full"
 			{priority}
+			faded={isMissing}
 			bind:showing_placeholder={coverMissing}
 		/>
 	</div>
@@ -167,12 +174,11 @@
 	</p>
 	{#if edition}
 		<p
-			class="truncate text-center text-[10px]"
+			class="text-center text-[10px]"
 			style="color: var(--text-tertiary);"
-			title={`${edition} · Exemplar ${entry.copy_number ?? '–'}`}
 			data-testid="edition-label"
 		>
-			{edition} · Exemplar {entry.copy_number ?? '–'}
+			{editionText}
 		</p>
 	{/if}
 </div>

@@ -128,10 +128,10 @@ async fn list_all_series(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<SeriesAdminResponse>>, AppError> {
     let all_series = series::find_all_series(&state.inner.pool, false).await?;
-    let mut response = Vec::with_capacity(all_series.len());
-    for target_series in &all_series {
+    let responses = series::build_series_responses(&state.inner.pool, &all_series).await?;
+    let mut response = Vec::with_capacity(responses.len());
+    for target_series in responses {
         response.push(SeriesAdminResponse {
-            series: SeriesResponse::from(target_series),
             editions: editions::find_editions(&state.inner.pool, target_series.id)
                 .await?
                 .into_iter()
@@ -142,6 +142,7 @@ async fn list_all_series(
                 target_series.id,
             )
             .await?,
+            series: target_series,
         });
     }
     Ok(Json(response))

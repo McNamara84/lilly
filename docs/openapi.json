@@ -609,7 +609,7 @@
             ]
           },
           "edition_specified": {
-            "description": "False when the edition of a copy is unknown, a wish accepts any edition, or an issue is\nmissing in every edition.",
+            "description": "False when the edition of a copy is unknown, a wish accepts any edition, or an issue is\nmissing in every edition. True for an issue that is missing in the requested edition.",
             "type": "boolean"
           },
           "id": {
@@ -883,6 +883,46 @@
         ],
         "type": "string"
       },
+      "collection.EditionStatsEntry": {
+        "properties": {
+          "is_main": {
+            "type": "boolean"
+          },
+          "key": {
+            "description": "Stable identity within the series and value of the `edition` query parameter.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owned_count": {
+            "description": "Issues of this edition with at least one copy that certainly belongs to it.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "progress_percent": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total_in_edition": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "is_main",
+          "total_in_edition",
+          "owned_count"
+        ],
+        "type": "object"
+      },
       "collection.OfflineCollectionSnapshotResponse": {
         "properties": {
           "collection_entries": {
@@ -971,6 +1011,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "editions": {
+            "description": "Editions of which the user owns at least one copy. Always empty for a series with a single\npublished edition.",
+            "items": {
+              "$ref": "#/components/schemas/collection.EditionStatsEntry"
+            },
+            "type": "array"
+          },
           "owned_count": {
             "format": "int32",
             "minimum": 0,
@@ -1002,6 +1049,12 @@
               "null"
             ]
           },
+          "unknown_edition_copies": {
+            "description": "Copies of unknown edition. They count towards the series, but not towards an edition.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "wanted_count": {
             "format": "int32",
             "minimum": 0,
@@ -1014,7 +1067,9 @@
           "series_slug",
           "owned_count",
           "duplicate_count",
-          "wanted_count"
+          "wanted_count",
+          "editions",
+          "unknown_edition_copies"
         ],
         "type": "object"
       },
@@ -5103,6 +5158,35 @@
         ],
         "type": "object"
       },
+      "series.SeriesEdition": {
+        "description": "An edition whose issues everybody can browse.",
+        "properties": {
+          "identification": {
+            "description": "How collectors recognise the edition, for example a green border.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_main": {
+            "description": "The edition that defines the size of the series.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "Stable identity within the series and value of the `edition` query parameter.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "is_main"
+        ],
+        "type": "object"
+      },
       "series.SeriesLogoBackdrop": {
         "description": "Background on which the logo stays legible in every application theme.",
         "enum": [
@@ -5131,6 +5215,13 @@
         "properties": {
           "active": {
             "type": "boolean"
+          },
+          "active_editions": {
+            "description": "Published editions, starting with the main edition. Most series have only this one.",
+            "items": {
+              "$ref": "#/components/schemas/series.SeriesEdition"
+            },
+            "type": "array"
           },
           "frequency": {
             "type": [
@@ -5210,7 +5301,8 @@
           "name",
           "slug",
           "status",
-          "active"
+          "active",
+          "active_editions"
         ],
         "type": "object"
       },
@@ -5840,6 +5932,10 @@
       },
       "trades.BulkWantedRequest": {
         "properties": {
+          "edition_specified": {
+            "description": "True for wishes that only accept the edition of the given issue. By default, they accept\nany edition.",
+            "type": "boolean"
+          },
           "issue_ids": {
             "items": {
               "format": "int32",
@@ -6092,6 +6188,9 @@
               "null"
             ]
           },
+          "edition": {
+            "$ref": "#/components/schemas/series.EditionSummary"
+          },
           "is_wanted": {
             "type": "boolean"
           },
@@ -6144,6 +6243,7 @@
           "series_id",
           "series_name",
           "series_slug",
+          "edition",
           "is_wanted"
         ],
         "type": "object"
@@ -12872,6 +12972,15 @@
             }
           },
           {
+            "description": "Key of a published edition of the series in `series_slug`. Keeps the entries that certainly\nbelong to this edition. Together with `status=missing`, it lists the issues of this edition\nwithout a copy of their own; otherwise a copy of any edition is enough.",
+            "in": "query",
+            "name": "edition",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "status",
             "required": false,
@@ -13014,6 +13123,16 @@
               }
             },
             "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
           },
           "429": {
             "content": {
@@ -21039,6 +21158,15 @@
               "minimum": 0,
               "type": "integer"
             }
+          },
+          {
+            "description": "Key of a published edition of the series. Lists the issues of this edition without a copy\nof their own; otherwise a copy of any edition is enough.",
+            "in": "query",
+            "name": "edition",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -21081,6 +21209,16 @@
               }
             },
             "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
           },
           "429": {
             "content": {
@@ -21864,7 +22002,7 @@
     },
     "/api/v1/series/{slug}/issues": {
       "get": {
-        "description": "List the issues of the series' main edition.",
+        "description": "List the issues of one edition of the series.",
         "operationId": "series_list_series_issues",
         "parameters": [
           {
@@ -21894,6 +22032,15 @@
               "format": "int32",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Key of a published edition, see `active_editions` of the series. Defaults to the main edition.",
+            "in": "query",
+            "name": "edition",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -22311,6 +22458,15 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Key of a published edition of the series in `series_slug`. Keeps the entries that certainly\nbelong to this edition. Together with `status=missing`, it lists the issues of this edition\nwithout a copy of their own; otherwise a copy of any edition is enough.",
+            "in": "query",
+            "name": "edition",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {

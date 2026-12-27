@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { untrack } from 'svelte';
 	import {
 		addToCollection,
 		deleteCollectionEntry,
@@ -16,8 +18,20 @@
 		type SeriesReadingProgress
 	} from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
-	import { fetchAllSeriesIssues, fetchSeries, type Issue, type Series } from '#lib/api/series.js';
-	import { entriesForNovels, issueNumberLabel } from '#lib/collection/editions.js';
+	import {
+		fetchAllSeriesIssues,
+		fetchSeries,
+		type Issue,
+		type Series,
+		type SeriesEdition
+	} from '#lib/api/series.js';
+	import {
+		editionParameter,
+		entriesForNovels,
+		findEdition,
+		issueNumberLabel
+	} from '#lib/collection/editions.js';
+	import EditionSwitch from '#lib/components/collection/EditionSwitch.svelte';
 	import IssueDetailSheet from '#lib/components/collection/IssueDetailSheet.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import SeriesCard from '#lib/components/collection/SeriesCard.svelte';
@@ -26,8 +40,7 @@
 
 	const auth = getAuthState();
 
-	let seriesList = $state<Series[]>([]);
-	let selectedSeries = $state<Series | null>(null);
+	let seriesList = $state.raw<Series[]>([]);
 	let issues = $state<Issue[]>([]);
 	let entries = $state<CollectionEntry[]>([]);
 	let selectedIssue = $state<Issue | null>(null);
@@ -35,6 +48,7 @@
 	let selectedEntries = $state<CollectionEntry[]>([]);
 	let loading = $state(true);
 	let gridLoading = $state(false);
+	let latestGridRequest = 0;
 	let error = $state<string | null>(null);
 	let sheetError = $state<string | null>(null);
 	let toast = $state<string | null>(null);
@@ -43,6 +57,13 @@
 	let seriesRequested = false;
 	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
 	let readingProgress = $state.raw<SeriesReadingProgress[]>([]);
+
+	// The address holds the selection, so that it survives a reload and going back.
+	const seriesSlug = $derived(page.url.searchParams.get('series'));
+	const editionKey = $derived(page.url.searchParams.get('edition'));
+	const selectedSeries = $derived(seriesList.find((series) => series.slug === seriesSlug) ?? null);
+	/** Null without a series, or if the address names an unavailable edition. */
+	const edition = $derived(selectedSeries && findEdition(selectedSeries, editionKey));
 	const selectedProgress = $derived(progressOf(selectedSeries));
 
 	$effect(() => {
@@ -53,6 +74,22 @@
 			void loadSeries();
 			void loadReadingProgress();
 		}
+	});
+
+	$effect(() => {
+		const series = selectedSeries;
+		untrack(() => {
+			if (series) void loadReadNovels(series);
+		});
+	});
+
+	$effect(() => {
+		const series = selectedSeries;
+		const selectedEdition = edition;
+		untrack(() => {
+			closeSheet(false);
+			void loadGrid(series, selectedEdition);
+		});
 	});
 
 	$effect(() => {
@@ -101,28 +138,43 @@
 		];
 	}
 
-	async function selectSeries(series: Series) {
-		selectedSeries = series;
-		void loadReadNovels(series);
+	async function loadGrid(series: Series | null, selectedEdition: SeriesEdition | null) {
+		const request = ++latestGridRequest;
+		issues = [];
+		entries = [];
+		gridLoading = false;
+		if (!series || !selectedEdition) return;
 		gridLoading = true;
 		error = null;
 		try {
-			[issues, entries] = await Promise.all([
-				fetchAllSeriesIssues(series.slug),
+			const [loadedIssues, loadedEntries] = await Promise.all([
+				fetchAllSeriesIssues(series.slug, editionParameter(selectedEdition)),
 				fetchAllCollectionEntries(series.slug)
 			]);
+			if (request !== latestGridRequest) return;
+			issues = loadedIssues;
+			entries = loadedEntries;
 		} catch (cause) {
+			if (request !== latestGridRequest) return;
 			error = cause instanceof Error ? cause.message : 'Hefte konnten nicht geladen werden.';
 		} finally {
-			gridLoading = false;
+			if (request === latestGridRequest) gridLoading = false;
 		}
 	}
 
+	function gridHref(series: string, key?: string): string {
+		const query = new URLSearchParams({ series, ...(key ? { edition: key } : {}) });
+		return resolve(`collection/add?${query}`);
+	}
+
+	function selectSeries(series: Series) {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- gridHref resolves the address
+		void goto(gridHref(series.slug));
+	}
+
 	function returnToSeriesList() {
-		selectedSeries = null;
-		issues = [];
-		entries = [];
-		closeSheet(false);
+		error = null;
+		void goto(resolve('collection/add'));
 	}
 
 	function openDetails(issue: Issue, entry: CollectionEntry | null, trigger: HTMLButtonElement) {
@@ -178,7 +230,7 @@
 		sheetError = null;
 		try {
 			await deleteCollectionEntry(selectedEntry.id);
-			const removedIssueNumber = selectedEntry.issue_number;
+			const removedIssueNumber = issueNumberLabel(selectedEntry);
 			entries = entries.filter((entry) => entry.id !== selectedEntry?.id);
 			closeSheet();
 			showToast(`Heft #${removedIssueNumber} entfernt`);
@@ -189,7 +241,11 @@
 </script>
 
 <svelte:head>
-	<title>Serienraster – LILLY</title>
+	<title>
+		{['Serienraster', selectedSeries?.name, edition?.is_main === false && edition.name]
+			.filter(Boolean)
+			.join(', ')} – LILLY
+	</title>
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
@@ -212,7 +268,7 @@
 
 	{#if error}
 		<div role="alert" class="glass-elevated mb-4 rounded-lg p-4" data-testid="error-message">
-			<p style="color: var(--color-error);">{error}</p>
+			<p style="color: var(--color-error-foreground);">{error}</p>
 		</div>
 	{/if}
 
@@ -224,6 +280,11 @@
 				Noch keine Serien verfügbar.
 			</p>
 		{:else}
+			{#if seriesSlug !== null}
+				<p class="glass-elevated mb-6 rounded-lg p-4" role="alert" data-testid="series-unknown">
+					Diese Serie ist nicht verfügbar. Wähle eine andere aus.
+				</p>
+			{/if}
 			<ul class="series-grid" data-testid="series-selector">
 				{#each seriesList as series (series.id)}
 					<li class="flex">
@@ -232,13 +293,29 @@
 				{/each}
 			</ul>
 		{/if}
-	{:else if gridLoading}
-		<p data-testid="loading-indicator">Lade Hefte …</p>
-	{:else if issues.length === 0}
-		<p style="color: var(--text-secondary);" data-testid="empty-state">
-			Keine Hefte in dieser Serie.
-		</p>
 	{:else}
+		<EditionSwitch
+			series={selectedSeries}
+			selected={editionKey}
+			href={(key) => gridHref(seriesSlug ?? '', key)}
+		>
+			{#if edition}
+				Angezeigt werden die Hefte der {edition.name}{edition.identification
+					? ` (${edition.identification})`
+					: ''}.
+			{/if}
+		</EditionSwitch>
+	{/if}
+
+	{#if selectedSeries && gridLoading}
+		<p data-testid="loading-indicator">Lade Hefte …</p>
+	{:else if selectedSeries && edition && !error && issues.length === 0}
+		<p style="color: var(--text-secondary);" data-testid="empty-state">
+			{edition.is_main
+				? 'Keine Hefte in dieser Serie.'
+				: `Für die Ausgabe „${edition.name}“ sind noch keine Hefte verfügbar.`}
+		</p>
+	{:else if selectedSeries && issues.length > 0}
 		<p class="mb-4 text-sm" style="color: var(--text-secondary);">
 			Wähle ein Heft, um Lesestatus, Sammlungsstatus, Zustand und persönliche Notiz zu bearbeiten.
 		</p>

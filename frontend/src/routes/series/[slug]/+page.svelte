@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
 		fetchReadingProgress,
@@ -7,24 +8,36 @@
 		type SeriesReadingProgress
 	} from '#lib/api/reading.js';
 	import { isIssueRead } from '#lib/collection/reading.js';
+	import {
+		editionLabel,
+		editionParameter,
+		findEdition,
+		issueNumberLabel
+	} from '#lib/collection/editions.js';
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
+	import EditionSwitch from '#lib/components/collection/EditionSwitch.svelte';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchSeriesIssues, fetchSeries, type Series, type Issue } from '#lib/api/series.js';
 
-	let series = $state<Series | null>(null);
+	let series = $state.raw<Series | null>(null);
 	let issues = $state<Issue[]>([]);
 	let total = $state(0);
 	let currentPage = $state(1);
 	let loading = $state(true);
+	let loadingIssues = $state(false);
 	let error = $state<string | null>(null);
+	let latestIssueRequest = 0;
 
 	const auth = getAuthState();
 	let readNovelIds = $state.raw<ReadonlySet<number>>(new Set());
 	let readingProgress = $state.raw<SeriesReadingProgress | null>(null);
 
 	const slug = $derived(page.params.slug ?? '');
+	const editionKey = $derived(page.url.searchParams.get('edition'));
+	/** Null while the series is unknown, or if the address names an unavailable edition. */
+	const edition = $derived(series && findEdition(series, editionKey));
 
 	// The page is public; personal reading data is added for signed-in users only.
 	async function loadReading(currentSlug: string) {
@@ -39,8 +52,9 @@
 		readingProgress = progress.find((entry) => entry.series_slug === currentSlug) ?? null;
 	}
 
-	async function loadData() {
-		if (!slug) {
+	async function loadSeries(currentSlug: string) {
+		series = null;
+		if (!currentSlug) {
 			error = 'Serie nicht gefunden';
 			loading = false;
 			return;
@@ -48,45 +62,55 @@
 		loading = true;
 		error = null;
 		try {
-			const allSeries = await fetchSeries();
-			series = allSeries.find((s) => s.slug === slug) ?? null;
-
-			if (!series) {
-				error = 'Serie nicht gefunden';
-				loading = false;
-				return;
-			}
-
-			const result = await fetchSeriesIssues(slug, 1);
-			issues = result.data;
-			total = result.total;
-			currentPage = 1;
+			const found = (await fetchSeries()).find((candidate) => candidate.slug === currentSlug);
+			if (slug !== currentSlug) return;
+			if (found) series = found;
+			else error = 'Serie nicht gefunden';
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load series';
+			if (slug !== currentSlug) return;
+			error = e instanceof Error ? e.message : 'Die Serie konnte nicht geladen werden.';
 		} finally {
-			loading = false;
+			if (slug === currentSlug) loading = false;
 		}
 	}
 
-	async function goToPage(p: number) {
+	async function loadIssues(p: number) {
+		if (!series || !edition) return;
+		const request = ++latestIssueRequest;
+		loadingIssues = true;
+		error = null;
+		currentPage = p;
 		try {
-			currentPage = p;
-			const result = await fetchSeriesIssues(slug, p);
+			const result = await fetchSeriesIssues(series.slug, p, undefined, editionParameter(edition));
+			if (request !== latestIssueRequest) return;
 			issues = result.data;
 			total = result.total;
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load issues';
+			if (request !== latestIssueRequest) return;
+			error = e instanceof Error ? e.message : 'Die Hefte konnten nicht geladen werden.';
+		} finally {
+			if (request === latestIssueRequest) loadingIssues = false;
 		}
+	}
+
+	function editionHref(key: string | undefined): string {
+		const query = key ? `?${new URLSearchParams({ edition: key })}` : '';
+		return resolve(`series/${slug}${query}`);
 	}
 
 	const totalPages = $derived(Math.ceil(total / 50));
 
 	$effect(() => {
-		// Only re-run when slug changes; pagination is handled by goToPage()
-		void slug;
-		untrack(() => {
-			loadData();
-		});
+		const currentSlug = slug;
+		untrack(() => void loadSeries(currentSlug));
+	});
+
+	// Further pages follow from loadIssues().
+	$effect(() => {
+		void edition;
+		issues = [];
+		total = 0;
+		untrack(() => void loadIssues(1));
 	});
 
 	$effect(() => {
@@ -97,22 +121,28 @@
 </script>
 
 <svelte:head>
-	<title>{series?.name ?? 'Serie'} – LILLY</title>
+	<title>
+		{[series?.name ?? 'Serie', edition?.is_main === false && edition.name]
+			.filter(Boolean)
+			.join(', ')} – LILLY
+	</title>
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
 	{#if loading}
 		<p style="color: var(--text-secondary);" data-testid="loading-indicator">Lade Serie...</p>
-	{:else if error}
+	{/if}
+	{#if error}
 		<div
-			class="p-4 rounded-lg mb-4"
-			style="background-color: var(--color-error-100); color: var(--color-error-700);"
+			class="glass-elevated mb-4 rounded-lg p-4"
+			style="border-color: var(--color-error); color: var(--color-error-foreground);"
 			role="alert"
 			data-testid="error-message"
 		>
 			{error}
 		</div>
-	{:else if series}
+	{/if}
+	{#if series}
 		<!-- Series Header -->
 		<header class="mb-8" data-testid="series-header">
 			<h1 class="text-2xl font-bold mb-2" style="color: var(--text-primary);">
@@ -145,12 +175,24 @@
 			{/if}
 		</header>
 
+		<EditionSwitch {series} selected={editionKey} href={editionHref}>
+			{#if edition}
+				{edition.name}{edition.identification ? ` (${edition.identification})` : ''}{total > 0
+					? `: ${total} ${total === 1 ? 'Heft' : 'Hefte'}`
+					: ''}
+			{/if}
+		</EditionSwitch>
+
 		<!-- Issue Grid -->
-		{#if issues.length === 0}
+		{#if loadingIssues && issues.length === 0}
+			<p style="color: var(--text-secondary);" data-testid="loading-indicator">Lade Hefte …</p>
+		{:else if edition && !error && issues.length === 0}
 			<p style="color: var(--text-secondary);" data-testid="empty-issues">
-				Noch keine Hefte verfügbar.
+				{edition.is_main
+					? 'Noch keine Hefte verfügbar.'
+					: `Für die Ausgabe „${edition.name}“ sind noch keine Hefte verfügbar.`}
 			</p>
-		{:else}
+		{:else if issues.length > 0}
 			<div
 				class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"
 				data-testid="issues-grid"
@@ -161,12 +203,15 @@
 							src={issue.cover_local_path}
 							cover_edition={issue.cover_edition}
 							issue_number={issue.issue_number}
+							issue_number_end={issue.issue_number_end}
 							title={issue.title}
 							series_name={series.name}
 							class="mb-2 aspect-[3/4] w-full rounded"
 						/>
 						<p class="text-xs font-medium truncate" style="color: var(--text-primary);">
-							Nr. {issue.issue_number}
+							{[`Nr. ${issueNumberLabel(issue)}`, editionLabel(issue, 'owned')]
+								.filter(Boolean)
+								.join(' · ')}
 						</p>
 						<p class="text-xs truncate" style="color: var(--text-secondary);">
 							{issue.title}
@@ -193,7 +238,7 @@
 				>
 					{#each Array.from({ length: totalPages }, (_, i) => i + 1) as p (p)}
 						<button
-							onclick={() => goToPage(p)}
+							onclick={() => loadIssues(p)}
 							class="px-3 py-1.5 rounded text-sm cursor-pointer transition-colors"
 							style={p === currentPage
 								? 'background-color: var(--color-brand-500); color: white;'

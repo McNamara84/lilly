@@ -89,9 +89,9 @@
 	{#if auth.user}
 		<!-- Welcome Header -->
 		<div class="mb-8" data-testid="welcome-header">
-			<h2 class="text-2xl font-bold" style="color: var(--text-primary);">
+			<h1 class="text-2xl font-bold" style="color: var(--text-primary);">
 				Willkommen zurück, {auth.user.display_name}!
-			</h2>
+			</h1>
 			<p class="text-sm mt-1" style="color: var(--text-secondary);">
 				{new Date().toLocaleDateString('de-DE', {
 					weekday: 'long',
@@ -121,9 +121,9 @@
 		<!-- Series progress bars -->
 		{#if stats?.series_stats && stats.series_stats.length > 0}
 			<section class="glass-elevated rounded-lg p-6 mb-8" data-testid="series-progress-section">
-				<h3 class="text-lg font-semibold mb-4" style="color: var(--text-primary);">
+				<h2 class="text-lg font-semibold mb-4" style="color: var(--text-primary);">
 					Serien-Fortschritt
-				</h3>
+				</h2>
 				{#each stats.series_stats as s (s.series_id)}
 					<SeriesProgressBar
 						series_name={s.series_name}
@@ -131,6 +131,8 @@
 						total_count={s.total_in_series}
 						progress_percent={s.progress_percent}
 						duplicate_count={s.duplicate_count}
+						editions={s.editions}
+						unknown_edition_copies={s.unknown_edition_copies}
 					/>
 				{/each}
 			</section>
@@ -138,7 +140,7 @@
 
 		{#if readingError || shownReadingProgress.length > 0}
 			<section class="glass-elevated rounded-lg p-6 mb-8" data-testid="reading-progress-section">
-				<h3 class="text-lg font-semibold" style="color: var(--text-primary);">Lesefortschritt</h3>
+				<h2 class="text-lg font-semibold" style="color: var(--text-primary);">Lesefortschritt</h2>
 				{#if readingError}
 					<p class="mt-2 text-sm" style="color: var(--text-secondary);">
 						Der Lesefortschritt konnte nicht geladen werden.
@@ -200,12 +202,8 @@
 
 		<section class="glass-elevated mb-6 rounded-lg p-6" data-testid="trade-suggestions">
 			<div class="mb-3 flex items-center justify-between gap-3">
-				<h3 class="text-lg font-semibold" style="color: var(--text-primary);">Tausch-Vorschläge</h3>
-				<a
-					href={resolve('trades')}
-					class="text-sm underline"
-					style="color: var(--color-brand-500);"
-				>
+				<h2 class="text-lg font-semibold" style="color: var(--text-primary);">Tausch-Vorschläge</h2>
+				<a href={resolve('trades')} class="text-sm underline" style="color: var(--text-primary);">
 					Alle anzeigen
 				</a>
 			</div>
@@ -229,13 +227,13 @@
 
 		<!-- Activity timeline placeholder -->
 		<section class="glass-elevated rounded-lg p-6 mb-6" data-testid="activity-placeholder">
-			<h3 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
+			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				Letzte Aktivitäten
-			</h3>
+			</h2>
 			<p class="text-sm" style="color: var(--text-tertiary);">Noch keine Aktivitäten vorhanden.</p>
 		</section>
 
-		<ReleaseNotes level={3} />
+		<ReleaseNotes level={2} />
 
 		<!-- Logout -->
 		<div class="mt-8 text-center">

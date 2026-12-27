@@ -8,6 +8,7 @@ import { novelsOf, readingStatus, settle } from './fixtures/reading';
 import { commentPage, novelComment, novelRating } from './fixtures/reviews';
 import {
 	firstSkulls,
+	secondDouble,
 	secondSkulls,
 	sinclairEntry,
 	thirdMurderer,
@@ -939,5 +940,33 @@ describe('Issue Detail Page', () => {
 		await waitFor(() => expect(screen.getByRole('switch', { name: 'Gelesen' })).toBeChecked());
 		expect(mockReading.fetchReadingStatus).toHaveBeenLastCalledWith(4201);
 		expect(mockReviews.fetchNovelRating).toHaveBeenLastCalledWith(4201);
+	});
+
+	it('links the same novels in the other editions', async () => {
+		mockGetAuthState.mockReturnValue({ isAuthenticated: false, user: null, isLoading: false });
+		mockFetchIssue.mockResolvedValue(firstSkulls);
+		const single = render(IssueDetailPage);
+
+		const section = await screen.findByRole('region', { name: 'Auch erschienen als' });
+		const links = within(section).getAllByRole('link');
+		expect(links.map((link) => [link.textContent?.trim(), link.getAttribute('href')])).toEqual([
+			['2. Auflage, Band 12', `/issues/${secondSkulls.id}`],
+			['3. Auflage, Band 7', `/issues/${thirdSkulls.id}`]
+		]);
+		expect(section).toHaveTextContent('(grüner Rand)');
+		single.unmount();
+
+		// The others contain only one of the two novels each.
+		mockFetchIssue.mockResolvedValue(secondDouble);
+		const double = render(IssueDetailPage);
+		const items = within(await screen.findByTestId('other-editions')).getAllByRole('listitem');
+		expect(items[0]).toHaveTextContent('1. Auflage, Band 59 mit „Das Drachenpaar“');
+		expect(items[1]).toHaveTextContent('3. Auflage, Band 8 mit „Der Mörder mit dem Januskopf“');
+		double.unmount();
+
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		render(IssueDetailPage);
+		await screen.findByTestId('issue-detail-header');
+		expect(screen.queryByTestId('other-editions')).not.toBeInTheDocument();
 	});
 });

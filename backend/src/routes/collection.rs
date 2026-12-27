@@ -13,7 +13,7 @@ use crate::error::AppError;
 use crate::models::collection::{
     AddCollectionEntryRequest, CollectionEntry, CollectionEntryResponse, CollectionQueryParams,
     CollectionStatsResponse, CollectionSyncMutation, CollectionSyncRequest, CollectionSyncResponse,
-    CollectionSyncResult, CollectionSyncStatus, MAX_SYNC_MUTATIONS,
+    CollectionSyncResult, CollectionSyncStatus, EditionStatsEntry, MAX_SYNC_MUTATIONS,
     OfflineCollectionSnapshotResponse, PaginatedCollectionResponse, SeriesStatsEntry,
     UpdateCollectionEntryRequest, normalize_collection_note, validate_collection_sort,
     validate_condition_grade, validate_missing_collection_sort, validate_mutation_id,
@@ -56,6 +56,7 @@ pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
         (status = 400, description = "Invalid request", body = crate::openapi::ApiError),
         (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
         (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
+        (status = 404, description = "Resource not found or not visible", body = crate::openapi::ApiError),
         (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
         (status = 500, description = "Internal server error", body = crate::openapi::ApiError)
     )
@@ -66,6 +67,9 @@ async fn list_collection(
     Query(params): Query<CollectionQueryParams>,
 ) -> Result<Json<PaginatedCollectionResponse>, AppError> {
     validate_collection_query(&params)?;
+    if let (Some(slug), Some(edition)) = (&params.series_slug, &params.edition) {
+        super::series::find_edition_id(&state.inner.pool, slug, edition).await?;
+    }
 
     // Handle the virtual "missing" status via a separate query path
     if params.status.as_deref() == Some("missing") {
@@ -93,9 +97,9 @@ async fn list_collection(
                 series_slug: m.series_slug.clone(),
                 cover_url: m.cover_url.clone(),
                 cover_local_path: m.cover_local_path.clone(),
-                cover_edition: None,
+                cover_edition: m.cover_edition.clone(),
                 copy_number: None,
-                edition_specified: false,
+                edition_specified: params.edition.is_some(),
                 condition_grade: None,
                 status: "missing".to_string(),
                 notes: None,
@@ -174,10 +178,7 @@ async fn offline_snapshot(
         snapshot_version: generated_at.timestamp_millis().to_string(),
         user_id: auth.user_id,
         generated_at,
-        series: catalog_series
-            .iter()
-            .map(crate::models::series::SeriesResponse::from)
-            .collect(),
+        series: series::build_series_responses(&state.inner.pool, &catalog_series).await?,
         issues: catalog_issues,
         collection_entries,
     }))
@@ -533,6 +534,11 @@ fn validate_collection_query(params: &CollectionQueryParams) -> Result<(), AppEr
     }
     if let Some(ref condition) = params.condition {
         validate_condition_grade(condition).map_err(AppError::BadRequest)?;
+    }
+    if params.edition.is_some() && params.series_slug.is_none() {
+        return Err(AppError::BadRequest(
+            "series_slug is required when filtering by edition".to_string(),
+        ));
     }
     if params.issue_number == Some(0) {
         return Err(AppError::BadRequest(
@@ -1090,7 +1096,6 @@ async fn get_entry_by_issue(
 // GET /api/v1/me/collection/stats
 // ---------------------------------------------------------------------------
 
-#[allow(clippy::similar_names)]
 #[utoipa::path(
     get,
     path = "/api/v1/me/collection/stats",
@@ -1111,8 +1116,19 @@ async fn collection_stats(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<CollectionStatsResponse>, AppError> {
-    let stats = collection::get_collection_stats(&state.inner.pool, auth.user_id).await?;
-    let series = collection::get_series_stats(&state.inner.pool, auth.user_id).await?;
+    Ok(Json(
+        build_collection_stats(&state.inner.pool, auth.user_id).await?,
+    ))
+}
+
+#[allow(clippy::similar_names)]
+pub(super) async fn build_collection_stats(
+    pool: &sqlx::MySqlPool,
+    user_id: u32,
+) -> Result<CollectionStatsResponse, AppError> {
+    let stats = collection::get_collection_stats(pool, user_id).await?;
+    let series = collection::get_series_stats(pool, user_id).await?;
+    let editions = collection::get_edition_stats(pool, user_id).await?;
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let total_owned = stats.total_owned as u32;
@@ -1129,6 +1145,14 @@ async fn collection_stats(
             let duplicate = s.duplicate_count as u32;
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let wanted = s.wanted_count as u32;
+            let editions = editions
+                .iter()
+                .filter(|edition| edition.series_id == s.series_id);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let unknown_edition_copies = editions
+                .clone()
+                .map(|edition| edition.unknown_copies)
+                .sum::<i64>() as u32;
 
             SeriesStatsEntry {
                 series_id: s.series_id,
@@ -1139,6 +1163,11 @@ async fn collection_stats(
                 duplicate_count: duplicate,
                 wanted_count: wanted,
                 progress_percent: calculate_progress(owned, total),
+                editions: editions
+                    .filter(|edition| edition.owned_count > 0)
+                    .map(|edition| edition_stats(edition, total))
+                    .collect(),
+                unknown_edition_copies,
             }
         })
         .collect::<Vec<_>>();
@@ -1146,7 +1175,7 @@ async fn collection_stats(
     let (total_issues, overall_progress) = calculate_overall_stats(&series_stats);
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    Ok(Json(CollectionStatsResponse {
+    Ok(CollectionStatsResponse {
         total_issues,
         total_physical_owned: stats.total_physical_owned as u32,
         total_owned,
@@ -1154,7 +1183,27 @@ async fn collection_stats(
         total_wanted: stats.total_wanted as u32,
         overall_progress_percent: overall_progress,
         series_stats,
-    }))
+    })
+}
+
+/// The main edition is as large as the series, even while some of its issues are not imported yet.
+fn edition_stats(
+    edition: &collection::EditionStatsRow,
+    series_total: Option<u32>,
+) -> EditionStatsEntry {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (issue_count, owned_count) = (edition.issue_count as u32, edition.owned_count as u32);
+    let total_in_edition = series_total
+        .filter(|_| edition.is_main)
+        .unwrap_or(issue_count);
+    EditionStatsEntry {
+        key: edition.edition_key.clone(),
+        name: edition.name.clone(),
+        is_main: edition.is_main,
+        total_in_edition,
+        owned_count,
+        progress_percent: calculate_progress(owned_count, Some(total_in_edition)),
+    }
 }
 
 fn resolve_series_total(declared_total: Option<u32>, imported_total: u32) -> Option<u32> {
@@ -1226,6 +1275,8 @@ mod tests {
             duplicate_count: 0,
             wanted_count: 0,
             progress_percent: calculate_progress(owned_count, total_in_series),
+            editions: Vec::new(),
+            unknown_edition_copies: 0,
         }
     }
 
@@ -1481,6 +1532,118 @@ mod tests {
         fixture.finish().await;
     }
 
+    fn numbers(page: &serde_json::Value) -> Vec<u64> {
+        page["data"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no page: {page}"))
+            .iter()
+            .map(|item| item["issue_number"].as_u64().unwrap())
+            .collect()
+    }
+
+    /// See `Fixture::add_second_edition` for the issues.
+    #[tokio::test]
+    async fn gaps_entries_and_progress_can_be_limited_to_an_edition() {
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let second = fixture.add_second_edition().await;
+        let slug = &fixture.slug;
+        for entry in [
+            json!({"issue_id": second.issues[0], "condition_grade": "Z1"}),
+            json!({"issue_id": fixture.issues[1], "condition_grade": "Z3", "edition_specified": false}),
+            json!({"issue_id": fixture.issues[3], "status": "wanted"}),
+        ] {
+            let (status, body) = call(&fixture, "POST", "", entry).await;
+            assert_eq!(status, axum::http::StatusCode::CREATED, "{body}");
+        }
+        let list = async |query: &str| {
+            let path = format!("?series_slug={slug}{query}");
+            let (status, body) = call(&fixture, "GET", &path, json!(null)).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{body}");
+            assert_eq!(body["total"], body["data"].as_array().unwrap().len());
+            body
+        };
+
+        // Any copy or wish fills a gap of the series, whereas an edition needs one of its own. A
+        // wish for any edition also asks for the issue of this edition.
+        let gaps = list("&status=missing").await;
+        assert_eq!(numbers(&gaps), [3]);
+        assert_eq!(gaps["data"][0]["edition_specified"], false);
+        let gaps = list("&status=missing&edition=1").await;
+        assert_eq!(numbers(&gaps), [1, 2, 3]);
+        assert_eq!(gaps["data"][0]["edition_specified"], true);
+        assert_eq!(gaps["data"][0]["edition"]["name"], "1. Auflage");
+        assert_eq!(numbers(&list("&status=missing&edition=2").await), [12, 13]);
+        let wish =
+            json!({"issue_id": second.issues[2], "status": "wanted", "edition_specified": true});
+        call(&fixture, "POST", "", wish).await;
+        assert_eq!(numbers(&list("&status=missing&edition=2").await), [12]);
+        assert_eq!(
+            numbers(&list("&status=missing&edition=2&issue_number=13").await),
+            [] as [u64; 0]
+        );
+
+        // Entries whose edition is not certain belong to none in particular.
+        assert_eq!(numbers(&list("").await), [2, 4, 11, 13]);
+        assert_eq!(numbers(&list("&edition=1").await), [] as [u64; 0]);
+        assert_eq!(numbers(&list("&edition=2").await), [11, 13]);
+        assert_eq!(numbers(&list("&edition=2&status=owned").await), [11]);
+
+        let statistics = async || {
+            let (_, body) = call(&fixture, "GET", "/stats", json!(null)).await;
+            body["series_stats"][0].clone()
+        };
+        let figures = statistics().await;
+        assert_eq!(
+            (&figures["owned_count"], &figures["total_in_series"]),
+            (&json!(2), &json!(4))
+        );
+        assert_eq!(figures["unknown_edition_copies"], 1);
+        assert_eq!(
+            figures["editions"],
+            json!([{
+                "key": "2", "name": "2. Auflage", "is_main": false,
+                "total_in_edition": 3, "owned_count": 1, "progress_percent": 1.0 / 3.0 * 100.0
+            }])
+        );
+        let copy = json!({"issue_id": fixture.issues[0], "condition_grade": "Z1"});
+        for _ in 0..2 {
+            call(&fixture, "POST", "", copy.clone()).await;
+        }
+        let figures = statistics().await;
+        assert_eq!(figures["owned_count"], 2);
+        assert_eq!(
+            figures["editions"][0],
+            json!({
+                "key": "1", "name": "1. Auflage", "is_main": true,
+                "total_in_edition": 4, "owned_count": 1, "progress_percent": 25.0
+            })
+        );
+
+        for (path, expected) in [
+            (format!("?series_slug={slug}&edition=9"), 404),
+            (format!("?series_slug={slug}&edition=%C3%A4"), 404),
+            (format!("?series_slug={slug}&status=missing&edition="), 404),
+            ("?edition=1".to_string(), 400),
+        ] {
+            let (status, body) = call(&fixture, "GET", &path, json!(null)).await;
+            assert_eq!(status.as_u16(), expected, "{path}: {body}");
+        }
+
+        // A hidden edition cannot be chosen, and the only one left needs no figures of its own.
+        fixture.set_edition_active(second.id, false).await;
+        let path = format!("?series_slug={slug}&edition=2");
+        let (status, _) = call(&fixture, "GET", &path, json!(null)).await;
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+        let figures = statistics().await;
+        assert_eq!(figures["editions"], json!([]));
+        assert_eq!(figures["unknown_edition_copies"], 0);
+        fixture.finish().await;
+    }
+
     /// See `Fixture::add_second_edition` for the issues.
     #[tokio::test]
     async fn offline_changes_and_the_snapshot_know_every_edition() {
@@ -1520,6 +1683,18 @@ mod tests {
 
         let (_, snapshot) = call(&fixture, "GET", "/offline-snapshot", json!(null)).await;
         assert_eq!(snapshot["schema_version"], 2);
+        let series = snapshot["series"].as_array().unwrap();
+        let series = series
+            .iter()
+            .find(|series| series["slug"] == fixture.slug)
+            .unwrap();
+        assert_eq!(
+            series["active_editions"],
+            json!([
+                {"key": "1", "name": "1. Auflage", "is_main": true, "identification": null},
+                {"key": "2", "name": "2. Auflage", "is_main": false, "identification": null}
+            ])
+        );
         let issues = snapshot["issues"].as_array().unwrap();
         let find = |id: u64| issues.iter().find(|issue| issue["id"] == id).unwrap();
         for id in [main, reprint] {

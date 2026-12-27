@@ -12,6 +12,8 @@
 		/** Must define the size so a missing or slow cover never shifts the layout. */
 		class: string;
 		priority?: boolean;
+		/** Pales the image of an issue that is not there. Its text stays readable. */
+		faded?: boolean;
 		/** True while the placeholder replaces a missing or unavailable cover. */
 		showing_placeholder?: boolean;
 		testid?: string;
@@ -26,6 +28,7 @@
 		series_name = null,
 		class: className,
 		priority = false,
+		faded = false,
 		showing_placeholder = $bindable(false),
 		testid
 	}: Props = $props();
@@ -44,7 +47,7 @@
 	<img
 		src={visibleSrc}
 		alt="Cover von {series_name ? `${series_name} ` : ''}#{number}: {title}"
-		class="{classes} object-cover"
+		class={[classes, 'object-cover', faded && 'opacity-40']}
 		loading={priority ? 'eager' : 'lazy'}
 		fetchpriority={priority ? 'high' : undefined}
 		onerror={() => (failedSrc = visibleSrc)}
@@ -68,7 +71,9 @@
 {:else}
 	<div
 		class="{className} flex flex-col items-center justify-center gap-1 text-center text-sm"
-		style="background: #1f2937; color: #cbd5e1;"
+		style={faded
+			? 'background: var(--surface-raised); color: var(--text-secondary);'
+			: 'background: #1f2937; color: #cbd5e1;'}
 		role="img"
 		aria-label="Kein Cover verfügbar"
 		data-testid={testid}

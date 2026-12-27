@@ -11,12 +11,13 @@ describe('collection query utilities', () => {
 	it('parses every supported collection parameter', () => {
 		const result = parseCollectionQuery(
 			new URLSearchParams(
-				'series_slug=maddrax&status=owned&issue_number=42&condition=Z2&title=dunkle&author=zybell&sort=author&sort_dir=desc&page=3&per_page=25'
+				'series_slug=maddrax&edition=2&status=owned&issue_number=42&condition=Z2&title=dunkle&author=zybell&sort=author&sort_dir=desc&page=3&per_page=25'
 			)
 		);
 
 		expect(result).toEqual({
 			series_slug: 'maddrax',
+			edition: '2',
 			status: 'owned',
 			issue_number: 42,
 			condition: 'Z2',
@@ -27,6 +28,14 @@ describe('collection query utilities', () => {
 			page: 3,
 			per_page: 25
 		});
+	});
+
+	it('drops an edition without its series and counts it as a filter', () => {
+		expect(normalizeCollectionQuery({ edition: '2' })).toEqual({});
+		expect(countActiveCollectionFilters({ series_slug: 'maddrax', edition: '2' })).toBe(2);
+		expect(collectionQueryHref({ series_slug: 'maddrax', edition: '2' })).toBe(
+			'/collection?series_slug=maddrax&edition=2'
+		);
 	});
 
 	it('removes invalid values and canonical defaults', () => {

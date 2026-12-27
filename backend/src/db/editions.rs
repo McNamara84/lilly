@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use sqlx::{Executor, MySql, MySqlConnection, MySqlPool, QueryBuilder};
 
 use super::novels::representative_issue_id;
-use crate::models::series::IssueEdition;
+use crate::models::series::{IssueEdition, SeriesEdition};
 use lilly_importer_core::EditionPlan;
 
 /// SQL condition: the series of the joined edition `e` has another active edition.
@@ -63,6 +63,35 @@ macro_rules! join_main_cover {
 }
 pub(super) use join_main_cover;
 
+/// SQL condition: the bound user owns a copy of the joined issue `i` itself. Neither copies of other
+/// editions count nor those whose edition is unknown.
+macro_rules! is_owned_in_edition {
+    () => {
+        "EXISTS (SELECT 1 FROM collection_entries ce FORCE INDEX (idx_collection_user_issue_copy)
+                 WHERE ce.issue_id = i.id AND ce.user_id = ? AND ce.edition_specified
+                   AND ce.status IN ('owned', 'duplicate'))"
+    };
+}
+pub(super) use is_owned_in_edition;
+
+/// Oldest wish of the bound user that a copy of the joined issue `i` would fulfil: one for this
+/// issue, or one for any edition whose novels are all in it. Trades follow the same rule.
+macro_rules! wish_for_edition {
+    () => {
+        concat!(
+            "(SELECT MIN(wish.id) FROM issue_novels contents
+              JOIN issue_novels shared ON shared.novel_id = contents.novel_id
+              JOIN collection_entries wish FORCE INDEX (idx_collection_user_issue_copy)
+                ON wish.issue_id = shared.issue_id
+              WHERE contents.issue_id = i.id AND wish.user_id = ? AND wish.status = 'wanted'
+                AND (wish.issue_id = i.id OR (NOT wish.edition_specified AND ",
+            $crate::db::novels::contains_all_novels!("i.id", "wish.issue_id"),
+            ")))"
+        )
+    };
+}
+pub(super) use wish_for_edition;
+
 pub async fn find_main_edition_id<'e, E>(executor: E, series_id: u32) -> Result<u32, sqlx::Error>
 where
     E: Executor<'e, Database = MySql>,
@@ -71,6 +100,50 @@ where
         .bind(series_id)
         .fetch_one(executor)
         .await
+}
+
+/// The edition with this key if everybody can see it.
+pub async fn find_active_edition_id(
+    pool: &MySqlPool,
+    series_slug: &str,
+    key: &str,
+) -> Result<Option<u32>, sqlx::Error> {
+    // The column only holds ASCII, and the database rejects a comparison with other characters.
+    if !key.is_ascii() {
+        return Ok(None);
+    }
+    sqlx::query_scalar(
+        "SELECT e.id FROM editions e JOIN series s ON s.id = e.series_id
+         WHERE s.slug = ? AND s.active AND e.active AND e.edition_key = ?",
+    )
+    .bind(series_slug)
+    .bind(key)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Active editions of all series, the main edition first.
+pub async fn find_active_editions_by_series(
+    pool: &MySqlPool,
+) -> Result<HashMap<u32, Vec<SeriesEdition>>, sqlx::Error> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        series_id: u32,
+        #[sqlx(flatten)]
+        edition: SeriesEdition,
+    }
+
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT series_id, edition_key, name, is_main, identification FROM editions
+         WHERE active ORDER BY series_id, is_main DESC, sort_order, edition_key",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut editions: HashMap<u32, Vec<SeriesEdition>> = HashMap::new();
+    for row in rows {
+        editions.entry(row.series_id).or_default().push(row.edition);
+    }
+    Ok(editions)
 }
 
 /// An edition as administrators see it.
@@ -539,7 +612,7 @@ mod tests {
                 (series[0].imported_total, series[0].owned_count),
                 (3, owned)
             );
-            let wanted = trades::find_wanted_candidates(&pool, user_id, &candidates)
+            let wanted = trades::find_wanted_candidates(&pool, user_id, &candidates, None)
                 .await
                 .unwrap();
             assert_eq!(
@@ -550,7 +623,7 @@ mod tests {
                 missing_issues
             );
             assert_eq!(
-                trades::count_wanted_candidates(&pool, user_id, &candidates)
+                trades::count_wanted_candidates(&pool, user_id, &candidates, None)
                     .await
                     .unwrap(),
                 gaps
@@ -593,6 +666,16 @@ mod tests {
                 .unwrap(),
             2
         );
+        // The double issue is found under its second number as well.
+        for (number, expected) in [(3, 0), (4, 1), (5, 1), (6, 0)] {
+            params.issue_number = Some(number);
+            assert_eq!(
+                collection::count_collection_entries(&pool, user_id, &params)
+                    .await
+                    .unwrap(),
+                expected
+            );
+        }
         let today = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
         let progress = reading::find_series_progress(&pool, user_id, Some(novels[0]), today)
             .await

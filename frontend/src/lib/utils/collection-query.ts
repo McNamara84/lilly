@@ -33,6 +33,8 @@ function isOneOf<T extends readonly string[]>(
 
 export function normalizeCollectionQuery(params: CollectionQueryParams): CollectionQueryParams {
 	const series_slug = trimmed(params.series_slug);
+	// An edition only has a meaning within its series.
+	const edition = series_slug ? trimmed(params.edition) : undefined;
 	let status = isOneOf(params.status, COLLECTION_STATUSES) ? params.status : undefined;
 	const missingRequested = status === 'missing';
 	const issue_number =
@@ -59,6 +61,7 @@ export function normalizeCollectionQuery(params: CollectionQueryParams): Collect
 
 	return {
 		...(series_slug ? { series_slug } : {}),
+		...(edition ? { edition } : {}),
 		...(status ? { status } : {}),
 		...(issue_number ? { issue_number } : {}),
 		...(condition ? { condition } : {}),
@@ -76,6 +79,7 @@ export function parseCollectionQuery(
 ): CollectionQueryParams {
 	return normalizeCollectionQuery({
 		series_slug: searchParams.get('series_slug') ?? undefined,
+		edition: searchParams.get('edition') ?? undefined,
 		status: searchParams.get('status') ?? undefined,
 		issue_number: positiveInteger(searchParams.get('issue_number')),
 		condition: searchParams.get('condition') ?? undefined,
@@ -94,6 +98,7 @@ export function serializeCollectionQuery(params: CollectionQueryParams): URLSear
 
 	for (const key of [
 		'series_slug',
+		'edition',
 		'status',
 		'issue_number',
 		'condition',
@@ -118,7 +123,13 @@ export function collectionQueryHref(params: CollectionQueryParams): string {
 
 export function countActiveCollectionFilters(params: CollectionQueryParams): number {
 	const normalized = normalizeCollectionQuery(params);
-	return ['series_slug', 'status', 'issue_number', 'condition', 'title', 'author'].filter(
-		(key) => normalized[key as keyof CollectionQueryParams] !== undefined
-	).length;
+	return [
+		'series_slug',
+		'edition',
+		'status',
+		'issue_number',
+		'condition',
+		'title',
+		'author'
+	].filter((key) => normalized[key as keyof CollectionQueryParams] !== undefined).length;
 }

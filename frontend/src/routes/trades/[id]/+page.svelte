@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
+	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -96,7 +96,7 @@
 		return [
 			`${item.series_name} #${issueNumberLabel(item)}: ${item.title}`,
 			item.condition_grade,
-			editionLabel(item, 'duplicate')
+			numberedEditionLabel(item, 'duplicate')
 		]
 			.filter(Boolean)
 			.join(' · ');
@@ -109,7 +109,7 @@
 	{#if loading}
 		<p class="mt-6">Tausch wird geladen …</p>
 	{:else if error && !trade}
-		<p class="mt-6" role="alert" style="color: var(--color-error);">{error}</p>
+		<p class="mt-6" role="alert" style="color: var(--color-error-foreground);">{error}</p>
 	{:else if trade}
 		<header class="mt-5 flex flex-wrap items-start justify-between gap-4">
 			<div>
@@ -199,7 +199,9 @@
 			{/key}
 		{/if}
 
-		{#if error}<p class="mt-4" role="alert" style="color: var(--color-error);">{error}</p>{/if}
+		{#if error}<p class="mt-4" role="alert" style="color: var(--color-error-foreground);">
+				{error}
+			</p>{/if}
 		{#if trade.status === 'proposed' || trade.status === 'accepted'}
 			<div class="mt-5 flex flex-wrap gap-3">
 				{#if trade.status === 'proposed' && trade.role === 'responder'}
@@ -218,7 +220,7 @@
 					onclick={cancel}
 					disabled={actionPending}
 					class="cursor-pointer rounded-lg px-4 py-2 font-semibold disabled:opacity-50"
-					style="background: var(--glass); color: var(--color-error);"
+					style="background: var(--glass); color: var(--color-error-foreground);"
 				>
 					Tausch abbrechen
 				</button>

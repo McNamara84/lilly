@@ -1,5 +1,9 @@
 <script lang="ts">
-	import { coverEditionNote, editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
+	import {
+		coverEditionNote,
+		issueNumberLabel,
+		numberedEditionLabel
+	} from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
 	import {
 		createTradeProposal,
@@ -35,7 +39,7 @@
 		return [
 			item.title,
 			item.condition_grade,
-			editionLabel(item, 'duplicate'),
+			numberedEditionLabel(item, 'duplicate'),
 			item.cover_local_path ? coverEditionNote(item.cover_edition) : null
 		]
 			.filter(Boolean)
@@ -148,7 +152,7 @@
 	</div>
 
 	{#if error}
-		<p class="mt-3 text-sm" role="alert" style="color: var(--color-error);">{error}</p>
+		<p class="mt-3 text-sm" role="alert" style="color: var(--color-error-foreground);">{error}</p>
 	{/if}
 
 	<footer class="mt-4 flex justify-end">

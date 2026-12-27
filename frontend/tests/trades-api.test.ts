@@ -93,7 +93,13 @@ describe('Trades API', () => {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			credentials: 'same-origin',
-			body: JSON.stringify({ issue_ids: [1, 2] })
+			body: JSON.stringify({ issue_ids: [1, 2], edition_specified: false })
+		});
+
+		await addWantedBulk([3], true);
+		expect(JSON.parse(mockFetch.mock.lastCall![1].body)).toEqual({
+			issue_ids: [3],
+			edition_specified: true
 		});
 	});
 

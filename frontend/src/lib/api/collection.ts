@@ -7,6 +7,7 @@ import {
 	replaceOfflineSnapshot
 } from '#lib/offline/database.js';
 import {
+	IncompleteCatalogueError,
 	queueCollectionCreate,
 	queueCollectionUpdate,
 	readLocalCollection,
@@ -78,6 +79,19 @@ export interface SeriesStats {
 	duplicate_count: number;
 	wanted_count: number;
 	progress_percent: number | null;
+	/** Editions of which the user owns a copy; empty for a series with a single edition. */
+	editions?: EditionStats[];
+	/** Copies of unknown edition. They count towards the series, but not towards an edition. */
+	unknown_edition_copies?: number;
+}
+
+export interface EditionStats {
+	key: string;
+	name: string;
+	is_main: boolean;
+	total_in_edition: number;
+	owned_count: number;
+	progress_percent: number | null;
 }
 
 export interface AddCollectionEntryRequest {
@@ -114,6 +128,8 @@ export interface CollectionQueryParams {
 	issue_id?: number;
 	/** Together with `issue_id`: entries for its novels in all editions. */
 	any_edition?: boolean;
+	/** Key of an edition of the series: only entries, or missing issues, of this edition. */
+	edition?: string;
 	status?: string;
 	issue_number?: number;
 	condition?: string;
@@ -273,6 +289,24 @@ async function addToCollectionOnline(body: AddCollectionEntryRequest): Promise<C
 	return handleResponse<CollectionEntry>(response);
 }
 
+/** Saves a change that the queue refused because an issue is newer than the stored catalogue. */
+async function saveOnlineInstead(
+	refusal: unknown,
+	version: string,
+	userId: number,
+	save: () => Promise<CollectionEntry>
+): Promise<CollectionEntry> {
+	if (!(refusal instanceof IncompleteCatalogueError)) throw refusal;
+	assertCollectionWriteSession(version);
+	try {
+		const online = currentSessionResult(version, await save());
+		void mergeCollectionEntries(userId, [online]).catch(() => undefined);
+		return online;
+	} catch (error) {
+		throw isNetworkFailure(error) ? refusal : error;
+	}
+}
+
 export async function addToCollection(body: AddCollectionEntryRequest): Promise<CollectionEntry> {
 	const version = offlineSessionVersion();
 	assertCollectionWriteSession(version);
@@ -280,7 +314,12 @@ export async function addToCollection(body: AddCollectionEntryRequest): Promise<
 	assertCollectionWriteSession(version);
 	if (!profile) return currentSessionResult(version, await addToCollectionOnline(body));
 
-	const queued = await queueCollectionCreate(profile.id, body);
+	let queued;
+	try {
+		queued = await queueCollectionCreate(profile.id, body);
+	} catch (error) {
+		return saveOnlineInstead(error, version, profile.id, () => addToCollectionOnline(body));
+	}
 	assertCollectionWriteSession(version);
 	try {
 		const response = await synchronizeCollection(profile.id, sendCollectionSync);
@@ -320,14 +359,24 @@ export async function updateCollectionEntry(
 
 	const entries = await listStoredCollectionEntries(profile.id).catch(() => []);
 	assertCollectionWriteSession(version);
-	if (!entries.some((entry) => entry.id === id)) {
+	const stored = entries.find((entry) => entry.id === id);
+	if (!stored) {
 		const online = await updateCollectionEntryOnline(id, body);
 		if (!isCurrentOfflineSession(version)) throw new Error('Die Sitzung wurde inzwischen beendet.');
 		void mergeCollectionEntries(profile.id, [online]).catch(() => undefined);
 		return online;
 	}
 
-	const queued = await queueCollectionUpdate(profile.id, id, body);
+	let queued;
+	try {
+		queued = await queueCollectionUpdate(profile.id, id, body);
+	} catch (error) {
+		// Unsent changes of the same entry have to reach the server first.
+		if (stored.sync_state === 'pending' || stored.sync_state === 'conflict') throw error;
+		return saveOnlineInstead(error, version, profile.id, () =>
+			updateCollectionEntryOnline(id, body)
+		);
+	}
 	assertCollectionWriteSession(version);
 	try {
 		const response = await synchronizeCollection(profile.id, sendCollectionSync);

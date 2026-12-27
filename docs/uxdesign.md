@@ -67,7 +67,7 @@ Sky Blue wird sparsam für sekundäre Highlights und Links eingesetzt und ergän
 Eine intuitive Grün-zu-Rot-Skala kodiert den Heftzustand von druckfrisch (Grün) bis stark beschädigt (Rot). Diese Farben werden als Badges auf Cover-Karten und als Chips im Zustandswähler verwendet.
 
 **Sammlungsstatus-Farben (collection_status)**
-Vier Farben kennzeichnen den Besitzstatus: Cyan für vorhanden, Lila für doppelt/tauschbar, Amber für gesucht, transparent für fehlend.
+Vier Farben kennzeichnen den Besitzstatus: Cyan für vorhanden, Lila für doppelt/tauschbar, Amber für gesucht, transparent für fehlend. Ein Roman, der nur in einer anderen oder unbekannten Auflage vorhanden ist, bekommt keine eigene Farbe, sondern einen cyanfarbenen Rahmen, das Kürzel „A“ und das Symbol zweier überlappender Hefte.
 
 ### 3.2 Typografie
 
@@ -173,7 +173,7 @@ Die CoverCard ist das visuelle Herzstück von LILLY. Sie zeigt ein Heftroman-Cov
 - **Zustandsbadge** (oben rechts, farbig nach Z0–Z4)
 - **Statusindikator** (unten, farbig nach owned/duplicate/wanted/missing)
 
-Hover-Effekt: 5% Scale-up mit Glow-Schatten (Cyan). Fehlende Hefte werden mit 40% Opacity und gestricheltem Rand dargestellt, was visuell sofort die Lücken in der Sammlung zeigt.
+Hover-Effekt: 5% Scale-up mit Glow-Schatten (Cyan). Fehlende Hefte haben einen gestrichelten Rand, und ihr Coverbild erscheint mit 40% Opacity, was visuell sofort die Lücken in der Sammlung zeigt. Nummer, Titel und Auflage bleiben gut lesbar.
 
 ### 5.2 CoverGrid
 
@@ -186,6 +186,8 @@ Horizontale Chip-Gruppe für die Zustandsauswahl Z0–Z4. Jeder Chip ist in der 
 ### 5.4 SeriesProgressBar
 
 Animierter Fortschrittsbalken mit Cyan-zu-Blue-Gradient. Zeigt "437 von 620 — 70,5%" im Body-Small-Stil. Lila-Segment am Ende für doppelte Hefte. Spring-Animation beim Einblenden.
+
+Bei Serien mit mehreren Auflagen folgt darunter eingerückt ein schmaler Balken für jede Auflage, von der ein Exemplar vorhanden ist. Ein Satz erklärt, dass Exemplare unbekannter Auflage nur zum Fortschritt der Serie zählen.
 
 #### Lesestatus und Lesefortschritt
 
@@ -210,6 +212,12 @@ Glassmorphism-Karte mit Zwei-Spalten-Layout: "Du bietest" (links) und "Du erhäl
 Kontextabhängiges Detail-Panel: auf Mobil als Bottom Sheet (von unten hochziehbar, max 85% Viewport-Höhe), auf Desktop als Seitenpanel (von rechts einfahrend, 420px breit). Enthält alle Informationen und Aktionen zu einem einzelnen Heft.
 
 Erschien ein Roman in mehreren Auflagen, zeigt der Editor hier und auf der Heftseite das Auswahlfeld „Auflage“ (`EditionSelect`), zum Beispiel „2. Auflage, Band 58, grüner Rand“. Dazu kommt „Auflage unbekannt“ oder bei Wünschen „Jede Auflage“, womit neue Wünsche beginnen. Bei nur einer Auflage erscheinen weder Auswahl noch Auflagenname. Die Liste der eigenen Exemplare umfasst alle Auflagen des Romans. Variantcover und Aufkleber gehören in die Notiz.
+
+### 5.7 EditionSwitch
+
+Zeile aus Links über Heftlisten, zum Beispiel „1. Auflage“, „2. Auflage“ und „5. Auflage“. Die gewählte Auflage ist gefüllt und trägt ein Häkchen; `aria-current` nennt sie Screenreadern. Weil es Links sind, funktionieren Neuladen, Teilen, Zurückgehen und das Öffnen in einem neuen Tab. Fokus und Bildlauf bleiben beim Wechsel stehen. Darunter beschreibt ein Satz die Auswahl, etwa mit dem Erkennungsmerkmal „grüner Rand“. Bei nur einer aktiven Auflage erscheint nichts. Nennt die Adresse eine unbekannte Auflage, steht dort ein Hinweis mit einem Link zur Hauptauflage.
+
+Listen mit Heftnummern nennen immer die Auflage, weil „Band 58“ mehrdeutig ist. Steht die Auflage eines Eintrags nicht fest, sagt der Zusatz, wozu die Nummer gehört: „Jede Auflage (Nr. der 1. Auflage)“.
 
 ---
 
@@ -252,9 +260,9 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Dashboard (`/`):** Vier StatsCards als Übersichts-KPIs, Fortschrittsbalken pro Serie, Top-3-Tauschvorschläge, Aktivitäts-Timeline. Zwei-Spalten-Layout auf Desktop. Am Seitenende steht zurückhaltend das Modul „Neuigkeiten“ mit der neuesten Version; weitere Einzelheiten und ältere Versionen sind eingeklappt.
 
-**Sammlung (`/collection`):** FilterBar (sticky) + CoverGrid mit Infinite Scroll. Floating Action Button zum Hinzufügen. Long-Press für Multi-Select und Batch-Operationen.
+**Sammlung (`/collection`):** FilterBar (sticky) + CoverGrid mit Infinite Scroll. Floating Action Button zum Hinzufügen. Long-Press für Multi-Select und Batch-Operationen. Bei einer Serie mit mehreren Auflagen ergänzt die FilterBar das Auswahlfeld „Auflage“, das auch fehlende Hefte begrenzt.
 
-**Hefte verwalten (`/collection/add`):** Serienauswahl, dann responsives Nummern-Grid mit den vier farblich und textlich gekennzeichneten Zuständen „Vorhanden“, „Doppelt/Tauschbar“, „Gesucht“ und „Fehlend“. Ein Tap beziehungsweise Tastendruck öffnet die Heftdetails; Status, Zustand und persönliche Notiz werden dort bewusst gespeichert. Ein Rasterklick fügt nichts unmittelbar hinzu und löscht nichts unmittelbar.
+**Hefte verwalten (`/collection/add`):** Serienauswahl, dann responsives Nummern-Grid mit den vier farblich und textlich gekennzeichneten Zuständen „Vorhanden“, „Doppelt/Tauschbar“, „Gesucht“ und „Fehlend“. Ein Tap beziehungsweise Tastendruck öffnet die Heftdetails; Status, Zustand und persönliche Notiz werden dort bewusst gespeichert. Ein Rasterklick fügt nichts unmittelbar hinzu und löscht nichts unmittelbar. Bei mehreren Auflagen schaltet der `EditionSwitch` das Raster um; Romane, die nur in einer anderen oder unbekannten Auflage vorhanden sind, zeigen das eigene Kennzeichen „A“. Serie und Auflage stehen in der Adresse.
 
 **Tausch (`/trades`):** Drei-Tab-Ansicht mit "Vorschläge" (TradeMatchCards), "Aktive Tausche" und "Historie" für abgeschlossene beziehungsweise abgebrochene Tausche. Semi-automatisches Matching wird visuell durch Match-Score-Ringe dargestellt. Die privaten Projektionen der tauschbaren Hefte und Wünsche werden über `/trades/offers` und `/trades/wanted` separat verwaltet. Beide Seiten enthalten ein aufklappbares Feld „per Link teilen“ mit Schalter, Auswahl der sichtbaren Details, Link und Kopierknopf.
 
@@ -270,7 +278,11 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Serien-Übersicht (`/series`):** Cards pro aktive Serie mit Cover des ersten Hefts, Name, Genre, Heftanzahl und Status-Badge. Öffentlich zugänglich, keine Auth nötig.
 
-**Serien-Detail (`/series/[slug]`):** Header mit Serien-Metadaten (Name, Verlag, Genre, Frequency, Status). Darunter paginiertes CoverGrid aller Hefte der Serie.
+**Serien-Detail (`/series/[slug]`):** Header mit Serien-Metadaten (Name, Verlag, Genre, Frequency, Status). Darunter paginiertes CoverGrid aller Hefte der Serie, bei mehreren Auflagen mit `EditionSwitch`.
+
+**Heftdetail (`/issues/[id]`):** „Auch erschienen als“ verlinkt die Hefte der anderen Auflagen mit Nummer und Erkennungsmerkmal. Enthält ein Heft mehrere Romane, steht dabei, welcher gemeint ist.
+
+**Wünsche hinzufügen (`/trades/wanted/add`):** Serie wählen, Kandidaten suchen und gesammelt ankreuzen. Bei mehreren Auflagen beginnt der `EditionSwitch` mit „Jede Auflage“. Eine gewählte Auflage zeigt deren fehlende Hefte und legt Wünsche nur für sie an.
 
 **Feedback (alle Seiten):** Ein beschrifteter Auslöser „Feedback“ ist ohne Scrollen sichtbar und bleibt optisch zurückhaltend: unterhalb von 1280 px als kleine Schaltfläche im Kopfbereich, darüber als senkrechter Reiter am rechten Rand. Er verdeckt weder Navigation noch Inhalte. Der modale Dialog enthält Textfeld, optionale Kategorie und freiwillige Rückfrage, dazu den Hinweis auf die Datenschutzerklärung. Versand, Erfolg und Fehler erscheinen im Dialog; ein Entwurf bleibt nach Abbruch oder Fehler erhalten, und die Seite dahinter behält ihre Eingaben. Fokus, `Escape`, dunkles und helles Farbschema sowie reduzierte Bewegung werden unterstützt.
 

@@ -224,6 +224,58 @@ describe('editions in the local collection', () => {
 		expect(await ids({ issue_id: 999, any_edition: true })).toEqual([]);
 	});
 
+	it('limits entries to those that certainly belong to a chosen edition', async () => {
+		const inEdition = (edition: string) => ids({ series_slug: 'john-sinclair', edition });
+		await store(
+			sinclairEntry(1, firstSkulls, { edition_specified: false }),
+			sinclairEntry(2, firstDragons),
+			sinclairEntry(3, secondDouble)
+		);
+
+		expect(await inEdition('1')).toEqual([2]);
+		expect(await inEdition('2')).toEqual([3]);
+		expect(await inEdition('9')).toEqual([]);
+	});
+
+	it('finds a double issue under both of its numbers', async () => {
+		await store(sinclairEntry(1, secondDouble), sinclairEntry(2, secondSkulls));
+
+		expect(await ids({ issue_number: 13 })).toEqual([1]);
+		expect(await ids({ issue_number: 14 })).toEqual([1]);
+		expect(await ids({ issue_number: 15 })).toEqual([]);
+		expect(
+			await ids({ status: 'missing', series_slug: 'john-sinclair', issue_number: 58 })
+		).toEqual([]);
+		expect(
+			await ids({ status: 'missing', series_slug: 'john-sinclair', edition: '3', issue_number: 7 })
+		).toEqual([thirdSkulls.id]);
+	});
+
+	it('misses issues of a chosen edition without a copy or wish of their own', async () => {
+		const missing = (edition: string) =>
+			readLocalCollection(1, { status: 'missing', series_slug: 'john-sinclair', edition });
+		await store(
+			sinclairEntry(1, firstSkulls),
+			sinclairEntry(2, secondSkulls, { edition_specified: false }),
+			sinclairEntry(3, firstDragons, { status: 'wanted', edition_specified: false })
+		);
+
+		// The double issue also contains the wanted novel, so buying it would fulfil the wish.
+		expect((await missing('2')).data).toMatchObject([
+			{
+				issue_id: secondSkulls.id,
+				edition: secondSkulls.edition,
+				edition_specified: true,
+				status: 'missing'
+			}
+		]);
+		expect((await missing('1')).data).toEqual([]);
+		expect((await missing('3')).data.map((found) => found.issue_id)).toEqual([
+			thirdSkulls.id,
+			thirdMurderer.id
+		]);
+	});
+
 	it('misses only novels of the main edition that no edition covers', async () => {
 		const missing = { status: 'missing', series_slug: 'john-sinclair' };
 		await store();

@@ -3,11 +3,14 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { tick } from 'svelte';
 import AddPage from '../src/routes/collection/add/+page.svelte';
+import { setTestURL } from '../test-support/navigation.svelte.js';
 import { novelsOf, readingProgress, readingStatus, settle } from './fixtures/reading';
 import {
 	firstDragons,
 	firstSkulls,
+	secondDouble,
 	secondSkulls,
+	sinclair,
 	sinclairEntry,
 	thirdSkulls
 } from './fixtures/editions';
@@ -47,9 +50,12 @@ const mockReading = vi.hoisted(() => ({
 
 vi.mock('#lib/api/reading.js', () => mockReading);
 
-vi.mock('$app/navigation', () => ({
-	goto: vi.fn()
-}));
+vi.mock('$app/state', async () => {
+	const { testPage } = await import('../test-support/navigation.svelte.js');
+	return { page: testPage };
+});
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn((path: string) => setTestURL(path)) }));
 
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
@@ -154,6 +160,7 @@ describe('Collection Add Page', () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
 		vi.clearAllMocks();
+		setTestURL('/collection/add');
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchSeries.mockResolvedValue(mockSeries);
 		mockFetchAllSeriesIssues.mockResolvedValue(mockIssues);
@@ -222,7 +229,7 @@ describe('Collection Add Page', () => {
 
 		await selectMaddrax(user);
 
-		expect(mockFetchAllSeriesIssues).toHaveBeenCalledWith('maddrax');
+		expect(mockFetchAllSeriesIssues).toHaveBeenCalledWith('maddrax', undefined);
 		expect(mockFetchAllCollectionEntries).toHaveBeenCalledWith('maddrax');
 		expect(screen.getAllByTestId('series-status-cell')).toHaveLength(2);
 		expect(screen.getByTestId('add-title')).toHaveTextContent('Maddrax');
@@ -321,10 +328,13 @@ describe('Collection Add Page', () => {
 		await selectMaddrax(user);
 
 		const [skulls, dragons] = screen.getAllByTestId('series-status-cell');
-		expect(skulls).toHaveAttribute('data-status', 'owned');
+		expect(skulls).toHaveAttribute('data-status', 'other_edition');
 		expect(dragons).toHaveAttribute('data-status', 'missing');
 		await user.click(skulls);
+		// The issue itself is not there yet, so the sheet offers a new copy besides the other one.
+		expect(screen.getByTestId('save-button')).toHaveTextContent('Hinzufügen');
 		expect(screen.getByTestId('edition-entry-option')).toHaveTextContent('Band 12 · Exemplar 1');
+		await user.click(screen.getByTestId('edition-entry-option'));
 		await user.selectOptions(screen.getByTestId('edition-select'), '3. Auflage, Band 7');
 		await user.click(screen.getByTestId('save-button'));
 
@@ -335,7 +345,76 @@ describe('Collection Add Page', () => {
 		await waitFor(() =>
 			expect(screen.getByTestId('toast')).toHaveTextContent('Heft #7 aktualisiert')
 		);
-		expect(skulls).toHaveAttribute('data-status', 'owned');
+		expect(skulls).toHaveAttribute('data-status', 'other_edition');
+	});
+
+	it('keeps the series and the edition in the address', async () => {
+		mockFetchSeries.mockResolvedValue([sinclair]);
+		mockFetchAllSeriesIssues.mockImplementation(async (_slug: string, edition?: string) =>
+			edition === '2' ? [secondSkulls, secondDouble] : [firstSkulls, firstDragons]
+		);
+		mockFetchAllCollectionEntries.mockResolvedValue([sinclairEntry(10, secondSkulls)]);
+		setTestURL('/collection/add?series=john-sinclair&edition=2');
+		render(AddPage);
+
+		await waitFor(() => expect(screen.getAllByTestId('series-status-cell')).toHaveLength(2));
+		expect(mockFetchAllSeriesIssues).toHaveBeenCalledExactlyOnceWith('john-sinclair', '2');
+		expect(document.title).toContain('John Sinclair, 2. Auflage');
+		expect(screen.getByRole('link', { name: '2. Auflage' })).toHaveAttribute('aria-current');
+		expect(screen.getByTestId('edition-hint')).toHaveTextContent('2. Auflage (grüner Rand)');
+		expect(screen.getAllByTestId('series-status-cell')[0]).toHaveAttribute('data-status', 'owned');
+
+		const main = screen.getByRole('link', { name: '1. Auflage' });
+		expect(main).toHaveAttribute('href', '/collection/add?series=john-sinclair');
+		setTestURL(main.getAttribute('href')!);
+		await waitFor(() =>
+			expect(screen.getAllByTestId('series-status-cell')[0]).toHaveAttribute(
+				'data-status',
+				'other_edition'
+			)
+		);
+		expect(mockFetchAllSeriesIssues).toHaveBeenLastCalledWith('john-sinclair', undefined);
+	});
+
+	it('shows only the issues of the edition that was chosen last', async () => {
+		const late = Promise.withResolvers<unknown[]>();
+		mockFetchSeries.mockResolvedValue([sinclair]);
+		mockFetchAllSeriesIssues.mockImplementation((_slug: string, edition?: string) =>
+			edition === '2' ? late.promise : Promise.resolve([firstSkulls])
+		);
+		setTestURL('/collection/add?series=john-sinclair&edition=2');
+		render(AddPage);
+		await waitFor(() => expect(mockFetchAllSeriesIssues).toHaveBeenCalledOnce());
+
+		setTestURL('/collection/add?series=john-sinclair');
+		await waitFor(() => expect(screen.getAllByTestId('series-status-cell')).toHaveLength(1));
+		late.resolve([secondSkulls, secondDouble]);
+		await settle();
+
+		expect(screen.getAllByTestId('series-status-cell')).toHaveLength(1);
+	});
+
+	it('explains an unknown series, an unknown edition and an edition without issues', async () => {
+		mockFetchSeries.mockResolvedValue([sinclair]);
+		mockFetchAllSeriesIssues.mockResolvedValue([]);
+		setTestURL('/collection/add?series=unknown');
+		render(AddPage);
+		expect(await screen.findByTestId('series-unknown')).toHaveTextContent('nicht verfügbar');
+		expect(screen.getByTestId('series-selector')).toBeInTheDocument();
+
+		setTestURL('/collection/add?series=john-sinclair&edition=9');
+		expect(await screen.findByTestId('edition-unknown')).toHaveTextContent('nicht verfügbar');
+		expect(mockFetchAllSeriesIssues).not.toHaveBeenCalled();
+		expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument();
+		expect(screen.getByRole('link', { name: '1. Auflage anzeigen' })).toHaveAttribute(
+			'href',
+			'/collection/add?series=john-sinclair'
+		);
+
+		setTestURL('/collection/add?series=john-sinclair&edition=3');
+		expect(await screen.findByTestId('empty-state')).toHaveTextContent(
+			'Für die Ausgabe „3. Auflage“ sind noch keine Hefte verfügbar.'
+		);
 	});
 
 	it('keeps unrelated entries while updating and replaces an active toast', async () => {
@@ -500,6 +579,7 @@ describe('Collection Add Page', () => {
 		);
 		errorView.unmount();
 
+		setTestURL('/collection/add');
 		mockFetchAllSeriesIssues.mockResolvedValueOnce([]);
 		render(AddPage);
 		user = userEvent.setup();

@@ -4,13 +4,49 @@ import type {
 	CollectionStatus,
 	UpdateCollectionEntryRequest
 } from '#lib/api/collection.js';
-import type { EditionSummary, Issue, IssueEdition, Novel } from '#lib/api/series.js';
+import type {
+	EditionSummary,
+	Issue,
+	IssueEdition,
+	Novel,
+	Series,
+	SeriesEdition
+} from '#lib/api/series.js';
 
 /** The issue of a certain edition. `any` is an unknown edition of a copy or an open wish. */
 export type EditionChoice = number | 'any';
 
 /** Every series has an edition with this key. */
 export const MAIN_EDITION_KEY = '1';
+
+/** Stands for the only edition while the offline catalogue does not know any. */
+const MAIN_EDITION: SeriesEdition = {
+	key: MAIN_EDITION_KEY,
+	name: `${MAIN_EDITION_KEY}. Auflage`,
+	is_main: true,
+	identification: null
+};
+
+export function activeEditions(series: Pick<Series, 'active_editions'>): SeriesEdition[] {
+	return series.active_editions?.length ? series.active_editions : [MAIN_EDITION];
+}
+
+/** The edition that an address names, by default the main edition. Null if it is not available. */
+export function findEdition(
+	series: Pick<Series, 'active_editions'>,
+	key: string | null
+): SeriesEdition | null {
+	return (
+		activeEditions(series).find((edition) =>
+			key === null ? edition.is_main : edition.key === key
+		) ?? null
+	);
+}
+
+/** Value of the `edition` parameter. The main edition is the default and needs none. */
+export function editionParameter(edition: SeriesEdition): string | undefined {
+	return edition.is_main ? undefined : edition.key;
+}
 
 interface NumberedIssue {
 	issue_number: number;
@@ -37,8 +73,22 @@ export function editionLabel(
 	item: { edition?: EditionSummary | null; edition_specified?: boolean | null },
 	status: CollectionStatus
 ): string | null {
-	if (!item.edition || item.edition.is_only || status === 'missing') return null;
-	return item.edition_specified === false ? uncertainEditionLabel(status) : item.edition.name;
+	if (!item.edition || item.edition.is_only) return null;
+	return item.edition_specified === false && status !== 'missing'
+		? uncertainEditionLabel(status)
+		: item.edition.name;
+}
+
+/**
+ * Like `editionLabel`, for lists that show the number of an issue. Every edition counts on its own,
+ * so an entry without a certain edition also names the one that its number belongs to.
+ */
+export function numberedEditionLabel(
+	item: { edition?: EditionSummary | null; edition_specified?: boolean | null },
+	status: CollectionStatus
+): string | null {
+	const label = editionLabel(item, status);
+	return label && label !== item.edition?.name ? `${label} (Nr. der ${item.edition?.name})` : label;
 }
 
 export function editionOptionLabel(option: IssueEdition): string {
@@ -51,6 +101,62 @@ export function haveCommonNovel(
 	right: readonly Novel[] | undefined
 ): boolean {
 	return !!left?.some((novel) => right?.some((other) => other.id === novel.id));
+}
+
+export function containsNovels(
+	given: readonly Novel[] | undefined,
+	needed: readonly Novel[] | undefined
+): boolean {
+	return !!needed?.length && needed.every((novel) => given?.some((other) => other.id === novel.id));
+}
+
+export function isCopy(entry: Pick<CollectionEntry, 'status'>): boolean {
+	return entry.status === 'owned' || entry.status === 'duplicate';
+}
+
+/** Whether an entry certainly belongs to its edition, which a single edition always does. */
+function hasCertainEdition(entry: CollectionEntry): boolean {
+	return entry.edition_specified !== false || !!entry.edition?.is_only;
+}
+
+/** Neither copies of other editions nor those of unknown edition are copies of this issue. */
+export function isCopyOfIssue(entry: CollectionEntry, issue: Pick<Issue, 'id'>): boolean {
+	return isCopy(entry) && entry.issue_id === issue.id && hasCertainEdition(entry);
+}
+
+export function isWishForIssue(entry: CollectionEntry, issue: Pick<Issue, 'id'>): boolean {
+	return entry.status === 'wanted' && entry.issue_id === issue.id && hasCertainEdition(entry);
+}
+
+/** Whether a copy of the issue would suit the wish. Trades follow the same rule. */
+export function fulfilsWish(issue: Pick<Issue, 'id' | 'novels'>, wish: CollectionEntry): boolean {
+	return (
+		wish.status === 'wanted' &&
+		(wish.issue_id === issue.id ||
+			(!hasCertainEdition(wish) && containsNovels(issue.novels, wish.novels)))
+	);
+}
+
+/** Finds the entries for the novels of many issues, in whatever edition. */
+export function indexEntriesByNovel(
+	entries: readonly CollectionEntry[]
+): (issue: Pick<Issue, 'id' | 'novels'>) => CollectionEntry[] {
+	// The issue itself also counts, because entries stored earlier can lack their novels.
+	const contentKeys = (issueId: number, novels: readonly Novel[] = []) => [
+		`issue:${issueId}`,
+		...novels.map((novel) => `novel:${novel.id}`)
+	];
+	const byContent = new Map<string, CollectionEntry[]>();
+	for (const entry of entries) {
+		for (const key of contentKeys(entry.issue_id, entry.novels)) {
+			const existing = byContent.get(key);
+			if (existing) existing.push(entry);
+			else byContent.set(key, [entry]);
+		}
+	}
+	return (issue) => [
+		...new Set(contentKeys(issue.id, issue.novels).flatMap((key) => byContent.get(key) ?? []))
+	];
 }
 
 /** Entries for the novels of an issue, in whatever edition. */

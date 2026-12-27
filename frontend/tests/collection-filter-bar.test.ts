@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import CollectionFilterBar from '../src/lib/components/collection/CollectionFilterBar.svelte';
 import type { CollectionQueryParams } from '#lib/api/collection.js';
+import { sinclair } from './fixtures/editions';
 
 describe('CollectionFilterBar', () => {
 	let onfilterchange: (params: CollectionQueryParams) => void;
@@ -384,5 +385,29 @@ describe('CollectionFilterBar', () => {
 		expect(screen.getByLabelText('Titel')).toHaveValue('');
 		expect(screen.getByLabelText('Sortierung')).toHaveValue('issue_number');
 		expect(screen.getByTestId('sort-dir-toggle')).toHaveTextContent('↑');
+	});
+
+	it('offers the editions of a series that has several', async () => {
+		const value = { series_slug: 'john-sinclair', edition: '2', status: 'missing' };
+		render(CollectionFilterBar, {
+			props: { series_options: [...seriesOptions, sinclair], value, onfilterchange }
+		});
+		const user = userEvent.setup();
+
+		const editions = screen.getByLabelText('Auflage') as HTMLSelectElement;
+		expect([...editions.options].map((option) => option.text)).toEqual([
+			'Alle Auflagen',
+			'1. Auflage',
+			'2. Auflage',
+			'3. Auflage'
+		]);
+		expect(editions).toHaveValue('2');
+		await user.selectOptions(editions, '1. Auflage');
+		expect(onfilterchange).toHaveBeenLastCalledWith({ ...value, edition: '1' });
+
+		// The edition belongs to the series and goes with it.
+		await user.selectOptions(screen.getByLabelText('Serie'), 'maddrax');
+		expect(onfilterchange).toHaveBeenLastCalledWith({ series_slug: 'maddrax', status: 'missing' });
+		expect(screen.queryByLabelText('Auflage')).not.toBeInTheDocument();
 	});
 });

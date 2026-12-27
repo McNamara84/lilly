@@ -211,10 +211,14 @@ sonst neu an. So bleibt er auch bei einer umbenannten Wikiseite derselbe.
 
 Der Import liest die Hauptauflage Heft für Heft und leitet die Hefte weiterer Auflagen daraus ab (DI-042,
 siehe [6.2](#62-import-ablauf)). Jede Abfrage nach Serie oder Nummer nennt deshalb die Auflage: Heftliste,
-fehlende Hefte, Wunschkandidaten, Statistiken und Lesefortschritt verwenden die Hauptauflage. Ob ein Roman
-vorhanden ist, richtet sich nach allen Auflagen. Die eigene Sammlung, Tausche, Sammlungsdateien und der
-Offline-Bestand enthalten Hefte aller aktiven Auflagen. Was an der Oberfläche noch fehlt, beschreibt der
-[Umsetzungsplan](editions-plan.md).
+fehlende Hefte, Wunschkandidaten, Statistiken und Lesefortschritt verwenden ohne Angabe die Hauptauflage. Ob ein
+Roman vorhanden ist, richtet sich dann nach allen Auflagen. Die eigene Sammlung, Tausche, Sammlungsdateien und der
+Offline-Bestand enthalten Hefte aller aktiven Auflagen. Welche Abfragen sich mit `edition` auf eine Auflage
+begrenzen lassen, steht in [api.md](api.md#auflagen-in-sammlung-und-tausch).
+
+In der Oberfläche steht die gewählte Auflage in der Adresse (`?edition=2`). Bei der Hauptauflage fehlt der
+Parameter, damit jede Ansicht genau eine Adresse hat. „Wünsche hinzufügen“ beginnt dagegen mit „Jede Auflage“ und
+nennt dort auch die Hauptauflage (`?edition=1`).
 
 Eine weitere Auflage ist erst sichtbar, wenn die Serie und die Auflage selbst aktiv sind. Hefte einer
 inaktiven Auflage beantwortet die API mit `404`. Sammlungseinträge dazu bleiben gespeichert und in der
@@ -491,7 +495,7 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **POST**            | `/api/v1/me/account-deletion`                     | frische Auth | Konto sofort deaktivieren und endgültige Löschung planen                                |
 | **DELETE**          | `/api/v1/me/account-deletion`                     | Recovery     | Löschanforderung innerhalb der Karenzzeit widerrufen                                    |
 | **GET**             | `/api/v1/series`                                  | Nein         | Alle **aktiven** Serien auflisten                                                       |
-| **GET**             | `/api/v1/series/{slug}/issues`                    | Nein         | Alle Hefte einer aktiven Serie (paginiert)                                              |
+| **GET**             | `/api/v1/series/{slug}/issues`                    | Nein         | Hefte einer aktiven Serie, optional einer Auflage (paginiert)                           |
 | **GET**             | `/api/v1/issues/{id}`                             | Nein         | Heft-Details                                                                            |
 | **GET**             | `/api/v1/novels/{id}/rating`                      | Optional     | Anzahl und Durchschnitt der Sterne, angemeldet mit eigener Bewertung                    |
 | **PUT/DELETE**      | `/api/v1/me/novel-ratings/{id}`                   | Ja           | Eigene Sterne zu einem Roman speichern oder entfernen                                   |
@@ -589,6 +593,8 @@ Der Status `missing` wird **nicht** in der Datenbank gespeichert. Er ist ein abg
 
 **Berechnung:** Ein Heft der Hauptauflage gilt als `missing`, solange die Sammlungseinträge des Nutzers nicht alle seine Romane enthalten. Einträge aller Auflagen und jedes Status zählen. Wer den Roman als Nachdruck besitzt, dem fehlt er also nicht.
 
+Mit dem Parameter `edition` gilt eine strengere Regel für die Hefte dieser Auflage: Ein Heft fehlt, solange es weder ein Exemplar gibt, das sicher zu ihm gehört, noch einen Wunsch, den ein solches Exemplar erfüllen würde. Exemplare anderer oder unbekannter Auflage zählen dabei nicht. Die Offline-Ansicht rechnet genauso.
+
 **API-Verhalten bei `GET /api/v1/me/collection?status=missing`:**
 
 Wird der Filter `status=missing` angefragt, vergleicht das Backend die Romane der Hefte (gefiltert nach Serie und Hauptauflage) über `issue_novels` mit den Sammlungseinträgen des Nutzers und liefert nur Hefte zurück, die diese **nicht** vollständig abdecken. Die Response enthält dann Issue-Objekte ohne `collection_entry`-Daten.
@@ -607,6 +613,9 @@ Die Statistik trennt physische Exemplare von logischen Ausgaben:
   irgendeiner Auflage mit Status `owned` oder `duplicate` vorhanden sind. Dadurch erhöhen Doppelexemplare
   oder Nachdrucke den Serienfortschritt nicht mehrfach. Romane, die in der Hauptauflage fehlen, zählen nur
   als Exemplar.
+- `series_stats[].editions` nennt bei Serien mit mehreren aktiven Auflagen jede, von der mindestens ein Exemplar
+  vorhanden ist. `owned_count` zählt dort nur Hefte, deren Auflage feststeht. Exemplare unbekannter Auflage
+  erhöhen allein den Serienfortschritt; ihre Zahl steht in `unknown_edition_copies`.
 - Ein Prozentwert wird nur bei einer bekannten positiven Gesamtzahl ausgegeben und auf höchstens
   100 Prozent begrenzt. Bei unbekannter Gesamtzahl bleiben Nenner und Prozentwert `null`.
 - Die eigene Statistik ist immer authentifiziert abrufbar. Die Profilstatistik ist öffentlich nur
@@ -652,7 +661,7 @@ Bei Serien mit mehreren aktiven Auflagen legt `edition_specified` fest, wie gena
 - Die erste Freigabe einer weiteren Auflage setzt alle Wünsche der Serie auf `FALSE`, weil bis dahin niemand wählen konnte. Exemplare behalten ihre Angabe. Offene Tausche übernehmen die Änderung in ihren Snapshot und bleiben gültig.
 - Ein anderes Heft im `PATCH` ordnet das Exemplar einer anderen Auflage zu. Beide Hefte brauchen einen gemeinsamen Roman, sonst antwortet die API mit `400 edition_without_common_novel`. Zustand, Notizen und Fotos bleiben, die Exemplarnummer wird die kleinste freie des neuen Hefts.
 
-Die Kandidatenabfrage verlangt `series_slug`, berücksichtigt nur Hefte der Hauptauflage aktiver Serien und schließt Romane aus, die in irgendeiner Auflage vorhanden sind. Bereits gesuchte Hefte bleiben mit `is_wanted = true` sichtbar. Die Bulk-Anlage dedupliziert höchstens 100 positive Heft-IDs, sperrt Hefte in stabiler Reihenfolge und meldet pro ID `created`, `unchanged` oder `rejected`. Diese Listenendpunkte sind privat.
+Die Kandidatenabfrage verlangt `series_slug`, berücksichtigt nur Hefte der Hauptauflage aktiver Serien und schließt Romane aus, die in irgendeiner Auflage vorhanden sind. Mit `edition` liefert sie die Hefte dieser Auflage, von denen kein sicheres Exemplar vorhanden ist. Bereits gesuchte Hefte bleiben mit `is_wanted = true` sichtbar. Die Bulk-Anlage dedupliziert höchstens 100 positive Heft-IDs, sperrt Hefte in stabiler Reihenfolge und meldet pro ID `created`, `unchanged` oder `rejected`. Diese Listenendpunkte sind privat.
 
 #### 5.3.1 Öffentliche Links
 
@@ -935,7 +944,7 @@ SvelteKit baut `frontend/src/service-worker/index.ts` zusammen mit dem versionie
 
 - **Lesen:** Ein authentifizierter Snapshot enthält ausschließlich den aktuellen Benutzerbezug, die aktiven MVP-Kataloge und die eigene Sammlung. `profiles`, `series`, `issues`, `collection_entries`, `mutations`, `conflicts` und `metadata` sind getrennte IndexedDB-Stores; private Schlüssel enthalten immer die Benutzer-ID. Der Snapshot (`schema_version` 2) umfasst die Hefte aller aktiven Auflagen, damit die Auswahl der Auflage und die Ermittlung fehlender Hefte offline gelten. Beim Wechsel auf Version 2 der lokalen Datenbank verwirft die App den alten Bestand einmalig und lädt ihn neu; noch nicht übertragene Änderungen und Konflikte bleiben erhalten.
 - **Offline-Auth:** Nur ein echter Netzwerkfehler darf den zuletzt online bestätigten Benutzerkontext wiederherstellen. Eine 401-/Refresh-Ablehnung öffnet niemals eine Offline-Sitzung.
-- **Schreiben:** Eintrag und Mutation werden in einer gemeinsamen IndexedDB-Transaktion mit Client-UUID und Basisrevision gespeichert. Pakete enthalten höchstens 100 Mutationen. Bereits versuchte Payloads bleiben unveränderlich; spätere Änderungen hängen mit neuer UUID von der bestätigten Server-ID/Revision ab. Eine pro Benutzer atomar beanspruchte Sperre koordiniert Tabs (60 Sekunden Laufzeit, Verlängerung alle 20 Sekunden); nach einem Tab-Abbruch ist sie wieder übernehmbar. Snapshots und Listen erhalten offene Änderungen, Konflikte und deren Katalogreferenzen. Sync startet beim App-Start, beim `online`-Ereignis und manuell. Alle fünf Sekunden werden ausstehende Änderungen erneut übertragen oder die Erreichbarkeit geprüft.
+- **Schreiben:** Eintrag und Mutation werden in einer gemeinsamen IndexedDB-Transaktion mit Client-UUID und Basisrevision gespeichert. Pakete enthalten höchstens 100 Mutationen. Bereits versuchte Payloads bleiben unveränderlich; spätere Änderungen hängen mit neuer UUID von der bestätigten Server-ID/Revision ab. Fehlt ein Heft im lokalen Katalog, etwa kurz nach der Freigabe einer Auflage, speichert die App es direkt über den Server. Eine pro Benutzer atomar beanspruchte Sperre koordiniert Tabs (60 Sekunden Laufzeit, Verlängerung alle 20 Sekunden); nach einem Tab-Abbruch ist sie wieder übernehmbar. Snapshots und Listen erhalten offene Änderungen, Konflikte und deren Katalogreferenzen. Sync startet beim App-Start, beim `online`-Ereignis und manuell. Alle fünf Sekunden werden ausstehende Änderungen erneut übertragen oder die Erreichbarkeit geprüft.
 - **Idempotenz und Konflikte:** Das Backend speichert `(user_id, mutation_id)` samt Request-Fingerprint und Ergebnis. Wiederholungen ändern nichts doppelt; veraltete Revisionen werden geparkt. Der Nutzer entscheidet sichtbar zwischen Serverstand und erneutem Anwenden des lokalen Stands.
 - **Logout:** Bei ausstehenden Änderungen oder Konflikten wird vor dem Löschen eine Bestätigung verlangt. Profilkontext, Sammlung, Queue, Konflikte und Metadaten werden benutzerbezogen gelöscht; BroadcastChannel deaktiviert weitere Tabs. Ein synchrones Sperrmerkmal verhindert Offline-Wiederherstellung auch bei fehlgeschlagener IndexedDB-Bereinigung. Laufende Antworten sind an die Sitzungsversion gebunden. Löschfehler werden sichtbar gemeldet; eine erneute ausdrückliche Anmeldung darf die Identität wieder aktivieren. Der gemeinsame App-Cache darf bestehen bleiben.
 - **Fotos:** Foto-Uploads sind im MVP bewusst onlinepflichtig. Ausgewählte Dateien werden nicht dauerhaft in einer Offline-Queue abgelegt; die UI meldet Übertragungsfehler und lässt vorhandene Fotos unverändert.

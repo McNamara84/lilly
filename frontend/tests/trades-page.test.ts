@@ -507,7 +507,9 @@ describe('Trade cards', () => {
 
 		expect(screen.getByText('Dunkle Zukunft · Z2')).toBeInTheDocument();
 		expect(screen.getByText('Gesuchtes Heft · Z1 · 2. Auflage')).toBeInTheDocument();
-		expect(screen.getByText('Fundstück · Z1 · Auflage unbekannt')).toBeInTheDocument();
+		expect(
+			screen.getByText('Fundstück · Z1 · Auflage unbekannt (Nr. der 2. Auflage)')
+		).toBeInTheDocument();
 		view.unmount();
 	});
 
@@ -633,7 +635,9 @@ describe('Trade list management pages', () => {
 		const offersView = render(OffersPage);
 		expect(await screen.findByText('Exemplar 2')).toBeInTheDocument();
 		expect(screen.getByText('2. Auflage · Exemplar 2')).toBeInTheDocument();
-		expect(screen.getByText('Auflage unbekannt · Exemplar 2')).toBeInTheDocument();
+		expect(
+			screen.getByText('Auflage unbekannt (Nr. der 2. Auflage) · Exemplar 2')
+		).toBeInTheDocument();
 		offersView.unmount();
 
 		mocks.fetchWantedEntries.mockResolvedValue(
@@ -647,7 +651,7 @@ describe('Trade list management pages', () => {
 		const cards = await screen.findAllByTestId('wanted-card');
 		expect(cards[0]).not.toHaveTextContent('Auflage');
 		expect(cards[1]).toHaveTextContent('2. Auflage');
-		expect(cards[2]).toHaveTextContent('Jede Auflage');
+		expect(cards[2]).toHaveTextContent('Jede Auflage (Nr. der 2. Auflage)');
 		wantedView.unmount();
 	});
 
