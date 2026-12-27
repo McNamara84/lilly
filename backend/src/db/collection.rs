@@ -437,7 +437,9 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
                              SELECT DISTINCT ip.person_id
                              FROM (
                                  SELECT DISTINCT ce_authors.issue_id
-                                 FROM collection_entries ce_authors WHERE ce_authors.user_id = ?
+                                 FROM collection_entries ce_authors
+                                      FORCE INDEX (idx_collection_user_issue_copy)
+                                 WHERE ce_authors.user_id = ?
                              ) collected_issues
                              JOIN issue_persons ip ON ip.issue_id = collected_issues.issue_id AND ip.role = 'author'
                          ) collected_authors
@@ -575,10 +577,13 @@ pub async fn count_collection_entries(
         // Count copies through one covering user-index range before looking up
         // issue metadata. This avoids thousands of point probes during concurrent
         // unfiltered/author-sorted requests, while inactive series stay excluded.
+        // The index is forced here and for the author ranks: otherwise the sampled table
+        // statistics decide whether MariaDB reads the entries of all users instead.
         "SELECT CAST(COALESCE(SUM(owned.copy_count), 0) AS SIGNED) AS cnt
          FROM (
              SELECT ce.issue_id, COUNT(*) AS copy_count
-             FROM collection_entries ce WHERE ce.user_id = ?
+             FROM collection_entries ce FORCE INDEX (idx_collection_user_issue_copy)
+             WHERE ce.user_id = ?
              GROUP BY ce.issue_id
          ) owned
          JOIN issues i ON i.id = owned.issue_id
@@ -632,6 +637,7 @@ pub async fn find_missing_issues(
 
     let query = sqlx::query_as::<_, MissingIssueRow>(sqlx::AssertSqlSafe(sql))
         .bind(params.series_slug.as_deref().unwrap_or_default())
+        .bind(user_id)
         .bind(user_id);
     let query = bind_missing_filters!(query, params);
     let mut rows = query.bind(per_page).bind(offset).fetch_all(pool).await?;
@@ -661,6 +667,7 @@ pub async fn count_missing_issues(
 
     let query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
         .bind(params.series_slug.as_deref().unwrap_or_default())
+        .bind(user_id)
         .bind(user_id);
     let query = bind_missing_filters!(query, params);
     let count = query.fetch_one(pool).await?;

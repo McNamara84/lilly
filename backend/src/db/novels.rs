@@ -96,18 +96,27 @@ pub(super) use contains_all_novels;
 /// SQL condition: the entries of the bound user contain every novel of the joined issue `i`, in
 /// whichever edition. The argument restricts the entries, for example to those that are owned.
 ///
-/// The innermost query does not refer to the issue, so that the database can read the entries once
-/// for a whole series instead of searching them for every novel.
+/// Bind the user twice. An entry for the issue itself settles most cases, and `IF` skips the
+/// expensive search for its novels in other issues then. `OR` would evaluate both. Without the index
+/// hints `MariaDB` reads the entries of all users.
 macro_rules! is_covered_by_entries {
     ($restriction:literal) => {
         concat!(
-            "NOT EXISTS (SELECT 1 FROM issue_novels contents WHERE contents.issue_id = i.id
-                         AND contents.novel_id NOT IN (
-                             SELECT held.novel_id FROM collection_entries ce
-                             JOIN issue_novels held ON held.issue_id = ce.issue_id
-                             WHERE ce.user_id = ? ",
+            "IF(EXISTS (SELECT 1 FROM collection_entries ce
+                        FORCE INDEX (idx_collection_user_issue_copy)
+                        WHERE ce.issue_id = i.id AND ce.user_id = ? ",
             $restriction,
-            "))"
+            "), TRUE,
+                NOT EXISTS (SELECT 1 FROM issue_novels contents WHERE contents.issue_id = i.id
+                            AND NOT EXISTS (SELECT 1 FROM issue_novels held
+                                            JOIN collection_entries ce
+                                              FORCE INDEX (idx_collection_user_issue_copy)
+                                              ON ce.issue_id = held.issue_id
+                                            WHERE held.novel_id = contents.novel_id
+                                              AND held.issue_id <> i.id
+                                              AND ce.user_id = ? ",
+            $restriction,
+            ")))"
         )
     };
 }

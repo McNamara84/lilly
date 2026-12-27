@@ -73,8 +73,14 @@ tiefen Offsets konnte der Optimierer diese Reihenfolge zuvor umkehren und trotz
 der Seitenauswahl nochmals alle 10.000 vollständigen Sammlungseinträge lesen.
 Der Performance-Runner prüft deshalb in beiden Datenphasen zusätzlich, dass die
 äußeren Sammlungszugriffe höchstens der normalisierten Seitengröße entsprechen.
-Die Kandidatensuche innerhalb der materialisierten Seite und der gesonderte
-Anti-Join für fehlende Hefte bleiben davon ausgenommen.
+Die Kandidatensuche innerhalb der materialisierten Seite und die gesonderte
+Abfrage der fehlenden Hefte bleiben davon ausgenommen.
+
+Die Zählung aller Exemplare, die Autorenränge und die Prüfung auf fehlende Hefte
+schreiben den Index `idx_collection_user_issue_copy` mit `FORCE INDEX` vor. Ohne
+diese Vorgabe hängt es von den zufällig gezogenen Stichproben der Tabellenstatistik
+ab, ob MariaDB nur die Einträge des Nutzers oder die Einträge aller Nutzer liest.
+In den Referenzdaten sind das 20.000 oder über 100.000 Zeilen je Teilabfrage.
 
 Für die Autorensortierung erhält jede Person, die an einem eigenen Heft als Autor
 beteiligt ist, einmal je Abfrage einen numerischen Rang unter der vereinbarten

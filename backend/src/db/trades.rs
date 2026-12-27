@@ -140,6 +140,7 @@ pub async fn find_wanted_candidates(
     .bind(user_id)
     .bind(series_slug)
     .bind(user_id)
+    .bind(user_id)
     .bind(search)
     .bind(search)
     .bind(search)
@@ -172,6 +173,7 @@ pub async fn count_wanted_candidates(
                 ))"
     ))
     .bind(series_slug)
+    .bind(user_id)
     .bind(user_id)
     .bind(search)
     .bind(search)
@@ -225,6 +227,7 @@ pub async fn add_wanted_entries_in_transaction(
             wish_for_issue!(),
             " FROM issues i WHERE i.id = ?"
         ))
+        .bind(user_id)
         .bind(user_id)
         .bind(user_id)
         .bind(target.issue_id)
