@@ -1,6 +1,6 @@
 use sqlx::MySqlPool;
 
-use super::users;
+use super::{editions, novels, users};
 
 /// Seeds the deterministic user and catalogue fixture used by local demos and E2E tests.
 ///
@@ -36,18 +36,22 @@ pub async fn seed_demo_data(
         .bind("maddrax")
         .fetch_one(&mut *transaction)
         .await?;
+    let edition_id = editions::find_main_edition_id(&mut *transaction, series_id).await?;
 
     sqlx::query(
         "INSERT IGNORE INTO issues \
-         (series_id, issue_number, title, published_at, cycle, source_wiki_url, metadata_synced_at) \
-         VALUES (?, 2, ?, '2000-02-22', ?, ?, CURRENT_TIMESTAMP), \
-                (?, 3, ?, '2000-03-07', ?, ?, CURRENT_TIMESTAMP)",
+         (series_id, edition_id, issue_number, title, published_at, cycle, source_wiki_url, \
+          metadata_synced_at) \
+         VALUES (?, ?, 2, ?, '2000-02-22', ?, ?, CURRENT_TIMESTAMP), \
+                (?, ?, 3, ?, '2000-03-07', ?, ?, CURRENT_TIMESTAMP)",
     )
     .bind(series_id)
+    .bind(edition_id)
     .bind("Stadt der Verdammten")
     .bind("Euree-Zyklus")
     .bind("https://de.maddraxikon.com/wiki/Quelle:MX2")
     .bind(series_id)
+    .bind(edition_id)
     .bind("Das Grabmal")
     .bind("Euree-Zyklus")
     .bind("https://de.maddraxikon.com/wiki/Quelle:MX3")
@@ -56,10 +60,12 @@ pub async fn seed_demo_data(
 
     sqlx::query(
         "INSERT IGNORE INTO issues \
-         (series_id, issue_number, title, published_at, cycle, source_wiki_url, metadata_synced_at) \
-         VALUES (?, 1, ?, '2000-02-08', ?, ?, CURRENT_TIMESTAMP)",
+         (series_id, edition_id, issue_number, title, published_at, cycle, source_wiki_url, \
+          metadata_synced_at) \
+         VALUES (?, ?, 1, ?, '2000-02-08', ?, ?, CURRENT_TIMESTAMP)",
     )
     .bind(series_id)
+    .bind(edition_id)
     .bind("Der Gott aus dem Eis")
     .bind("Euree-Zyklus")
     .bind("https://de.maddraxikon.com/wiki/Quelle:MX1")
@@ -67,8 +73,8 @@ pub async fn seed_demo_data(
     .await?;
 
     let (issue_id,): (u32,) =
-        sqlx::query_as("SELECT id FROM issues WHERE series_id = ? AND issue_number = 1")
-            .bind(series_id)
+        sqlx::query_as("SELECT id FROM issues WHERE edition_id = ? AND issue_number = 1")
+            .bind(edition_id)
             .fetch_one(&mut *transaction)
             .await?;
     sqlx::query(
@@ -89,30 +95,33 @@ pub async fn seed_demo_data(
         let partner_offer_issue_number = worker_offer_issue_number + 1;
         sqlx::query(
             "INSERT INTO issues \
-             (series_id, issue_number, title, published_at, cycle, source_wiki_url, metadata_synced_at) \
-             VALUES (?, ?, ?, '2000-04-01', 'E2E-Tausch', ?, CURRENT_TIMESTAMP), \
-                    (?, ?, ?, '2000-04-02', 'E2E-Tausch', ?, CURRENT_TIMESTAMP) \
+             (series_id, edition_id, issue_number, title, published_at, cycle, source_wiki_url, \
+              metadata_synced_at) \
+             VALUES (?, ?, ?, ?, '2000-04-01', 'E2E-Tausch', ?, CURRENT_TIMESTAMP), \
+                    (?, ?, ?, ?, '2000-04-02', 'E2E-Tausch', ?, CURRENT_TIMESTAMP) \
              ON DUPLICATE KEY UPDATE title = VALUES(title), metadata_synced_at = CURRENT_TIMESTAMP",
         )
         .bind(series_id)
+        .bind(edition_id)
         .bind(worker_offer_issue_number)
         .bind(format!("E2E Tauschangebot {index}"))
         .bind(format!("https://example.invalid/e2e-offer-{index}"))
         .bind(series_id)
+        .bind(edition_id)
         .bind(partner_offer_issue_number)
         .bind(format!("E2E Partnerangebot {index}"))
         .bind(format!("https://example.invalid/e2e-partner-offer-{index}"))
         .execute(&mut *transaction)
         .await?;
         let (worker_offer_issue_id,): (u32,) =
-            sqlx::query_as("SELECT id FROM issues WHERE series_id = ? AND issue_number = ?")
-                .bind(series_id)
+            sqlx::query_as("SELECT id FROM issues WHERE edition_id = ? AND issue_number = ?")
+                .bind(edition_id)
                 .bind(worker_offer_issue_number)
                 .fetch_one(&mut *transaction)
                 .await?;
         let (partner_offer_issue_id,): (u32,) =
-            sqlx::query_as("SELECT id FROM issues WHERE series_id = ? AND issue_number = ?")
-                .bind(series_id)
+            sqlx::query_as("SELECT id FROM issues WHERE edition_id = ? AND issue_number = ?")
+                .bind(edition_id)
                 .bind(partner_offer_issue_number)
                 .fetch_one(&mut *transaction)
                 .await?;
@@ -191,6 +200,7 @@ pub async fn seed_demo_data(
         .await?;
     }
 
+    novels::add_missing_novels(&mut transaction, series_id).await?;
     transaction.commit().await?;
     if e2e_worker_count > 0 {
         super::pwa_fixtures::seed(pool, e2e_worker_count, media_path).await?;

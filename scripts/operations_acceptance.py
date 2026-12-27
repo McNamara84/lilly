@@ -440,7 +440,8 @@ def acceptance(backend, frontend, report):
         checks.append("registration, real verification mail, login and administrator bootstrap")
         # Catalogue-only fixture. Accounts, collection entries and photos always use the API.
         source.sql("INSERT INTO series(id,name,slug,active,total_issues) VALUES(1,'Operations fixture','operations-fixture',1,1);\n"
-                   "INSERT INTO issues(id,series_id,issue_number,title,published_at) VALUES(1,1,1,'Operations fixture', '2000-01-01');\n"
+                   "INSERT INTO issues(id,series_id,edition_id,issue_number,title,published_at) SELECT 1,1,id,1,'Operations fixture','2000-01-01' FROM editions WHERE series_id=1 AND is_main;\n"
+                   "INSERT INTO novels(id,title) VALUES(1,'Operations fixture');\nINSERT INTO issue_novels(issue_id,position,novel_id) VALUES(1,1,1);\n"
                    "INSERT INTO persons(id,name) VALUES(1,'Fixture author');\nINSERT INTO issue_persons VALUES(1,1,'author');\n")
         entry = admin.request("/api/v1/me/collection", "POST", {"issue_id": 1, "condition_grade": "Z1", "status": "owned", "notes": "before-backup", "edition_label": "Acceptance edition"}, 201)
         photo = source.photo(admin, entry["id"])

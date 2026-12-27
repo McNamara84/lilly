@@ -543,6 +543,17 @@
               "null"
             ]
           },
+          "edition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/series.EditionSummary",
+                "description": "Edition of the issue. Null only in repeated results of offline changes that were\napplied before editions existed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "edition_label": {
             "type": [
               "string",
@@ -564,11 +575,27 @@
             "minimum": 0,
             "type": "integer"
           },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "notes": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "novels": {
+            "description": "Stories in the issue, in printed order.",
+            "items": {
+              "$ref": "#/components/schemas/series.NovelSummary"
+            },
+            "type": "array"
           },
           "revision": {
             "format": "int64",
@@ -3621,6 +3648,9 @@
               "null"
             ]
           },
+          "edition": {
+            "$ref": "#/components/schemas/series.EditionSummary"
+          },
           "edition_label": {
             "type": [
               "string",
@@ -3637,11 +3667,27 @@
             "minimum": 0,
             "type": "integer"
           },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "notes": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "novels": {
+            "description": "Stories in the issue, in printed order.",
+            "items": {
+              "$ref": "#/components/schemas/series.NovelSummary"
+            },
+            "type": "array"
           },
           "series_id": {
             "format": "int32",
@@ -3663,8 +3709,10 @@
         },
         "required": [
           "issue_id",
+          "edition",
           "issue_number",
           "title",
+          "novels",
           "series_id",
           "series_name",
           "series_slug",
@@ -4180,6 +4228,29 @@
         ],
         "type": "object"
       },
+      "series.EditionSummary": {
+        "description": "The edition an issue belongs to.",
+        "properties": {
+          "id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "description": "Stable identity within the series; the name can change.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
       "series.ImportJobError": {
         "properties": {
           "code": {
@@ -4421,15 +4492,28 @@
               "null"
             ]
           },
+          "edition": {
+            "$ref": "#/components/schemas/series.EditionSummary"
+          },
           "id": {
             "format": "int32",
             "minimum": 0,
             "type": "integer"
           },
           "issue_number": {
+            "description": "Number within the edition. The same number can exist in every edition of a series.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "keywords": {
             "items": {
@@ -4440,6 +4524,13 @@
           "notes": {
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "novels": {
+            "description": "Stories in the issue, in printed order.",
+            "items": {
+              "$ref": "#/components/schemas/series.NovelSummary"
             },
             "type": "array"
           },
@@ -4496,12 +4587,32 @@
         "required": [
           "id",
           "series_id",
+          "edition",
           "issue_number",
+          "novels",
           "title",
           "authors",
           "cover_artists",
           "keywords",
           "notes"
+        ],
+        "type": "object"
+      },
+      "series.NovelSummary": {
+        "description": "A story, independent of the editions in which it appeared.",
+        "properties": {
+          "id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
         ],
         "type": "object"
       },
@@ -4540,15 +4651,28 @@
                     "null"
                   ]
                 },
+                "edition": {
+                  "$ref": "#/components/schemas/series.EditionSummary"
+                },
                 "id": {
                   "format": "int32",
                   "minimum": 0,
                   "type": "integer"
                 },
                 "issue_number": {
+                  "description": "Number within the edition. The same number can exist in every edition of a series.",
                   "format": "int32",
                   "minimum": 0,
                   "type": "integer"
+                },
+                "issue_number_end": {
+                  "description": "Last number of an issue that carries several, such as a double issue; otherwise null.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 },
                 "keywords": {
                   "items": {
@@ -4559,6 +4683,13 @@
                 "notes": {
                   "items": {
                     "type": "string"
+                  },
+                  "type": "array"
+                },
+                "novels": {
+                  "description": "Stories in the issue, in printed order.",
+                  "items": {
+                    "$ref": "#/components/schemas/series.NovelSummary"
                   },
                   "type": "array"
                 },
@@ -4615,7 +4746,9 @@
               "required": [
                 "id",
                 "series_id",
+                "edition",
                 "issue_number",
+                "novels",
                 "title",
                 "authors",
                 "cover_artists",
@@ -21020,7 +21153,7 @@
     },
     "/api/v1/series/{slug}/issues": {
       "get": {
-        "description": "List series issues.",
+        "description": "List the issues of the series' main edition.",
         "operationId": "series_list_series_issues",
         "parameters": [
           {

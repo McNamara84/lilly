@@ -1,0 +1,277 @@
+//! Novels, the stories that issues of one or more editions contain (DI-041).
+
+use std::collections::HashMap;
+
+use sqlx::{MySqlConnection, MySqlPool, QueryBuilder};
+
+use crate::models::series::NovelSummary;
+
+/// Novels of the joined issue `i` as a JSON array in printed order.
+macro_rules! issue_novels_json {
+    () => {
+        "COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('id', n.id, 'title', n.title)
+                                        ORDER BY contents.position)
+                   FROM issue_novels contents JOIN novels n ON n.id = contents.novel_id
+                   WHERE contents.issue_id = i.id), '[]')"
+    };
+}
+pub(super) use issue_novels_json;
+
+/// Stores the novel of an issue that contains exactly the story of its source record.
+///
+/// The link to the issue counts first, so a novel survives a renamed source page. Without a link
+/// the source identity finds a novel that is already known from another issue.
+pub async fn store_issue_novel(
+    connection: &mut MySqlConnection,
+    issue_id: u32,
+    title: &str,
+    source_key: Option<&str>,
+    source_record_id: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let linked: Option<u32> = sqlx::query_scalar(
+        "SELECT novel_id FROM issue_novels WHERE issue_id = ? ORDER BY position LIMIT 1",
+    )
+    .bind(issue_id)
+    .fetch_optional(&mut *connection)
+    .await?;
+    let known: Option<u32> = sqlx::query_scalar(
+        "SELECT id FROM novels WHERE source_key = ? AND source_record_id = ? FOR UPDATE",
+    )
+    .bind(source_key)
+    .bind(source_record_id)
+    .fetch_optional(&mut *connection)
+    .await?;
+    if let (Some(linked), Some(known)) = (linked, known)
+        && linked != known
+    {
+        return Err(sqlx::Error::Protocol(format!(
+            "Source identity '{}:{}' belongs to novel {known}, but issue {issue_id} contains novel {linked}",
+            source_key.unwrap_or_default(),
+            source_record_id.unwrap_or_default()
+        )));
+    }
+
+    let novel_id = if let Some(novel_id) = linked.or(known) {
+        sqlx::query(
+            "UPDATE novels SET title = ?, source_key = ?, source_record_id = ? WHERE id = ?",
+        )
+        .bind(title)
+        .bind(source_key)
+        .bind(source_record_id)
+        .bind(novel_id)
+        .execute(&mut *connection)
+        .await?;
+        novel_id
+    } else {
+        let result = sqlx::query(
+            "INSERT INTO novels (title, source_key, source_record_id) VALUES (?, ?, ?)",
+        )
+        .bind(title)
+        .bind(source_key)
+        .bind(source_record_id)
+        .execute(&mut *connection)
+        .await?;
+        #[allow(clippy::cast_possible_truncation)]
+        let novel_id = result.last_insert_id() as u32;
+        novel_id
+    };
+    if linked.is_none() {
+        sqlx::query("INSERT INTO issue_novels (issue_id, position, novel_id) VALUES (?, 1, ?)")
+            .bind(issue_id)
+            .bind(novel_id)
+            .execute(connection)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Gives every issue of a series that was written without the importer its novel.
+pub async fn add_missing_novels(
+    connection: &mut MySqlConnection,
+    series_id: u32,
+) -> Result<(), sqlx::Error> {
+    let issues: Vec<(u32, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT i.id, i.title, i.source_key, i.source_record_id FROM issues i
+         WHERE i.series_id = ?
+           AND NOT EXISTS (SELECT 1 FROM issue_novels contents WHERE contents.issue_id = i.id)
+         ORDER BY i.id",
+    )
+    .bind(series_id)
+    .fetch_all(&mut *connection)
+    .await?;
+    for (issue_id, title, source_key, source_record_id) in issues {
+        store_issue_novel(
+            connection,
+            issue_id,
+            &title,
+            source_key.as_deref(),
+            source_record_id.as_deref(),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Novels of several issues in printed order, grouped by issue.
+pub async fn find_novels_by_issues(
+    pool: &MySqlPool,
+    issue_ids: &[u32],
+) -> Result<HashMap<u32, Vec<NovelSummary>>, sqlx::Error> {
+    let mut novels: HashMap<u32, Vec<NovelSummary>> = HashMap::new();
+    if issue_ids.is_empty() {
+        return Ok(novels);
+    }
+    let mut query = QueryBuilder::new(
+        "SELECT contents.issue_id, n.id, n.title
+         FROM issue_novels contents JOIN novels n ON n.id = contents.novel_id
+         WHERE contents.issue_id IN (",
+    );
+    let mut separated = query.separated(", ");
+    for issue_id in issue_ids {
+        separated.push_bind(issue_id);
+    }
+    separated.push_unseparated(") ORDER BY contents.issue_id, contents.position");
+    let rows: Vec<(u32, u32, String)> = query.build_query_as().fetch_all(pool).await?;
+    for (issue_id, id, title) in rows {
+        novels
+            .entry(issue_id)
+            .or_default()
+            .push(NovelSummary { id, title });
+    }
+    Ok(novels)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::editions::find_main_edition_id;
+    use crate::db::issues::{CoverUpdate, IssueMetadataUpdate, replace_issue_metadata};
+    use crate::db::test_fixtures::insert_edition;
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn novels_keep_their_identity_across_imports_and_editions() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let pool = MySqlPool::connect(&database_url).await.unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let suffix = crate::auth::oauth::random_urlsafe_token();
+        let series_id: u32 = sqlx::query("INSERT INTO series (name, slug) VALUES (?, ?)")
+            .bind(&suffix)
+            .bind(format!("novel-identity-{suffix}"))
+            .execute(&pool)
+            .await
+            .unwrap()
+            .last_insert_id()
+            .try_into()
+            .unwrap();
+        let main_id = find_main_edition_id(&pool, series_id).await.unwrap();
+        let second_id = insert_edition(&pool, series_id, "2").await;
+        let source_key = "novel-identity-test";
+        let store = async |edition_id, issue_number, title: &str, page: &str| {
+            replace_issue_metadata(
+                &pool,
+                &IssueMetadataUpdate {
+                    series_id,
+                    edition_id,
+                    issue_number,
+                    title,
+                    published_at: None,
+                    part_number: None,
+                    part_total: None,
+                    cycle: None,
+                    cover: CoverUpdate::Keep,
+                    source_key,
+                    source_record_id: &format!("{page}-{suffix}"),
+                    source_wiki_url: None,
+                    authors: &[],
+                    cover_artists: &[],
+                    keywords: &[],
+                    notes: &[],
+                },
+            )
+            .await
+        };
+        let novels_of = async |issue_id: u32| {
+            find_novels_by_issues(&pool, &[issue_id])
+                .await
+                .unwrap()
+                .remove(&issue_id)
+                .unwrap_or_default()
+        };
+
+        let first = store(main_id, 1, "Title", "Page").await.unwrap();
+        let original = novels_of(first).await;
+        assert_eq!(original.len(), 1);
+        assert_eq!(original[0].title, "Title");
+
+        // A repeated import changes nothing; a renamed page and title keep the novel.
+        assert_eq!(store(main_id, 1, "Title", "Page").await.unwrap(), first);
+        assert_eq!(novels_of(first).await, original);
+        assert_eq!(
+            store(main_id, 1, "New title", "Renamed").await.unwrap(),
+            first
+        );
+        let renamed = novels_of(first).await;
+        assert_eq!(renamed.len(), 1);
+        assert_eq!(renamed[0].id, original[0].id);
+        assert_eq!(renamed[0].title, "New title");
+
+        // A page whose novel is already part of another issue must not be claimed twice.
+        let second = store(main_id, 2, "Second", "Second").await.unwrap();
+        assert!(store(main_id, 2, "Second", "Renamed").await.is_err());
+        assert_ne!(novels_of(second).await[0].id, original[0].id);
+
+        // An issue of another edition finds the novel by its source record.
+        let mut connection = pool.acquire().await.unwrap();
+        let reprint = crate::db::test_fixtures::insert_empty_issue(
+            &pool,
+            series_id,
+            second_id,
+            1,
+            "New title",
+        )
+        .await
+        .unwrap();
+        store_issue_novel(
+            &mut connection,
+            reprint,
+            "New title",
+            Some(source_key),
+            Some(&format!("Renamed-{suffix}")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(novels_of(reprint).await, renamed);
+
+        // Issues that were written directly receive their novel exactly once.
+        let direct =
+            crate::db::test_fixtures::insert_empty_issue(&pool, series_id, main_id, 3, "Direct")
+                .await
+                .unwrap();
+        for _ in 0..2 {
+            add_missing_novels(&mut connection, series_id)
+                .await
+                .unwrap();
+        }
+        let direct = novels_of(direct).await;
+        assert_eq!(direct.len(), 1);
+        assert_eq!(direct[0].title, "Direct");
+        drop(connection);
+
+        sqlx::query("DELETE FROM series WHERE id = ?")
+            .bind(series_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let stored = sqlx::query("DELETE FROM novels WHERE source_key = ?")
+            .bind(source_key)
+            .execute(&pool)
+            .await
+            .unwrap()
+            .rows_affected();
+        assert_eq!(stored, 2);
+    }
+}

@@ -621,6 +621,7 @@ mod tests {
 
     use super::*;
     use crate::auth::jwt;
+    use crate::db::test_fixtures::insert_issue;
     use crate::routes::AppStateInner;
     use crate::services::email::EmailService;
     use crate::services::import_scheduler::ImportSchedulerConfig;
@@ -1102,18 +1103,6 @@ mod tests {
                 .execute(pool)
                 .await
                 .expect("series fixture must be inserted"),
-        )
-    }
-
-    async fn insert_issue(pool: &MySqlPool, series_id: u32, number: u32, title: &str) -> u32 {
-        inserted_id(
-            &sqlx::query("INSERT INTO issues (series_id, issue_number, title) VALUES (?, ?, ?)")
-                .bind(series_id)
-                .bind(number)
-                .bind(title)
-                .execute(pool)
-                .await
-                .expect("issue fixture must be inserted"),
         )
     }
 

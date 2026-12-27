@@ -1,7 +1,22 @@
 #![allow(dead_code)]
 
+use crate::db::novels;
 use crate::models::series::{Issue, IssueResponse};
 use sqlx::{MySqlConnection, MySqlPool};
+
+macro_rules! select_issues {
+    ($filter:literal) => {
+        concat!(
+            "SELECT i.id, i.series_id, e.id AS edition_id, e.edition_key, e.name AS edition_name, \
+             i.issue_number, i.issue_number_end, i.title, i.published_at, i.part_number, \
+             i.part_total, i.cycle, i.cover_url, i.cover_local_path, i.cover_source_file, \
+             i.cover_source_sha1, i.cover_source_updated_at, i.source_key, i.source_record_id, \
+             i.source_wiki_url, i.metadata_synced_at, i.created_at \
+             FROM issues i JOIN editions e ON e.id = i.edition_id ",
+            $filter
+        )
+    };
+}
 
 /// Complete issue metadata written as one atomic replacement.
 pub enum CoverUpdate<'a> {
@@ -17,6 +32,7 @@ pub enum CoverUpdate<'a> {
 
 pub struct IssueMetadataUpdate<'a> {
     pub series_id: u32,
+    pub edition_id: u32,
     pub issue_number: u32,
     pub title: &'a str,
     pub published_at: Option<chrono::NaiveDate>,
@@ -33,9 +49,9 @@ pub struct IssueMetadataUpdate<'a> {
     pub notes: &'a [String],
 }
 
-pub async fn find_issues_by_series(
+pub async fn find_issues_by_edition(
     pool: &MySqlPool,
-    series_id: u32,
+    edition_id: u32,
     page: u32,
     per_page: u32,
 ) -> Result<Vec<Issue>, sqlx::Error> {
@@ -43,32 +59,24 @@ pub async fn find_issues_by_series(
         .saturating_mul(u64::from(per_page))
         .min(1_000_000);
 
-    sqlx::query_as::<_, Issue>(
-        "SELECT id, series_id, issue_number, title, published_at, part_number, part_total, cycle, \
-         cover_url, cover_local_path, cover_source_file, cover_source_sha1, \
-         cover_source_updated_at, source_key, source_record_id, source_wiki_url, \
-         metadata_synced_at, created_at \
-         FROM issues WHERE series_id = ? ORDER BY issue_number LIMIT ? OFFSET ?",
-    )
-    .bind(series_id)
+    sqlx::query_as::<_, Issue>(select_issues!(
+        "WHERE i.edition_id = ? ORDER BY i.issue_number LIMIT ? OFFSET ?"
+    ))
+    .bind(edition_id)
     .bind(per_page)
     .bind(offset)
     .fetch_all(pool)
     .await
 }
 
-pub async fn find_all_issues_by_series(
+pub async fn find_all_issues_by_edition(
     pool: &MySqlPool,
-    series_id: u32,
+    edition_id: u32,
 ) -> Result<Vec<Issue>, sqlx::Error> {
-    sqlx::query_as::<_, Issue>(
-        "SELECT id, series_id, issue_number, title, published_at, part_number, part_total, cycle, \
-         cover_url, cover_local_path, cover_source_file, cover_source_sha1, \
-         cover_source_updated_at, source_key, source_record_id, source_wiki_url, \
-         metadata_synced_at, created_at \
-         FROM issues WHERE series_id = ? ORDER BY issue_number",
-    )
-    .bind(series_id)
+    sqlx::query_as::<_, Issue>(select_issues!(
+        "WHERE i.edition_id = ? ORDER BY i.issue_number"
+    ))
+    .bind(edition_id)
     .fetch_all(pool)
     .await
 }
@@ -77,21 +85,18 @@ pub async fn find_issue_by_id(
     pool: &MySqlPool,
     issue_id: u32,
 ) -> Result<Option<Issue>, sqlx::Error> {
-    sqlx::query_as::<_, Issue>(
-        "SELECT id, series_id, issue_number, title, published_at, part_number, part_total, cycle, \
-         cover_url, cover_local_path, cover_source_file, cover_source_sha1, \
-         cover_source_updated_at, source_key, source_record_id, source_wiki_url, \
-         metadata_synced_at, created_at \
-         FROM issues WHERE id = ?",
-    )
-    .bind(issue_id)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_as::<_, Issue>(select_issues!("WHERE i.id = ?"))
+        .bind(issue_id)
+        .fetch_optional(pool)
+        .await
 }
 
-pub async fn count_issues_by_series(pool: &MySqlPool, series_id: u32) -> Result<u32, sqlx::Error> {
-    let row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM issues WHERE series_id = ?")
-        .bind(series_id)
+pub async fn count_issues_by_edition(
+    pool: &MySqlPool,
+    edition_id: u32,
+) -> Result<u32, sqlx::Error> {
+    let row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM issues WHERE edition_id = ?")
+        .bind(edition_id)
         .fetch_one(pool)
         .await?;
 
@@ -106,6 +111,14 @@ pub async fn replace_issue_metadata(
 ) -> Result<u32, sqlx::Error> {
     let mut transaction = pool.begin().await?;
     let issue_id = upsert_issue(&mut transaction, update).await?;
+    novels::store_issue_novel(
+        &mut transaction,
+        issue_id,
+        update.title,
+        Some(update.source_key),
+        Some(update.source_record_id),
+    )
+    .await?;
     apply_cover_update(&mut transaction, issue_id, &update.cover).await?;
     set_issue_persons(&mut transaction, issue_id, update.authors, "author").await?;
     set_issue_persons(
@@ -128,26 +141,26 @@ async fn upsert_issue(
     update: &IssueMetadataUpdate<'_>,
 ) -> Result<u32, sqlx::Error> {
     let source_owner: Option<(u32, u32, u32)> = sqlx::query_as(
-        "SELECT id, series_id, issue_number FROM issues \
+        "SELECT id, edition_id, issue_number FROM issues \
          WHERE source_key = ? AND source_record_id = ? FOR UPDATE",
     )
     .bind(update.source_key)
     .bind(update.source_record_id)
     .fetch_optional(&mut *connection)
     .await?;
-    if let Some((_, owner_series_id, owner_issue_number)) = source_owner
-        && (owner_series_id != update.series_id || owner_issue_number != update.issue_number)
+    if let Some((_, owner_edition_id, owner_issue_number)) = source_owner
+        && (owner_edition_id != update.edition_id || owner_issue_number != update.issue_number)
     {
         return Err(sqlx::Error::Protocol(format!(
-            "Source identity '{}:{}' belongs to series {owner_series_id}, issue {owner_issue_number}",
+            "Source identity '{}:{}' belongs to edition {owner_edition_id}, issue {owner_issue_number}",
             update.source_key, update.source_record_id
         )));
     }
 
     sqlx::query(
-        "INSERT INTO issues (series_id, issue_number, title, published_at, part_number, part_total, cycle, \
-         source_key, source_record_id, source_wiki_url) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+        "INSERT INTO issues (series_id, edition_id, issue_number, title, published_at, part_number, \
+         part_total, cycle, source_key, source_record_id, source_wiki_url) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON DUPLICATE KEY UPDATE title = VALUES(title), \
          published_at = VALUES(published_at), part_number = VALUES(part_number), \
          part_total = VALUES(part_total), cycle = VALUES(cycle), \
@@ -155,6 +168,7 @@ async fn upsert_issue(
          source_wiki_url = VALUES(source_wiki_url)",
     )
     .bind(update.series_id)
+    .bind(update.edition_id)
     .bind(update.issue_number)
     .bind(update.title)
     .bind(update.published_at)
@@ -168,8 +182,8 @@ async fn upsert_issue(
     .await?;
 
     let row: (u32,) =
-        sqlx::query_as("SELECT id FROM issues WHERE series_id = ? AND issue_number = ?")
-            .bind(update.series_id)
+        sqlx::query_as("SELECT id FROM issues WHERE edition_id = ? AND issue_number = ?")
+            .bind(update.edition_id)
             .bind(update.issue_number)
             .fetch_one(&mut *connection)
             .await?;
@@ -216,13 +230,13 @@ async fn apply_cover_update(
     }
 }
 
-/// Return all issue numbers already stored for a given series.
+/// Return all issue numbers already stored for a given edition.
 pub async fn find_existing_issue_numbers(
     pool: &MySqlPool,
-    series_id: u32,
+    edition_id: u32,
 ) -> Result<std::collections::HashSet<u32>, sqlx::Error> {
-    let rows: Vec<(u32,)> = sqlx::query_as("SELECT issue_number FROM issues WHERE series_id = ?")
-        .bind(series_id)
+    let rows: Vec<(u32,)> = sqlx::query_as("SELECT issue_number FROM issues WHERE edition_id = ?")
+        .bind(edition_id)
         .fetch_all(pool)
         .await?;
     Ok(rows.into_iter().map(|(n,)| n).collect())
@@ -231,14 +245,14 @@ pub async fn find_existing_issue_numbers(
 /// Returns all issue numbers that still need a one-time metadata backfill.
 pub async fn find_unsynced_issue_numbers(
     pool: &MySqlPool,
-    series_id: u32,
+    edition_id: u32,
 ) -> Result<Vec<u32>, sqlx::Error> {
     let rows: Vec<(u32,)> = sqlx::query_as(
         "SELECT issue_number FROM issues \
-         WHERE series_id = ? AND metadata_synced_at IS NULL \
+         WHERE edition_id = ? AND metadata_synced_at IS NULL \
          ORDER BY issue_number",
     )
-    .bind(series_id)
+    .bind(edition_id)
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().map(|(number,)| number).collect())
@@ -453,8 +467,13 @@ pub async fn build_issue_response(
     let cover_artists = get_issue_persons(pool, issue.id, "cover_artist").await?;
     let keywords = get_issue_keywords(pool, issue.id).await?;
     let notes = get_issue_notes(pool, issue.id).await?;
+    let novels = novels::find_novels_by_issues(pool, &[issue.id])
+        .await?
+        .remove(&issue.id)
+        .unwrap_or_default();
     Ok(IssueResponse::from_issue_with_relations(
         issue,
+        novels,
         authors,
         cover_artists,
         keywords,
@@ -463,7 +482,7 @@ pub async fn build_issue_response(
 }
 
 /// Build `IssueResponse` items for a list of issues using batched queries.
-/// Uses 4 queries total (instead of 4 per issue) to load all relations.
+/// Uses one query per relation instead of one per issue and relation.
 pub async fn build_issue_responses(
     pool: &MySqlPool,
     issues: &[Issue],
@@ -514,6 +533,8 @@ pub async fn build_issue_responses(
     }
     let note_rows = q.fetch_all(pool).await?;
 
+    let mut novels_map = novels::find_novels_by_issues(pool, &ids).await?;
+
     // Group by issue_id
     let mut authors_map: std::collections::HashMap<u32, Vec<String>> =
         std::collections::HashMap::new();
@@ -546,6 +567,7 @@ pub async fn build_issue_responses(
         .map(|issue| {
             IssueResponse::from_issue_with_relations(
                 issue,
+                novels_map.remove(&issue.id).unwrap_or_default(),
                 authors_map.remove(&issue.id).unwrap_or_default(),
                 cover_artists_map.remove(&issue.id).unwrap_or_default(),
                 keywords_map.remove(&issue.id).unwrap_or_default(),
@@ -579,6 +601,9 @@ mod tests {
             .last_insert_id()
             .try_into()
             .unwrap();
+        let edition_id = crate::db::editions::find_main_edition_id(&pool, series_id)
+            .await
+            .unwrap();
         let expected = ["Alpha", "alpha", "Álpha", "zebra"].map(|name| format!("{name} {suffix}"));
         let mut rows = Vec::new();
         for (index, order) in [[3, 1, 2, 0], [2, 0, 3, 1]].into_iter().enumerate() {
@@ -588,6 +613,7 @@ mod tests {
                 &pool,
                 &IssueMetadataUpdate {
                     series_id,
+                    edition_id,
                     issue_number,
                     title: "Metadata sorting test",
                     published_at: None,

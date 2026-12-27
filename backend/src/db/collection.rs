@@ -1,8 +1,35 @@
 use sqlx::{MySqlConnection, MySqlPool};
 
+use crate::db::novels::{find_novels_by_issues, issue_novels_json};
 use crate::models::collection::{
     CollectionEntry, CollectionEntryRow, CollectionQueryParams, CollectionSyncResult,
 };
+use crate::models::series::{EditionSummary, NovelSummary};
+
+/// Columns that describe the joined issue `i`, its edition `e`, and its series `s`.
+macro_rules! issue_columns {
+    () => {
+        "i.issue_number, i.issue_number_end, i.title, i.cover_url, i.cover_local_path,
+         e.id AS edition_id, e.edition_key, e.name AS edition_name,
+         s.id AS series_id, s.name AS series_name, s.slug AS series_slug"
+    };
+}
+
+/// Columns of a `CollectionEntryRow` from the tables `ce`, `i`, `e`, and `s`.
+macro_rules! entry_columns {
+    () => {
+        concat!(
+            "ce.id, ce.user_id, ce.issue_id, ce.copy_number, ce.edition_label,
+             ce.condition_grade, ce.status, ce.notes, ce.revision, ce.created_at, ce.updated_at, ",
+            issue_columns!(),
+            ", ",
+            issue_novels_json!(),
+            " AS novels"
+        )
+    };
+}
+const ISSUE_COLUMNS: &str = issue_columns!();
+const ENTRY_COLUMNS: &str = entry_columns!();
 
 /// Bind filter parameters to any sqlx query type.
 macro_rules! bind_filters {
@@ -222,17 +249,15 @@ pub async fn find_entry_row_by_id_and_user_on_connection(
     entry_id: u32,
     user_id: u32,
 ) -> Result<Option<CollectionEntryRow>, sqlx::Error> {
-    sqlx::query_as::<_, CollectionEntryRow>(
-        "SELECT ce.id, ce.user_id, ce.issue_id, ce.copy_number, ce.edition_label,
-                ce.condition_grade,
-                ce.status, ce.notes, ce.revision, ce.created_at, ce.updated_at,
-                i.issue_number, i.title, i.cover_url, i.cover_local_path,
-                s.id AS series_id, s.name AS series_name, s.slug AS series_slug
-         FROM collection_entries ce
+    sqlx::query_as::<_, CollectionEntryRow>(concat!(
+        "SELECT ",
+        entry_columns!(),
+        " FROM collection_entries ce
          JOIN issues i ON ce.issue_id = i.id
+         JOIN editions e ON e.id = i.edition_id
          JOIN series s ON i.series_id = s.id
          WHERE ce.id = ? AND ce.user_id = ?",
-    )
+    ))
     .bind(entry_id)
     .bind(user_id)
     .fetch_optional(connection)
@@ -244,18 +269,16 @@ pub async fn find_entry_row_by_issue_and_user(
     issue_id: u32,
     user_id: u32,
 ) -> Result<Option<CollectionEntryRow>, sqlx::Error> {
-    sqlx::query_as::<_, CollectionEntryRow>(
-        "SELECT ce.id, ce.user_id, ce.issue_id, ce.copy_number, ce.edition_label,
-                ce.condition_grade,
-                ce.status, ce.notes, ce.revision, ce.created_at, ce.updated_at,
-                i.issue_number, i.title, i.cover_url, i.cover_local_path,
-                s.id AS series_id, s.name AS series_name, s.slug AS series_slug
-         FROM collection_entries ce
+    sqlx::query_as::<_, CollectionEntryRow>(concat!(
+        "SELECT ",
+        entry_columns!(),
+        " FROM collection_entries ce
          JOIN issues i ON ce.issue_id = i.id
+         JOIN editions e ON e.id = i.edition_id
          JOIN series s ON i.series_id = s.id
          WHERE ce.issue_id = ? AND ce.user_id = ?
          LIMIT 1",
-    )
+    ))
     .bind(issue_id)
     .bind(user_id)
     .fetch_optional(pool)
@@ -450,11 +473,7 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
     // Keep that page first: deep offsets can otherwise make MariaDB scan every
     // complete entry before joining back to the selected IDs.
     format!(
-        "SELECT STRAIGHT_JOIN ce.id, ce.user_id, ce.issue_id, ce.copy_number, ce.edition_label,
-                ce.condition_grade,
-                ce.status, ce.notes, ce.revision, ce.created_at, ce.updated_at,
-                i.issue_number, i.title, i.cover_url, i.cover_local_path,
-                s.id AS series_id, s.name AS series_name, s.slug AS series_slug
+        "SELECT STRAIGHT_JOIN {ENTRY_COLUMNS}
          FROM (
              SELECT {join_order}ce.id AS entry_id, {sort_field} AS sort_value
              FROM collection_entries ce
@@ -471,6 +490,7 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
          ) page_entries
          JOIN collection_entries ce ON ce.id = page_entries.entry_id
          JOIN issues i ON ce.issue_id = i.id
+         JOIN editions e ON e.id = i.edition_id
          JOIN series s ON i.series_id = s.id
          ORDER BY {result_order}"
     )
@@ -480,18 +500,16 @@ pub async fn find_all_collection_entries_for_user(
     pool: &MySqlPool,
     user_id: u32,
 ) -> Result<Vec<CollectionEntryRow>, sqlx::Error> {
-    sqlx::query_as::<_, CollectionEntryRow>(
-        "SELECT ce.id, ce.user_id, ce.issue_id, ce.copy_number, ce.edition_label,
-                ce.condition_grade, ce.status, ce.notes, ce.revision,
-                ce.created_at, ce.updated_at,
-                i.issue_number, i.title, i.cover_url, i.cover_local_path,
-                s.id AS series_id, s.name AS series_name, s.slug AS series_slug
-         FROM collection_entries ce
+    sqlx::query_as::<_, CollectionEntryRow>(concat!(
+        "SELECT ",
+        entry_columns!(),
+        " FROM collection_entries ce
          JOIN issues i ON ce.issue_id = i.id
+         JOIN editions e ON e.id = i.edition_id
          JOIN series s ON i.series_id = s.id
          WHERE ce.user_id = ? AND s.active = TRUE
-         ORDER BY s.name, i.issue_number, ce.copy_number",
-    )
+         ORDER BY s.name, i.issue_number, e.sort_order, ce.copy_number",
+    ))
     .bind(user_id)
     .fetch_all(pool)
     .await
@@ -597,6 +615,7 @@ pub async fn count_collection_entries(
 // Missing issues (virtual "missing" status)
 // ---------------------------------------------------------------------------
 
+/// Only the main edition is searched for gaps, because further editions mostly repeat its novels.
 pub async fn find_missing_issues(
     pool: &MySqlPool,
     user_id: u32,
@@ -610,9 +629,9 @@ pub async fn find_missing_issues(
 
     let (where_clause, order_clause) = build_missing_filter_clauses(params);
     let sql = format!(
-        "SELECT i.id AS issue_id, i.issue_number, i.title, i.cover_url, i.cover_local_path,
-                s.id AS series_id, s.name AS series_name, s.slug AS series_slug
+        "SELECT i.id AS issue_id, {ISSUE_COLUMNS}
          FROM issues i
+         JOIN editions e ON e.id = i.edition_id AND e.is_main
          JOIN series s ON i.series_id = s.id
          LEFT JOIN collection_entries ce ON ce.issue_id = i.id AND ce.user_id = ?
          WHERE s.slug = ? AND s.active = TRUE AND ce.id IS NULL {where_clause}
@@ -624,7 +643,15 @@ pub async fn find_missing_issues(
         .bind(user_id)
         .bind(params.series_slug.as_deref().unwrap_or_default());
     let query = bind_missing_filters!(query, params);
-    query.bind(per_page).bind(offset).fetch_all(pool).await
+    let mut rows = query.bind(per_page).bind(offset).fetch_all(pool).await?;
+
+    // The query sorts all missing issues, so it would read the novels of every single one.
+    let issue_ids: Vec<u32> = rows.iter().map(|row| row.issue_id).collect();
+    let mut novels = find_novels_by_issues(pool, &issue_ids).await?;
+    for row in &mut rows {
+        row.novels = novels.remove(&row.issue_id).unwrap_or_default();
+    }
+    Ok(rows)
 }
 
 pub async fn count_missing_issues(
@@ -636,6 +663,7 @@ pub async fn count_missing_issues(
     let sql = format!(
         "SELECT COUNT(*)
          FROM issues i
+         JOIN editions e ON e.id = i.edition_id AND e.is_main
          JOIN series s ON i.series_id = s.id
          LEFT JOIN collection_entries ce ON ce.issue_id = i.id AND ce.user_id = ?
          WHERE s.slug = ? AND s.active = TRUE AND ce.id IS NULL {where_clause}"
@@ -654,8 +682,13 @@ pub async fn count_missing_issues(
 #[derive(Debug, sqlx::FromRow)]
 pub struct MissingIssueRow {
     pub issue_id: u32,
+    #[sqlx(flatten)]
+    pub edition: EditionSummary,
     pub issue_number: u32,
+    pub issue_number_end: Option<u32>,
     pub title: String,
+    #[sqlx(skip)]
+    pub novels: Vec<NovelSummary>,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub series_id: u32,
@@ -677,6 +710,8 @@ pub struct CollectionStatsRow {
     pub total_wanted: i64,
 }
 
+/// Physical copies count in every edition, distinct issues only in the main edition. That keeps the
+/// distinct counts comparable with the series progress below.
 pub async fn get_collection_stats(
     pool: &MySqlPool,
     user_id: u32,
@@ -687,11 +722,12 @@ pub async fn get_collection_stats(
             (SELECT COUNT(*) FROM collection_entries physical_ce
              WHERE physical_ce.user_id = ?
                AND physical_ce.status IN ('owned', 'duplicate')) AS total_physical_owned,
-            COUNT(DISTINCT CASE WHEN ce.status IN ('owned', 'duplicate') THEN ce.issue_id END) AS total_owned,
-            COUNT(DISTINCT CASE WHEN ce.status = 'duplicate' THEN ce.issue_id END) AS total_duplicate,
-            COUNT(DISTINCT CASE WHEN ce.status = 'wanted' THEN ce.issue_id END) AS total_wanted
+            COUNT(DISTINCT CASE WHEN e.is_main AND ce.status IN ('owned', 'duplicate') THEN ce.issue_id END) AS total_owned,
+            COUNT(DISTINCT CASE WHEN e.is_main AND ce.status = 'duplicate' THEN ce.issue_id END) AS total_duplicate,
+            COUNT(DISTINCT CASE WHEN e.is_main AND ce.status = 'wanted' THEN ce.issue_id END) AS total_wanted
          FROM collection_entries ce
          JOIN issues i ON ce.issue_id = i.id
+         JOIN editions e ON e.id = i.edition_id
          JOIN series s ON i.series_id = s.id
          WHERE ce.user_id = ? AND s.active = TRUE",
     )
@@ -713,6 +749,7 @@ pub struct SeriesStatsRow {
     pub wanted_count: i64,
 }
 
+/// Progress within the main edition: its size is the total of the series.
 pub async fn get_series_stats(
     pool: &MySqlPool,
     user_id: u32,
@@ -726,7 +763,8 @@ pub async fn get_series_stats(
             COUNT(DISTINCT CASE WHEN ce.status = 'duplicate' THEN ce.issue_id END) AS duplicate_count,
             COUNT(DISTINCT CASE WHEN ce.status = 'wanted' THEN ce.issue_id END) AS wanted_count
          FROM series s
-         LEFT JOIN issues i ON i.series_id = s.id
+         JOIN editions e ON e.series_id = s.id AND e.is_main
+         LEFT JOIN issues i ON i.edition_id = e.id
          LEFT JOIN collection_entries ce ON ce.issue_id = i.id AND ce.user_id = ?
          WHERE s.active = TRUE
          GROUP BY s.id, s.name, s.slug, s.total_issues
@@ -932,6 +970,7 @@ fn build_missing_filter_clauses(params: &CollectionQueryParams) -> (String, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::test_fixtures::insert_issue;
 
     fn author_window_rows(value: &serde_json::Value, rows: &mut Vec<u64>) {
         match value {
@@ -1011,15 +1050,7 @@ mod tests {
             (series[2], 1, "Hidden"),
             (series[0], 9, "Missing"),
         ] {
-            issues.push(id(sqlx::query(
-                "INSERT INTO issues (series_id, issue_number, title) VALUES (?, ?, ?)",
-            )
-            .bind(series_id)
-            .bind(number)
-            .bind(title)
-            .execute(&pool)
-            .await
-            .unwrap()));
+            issues.push(insert_issue(&pool, series_id, number, title).await);
         }
         let mut people = Vec::new();
         for name in ["Béla", "Anna", "Zoe", "Aardvark"] {
@@ -1202,8 +1233,7 @@ mod tests {
                 .await
                 .unwrap());
             cleanup.defer("DELETE FROM persons WHERE id = ?", &[person]);
-            let issue = id(sqlx::query("INSERT INTO issues (series_id, issue_number, title) VALUES (?, ?, 'Collation target')")
-                .bind(series[0]).bind(number).execute(&pool).await.unwrap());
+            let issue = insert_issue(&pool, series[0], number, "Collation target").await;
             sqlx::query(
                 "INSERT INTO issue_persons (issue_id, person_id, role) VALUES (?, ?, 'author')",
             )
@@ -1281,13 +1311,7 @@ mod tests {
             .await
             .unwrap());
             cleanup.defer("DELETE FROM series WHERE id = ?", &[series_id]);
-            let issue = id(sqlx::query(
-                "INSERT INTO issues (series_id, issue_number, title) VALUES (?, 1, 'Series tie')",
-            )
-            .bind(series_id)
-            .execute(&pool)
-            .await
-            .unwrap());
+            let issue = insert_issue(&pool, series_id, 1, "Series tie").await;
             for copy_number in 1..=2 {
                 series_ties.push(
                     add_entry(
@@ -1357,13 +1381,7 @@ mod tests {
         );
         // A second issue by the same author must not enlarge the ranking either:
         // it orders people, not issues.
-        let same_author_issue = id(sqlx::query(
-            "INSERT INTO issues (series_id, issue_number, title) VALUES (?, 10, 'Same author')",
-        )
-        .bind(series[0])
-        .execute(&pool)
-        .await
-        .unwrap());
+        let same_author_issue = insert_issue(&pool, series[0], 10, "Same author").await;
         sqlx::query(
             "INSERT INTO issue_persons (issue_id, person_id, role) VALUES (?, ?, 'author')",
         )

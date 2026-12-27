@@ -30,8 +30,9 @@ automatischen Wiederholungen oder verworfenen langsamen Antworten.
 
 ## Referenzdaten und Szenarien
 
-Die deterministische Fixture-Version 2 enthält 7.000 aktive Kataloghefte in zwei
-Serien sowie eine zusätzliche inaktive Serie. 5.000 verschiedene gesammelte Hefte
+Die deterministische Fixture-Version 3 enthält 7.000 aktive Kataloghefte in zwei
+Serien sowie eine zusätzliche inaktive Serie. Jedes Heft gehört zur Hauptauflage und
+enthält einen Roman; Version 2 kannte beides noch nicht. 5.000 verschiedene gesammelte Hefte
 ergeben mit einem bis drei Exemplaren genau **10.000 eigene Einträge**. Die Daten
 variieren Besitzstatus, Zustandsnoten einschließlich zulässiger fehlender Noten,
 Titel, Autoren, Mitautoren, Coverzeichner, Umlaute, Akzente, Erfassungsdatum,
@@ -672,8 +673,9 @@ Szenario die Grenze, geht der Vergleich deshalb so vor:
 
 1. Das veröffentlichte Backend startet auf einer zweiten, leeren Datenbank desselben Servers
    und legt dort sein eigenes Schema an.
-2. Die Definitionen aller Tabellen der Sammlungssuche (`series`, `issues`, `persons`,
-   `issue_persons`, `collection_entries`) werden zwischen beiden Datenbanken verglichen,
+2. Die Definitionen aller Tabellen der Sammlungssuche (`series`, `editions`, `issues`, `novels`,
+   `issue_novels`, `persons`, `issue_persons`, `collection_entries`) werden zwischen beiden
+   Datenbanken verglichen, soweit die veröffentlichte Version sie kennt,
    einschließlich Spalten, Indizes und Constraints.
 3. Weicht eine Tabelle ab, endet der Vergleich und die verfehlte Grenze zählt als Fehler.
 4. Sonst entfernt der Runner die unbekannten Einträge aus `_sqlx_migrations` der

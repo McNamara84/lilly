@@ -56,16 +56,9 @@ impl Fixture {
         .unwrap();
         let mut issues = Vec::new();
         for number in 1..=4 {
-            let id =
-                sqlx::query("INSERT INTO issues (series_id, issue_number, title) VALUES (?, ?, ?)")
-                    .bind(series)
-                    .bind(number)
-                    .bind(format!("Transfer issue {number}"))
-                    .execute(&pool)
-                    .await
-                    .unwrap()
-                    .last_insert_id();
-            issues.push(u32::try_from(id).unwrap());
+            let title = format!("Transfer issue {number}");
+            issues
+                .push(crate::db::test_fixtures::insert_issue(&pool, series, number, &title).await);
         }
         let root = std::env::temp_dir().join(format!("lilly-transfer-integration-{suffix}"));
         transfer::private_directory(&root).await.unwrap();

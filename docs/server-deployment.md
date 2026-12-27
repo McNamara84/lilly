@@ -387,6 +387,14 @@ reports, so look there regularly. See the [process](community.md#meldungen-und-m
 - **Rollback:** the migration adds two tables and one notification kind. As with every migration, an
   older release does not start afterwards (`Failed to run migrations`). Prefer a corrected newer release.
 
+### Editions of a series
+
+Every series has a main edition; the migration assigns all existing issues to it and creates one novel
+for each. IDs, collections, and the interface stay the same, and there is nothing to configure.
+
+- **Rollback:** the migration changes the table of issues. As with every migration, an older release does
+  not start afterwards (`Failed to run migrations`). Prefer a corrected newer release.
+
 ### Legal notice and privacy policy
 
 LILLY publishes an imprint at `/imprint` and a privacy policy at `/privacy`; both are public and linked from the footer of every page. The imprint is configured through the following variables in `/opt/lilly/shared/.env.production`, so no source change is needed. Use `|` to separate lines:

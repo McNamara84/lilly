@@ -803,16 +803,8 @@ mod tests {
                 .last_insert_id()
                 .try_into()
                 .unwrap();
-        let issue_id: u32 = sqlx::query(
-            "INSERT INTO issues (series_id, issue_number, title) VALUES (?, 1, 'Shared issue')",
-        )
-        .bind(series_id)
-        .execute(&pool)
-        .await
-        .unwrap()
-        .last_insert_id()
-        .try_into()
-        .unwrap();
+        let issue_id =
+            crate::db::test_fixtures::insert_issue(&pool, series_id, 1, "Shared issue").await;
         sqlx::query(
             "INSERT INTO privacy_consents \
              (user_id, policy_version, consented_at, registration_method) \

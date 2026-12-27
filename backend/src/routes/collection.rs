@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::AppState;
 use crate::auth::middleware::AuthUser;
-use crate::db::{collection, issues, series};
+use crate::db::{collection, editions, issues, series};
 use crate::error::AppError;
 use crate::models::collection::{
     AddCollectionEntryRequest, CollectionEntryResponse, CollectionQueryParams,
@@ -82,8 +82,11 @@ async fn list_collection(
             .map(|m| CollectionEntryResponse {
                 id: 0,
                 issue_id: m.issue_id,
+                edition: Some(m.edition.clone()),
                 issue_number: m.issue_number,
+                issue_number_end: m.issue_number_end,
                 title: m.title.clone(),
+                novels: m.novels.clone(),
                 series_id: m.series_id,
                 series_name: m.series_name.clone(),
                 series_slug: m.series_slug.clone(),
@@ -152,7 +155,8 @@ async fn offline_snapshot(
 
     let mut catalog_issues = Vec::new();
     for item in &catalog_series {
-        let issue_rows = issues::find_all_issues_by_series(&state.inner.pool, item.id).await?;
+        let edition_id = editions::find_main_edition_id(&state.inner.pool, item.id).await?;
+        let issue_rows = issues::find_all_issues_by_edition(&state.inner.pool, edition_id).await?;
         catalog_issues.extend(issues::build_issue_responses(&state.inner.pool, &issue_rows).await?);
     }
 
@@ -1144,6 +1148,7 @@ mod tests {
     use sqlx::mysql::MySqlPoolOptions;
 
     use super::*;
+    use crate::db::test_fixtures::insert_issue;
     use crate::models::collection::{
         SeriesStatsEntry, validate_collection_sort, validate_condition_grade,
         validate_sort_direction, validate_status,
@@ -1985,23 +1990,6 @@ mod tests {
                 passkeys: None,
             }),
         }
-    }
-
-    async fn insert_issue(
-        pool: &sqlx::MySqlPool,
-        series_id: u32,
-        issue_number: u32,
-        title: &str,
-    ) -> u32 {
-        inserted_id(
-            &sqlx::query("INSERT INTO issues (series_id, issue_number, title) VALUES (?, ?, ?)")
-                .bind(series_id)
-                .bind(issue_number)
-                .bind(title)
-                .execute(pool)
-                .await
-                .expect("issue fixture must be inserted"),
-        )
     }
 
     fn inserted_id(result: &sqlx::mysql::MySqlQueryResult) -> u32 {

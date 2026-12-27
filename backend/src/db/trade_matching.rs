@@ -701,6 +701,7 @@ mod tests {
     use tokio::sync::Barrier;
 
     use super::*;
+    use crate::db::test_fixtures::insert_issue;
     use crate::error::AppError;
     use crate::models::messaging::{MessagePageParams, SendMessageRequest};
     use crate::models::trade_matching::{CreateTradeProposalRequest, PageParams, TradePageParams};
@@ -1983,18 +1984,6 @@ mod tests {
                 .execute(pool)
                 .await
                 .expect("series fixture must be inserted"),
-        )
-    }
-
-    async fn insert_issue(pool: &MySqlPool, series_id: u32, issue_number: u32, title: &str) -> u32 {
-        inserted_id(
-            &sqlx::query("INSERT INTO issues (series_id, issue_number, title) VALUES (?, ?, ?)")
-                .bind(series_id)
-                .bind(issue_number)
-                .bind(title)
-                .execute(pool)
-                .await
-                .expect("issue fixture must be inserted"),
         )
     }
 

@@ -11,7 +11,7 @@ use lilly_importer_core::{
 };
 
 use crate::db::import_jobs::ImportProgress;
-use crate::db::{import_jobs, import_review, issues, series};
+use crate::db::{editions, import_jobs, import_review, issues, series};
 use crate::error::AppError;
 use crate::models::series::{ImportJobResponse, Issue, IssueResponse};
 use crate::routes::AppStateInner;
@@ -616,7 +616,9 @@ async fn execute_import(
     import_review::seed_import_results(&state.pool, job_id, descriptor.source_key, &source_numbers)
         .await?;
 
-    let stored_rows = issues::find_all_issues_by_series(&state.pool, series_id).await?;
+    // Other editions repeat the numbers of the main edition and are not part of the source list.
+    let edition_id = editions::find_main_edition_id(&state.pool, series_id).await?;
+    let stored_rows = issues::find_all_issues_by_edition(&state.pool, edition_id).await?;
     let stored_covers: HashMap<u32, StoredCover> = stored_rows
         .iter()
         .map(|issue| (issue.issue_number, StoredCover::from(issue)))
@@ -846,29 +848,36 @@ async fn execute_import(
             continue;
         }
 
-        let issue_id =
-            match persist_issue(&state, series_id, &details, &cover_result.persistence).await {
-                Ok(issue_id) => issue_id,
-                Err(error) => {
-                    discard_created_cover(&cover_result).await;
-                    record_issue_failure(
-                        &state,
-                        job_id,
-                        IssueFailure {
-                            source_key: descriptor.source_key,
-                            issue_number,
-                            source_record_id: Some(&details.source.source_record_id),
-                            processing_stage: "persist",
-                            message: &error.to_string(),
-                            details: Some(&details),
-                        },
-                        &mut progress,
-                        &mut error_messages,
-                    )
-                    .await?;
-                    continue;
-                }
-            };
+        let issue_id = match persist_issue(
+            &state,
+            series_id,
+            edition_id,
+            &details,
+            &cover_result.persistence,
+        )
+        .await
+        {
+            Ok(issue_id) => issue_id,
+            Err(error) => {
+                discard_created_cover(&cover_result).await;
+                record_issue_failure(
+                    &state,
+                    job_id,
+                    IssueFailure {
+                        source_key: descriptor.source_key,
+                        issue_number,
+                        source_record_id: Some(&details.source.source_record_id),
+                        processing_stage: "persist",
+                        message: &error.to_string(),
+                        details: Some(&details),
+                    },
+                    &mut progress,
+                    &mut error_messages,
+                )
+                .await?;
+                continue;
+            }
+        };
         cleanup_replaced_cover(existing_cover, &cover_result.persistence, &cover_dir).await;
 
         record_review_result(
@@ -913,7 +922,7 @@ async fn execute_import(
         .await?;
     }
 
-    let stored_count = issues::count_issues_by_series(&state.pool, series_id).await?;
+    let stored_count = issues::count_issues_by_edition(&state.pool, edition_id).await?;
     series::update_series_total_issues(
         &state.pool,
         series_id,
@@ -1085,7 +1094,11 @@ fn normalize_source_numbers(numbers: &[u32]) -> Result<Vec<u32>, anyhow::Error> 
 fn classify_issue(details: &IssueData, existing: Option<&IssueResponse>) -> IssueOutcome {
     match existing {
         None => IssueOutcome::Created,
-        Some(existing) if CanonicalIssue::from(existing) == CanonicalIssue::from(details) => {
+        // An issue that was written without the importer still needs its novel.
+        Some(existing)
+            if !existing.novels.is_empty()
+                && CanonicalIssue::from(existing) == CanonicalIssue::from(details) =>
+        {
             IssueOutcome::Unchanged
         }
         Some(_) => IssueOutcome::Updated,
@@ -1287,6 +1300,7 @@ fn stored_cover_file(cover_dir: &Path, local_path: &str) -> Option<PathBuf> {
 async fn persist_issue(
     state: &AppStateInner,
     series_id: u32,
+    edition_id: u32,
     details: &IssueData,
     cover: &CoverPersistence,
 ) -> Result<u32, anyhow::Error> {
@@ -1308,6 +1322,7 @@ async fn persist_issue(
         &state.pool,
         &issues::IssueMetadataUpdate {
             series_id,
+            edition_id,
             issue_number: details.issue_number,
             title: &details.title,
             published_at: details.published_at,
@@ -1436,6 +1451,7 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
+    use crate::models::series::{EditionSummary, NovelSummary};
     use crate::routes::AppStateInner;
     use crate::services::email::EmailService;
     use crate::services::import_scheduler::ImportSchedulerConfig;
@@ -1943,6 +1959,15 @@ mod tests {
         panic!("import job {job_id} did not reach a terminal status");
     }
 
+    async fn stored_issue_count(pool: &sqlx::MySqlPool, series_id: u32) -> u32 {
+        let edition_id = editions::find_main_edition_id(pool, series_id)
+            .await
+            .unwrap();
+        issues::count_issues_by_edition(pool, edition_id)
+            .await
+            .unwrap()
+    }
+
     fn issue_data(title: &str) -> IssueData {
         IssueData {
             issue_number: 1,
@@ -1967,7 +1992,17 @@ mod tests {
         IssueResponse {
             id: 10,
             series_id: 1,
+            edition: EditionSummary {
+                id: 1,
+                key: "1".to_string(),
+                name: "1. Auflage".to_string(),
+            },
             issue_number: 1,
+            issue_number_end: None,
+            novels: vec![NovelSummary {
+                id: 20,
+                title: title.to_string(),
+            }],
             title: title.to_string(),
             authors: vec!["Author".to_string()],
             published_at: NaiveDate::from_ymd_opt(2026, 1, 1),
@@ -2072,6 +2107,14 @@ mod tests {
         assert_eq!(
             classify_issue(&issue_data("Original"), Some(&original)),
             IssueOutcome::Unchanged
+        );
+        let without_novel = IssueResponse {
+            novels: Vec::new(),
+            ..original.clone()
+        };
+        assert_eq!(
+            classify_issue(&issue_data("Original"), Some(&without_novel)),
+            IssueOutcome::Updated
         );
         assert_eq!(
             classify_issue(&issue_data("Changed"), Some(&original)),
@@ -2421,12 +2464,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(final_status, "cancelled");
-        assert_eq!(
-            issues::count_issues_by_series(&pool, job.series_id)
-                .await
-                .unwrap(),
-            0
-        );
+        assert_eq!(stored_issue_count(&pool, job.series_id).await, 0);
 
         sqlx::query("DELETE FROM series WHERE id = ?")
             .bind(job.series_id)
@@ -2556,7 +2594,10 @@ mod tests {
                     && finding.code == "missing_at_source"
             }));
 
-            let issue_rows = issues::find_all_issues_by_series(&pool, first.series_id)
+            let edition_id = editions::find_main_edition_id(&pool, first.series_id)
+                .await
+                .unwrap();
+            let issue_rows = issues::find_all_issues_by_edition(&pool, edition_id)
                 .await
                 .expect("persisted reference issues must be queryable");
             let responses = issues::build_issue_responses(&pool, &issue_rows)
@@ -2604,12 +2645,7 @@ mod tests {
             assert_eq!(second.unchanged_issues, 3);
             assert_eq!(second.skipped_issues, 0);
             assert_eq!(second.failed_issues, 0);
-            assert_eq!(
-                issues::count_issues_by_series(&pool, second.series_id)
-                    .await
-                    .unwrap(),
-                3
-            );
+            assert_eq!(stored_issue_count(&pool, second.series_id).await, 3);
         }
 
         for descriptor in [MADDRAX_REFERENCE_DESCRIPTOR, JOHN_REFERENCE_DESCRIPTOR] {
@@ -2830,12 +2866,7 @@ mod tests {
         assert_eq!(current.findings[0].severity, "blocking");
         assert_eq!(current.findings[0].message, "Not listed by the source: 3–4");
         assert!(series_is_visible().await);
-        assert_eq!(
-            issues::count_issues_by_series(&pool, first.series_id)
-                .await
-                .unwrap(),
-            3
-        );
+        assert_eq!(stored_issue_count(&pool, first.series_id).await, 3);
 
         // Neither does a source that can no longer be read remove anything.
         scenario.write().unwrap().issue_list_error = Some("structure changed".to_string());
@@ -2843,12 +2874,7 @@ mod tests {
         let current = warning().await.expect("a failed import must warn as well");
         assert!(current.import_failed);
         assert!(current.error_message.unwrap().contains("structure changed"));
-        assert_eq!(
-            issues::count_issues_by_series(&pool, first.series_id)
-                .await
-                .unwrap(),
-            3
-        );
+        assert_eq!(stored_issue_count(&pool, first.series_id).await, 3);
 
         {
             let mut scenario = scenario.write().unwrap();
@@ -2965,12 +2991,7 @@ mod tests {
         assert_eq!(first.unchanged_issues, 0);
         assert_eq!(first.skipped_issues, 1);
         assert_eq!(first.failed_issues, 1);
-        assert_eq!(
-            issues::count_issues_by_series(&pool, first.series_id)
-                .await
-                .unwrap(),
-            1
-        );
+        assert_eq!(stored_issue_count(&pool, first.series_id).await, 1);
         let first_errors = import_jobs::find_import_errors(&pool, first.id, 1, 50)
             .await
             .unwrap();
@@ -3104,12 +3125,7 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(backfilled_date, Some(past));
-        assert_eq!(
-            issues::count_issues_by_series(&pool, second.series_id)
-                .await
-                .unwrap(),
-            2
-        );
+        assert_eq!(stored_issue_count(&pool, second.series_id).await, 2);
         assert!(
             series::find_series_by_slug(&pool, SYNC_DESCRIPTOR.series_slug)
                 .await
@@ -3219,12 +3235,7 @@ mod tests {
                 .unwrap(),
             original_issue_id
         );
-        assert_eq!(
-            issues::count_issues_by_series(&pool, third.series_id)
-                .await
-                .unwrap(),
-            2
-        );
+        assert_eq!(stored_issue_count(&pool, third.series_id).await, 2);
 
         let idempotent_cover = start_import(
             state.clone(),
@@ -3504,12 +3515,7 @@ mod tests {
         let kept_series = stored_series().await;
         assert_eq!(kept_series.id, imported_series.id);
         assert_eq!(kept_series.total_issues, Some(5));
-        assert_eq!(
-            issues::count_issues_by_series(&pool, failed.series_id)
-                .await
-                .unwrap(),
-            2
-        );
+        assert_eq!(stored_issue_count(&pool, failed.series_id).await, 2);
         let failed_errors = import_jobs::find_import_errors(&pool, failed.id, 1, 50)
             .await
             .unwrap();
@@ -3529,12 +3535,7 @@ mod tests {
         assert_eq!(retry.status, "completed_with_errors");
         // Without a named total, the listed issues count, including the ones not stored.
         assert_eq!(stored_series().await.total_issues, Some(3));
-        assert_eq!(
-            issues::count_issues_by_series(&pool, retry.series_id)
-                .await
-                .unwrap(),
-            2
-        );
+        assert_eq!(stored_issue_count(&pool, retry.series_id).await, 2);
 
         sqlx::query("DELETE FROM series WHERE id = ?")
             .bind(first.series_id)

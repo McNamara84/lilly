@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::models::series::{IssueResponse, SeriesResponse};
+use crate::models::series::{EditionSummary, IssueResponse, NovelSummary, SeriesResponse};
 use validator::Validate;
 
 // ---------------------------------------------------------------------------
@@ -138,8 +138,16 @@ const fn default_per_page() -> u32 {
 pub struct CollectionEntryResponse {
     pub id: u32,
     pub issue_id: u32,
+    /// Edition of the issue. Null only in repeated results of offline changes that were
+    /// applied before editions existed.
+    pub edition: Option<EditionSummary>,
     pub issue_number: u32,
+    /// Last number of an issue that carries several, such as a double issue; otherwise null.
+    pub issue_number_end: Option<u32>,
     pub title: String,
+    /// Stories in the issue, in printed order.
+    #[serde(default)]
+    pub novels: Vec<NovelSummary>,
     pub series_id: u32,
     pub series_name: String,
     pub series_slug: String,
@@ -247,8 +255,12 @@ pub struct CollectionEntryRow {
     pub revision: u64,
     pub created_at: chrono::NaiveDateTime,
     pub updated_at: chrono::NaiveDateTime,
+    #[sqlx(flatten)]
+    pub edition: EditionSummary,
     pub issue_number: u32,
+    pub issue_number_end: Option<u32>,
     pub title: String,
+    pub novels: sqlx::types::Json<Vec<NovelSummary>>,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
     pub series_id: u32,
@@ -261,8 +273,11 @@ impl From<&CollectionEntryRow> for CollectionEntryResponse {
         Self {
             id: r.id,
             issue_id: r.issue_id,
+            edition: Some(r.edition.clone()),
             issue_number: r.issue_number,
+            issue_number_end: r.issue_number_end,
             title: r.title.clone(),
+            novels: r.novels.0.clone(),
             series_id: r.series_id,
             series_name: r.series_name.clone(),
             series_slug: r.series_slug.clone(),
@@ -552,8 +567,18 @@ mod tests {
             revision: 7,
             created_at: chrono::NaiveDateTime::default(),
             updated_at: chrono::NaiveDateTime::default(),
+            edition: EditionSummary {
+                id: 3,
+                key: "2".to_string(),
+                name: "2. Auflage".to_string(),
+            },
             issue_number: 42,
+            issue_number_end: Some(43),
             title: "Test Issue".to_string(),
+            novels: sqlx::types::Json(vec![NovelSummary {
+                id: 7,
+                title: "Test Novel".to_string(),
+            }]),
             cover_url: Some("http://example.com/cover.jpg".to_string()),
             cover_local_path: None,
             series_id: 5,
@@ -564,6 +589,9 @@ mod tests {
         let response = CollectionEntryResponse::from(&row);
         assert_eq!(response.id, 1);
         assert_eq!(response.issue_number, 42);
+        assert_eq!(response.issue_number_end, Some(43));
+        assert_eq!(response.edition.as_ref().unwrap().name, "2. Auflage");
+        assert_eq!(response.novels[0].title, "Test Novel");
         assert_eq!(response.condition_grade, Some("Z2".to_string()));
         assert_eq!(response.status, "owned");
         assert_eq!(response.series_slug, "test-series");
@@ -573,6 +601,31 @@ mod tests {
         assert_eq!(response.revision, Some(7));
         assert!(response.created_at.is_some());
         assert!(response.updated_at.is_some());
+    }
+
+    /// Receipts of offline changes keep the response of their time.
+    #[test]
+    fn stored_results_from_before_editions_stay_readable() {
+        let result: CollectionSyncResult = serde_json::from_str(
+            r#"{
+                "mutation_id": "18b89e92-36d8-4e12-a5c2-6f79a78fb929",
+                "status": "applied",
+                "entry": {
+                    "id": 1, "issue_id": 2, "issue_number": 3, "title": "Title",
+                    "series_id": 4, "series_name": "Series", "series_slug": "series",
+                    "cover_url": null, "cover_local_path": null, "copy_number": 1,
+                    "edition_label": null, "condition_grade": "Z1", "status": "owned",
+                    "notes": null, "revision": 1, "created_at": null, "updated_at": null
+                },
+                "error": null,
+                "code": null
+            }"#,
+        )
+        .unwrap();
+        let entry = result.entry.unwrap();
+        assert_eq!(entry.edition, None);
+        assert_eq!(entry.issue_number_end, None);
+        assert_eq!(entry.novels, [] as [NovelSummary; 0]);
     }
 
     #[test]

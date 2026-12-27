@@ -5,7 +5,7 @@ use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use super::AppState;
-use crate::db::{issues, series};
+use crate::db::{editions, issues, series};
 use crate::error::AppError;
 use crate::models::series::{IssueResponse, SeriesResponse};
 
@@ -75,7 +75,7 @@ async fn list_series(State(state): State<AppState>) -> Result<Json<Vec<SeriesRes
     operation_id = "series_list_series_issues",
     tag = "series",
     summary = "List series issues",
-    description = "List series issues.",
+    description = "List the issues of the series' main edition.",
     security(),
     params(("slug" = String, Path, description = "slug"), PaginationParams),
     responses(
@@ -102,8 +102,10 @@ async fn list_series_issues(
         return Err(AppError::NotFound(format!("Series '{slug}' not found")));
     }
 
-    let total = issues::count_issues_by_series(&state.inner.pool, s.id).await?;
-    let issue_list = issues::find_issues_by_series(&state.inner.pool, s.id, page, per_page).await?;
+    let edition_id = editions::find_main_edition_id(&state.inner.pool, s.id).await?;
+    let total = issues::count_issues_by_edition(&state.inner.pool, edition_id).await?;
+    let issue_list =
+        issues::find_issues_by_edition(&state.inner.pool, edition_id, page, per_page).await?;
     let data = issues::build_issue_responses(&state.inner.pool, &issue_list).await?;
 
     Ok(Json(PaginatedResponse {

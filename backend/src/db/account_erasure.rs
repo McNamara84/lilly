@@ -797,16 +797,9 @@ mod tests {
             .last_insert_id()
             .try_into()
             .unwrap();
-        let issue_id: u32 =
-            sqlx::query("INSERT INTO issues (series_id, issue_number, title) VALUES (?, 1, ?)")
-                .bind(series_id)
-                .bind(format!("Trade trigger issue {suffix}"))
-                .execute(&pool)
-                .await
-                .unwrap()
-                .last_insert_id()
-                .try_into()
-                .unwrap();
+        let issue_id =
+            crate::db::test_fixtures::insert_issue(&pool, series_id, 1, "Trade trigger issue")
+                .await;
         let self_trade_item = sqlx::query(
             "INSERT INTO trade_items \
              (trade_id, issue_id, offered_by_user_id, receiving_user_id, \
