@@ -623,10 +623,11 @@
         {
           "id": "series_table",
           "component": null,
-          "description": "Table of all series (including inactive). Columns: Name, Status (running/completed/cancelled), Active badge (yes/no), and issue count. Active rows can be deactivated; inactive rows link to the latest import review or to import creation when no reviewable job exists.",
+          "description": "Table of all series (including inactive). Columns: Name, Status (running/completed/cancelled), Active badge (yes/no), and issue count. Active rows can be deactivated; inactive rows link to the latest import review or to import creation when no reviewable job exists. Further editions follow their series as rows of their own.",
           "data_source": "GET /api/v1/admin/series",
           "interactions": {
             "deactivate_active_series": "POST /api/v1/admin/series/{slug}/deactivate and reload the table.",
+            "deactivate_edition": "POST /api/v1/admin/series/{slug}/editions/{edition_key}/deactivate and reload the table.",
             "review_inactive_series": "Navigates to /admin/import/{latest_import_job_id}; if no import job exists, navigates to /admin/import."
           }
         }
@@ -679,10 +680,18 @@
           }
         },
         {
+          "id": "further_editions",
+          "component": "ReleaseCard",
+          "description": "Only if the module describes further editions. One card per edition with identification, source, outcomes, blockers and its own release button, available once the series is published.",
+          "interactions": {
+            "activate_edition": "POST /api/v1/admin/import/{id}/editions/{edition_key}/activate with explicit warning acknowledgement when required"
+          }
+        },
+        {
           "id": "imported_issues_list",
           "component": null,
-          "description": "Paginated job-specific review list with issue number, outcome, severity, metadata snapshot, cover result, and source link. Supports search plus outcome, severity, cover, and pinned-sample filters.",
-          "data_source": "GET /api/v1/admin/import/{id}/review/items?page={n}&q={search}&outcome={outcome}&severity={severity}&cover_status={cover_status}&sample={boolean}"
+          "description": "Paginated job-specific review list with issue number, outcome, severity, metadata snapshot, cover result, and source link. Supports search plus outcome, severity, cover, and pinned-sample filters. With further editions, every row names its edition, and a filter selects one.",
+          "data_source": "GET /api/v1/admin/import/{id}/review/items?page={n}&q={search}&edition={edition_key}&outcome={outcome}&severity={severity}&cover_status={cover_status}&sample={boolean}"
         }
       ]
     },

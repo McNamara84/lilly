@@ -38,6 +38,7 @@ pub async fn find_collectors(
                 (SELECT COUNT(DISTINCT ce.issue_id)
                  FROM collection_entries ce
                  JOIN issues i ON i.id = ce.issue_id
+                 JOIN editions e ON e.id = i.edition_id AND e.active
                  JOIN series s ON s.id = i.series_id AND s.active = TRUE
                  WHERE ce.user_id = u.id AND ce.status IN ('owned', 'duplicate')) AS issue_count",
     );
@@ -62,6 +63,7 @@ pub async fn statistics_totals(pool: &MySqlPool) -> Result<StatisticsTotals, sql
          FROM collection_entries ce
          JOIN users u ON u.id = ce.user_id AND u.account_state = 'active'
          JOIN issues i ON i.id = ce.issue_id
+         JOIN editions e ON e.id = i.edition_id AND e.active
          JOIN series s ON s.id = i.series_id AND s.active = TRUE
          WHERE ce.status IN ('owned', 'duplicate')",
     )
@@ -80,6 +82,7 @@ pub async fn popular_series(
          FROM collection_entries ce
          JOIN users u ON u.id = ce.user_id AND u.account_state = 'active'
          JOIN issues i ON i.id = ce.issue_id
+         JOIN editions e ON e.id = i.edition_id AND e.active
          JOIN series s ON s.id = i.series_id AND s.active = TRUE
          WHERE ce.status IN ('owned', 'duplicate')
          GROUP BY s.id, s.name, s.slug

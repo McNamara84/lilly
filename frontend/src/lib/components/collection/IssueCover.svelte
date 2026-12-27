@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { issueNumberLabel } from '#lib/collection/editions.js';
+	import { coverEditionNote, issueNumberLabel } from '#lib/collection/editions.js';
 
 	interface Props {
 		src: string | null | undefined;
+		/** Edition that the cover belongs to if the issue has no cover of its own. */
+		cover_edition?: string | null;
 		issue_number: number;
 		issue_number_end?: number | null;
 		title: string;
@@ -17,6 +19,7 @@
 
 	let {
 		src,
+		cover_edition = null,
 		issue_number,
 		issue_number_end = null,
 		title,
@@ -30,22 +33,38 @@
 	let failedSrc = $state<string | null>(null);
 	const number = $derived(issueNumberLabel({ issue_number, issue_number_end }));
 	const visibleSrc = $derived(src && src !== failedSrc ? src : null);
+	const note = $derived(coverEditionNote(cover_edition));
 
 	$effect.pre(() => {
 		showing_placeholder = visibleSrc === null;
 	});
 </script>
 
-{#if visibleSrc}
+{#snippet image(classes: string)}
 	<img
 		src={visibleSrc}
 		alt="Cover von {series_name ? `${series_name} ` : ''}#{number}: {title}"
-		class="{className} object-cover"
+		class="{classes} object-cover"
 		loading={priority ? 'eager' : 'lazy'}
 		fetchpriority={priority ? 'high' : undefined}
 		onerror={() => (failedSrc = visibleSrc)}
 		data-testid={testid}
 	/>
+{/snippet}
+
+{#if visibleSrc && note}
+	<div class="{className} relative overflow-hidden">
+		{@render image('h-full w-full')}
+		<span
+			class="absolute inset-x-0 bottom-0 px-1 py-0.5 text-center text-[10px] leading-tight"
+			style="background: #1f2937; color: #f8fafc;"
+			data-testid="cover-edition-note"
+		>
+			{note}
+		</span>
+	</div>
+{:else if visibleSrc}
+	{@render image(className)}
 {:else}
 	<div
 		class="{className} flex flex-col items-center justify-center gap-1 text-center text-sm"

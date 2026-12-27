@@ -294,6 +294,36 @@
         ],
         "type": "object"
       },
+      "admin.EditionAdminResponse": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "is_main": {
+            "description": "The main edition is published and hidden together with its series.",
+            "type": "boolean"
+          },
+          "issue_count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "is_main",
+          "active",
+          "issue_count"
+        ],
+        "type": "object"
+      },
       "admin.PaginatedImportErrorResponse": {
         "properties": {
           "data": {
@@ -365,6 +395,13 @@
           },
           {
             "properties": {
+              "editions": {
+                "description": "All editions including hidden ones, the main edition first.",
+                "items": {
+                  "$ref": "#/components/schemas/admin.EditionAdminResponse"
+                },
+                "type": "array"
+              },
               "latest_import_job_id": {
                 "format": "int32",
                 "minimum": 0,
@@ -374,6 +411,9 @@
                 ]
               }
             },
+            "required": [
+              "editions"
+            ],
             "type": "object"
           }
         ]
@@ -382,8 +422,15 @@
         "description": "One result of the completeness audit.",
         "properties": {
           "code": {
-            "pattern": "^(gap|duplicate|malformed_value|missing_date|unsupported_structure|outdated)$",
+            "pattern": "^(gap|duplicate|malformed_value|missing_date|unsupported_structure|outdated|unknown_novel|missing_source)$",
             "type": "string"
+          },
+          "edition_name": {
+            "description": "Missing if the series has only one published edition.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "message": {
             "type": "string"
@@ -521,6 +568,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "cover_edition": {
+            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -1816,6 +1870,78 @@
         ],
         "type": "object"
       },
+      "import_review.EditionReview": {
+        "description": "Review of an edition that administrators release on its own.",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "blocking_count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/import_review.ActivationEligibility"
+          },
+          "identification": {
+            "description": "How collectors recognise a copy.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "last_publication_event": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/import_review.PublicationEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "outcomes": {
+            "$ref": "#/components/schemas/import_review.ReviewOutcomeCounts"
+          },
+          "sample_issue_numbers": {
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "warning_count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "active",
+          "outcomes",
+          "warning_count",
+          "blocking_count",
+          "eligibility",
+          "sample_issue_numbers"
+        ],
+        "type": "object"
+      },
       "import_review.EligibilityReason": {
         "properties": {
           "code": {
@@ -1891,6 +2017,9 @@
               "null"
             ]
           },
+          "edition_key": {
+            "type": "string"
+          },
           "id": {
             "format": "int32",
             "minimum": 0,
@@ -1918,6 +2047,7 @@
         "required": [
           "id",
           "series_id",
+          "edition_key",
           "action",
           "warning_count",
           "blocking_count",
@@ -1999,6 +2129,13 @@
               "null"
             ]
           },
+          "edition_key": {
+            "type": "string"
+          },
+          "edition_name": {
+            "description": "Distinguishes equal numbers of several editions.",
+            "type": "string"
+          },
           "id": {
             "format": "int32",
             "minimum": 0,
@@ -2016,6 +2153,15 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "issue_number_end": {
+            "description": "Last number of an issue that carries several.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "job_id": {
             "format": "int32",
@@ -2095,6 +2241,8 @@
         "required": [
           "id",
           "job_id",
+          "edition_key",
+          "edition_name",
           "issue_number",
           "outcome",
           "severity",
@@ -2161,6 +2309,16 @@
             "minimum": 0,
             "type": "integer"
           },
+          "edition_name": {
+            "type": "string"
+          },
+          "editions": {
+            "description": "Further editions of this import. All other fields describe the main edition.",
+            "items": {
+              "$ref": "#/components/schemas/import_review.EditionReview"
+            },
+            "type": "array"
+          },
           "eligibility": {
             "$ref": "#/components/schemas/import_review.ActivationEligibility"
           },
@@ -2222,6 +2380,7 @@
         "required": [
           "job_id",
           "series_id",
+          "edition_name",
           "series_name",
           "series_slug",
           "series_active",
@@ -2231,7 +2390,8 @@
           "blocking_count",
           "eligibility",
           "reference_checks",
-          "sample_issue_numbers"
+          "sample_issue_numbers",
+          "editions"
         ],
         "type": "object"
       },
@@ -2332,6 +2492,13 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "cover_edition": {
+            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cover_local_path": {
             "type": [
@@ -3673,6 +3840,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "cover_edition": {
+            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cover_local_path": {
             "type": [
               "string",
@@ -4317,6 +4491,13 @@
             "format": "local-date-time",
             "type": "string"
           },
+          "edition_key": {
+            "type": "string"
+          },
+          "edition_name": {
+            "description": "Distinguishes equal numbers of several editions.",
+            "type": "string"
+          },
           "id": {
             "format": "int32",
             "minimum": 0,
@@ -4358,6 +4539,8 @@
           "id",
           "job_id",
           "source_key",
+          "edition_key",
+          "edition_name",
           "stage",
           "severity",
           "code",
@@ -4581,6 +4764,13 @@
             },
             "type": "array"
           },
+          "cover_edition": {
+            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cover_local_path": {
             "type": [
               "string",
@@ -4747,6 +4937,13 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                "cover_edition": {
+                  "description": "Edition whose cover stands in for the missing cover of this issue.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "cover_local_path": {
                   "type": [
@@ -5052,6 +5249,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "cover_edition": {
+            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cover_local_path": {
             "type": [
               "string",
@@ -5210,6 +5414,13 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "cover_edition": {
+            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cover_local_path": {
             "type": [
@@ -5777,6 +5988,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "cover_edition": {
+            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cover_local_path": {
             "type": [
               "string",
@@ -5942,6 +6160,13 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "cover_edition": {
+            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cover_local_path": {
             "type": [
@@ -7362,6 +7587,176 @@
         ]
       }
     },
+    "/api/v1/admin/import/{id}/editions/{edition_key}/activate": {
+      "post": {
+        "description": "Publish a further edition from the latest complete reviewed import of a published series. Blocking findings of this edition prevent activation; non-blocking warnings require acknowledgement. The first further edition of a series opens all of its wishes to every edition. Requires the Admin role.",
+        "operationId": "admin_activate_import_edition",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Key of the edition",
+            "in": "path",
+            "name": "edition_key",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/import_review.ActivateImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/import_review.ActivationResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "State conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Request too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request shape"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Activate import edition",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/import/{id}/errors": {
       "get": {
         "description": "Get import errors. Requires the Admin role.",
@@ -7651,6 +8046,15 @@
           {
             "in": "query",
             "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Key of an edition. Without it, the items of all editions are listed.",
+            "in": "query",
+            "name": "edition",
             "required": false,
             "schema": {
               "type": "string"
@@ -8729,6 +9133,124 @@
           }
         ],
         "summary": "Deactivate series",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/series/{slug}/editions/{edition_key}/deactivate": {
+      "post": {
+        "description": "Hide a further edition of a series from all other users. Collection entries are kept. The main edition can only be hidden together with its series. Requires the Admin role.",
+        "operationId": "admin_deactivate_edition",
+        "parameters": [
+          {
+            "description": "slug",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Key of the edition",
+            "in": "path",
+            "name": "edition_key",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/user.MessageResponse"
+                }
+              }
+            },
+            "description": "Successful operation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Resource not found or not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "State conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "Deactivate edition",
         "tags": [
           "admin"
         ]

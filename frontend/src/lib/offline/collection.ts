@@ -193,6 +193,7 @@ export async function readLocalCollection(
 				series_slug: itemSeries?.slug ?? '',
 				cover_url: issue.cover_url,
 				cover_local_path: issue.cover_local_path,
+				cover_edition: issue.cover_edition,
 				copy_number: null,
 				condition_grade: null,
 				status: 'missing',

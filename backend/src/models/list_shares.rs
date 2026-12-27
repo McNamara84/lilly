@@ -165,6 +165,8 @@ pub struct SharedListEntryRow {
     pub series_name: String,
     pub series_slug: String,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     #[sqlx(flatten)]
     pub edition: EditionSummary,
     /// Null when the owner does not publish editions.
@@ -184,6 +186,8 @@ pub struct SharedListEntryResponse {
     pub series_name: String,
     pub series_slug: String,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     /// Null when the owner does not publish editions. The issue then stands for all editions with
     /// the same novels.
     pub edition: Option<EditionSummary>,
@@ -207,6 +211,7 @@ impl From<SharedListEntryRow> for SharedListEntryResponse {
             series_name: row.series_name,
             series_slug: row.series_slug,
             cover_local_path: row.cover_local_path,
+            cover_edition: row.cover_edition,
             edition: row.edition_specified.map(|_| row.edition),
             edition_specified: row.edition_specified,
             condition_grade: row.condition_grade,

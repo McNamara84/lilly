@@ -10,6 +10,9 @@ pub mod feedback;
 #[cfg(test)]
 mod feedback_tests;
 pub mod import;
+#[cfg(test)]
+mod import_edition_tests;
+mod import_editions;
 pub mod import_scheduler;
 pub mod media;
 pub mod messaging;

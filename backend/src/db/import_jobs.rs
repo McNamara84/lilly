@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use crate::models::series::{ImportJob, ImportJobError};
+use lilly_importer_core::MAIN_EDITION_KEY;
 use sqlx::MySqlPool;
 
 const IMPORT_JOB_COLUMNS: &str = "id, series_id, adapter_name, source_key, trigger_type, scheduled_for, status, \
@@ -218,42 +219,63 @@ pub async fn record_import_error(
     record_import_finding(
         pool,
         job_id,
-        source_key,
-        issue_number,
-        source_record_id,
-        stage,
-        "blocking",
-        "import_error",
-        message,
+        &ImportFinding {
+            issue_number,
+            source_record_id,
+            ..ImportFinding::error(source_key, stage, message)
+        },
     )
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
+/// One entry of the import log.
+pub struct ImportFinding<'a> {
+    pub source_key: &'a str,
+    pub edition_key: &'a str,
+    /// Without a number, the finding concerns the whole edition.
+    pub issue_number: Option<u32>,
+    pub source_record_id: Option<&'a str>,
+    pub stage: &'a str,
+    pub severity: &'a str,
+    pub code: &'a str,
+    pub message: &'a str,
+}
+
+impl<'a> ImportFinding<'a> {
+    /// A failure that concerns the main edition.
+    pub const fn error(source_key: &'a str, stage: &'a str, message: &'a str) -> Self {
+        Self {
+            source_key,
+            edition_key: MAIN_EDITION_KEY,
+            issue_number: None,
+            source_record_id: None,
+            stage,
+            severity: "blocking",
+            code: "import_error",
+            message,
+        }
+    }
+}
+
 pub async fn record_import_finding(
     pool: &MySqlPool,
     job_id: u32,
-    source_key: &str,
-    issue_number: Option<u32>,
-    source_record_id: Option<&str>,
-    stage: &str,
-    severity: &str,
-    code: &str,
-    message: &str,
+    finding: &ImportFinding<'_>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO import_job_errors \
-         (job_id, source_key, issue_number, source_record_id, stage, severity, code, message) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+         (job_id, source_key, edition_key, issue_number, source_record_id, stage, severity, code, \
+         message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(job_id)
-    .bind(source_key)
-    .bind(issue_number)
-    .bind(source_record_id)
-    .bind(stage)
-    .bind(severity)
-    .bind(code)
-    .bind(message)
+    .bind(finding.source_key)
+    .bind(finding.edition_key)
+    .bind(finding.issue_number)
+    .bind(finding.source_record_id)
+    .bind(finding.stage)
+    .bind(finding.severity)
+    .bind(finding.code)
+    .bind(finding.message)
     .execute(pool)
     .await?;
     Ok(())
@@ -269,9 +291,15 @@ pub async fn find_import_errors(
         .saturating_mul(u64::from(per_page))
         .min(1_000_000);
     sqlx::query_as::<_, ImportJobError>(
-        "SELECT id, job_id, source_key, issue_number, source_record_id, stage, severity, code, \
-         message, created_at \
-         FROM import_job_errors WHERE job_id = ? ORDER BY id LIMIT ? OFFSET ?",
+        "SELECT error.id, error.job_id, error.source_key, error.edition_key, \
+         COALESCE(edition.name, error.edition_key) AS edition_name, error.issue_number, \
+         error.source_record_id, error.stage, error.severity, error.code, error.message, \
+         error.created_at \
+         FROM import_job_errors error \
+         JOIN import_jobs job ON job.id = error.job_id \
+         LEFT JOIN editions edition ON edition.series_id = job.series_id \
+             AND edition.edition_key = error.edition_key \
+         WHERE error.job_id = ? ORDER BY error.id LIMIT ? OFFSET ?",
     )
     .bind(job_id)
     .bind(per_page)

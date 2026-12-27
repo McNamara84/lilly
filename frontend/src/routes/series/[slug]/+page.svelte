@@ -159,6 +159,7 @@
 					<div class="glass-elevated rounded-lg p-3 text-center" data-testid="issue-card">
 						<IssueCover
 							src={issue.cover_local_path}
+							cover_edition={issue.cover_edition}
 							issue_number={issue.issue_number}
 							title={issue.title}
 							series_name={series.name}

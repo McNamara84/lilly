@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { CollectionEntry } from '#lib/api/collection.js';
-	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
+	import { coverEditionNote, editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
 	import IssueCover from './IssueCover.svelte';
 
 	interface Props {
@@ -40,7 +40,9 @@
 	// Keep visible labels in DOM order so voice control can match the complete card text.
 	const accessibleName = $derived(
 		[
-			coverMissing ? `#${issueNumberLabel(entry)} Kein Cover` : null,
+			coverMissing
+				? `#${issueNumberLabel(entry)} Kein Cover`
+				: coverEditionNote(entry.cover_edition),
 			`#${issueNumberLabel(entry)}`,
 			read ? 'Gelesen' : null,
 			!isMissing ? entry.condition_grade : null,
@@ -86,6 +88,7 @@
 	<div class="aspect-[2/3] bg-gray-800 rounded-lg overflow-hidden">
 		<IssueCover
 			src={entry.cover_local_path}
+			cover_edition={entry.cover_edition}
 			issue_number={entry.issue_number}
 			issue_number_end={entry.issue_number_end}
 			title={entry.title}

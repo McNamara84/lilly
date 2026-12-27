@@ -18,7 +18,9 @@
 		malformed_value: 'Fehlerhafte Angaben',
 		missing_date: 'Fehlendes Erscheinungsdatum',
 		unsupported_structure: 'Nicht unterstützter Aufbau der Quelle',
-		outdated: 'Quelle wird möglicherweise nicht mehr gepflegt'
+		outdated: 'Quelle wird möglicherweise nicht mehr gepflegt',
+		unknown_novel: 'Unbekannter Roman',
+		missing_source: 'Fehlender Beleg'
 	};
 	const CATEGORIES = {
 		bug: 'Fehler',
@@ -113,7 +115,11 @@
 								</li>
 							{/if}
 							{#each series.findings as finding, index (index)}
-								<li>{FINDINGS[finding.code] ?? finding.code}: {finding.message}</li>
+								<li>
+									{finding.edition_name ? `${finding.edition_name}, ` : ''}{FINDINGS[
+										finding.code
+									] ?? finding.code}: {finding.message}
+								</li>
 							{/each}
 						</ul>
 						<a

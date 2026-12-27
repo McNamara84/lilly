@@ -1,22 +1,28 @@
 #![allow(dead_code)]
 
 use chrono::{NaiveDate, NaiveDateTime};
-use sqlx::{MySql, MySqlPool, QueryBuilder};
+use sqlx::{Executor, MySql, MySqlPool, QueryBuilder};
 
 use crate::models::import_review::{PublicationEvent, ReviewItem, ReviewOutcomeCounts};
 
-const REVIEW_RESULT_COLUMNS: &str = "id, job_id, issue_id, issue_number, outcome, severity, \
-    stage, message, source_key, source_record_id, source_url, title, authors_json, \
-    cover_artists_json, published_at, part_number, part_total, cycle, cover_status, \
-    cover_reason, cover_local_path, processed_at";
+const REVIEW_RESULT_COLUMNS: &str = "result.id, result.job_id, result.edition_key, \
+    COALESCE(edition.name, result.edition_key) AS edition_name, result.issue_id, \
+    result.issue_number, result.issue_number_end, result.outcome, result.severity, result.stage, \
+    result.message, result.source_key, result.source_record_id, result.source_url, result.title, \
+    result.authors_json, result.cover_artists_json, result.published_at, result.part_number, \
+    result.part_total, result.cycle, result.cover_status, result.cover_reason, \
+    result.cover_local_path, result.processed_at";
 const SEED_BATCH_SIZE: usize = 1_000;
 
 #[derive(Debug, sqlx::FromRow)]
 struct ReviewItemRow {
     id: u32,
     job_id: u32,
+    edition_key: String,
+    edition_name: String,
     issue_id: Option<u32>,
     issue_number: u32,
+    issue_number_end: Option<u32>,
     outcome: String,
     severity: String,
     stage: Option<String>,
@@ -42,8 +48,11 @@ impl From<ReviewItemRow> for ReviewItem {
         Self {
             id: row.id,
             job_id: row.job_id,
+            edition_key: row.edition_key,
+            edition_name: row.edition_name,
             issue_id: row.issue_id,
             issue_number: row.issue_number,
+            issue_number_end: row.issue_number_end,
             outcome: row.outcome,
             severity: row.severity,
             stage: row.stage,
@@ -71,8 +80,11 @@ fn parse_string_list(value: &str) -> Vec<String> {
 }
 
 pub struct ReviewResultUpdate<'a> {
+    pub edition_key: &'a str,
     pub issue_id: Option<u32>,
     pub issue_number: u32,
+    /// Last number of an issue that carries several.
+    pub issue_number_end: Option<u32>,
     pub outcome: &'a str,
     pub severity: &'a str,
     pub stage: &'a str,
@@ -94,27 +106,31 @@ pub struct ReviewResultUpdate<'a> {
 #[derive(Debug, Clone, Default)]
 pub struct ReviewItemFilter {
     pub query: Option<String>,
+    pub edition_key: Option<String>,
     pub outcome: Option<String>,
     pub severity: Option<String>,
     pub cover_status: Option<String>,
-    pub issue_numbers: Vec<u32>,
+    /// Only these numbers of these editions, unless empty.
+    pub samples: Vec<(String, Vec<u32>)>,
 }
 
 pub async fn seed_import_results(
     pool: &MySqlPool,
     job_id: u32,
     source_key: &str,
+    edition_key: &str,
     issue_numbers: &[u32],
 ) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin().await?;
     for batch in issue_numbers.chunks(SEED_BATCH_SIZE) {
         let mut query = QueryBuilder::<MySql>::new(
             "INSERT INTO import_job_results \
-             (job_id, issue_number, source_key, authors_json, cover_artists_json) ",
+             (job_id, edition_key, issue_number, source_key, authors_json, cover_artists_json) ",
         );
         query.push_values(batch, |mut values, issue_number| {
             values
                 .push_bind(job_id)
+                .push_bind(edition_key)
                 .push_bind(*issue_number)
                 .push_bind(source_key)
                 .push("'[]'")
@@ -136,11 +152,13 @@ pub async fn record_import_result(
     let cover_artists =
         serde_json::to_string(result.cover_artists).unwrap_or_else(|_| "[]".to_string());
     sqlx::query(
-        "INSERT INTO import_job_results (job_id, issue_id, issue_number, outcome, severity, stage, \
+        "INSERT INTO import_job_results (job_id, edition_key, issue_id, issue_number, \
+         issue_number_end, outcome, severity, stage, \
          message, source_key, source_record_id, source_url, title, authors_json, cover_artists_json, \
          published_at, part_number, part_total, cycle, cover_status, cover_reason, cover_local_path, \
-         processed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \
+         processed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \
          CURRENT_TIMESTAMP) ON DUPLICATE KEY UPDATE issue_id = VALUES(issue_id), \
+         issue_number_end = VALUES(issue_number_end), \
          outcome = VALUES(outcome), severity = VALUES(severity), stage = VALUES(stage), \
          message = VALUES(message), source_key = VALUES(source_key), \
          source_record_id = VALUES(source_record_id), source_url = VALUES(source_url), \
@@ -151,8 +169,10 @@ pub async fn record_import_result(
          cover_local_path = VALUES(cover_local_path), processed_at = CURRENT_TIMESTAMP",
     )
     .bind(job_id)
+    .bind(result.edition_key)
     .bind(result.issue_id)
     .bind(result.issue_number)
+    .bind(result.issue_number_end)
     .bind(result.outcome)
     .bind(result.severity)
     .bind(result.stage)
@@ -186,12 +206,16 @@ pub async fn find_review_items(
         .saturating_mul(u64::from(per_page))
         .min(1_000_000);
     let mut query = QueryBuilder::<MySql>::new("SELECT ");
-    query
-        .push(REVIEW_RESULT_COLUMNS)
-        .push(" FROM import_job_results WHERE job_id = ");
+    query.push(REVIEW_RESULT_COLUMNS).push(
+        " FROM import_job_results result \
+             JOIN import_jobs job ON job.id = result.job_id \
+             LEFT JOIN editions edition ON edition.series_id = job.series_id \
+                 AND edition.edition_key = result.edition_key \
+             WHERE result.job_id = ",
+    );
     query.push_bind(job_id);
     push_filters(&mut query, filter);
-    query.push(" ORDER BY issue_number ASC LIMIT ");
+    query.push(" ORDER BY edition.sort_order, result.edition_key, result.issue_number LIMIT ");
     query.push_bind(per_page).push(" OFFSET ").push_bind(offset);
     let rows = query
         .build_query_as::<ReviewItemRow>()
@@ -205,8 +229,9 @@ pub async fn count_review_items(
     job_id: u32,
     filter: &ReviewItemFilter,
 ) -> Result<u32, sqlx::Error> {
-    let mut query =
-        QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM import_job_results WHERE job_id = ");
+    let mut query = QueryBuilder::<MySql>::new(
+        "SELECT COUNT(*) FROM import_job_results result WHERE job_id = ",
+    );
     query.push_bind(job_id);
     push_filters(&mut query, filter);
     let (count,): (i64,) = query.build_query_as().fetch_one(pool).await?;
@@ -215,14 +240,21 @@ pub async fn count_review_items(
 }
 
 fn push_filters(query: &mut QueryBuilder<MySql>, filter: &ReviewItemFilter) {
+    if let Some(edition_key) = &filter.edition_key {
+        query
+            .push(" AND result.edition_key = ")
+            .push_bind(edition_key);
+    }
     if let Some(outcome) = &filter.outcome {
-        query.push(" AND outcome = ").push_bind(outcome);
+        query.push(" AND result.outcome = ").push_bind(outcome);
     }
     if let Some(severity) = &filter.severity {
-        query.push(" AND severity = ").push_bind(severity);
+        query.push(" AND result.severity = ").push_bind(severity);
     }
     if let Some(cover_status) = &filter.cover_status {
-        query.push(" AND cover_status = ").push_bind(cover_status);
+        query
+            .push(" AND result.cover_status = ")
+            .push_bind(cover_status);
     }
     if let Some(search) = filter
         .query
@@ -232,30 +264,41 @@ fn push_filters(query: &mut QueryBuilder<MySql>, filter: &ReviewItemFilter) {
     {
         let pattern = format!("%{search}%");
         query
-            .push(" AND (CAST(issue_number AS CHAR) LIKE ")
+            .push(" AND (CAST(result.issue_number AS CHAR) LIKE ")
             .push_bind(pattern.clone())
-            .push(" OR title LIKE ")
+            .push(" OR result.title LIKE ")
             .push_bind(pattern.clone())
-            .push(" OR authors_json LIKE ")
+            .push(" OR result.authors_json LIKE ")
             .push_bind(pattern.clone())
-            .push(" OR source_record_id LIKE ")
+            .push(" OR result.source_record_id LIKE ")
             .push_bind(pattern)
             .push(")");
     }
-    if !filter.issue_numbers.is_empty() {
-        query.push(" AND issue_number IN (");
+    if !filter.samples.is_empty() {
+        query.push(" AND (result.edition_key, result.issue_number) IN (");
         let mut separated = query.separated(", ");
-        for issue_number in &filter.issue_numbers {
-            separated.push_bind(issue_number);
+        for (edition_key, issue_numbers) in &filter.samples {
+            for issue_number in issue_numbers {
+                separated
+                    .push("(")
+                    .push_bind_unseparated(edition_key)
+                    .push_unseparated(", ")
+                    .push_bind_unseparated(*issue_number)
+                    .push_unseparated(")");
+            }
         }
         separated.push_unseparated(")");
     }
 }
 
-pub async fn review_outcome_counts(
-    pool: &MySqlPool,
+pub async fn review_outcome_counts<'e, E>(
+    executor: E,
     job_id: u32,
-) -> Result<ReviewOutcomeCounts, sqlx::Error> {
+    edition_key: &str,
+) -> Result<ReviewOutcomeCounts, sqlx::Error>
+where
+    E: Executor<'e, Database = MySql>,
+{
     let row: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT COUNT(*), COUNT(CASE WHEN outcome = 'not_processed' THEN 1 END), \
          COUNT(CASE WHEN outcome = 'created' THEN 1 END), \
@@ -263,10 +306,11 @@ pub async fn review_outcome_counts(
          COUNT(CASE WHEN outcome = 'unchanged' THEN 1 END), \
          COUNT(CASE WHEN outcome = 'skipped' THEN 1 END), \
          COUNT(CASE WHEN outcome = 'failed' THEN 1 END) \
-         FROM import_job_results WHERE job_id = ?",
+         FROM import_job_results WHERE job_id = ? AND edition_key = ?",
     )
     .bind(job_id)
-    .fetch_one(pool)
+    .bind(edition_key)
+    .fetch_one(executor)
     .await?;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     Ok(ReviewOutcomeCounts {
@@ -282,21 +326,27 @@ pub async fn review_outcome_counts(
 
 /// Item-level findings are represented by their result row. Job-level findings
 /// (for example a source-list discrepancy) live only in `import_job_errors`.
-pub async fn review_risk_counts(pool: &MySqlPool, job_id: u32) -> Result<(u32, u32), sqlx::Error> {
+pub async fn review_risk_counts<'e, E>(
+    executor: E,
+    job_id: u32,
+    edition_key: &str,
+) -> Result<(u32, u32), sqlx::Error>
+where
+    E: Executor<'e, Database = MySql>,
+{
     let row: (i64, i64) = sqlx::query_as(
         "SELECT \
-         (SELECT COUNT(*) FROM import_job_results WHERE job_id = ? AND severity = 'warning') + \
-         (SELECT COUNT(*) FROM import_job_errors WHERE job_id = ? AND severity = 'warning' \
-             AND issue_number IS NULL), \
-         (SELECT COUNT(*) FROM import_job_results WHERE job_id = ? AND severity = 'blocking') + \
-         (SELECT COUNT(*) FROM import_job_errors WHERE job_id = ? AND severity = 'blocking' \
-             AND issue_number IS NULL)",
+         CAST(COALESCE(SUM(severity = 'warning'), 0) AS SIGNED), \
+         CAST(COALESCE(SUM(severity = 'blocking'), 0) AS SIGNED) \
+         FROM (SELECT severity FROM import_job_results WHERE job_id = ? AND edition_key = ? \
+         UNION ALL SELECT severity FROM import_job_errors WHERE job_id = ? AND edition_key = ? \
+             AND issue_number IS NULL) findings",
     )
     .bind(job_id)
+    .bind(edition_key)
     .bind(job_id)
-    .bind(job_id)
-    .bind(job_id)
-    .fetch_one(pool)
+    .bind(edition_key)
+    .fetch_one(executor)
     .await?;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     Ok((row.0 as u32, row.1 as u32))
@@ -305,6 +355,7 @@ pub async fn review_risk_counts(pool: &MySqlPool, job_id: u32) -> Result<(u32, u
 pub async fn find_review_items_by_numbers(
     pool: &MySqlPool,
     job_id: u32,
+    edition_key: &str,
     issue_numbers: &[u32],
 ) -> Result<Vec<ReviewItem>, sqlx::Error> {
     if issue_numbers.is_empty() {
@@ -314,7 +365,7 @@ pub async fn find_review_items_by_numbers(
         pool,
         job_id,
         &ReviewItemFilter {
-            issue_numbers: issue_numbers.to_vec(),
+            samples: vec![(edition_key.to_owned(), issue_numbers.to_vec())],
             ..ReviewItemFilter::default()
         },
         1,
@@ -323,25 +374,39 @@ pub async fn find_review_items_by_numbers(
     .await
 }
 
-pub async fn range_sample_numbers(pool: &MySqlPool, job_id: u32) -> Result<Vec<u32>, sqlx::Error> {
-    let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM import_job_results WHERE job_id = ?")
-        .bind(job_id)
-        .fetch_one(pool)
-        .await?;
+/// First, middle and last issue of an edition.
+pub async fn range_sample_numbers(
+    pool: &MySqlPool,
+    job_id: u32,
+    edition_key: &str,
+) -> Result<Vec<u32>, sqlx::Error> {
+    let count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM import_job_results WHERE job_id = ? AND edition_key = ?",
+    )
+    .bind(job_id)
+    .bind(edition_key)
+    .fetch_one(pool)
+    .await?;
     if count.0 == 0 {
         return Ok(Vec::new());
     }
     let middle_offset = count.0 / 2;
     let rows: Vec<(u32,)> = sqlx::query_as(
-        "(SELECT issue_number FROM import_job_results WHERE job_id = ? ORDER BY issue_number ASC LIMIT 1) \
-         UNION (SELECT issue_number FROM import_job_results WHERE job_id = ? ORDER BY issue_number ASC LIMIT 1 OFFSET ?) \
-         UNION (SELECT issue_number FROM import_job_results WHERE job_id = ? ORDER BY issue_number DESC LIMIT 1) \
+        "(SELECT issue_number FROM import_job_results WHERE job_id = ? AND edition_key = ? \
+             ORDER BY issue_number ASC LIMIT 1) \
+         UNION (SELECT issue_number FROM import_job_results WHERE job_id = ? AND edition_key = ? \
+             ORDER BY issue_number ASC LIMIT 1 OFFSET ?) \
+         UNION (SELECT issue_number FROM import_job_results WHERE job_id = ? AND edition_key = ? \
+             ORDER BY issue_number DESC LIMIT 1) \
          ORDER BY issue_number",
     )
     .bind(job_id)
+    .bind(edition_key)
     .bind(job_id)
+    .bind(edition_key)
     .bind(middle_offset)
     .bind(job_id)
+    .bind(edition_key)
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().map(|(number,)| number).collect())
@@ -361,19 +426,22 @@ pub async fn latest_import_job_id_for_series(
 pub async fn find_last_publication_event(
     pool: &MySqlPool,
     series_id: u32,
+    edition_key: &str,
 ) -> Result<Option<PublicationEvent>, sqlx::Error> {
     sqlx::query_as::<_, PublicationEvent>(
-        "SELECT id, series_id, import_job_id, actor_user_id, action, decision, warning_count, \
-         blocking_count, created_at FROM series_publication_events WHERE series_id = ? \
-         ORDER BY id DESC LIMIT 1",
+        "SELECT id, series_id, edition_key, import_job_id, actor_user_id, action, decision, \
+         warning_count, blocking_count, created_at FROM series_publication_events \
+         WHERE series_id = ? AND edition_key = ? ORDER BY id DESC LIMIT 1",
     )
     .bind(series_id)
+    .bind(edition_key)
     .fetch_optional(pool)
     .await
 }
 
 #[cfg(test)]
 mod tests {
+    use lilly_importer_core::MAIN_EDITION_KEY;
     use sqlx::mysql::MySqlPoolOptions;
 
     use super::*;
@@ -441,10 +509,10 @@ mod tests {
         .unwrap();
         let numbers = (1..=2_500).collect::<Vec<_>>();
 
-        seed_import_results(&pool, job_id, "batch-test", &numbers)
+        seed_import_results(&pool, job_id, "batch-test", MAIN_EDITION_KEY, &numbers)
             .await
             .unwrap();
-        seed_import_results(&pool, job_id, "batch-test", &numbers)
+        seed_import_results(&pool, job_id, "batch-test", MAIN_EDITION_KEY, &numbers)
             .await
             .unwrap();
         let count: (i64,) =
@@ -454,6 +522,27 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(count.0, 2_500);
+
+        // Another edition can contain the same numbers.
+        seed_import_results(&pool, job_id, "batch-test", "2", &[1, 2])
+            .await
+            .unwrap();
+        for (edition_key, expected) in [(MAIN_EDITION_KEY, 2_500), ("2", 2), ("3", 0)] {
+            let counts = review_outcome_counts(&pool, job_id, edition_key)
+                .await
+                .unwrap();
+            assert_eq!((counts.total, counts.not_processed), (expected, expected));
+        }
+        assert_eq!(
+            range_sample_numbers(&pool, job_id, MAIN_EDITION_KEY)
+                .await
+                .unwrap(),
+            [1, 1_251, 2_500]
+        );
+        assert_eq!(
+            range_sample_numbers(&pool, job_id, "2").await.unwrap(),
+            [1, 2]
+        );
 
         sqlx::query("DELETE FROM series WHERE id = ?")
             .bind(series_id)
@@ -542,9 +631,15 @@ mod tests {
         .try_into()
         .expect("second job fixture ID must fit u32");
 
-        seed_import_results(&pool, first_job_id, "review-test", &[10, 20, 30, 40, 50])
-            .await
-            .expect("first job results must be seeded");
+        seed_import_results(
+            &pool,
+            first_job_id,
+            "review-test",
+            MAIN_EDITION_KEY,
+            &[10, 20, 30, 40, 50],
+        )
+        .await
+        .expect("first job results must be seeded");
         for (number, title, author, source_record_id, outcome, severity, cover_status) in [
             (
                 10,
@@ -598,8 +693,10 @@ mod tests {
                 first_job_id,
                 "review-test",
                 &ReviewResultUpdate {
+                    edition_key: MAIN_EDITION_KEY,
                     issue_id: None,
                     issue_number: number,
+                    issue_number_end: None,
                     outcome,
                     severity,
                     stage: "complete",
@@ -622,7 +719,7 @@ mod tests {
             .expect("review result fixture must be recorded");
         }
 
-        seed_import_results(&pool, second_job_id, "review-test", &[15])
+        seed_import_results(&pool, second_job_id, "review-test", MAIN_EDITION_KEY, &[15])
             .await
             .expect("second job result must be seeded");
         let other_authors = vec!["Needle Author".to_string()];
@@ -631,8 +728,10 @@ mod tests {
             second_job_id,
             "review-test",
             &ReviewResultUpdate {
+                edition_key: MAIN_EDITION_KEY,
                 issue_id: None,
                 issue_number: 15,
+                issue_number_end: None,
                 outcome: "created",
                 severity: "warning",
                 stage: "complete",
@@ -671,7 +770,8 @@ mod tests {
             outcome: Some("created".to_string()),
             severity: Some("warning".to_string()),
             cover_status: Some("reused".to_string()),
-            issue_numbers: vec![30, 10, 20],
+            edition_key: Some(MAIN_EDITION_KEY.to_string()),
+            samples: vec![(MAIN_EDITION_KEY.to_string(), vec![30, 10, 20])],
         };
         assert_eq!(
             count_review_items(&pool, first_job_id, &combined_filter)

@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
-	import { fetchAllSeries, deactivateSeries, type SeriesAdmin } from '#lib/api/admin.js';
+	import {
+		deactivateEdition,
+		deactivateSeries,
+		fetchAllSeries,
+		type SeriesAdmin
+	} from '#lib/api/admin.js';
 
 	let seriesList = $state<SeriesAdmin[]>([]);
 	let loading = $state(true);
@@ -19,9 +24,12 @@
 		}
 	}
 
-	async function deactivate(series: SeriesAdmin) {
+	/** Hides a series, or one of its further editions. */
+	async function deactivate(series: SeriesAdmin, editionKey?: string) {
 		try {
-			await deactivateSeries(series.slug);
+			await (editionKey
+				? deactivateEdition(series.slug, editionKey)
+				: deactivateSeries(series.slug));
 			await loadSeries();
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Operation failed';
@@ -32,6 +40,15 @@
 		loadSeries();
 	});
 </script>
+
+{#snippet activeMark(active: boolean)}
+	<span
+		class="inline-block w-3 h-3 rounded-full"
+		style="background-color: {active ? 'var(--color-success)' : 'var(--text-tertiary)'};"
+		role="img"
+		aria-label={active ? 'Aktiv' : 'Inaktiv'}
+	></span>
+{/snippet}
 
 <svelte:head>
 	<title>Serien-Verwaltung – LILLY Admin</title>
@@ -50,7 +67,7 @@
 {:else if error}
 	<div
 		class="p-4 rounded-lg mb-4"
-		style="background-color: var(--color-error-100); color: var(--color-error-700);"
+		style="background-color: var(--surface-overlay); color: var(--color-error-foreground);"
 		role="alert"
 		data-testid="error-message"
 	>
@@ -90,19 +107,7 @@
 							{series.total_issues ?? '–'}
 						</td>
 						<td class="py-3 px-2 text-center">
-							{#if series.active}
-								<span
-									class="inline-block w-3 h-3 rounded-full"
-									style="background-color: var(--color-success-500);"
-									aria-label="Aktiv"
-								></span>
-							{:else}
-								<span
-									class="inline-block w-3 h-3 rounded-full"
-									style="background-color: var(--text-tertiary);"
-									aria-label="Inaktiv"
-								></span>
-							{/if}
+							{@render activeMark(series.active)}
 						</td>
 						<td class="py-3 px-2 text-right">
 							{#if series.active}
@@ -135,6 +140,40 @@
 							{/if}
 						</td>
 					</tr>
+					{#each series.editions.filter((edition) => !edition.is_main) as edition (edition.key)}
+						<tr
+							style="border-bottom: 1px solid var(--border-default); color: var(--text-secondary);"
+							data-testid="edition-row"
+						>
+							<td class="py-3 pl-6 pr-2">{edition.name}</td>
+							<td class="py-3 px-2">Weitere Auflage</td>
+							<td class="py-3 px-2 text-center">{edition.issue_count}</td>
+							<td class="py-3 px-2 text-center">{@render activeMark(edition.active)}</td>
+							<td class="py-3 px-2 text-right">
+								{#if edition.active}
+									<button
+										onclick={() => deactivate(series, edition.key)}
+										class="text-xs px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
+										style="background-color: var(--surface-raised); color: var(--text-secondary);"
+										aria-label="Deaktivieren: {series.name}, {edition.name}"
+										data-testid="deactivate-edition-button"
+									>
+										Deaktivieren
+									</button>
+								{:else if series.latest_import_job_id}
+									<a
+										href={resolve(`admin/import/${series.latest_import_job_id}`)}
+										class="text-xs px-3 py-1.5 rounded-lg transition-colors"
+										style="background-color: var(--surface-raised); color: var(--color-brand-500);"
+										aria-label="Import prüfen: {series.name}, {edition.name}"
+										data-testid="review-edition-link"
+									>
+										Import prüfen
+									</a>
+								{/if}
+							</td>
+						</tr>
+					{/each}
 				{/each}
 			</tbody>
 		</table>

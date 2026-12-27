@@ -244,6 +244,7 @@
       "file": "src/lib/components/collection/IssueCover.svelte",
       "props": {
         "src": { "type": "string | null", "required": true },
+        "cover_edition": { "type": "string | null", "default": null, "description": "Edition of a cover that stands in for a missing one; shown as 'Cover der {cover_edition}' at the bottom of the image" },
         "issue_number": { "type": "number", "required": true },
         "title": { "type": "string", "required": true },
         "series_name": { "type": "string | null", "default": null },
@@ -251,6 +252,25 @@
         "priority": { "type": "boolean", "default": false }
       },
       "accessibility": "Alt text: 'Cover von {series_name} #{issue_number}: {title}'"
+    },
+
+    "ReleaseCard": {
+      "description": "Review result of a series or of one further edition: outcomes, warnings, blockers, pinned sample and the release button. Used on the import detail page.",
+      "file": "src/lib/components/admin/ReleaseCard.svelte",
+      "props": {
+        "heading": { "type": "string", "required": true },
+        "kind": { "type": "'series' | 'edition'", "required": true },
+        "active": { "type": "boolean", "required": true, "description": "Replaces the button by a message" },
+        "outcomes": { "type": "ReviewOutcomeCounts", "required": true },
+        "warning_count": { "type": "number", "required": true },
+        "blocking_count": { "type": "number", "required": true },
+        "eligibility": { "type": "ActivationEligibility", "required": true },
+        "sample_issue_numbers": { "type": "number[]", "required": true },
+        "pending": { "type": "boolean", "required": true },
+        "testid": { "type": "string", "required": true },
+        "onrelease": { "type": "(acknowledgeWarnings: boolean) => void", "required": true },
+        "children": { "type": "Snippet", "required": false, "description": "Identification and source of an edition" }
+      }
     },
 
     "SeriesCard": {

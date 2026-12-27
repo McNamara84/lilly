@@ -1,7 +1,12 @@
 <script lang="ts">
-	import { editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
+	import { coverEditionNote, editionLabel, issueNumberLabel } from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
-	import { createTradeProposal, type Trade, type TradeMatch } from '#lib/api/trades.js';
+	import {
+		createTradeProposal,
+		type MatchIssue,
+		type Trade,
+		type TradeMatch
+	} from '#lib/api/trades.js';
 	import RatingSummary from './RatingSummary.svelte';
 
 	let {
@@ -24,6 +29,17 @@
 
 	function toggle(values: number[], entryId: number): number[] {
 		return values.includes(entryId) ? values.filter((id) => id !== entryId) : [...values, entryId];
+	}
+
+	function describe(item: MatchIssue): string {
+		return [
+			item.title,
+			item.condition_grade,
+			editionLabel(item, 'duplicate'),
+			item.cover_local_path ? coverEditionNote(item.cover_edition) : null
+		]
+			.filter(Boolean)
+			.join(' · ');
 	}
 
 	async function propose() {
@@ -95,9 +111,7 @@
 						<span class="min-w-0 text-sm">
 							<span class="block truncate">{item.series_name} #{issueNumberLabel(item)}</span>
 							<span class="block text-xs" style="color: var(--text-secondary);">
-								{[item.title, item.condition_grade, editionLabel(item, 'duplicate')]
-									.filter(Boolean)
-									.join(' · ')}
+								{describe(item)}
 							</span>
 						</span>
 					</label>
@@ -124,9 +138,7 @@
 						<span class="min-w-0 text-sm">
 							<span class="block truncate">{item.series_name} #{issueNumberLabel(item)}</span>
 							<span class="block text-xs" style="color: var(--text-secondary);">
-								{[item.title, item.condition_grade, editionLabel(item, 'duplicate')]
-									.filter(Boolean)
-									.join(' · ')}
+								{describe(item)}
 							</span>
 						</span>
 					</label>

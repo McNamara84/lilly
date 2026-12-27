@@ -463,6 +463,21 @@ describe('Trade cards', () => {
 		expect(sources).toEqual(['/covers/partner.jpg']);
 	});
 
+	it('tells which edition a borrowed cover belongs to', () => {
+		const borrowed = { cover_local_path: '/covers/first.jpg', cover_edition: '1. Auflage' };
+		render(TradeMatchCard, {
+			match: {
+				...match,
+				my_offers: [{ ...myOffer, ...borrowed }],
+				partner_offers: [{ ...partnerOffer, ...borrowed, cover_local_path: null }]
+			}
+		});
+
+		const notes = screen.getAllByText(/Cover der 1\. Auflage/);
+		expect(notes).toHaveLength(1);
+		expect(notes[0]).toHaveTextContent('Dunkle Zukunft · Z2 · 2. Auflage · Cover der 1. Auflage');
+	});
+
 	it('shows the fallback proposal error', async () => {
 		mocks.createTradeProposal.mockRejectedValueOnce('offline');
 		const view = render(TradeMatchCard, { match });

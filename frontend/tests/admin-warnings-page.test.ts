@@ -64,10 +64,23 @@ describe('admin warnings page', () => {
 					import_failed: true,
 					error_message: 'Failed to fetch issue list',
 					findings: []
+				},
+				{
+					...series,
+					series_slug: 'dritte',
+					findings: [
+						{
+							edition_name: '2. Auflage',
+							code: 'unknown_novel',
+							severity: 'blocking',
+							message: 'No record for 7'
+						}
+					]
 				}
 			]
 		});
-		const [incomplete, failed] = screen.getAllByTestId('series-warning');
+		const [incomplete, failed, edition] = screen.getAllByTestId('series-warning');
+		expect(edition).toHaveTextContent('2. Auflage, Unbekannter Roman: No record for 7');
 		expect(incomplete).toHaveTextContent('Lücke in der Nummernfolge: Not listed: 3–4');
 		expect(incomplete).toHaveTextContent('Die Serie bleibt sichtbar.');
 		expect(incomplete.querySelector('a')).toHaveAttribute('href', '/admin/import/12');

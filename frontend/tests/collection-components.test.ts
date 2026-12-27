@@ -322,6 +322,19 @@ describe('CoverCard', () => {
 		expect(screen.getByText('Dunkle Zukunft')).toBeInTheDocument();
 	});
 
+	it('announces the edition of a borrowed cover until that cover fails', async () => {
+		render(CoverCard, {
+			props: {
+				entry: makeEntry({ cover_local_path: '/local/cover.jpg', cover_edition: '1. Auflage' })
+			}
+		});
+		const card = screen.getByTestId('cover-card');
+		expect(card).toHaveAccessibleName(/^Cover der 1\. Auflage #42 Z2/);
+
+		await fireEvent.error(within(card).getByAltText(/Cover von Maddrax #42/));
+		expect(card).toHaveAccessibleName(/^#42 Kein Cover #42 Z2/);
+	});
+
 	it('applies reduced opacity for missing entries', () => {
 		render(CoverCard, { props: { entry: makeEntry({ status: 'missing' }) } });
 

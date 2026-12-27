@@ -9,6 +9,9 @@ import type { EditionSummary, Issue, IssueEdition, Novel } from '#lib/api/series
 /** The issue of a certain edition. `any` is an unknown edition of a copy or an open wish. */
 export type EditionChoice = number | 'any';
 
+/** Every series has an edition with this key. */
+export const MAIN_EDITION_KEY = '1';
+
 interface NumberedIssue {
 	issue_number: number;
 	issue_number_end?: number | null;
@@ -18,6 +21,11 @@ interface NumberedIssue {
 export function issueNumberLabel({ issue_number, issue_number_end }: NumberedIssue): string {
 	if (!issue_number_end) return String(issue_number);
 	return `${issue_number}${issue_number_end === issue_number + 1 ? '/' : '–'}${issue_number_end}`;
+}
+
+/** Note for a cover that stands in for the missing cover of another edition. */
+export function coverEditionNote(cover_edition: string | null | undefined): string | null {
+	return cover_edition ? `Cover der ${cover_edition}` : null;
 }
 
 export function uncertainEditionLabel(status: CollectionStatus): string {

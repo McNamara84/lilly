@@ -10,10 +10,17 @@ pub async fn fetch_issue_details_with_retry(
     adapter: &dyn WikiAdapter,
     issue_number: u32,
 ) -> Result<IssueData, AdapterError> {
+    with_retry(|| adapter.fetch_issue_details(issue_number)).await
+}
+
+pub(crate) async fn with_retry<T, F>(mut request: impl FnMut() -> F) -> Result<T, AdapterError>
+where
+    F: Future<Output = Result<T, AdapterError>>,
+{
     let mut attempt = 1u8;
     loop {
-        match adapter.fetch_issue_details(issue_number).await {
-            Ok(details) => return Ok(details),
+        match request().await {
+            Ok(value) => return Ok(value),
             Err(error) if attempt < MAX_FETCH_ATTEMPTS && is_transient(&error) => {
                 tokio::time::sleep(fetch_retry_delay(attempt)).await;
                 attempt += 1;

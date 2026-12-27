@@ -93,6 +93,7 @@ async fn list_collection(
                 series_slug: m.series_slug.clone(),
                 cover_url: m.cover_url.clone(),
                 cover_local_path: m.cover_local_path.clone(),
+                cover_edition: None,
                 copy_number: None,
                 edition_specified: false,
                 condition_grade: None,

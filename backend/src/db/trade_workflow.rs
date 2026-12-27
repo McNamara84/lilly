@@ -1,7 +1,7 @@
 use serde_json::json;
 use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder, Transaction};
 
-use crate::db::editions::{EntryTarget, edition_columns};
+use crate::db::editions::{EntryTarget, cover_columns, edition_columns, join_main_cover};
 use crate::db::notifications;
 use crate::models::trade_matching::{TradeItemViewRow, TradeListRow, TradePageParams, TradeRecord};
 
@@ -521,14 +521,17 @@ macro_rules! select_trade_items {
                     ti.offered_by_user_id, ti.receiving_user_id,
                     i.issue_number, i.issue_number_end, i.title, s.id AS series_id,
                     s.name AS series_name, s.slug AS series_slug,
-                    i.cover_url, i.cover_local_path, ti.copy_number_snapshot, ",
+                    ti.copy_number_snapshot, ",
+            cover_columns!(),
+            ", ",
             edition_columns!(),
             ", ti.edition_specified_snapshot, ti.wanted_edition_specified_snapshot,
                     ti.condition_grade_snapshot
              FROM trade_items ti
              JOIN issues i ON i.id = ti.issue_id
              JOIN editions e ON e.id = i.edition_id
-             JOIN series s ON s.id = i.series_id"
+             JOIN series s ON s.id = i.series_id",
+            join_main_cover!()
         )
     };
 }

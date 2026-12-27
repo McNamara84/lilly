@@ -1,6 +1,6 @@
 import { fromStore, writable } from 'svelte/store';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import ImportDetailPage from '../src/routes/admin/import/[id]/+page.svelte';
 
@@ -29,7 +29,8 @@ vi.mock('#lib/api/admin.js', () => ({
 	fetchImportErrors: vi.fn(),
 	cancelImport: vi.fn(),
 	retryImport: vi.fn(),
-	activateImport: vi.fn()
+	activateImport: vi.fn(),
+	activateImportEdition: vi.fn()
 }));
 
 import {
@@ -40,7 +41,10 @@ import {
 	fetchImportErrors,
 	cancelImport,
 	retryImport,
-	activateImport
+	activateImport,
+	activateImportEdition,
+	type EditionReview,
+	type ImportReviewSummary
 } from '#lib/api/admin.js';
 import { goto } from '$app/navigation';
 
@@ -123,9 +127,10 @@ const mockIssues = [
 	}
 ];
 
-const reviewSummary = {
+const reviewSummary: ImportReviewSummary = {
 	job_id: 5,
 	series_id: 1,
+	edition_name: '1. Auflage',
 	series_name: 'Maddrax',
 	series_slug: 'maddrax',
 	series_active: false,
@@ -153,7 +158,21 @@ const reviewSummary = {
 		}
 	],
 	sample_issue_numbers: [1, 2],
-	last_publication_event: null
+	last_publication_event: null,
+	editions: []
+};
+
+const secondEdition: EditionReview = {
+	key: '2',
+	name: '2. Auflage',
+	identification: 'grüner Rand',
+	source_url: 'https://example.test/second',
+	active: false,
+	outcomes: { ...reviewSummary.outcomes, total: 3, created: 3 },
+	warning_count: 0,
+	blocking_count: 0,
+	eligibility: { eligible: true, requires_acknowledgement: false, reasons: [] },
+	sample_issue_numbers: [1, 4]
 };
 
 function asReviewItem(issue: (typeof mockIssues)[number]) {
@@ -161,6 +180,8 @@ function asReviewItem(issue: (typeof mockIssues)[number]) {
 		id: issue.id,
 		job_id: 5,
 		issue_id: issue.id,
+		edition_key: '1',
+		edition_name: '1. Auflage',
 		issue_number: issue.issue_number,
 		outcome: 'created' as const,
 		severity: 'info' as const,
@@ -456,6 +477,202 @@ describe('Import Detail Page', () => {
 		await waitFor(() => expect(screen.getByTestId('series-active-message')).toBeInTheDocument());
 	});
 
+	describe('with further editions', () => {
+		const third: EditionReview = {
+			...secondEdition,
+			key: '3',
+			name: '3. Auflage',
+			identification: null,
+			source_url: null,
+			warning_count: 1,
+			blocking_count: 1,
+			eligibility: {
+				eligible: false,
+				requires_acknowledgement: false,
+				reasons: [{ code: 'blocking_findings', message: 'The import contains blocking findings' }]
+			}
+		};
+
+		function show(summary: Partial<ImportReviewSummary>) {
+			vi.mocked(fetchImportJob).mockResolvedValue(completedJob);
+			vi.mocked(fetchImportReviewSummary).mockResolvedValue({
+				...reviewSummary,
+				series_active: true,
+				editions: [secondEdition, third],
+				...summary
+			});
+			render(ImportDetailPage);
+			return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		}
+
+		it('releases each edition on its own', async () => {
+			vi.mocked(activateImportEdition).mockResolvedValue({
+				series_id: 1,
+				active: true,
+				event: null
+			});
+			const user = show({});
+
+			const [second, broken] = await screen.findAllByTestId('edition-review');
+			expect(screen.getByTestId('review-summary')).toHaveTextContent(
+				'Prüfung: Maddrax, 1. Auflage'
+			);
+			expect(second).toHaveTextContent('Erkennungsmerkmal: grüner Rand');
+			expect(second).toHaveTextContent('3 neu');
+			expect(second).toHaveTextContent('Angeheftete Stichprobe: #1, #4');
+			expect(within(second).getByRole('link', { name: 'Quelle der 2. Auflage' })).toHaveAttribute(
+				'href',
+				'https://example.test/second'
+			);
+			expect(broken).toHaveTextContent('1 Warnungen · 1 Blocker');
+			expect(broken).toHaveTextContent('blocking_findings');
+			expect(within(broken).queryByRole('link')).not.toBeInTheDocument();
+			expect(within(broken).getByRole('button', { name: '3. Auflage freigeben' })).toBeDisabled();
+
+			vi.mocked(fetchImportReviewSummary).mockResolvedValue({
+				...reviewSummary,
+				series_active: true,
+				editions: [{ ...secondEdition, active: true }, third]
+			});
+			await user.click(within(second).getByRole('button', { name: '2. Auflage freigeben' }));
+
+			expect(activateImportEdition).toHaveBeenCalledExactlyOnceWith(5, '2', false);
+			expect(activateImport).not.toHaveBeenCalled();
+			await waitFor(() =>
+				expect(screen.getByTestId('edition-active-message')).toHaveTextContent(
+					'Auflage ist veröffentlicht.'
+				)
+			);
+			expect(screen.getAllByTestId('activate-edition-button')).toHaveLength(1);
+		});
+
+		it('unlocks further editions once the series is published', async () => {
+			const locked: EditionReview = {
+				...secondEdition,
+				eligibility: {
+					eligible: false,
+					requires_acknowledgement: false,
+					reasons: [{ code: 'series_not_active', message: 'The series is not published' }]
+				}
+			};
+			const user = show({ series_active: false, editions: [locked] });
+
+			expect(await screen.findByTestId('activate-edition-button')).toBeDisabled();
+			vi.mocked(fetchImportReviewSummary).mockResolvedValue({
+				...reviewSummary,
+				series_active: true,
+				editions: [secondEdition]
+			});
+			await user.click(screen.getByTestId('activate-series-button'));
+
+			expect(activateImport).toHaveBeenCalledWith(5, false);
+			await waitFor(() => expect(screen.getByTestId('activate-edition-button')).toBeEnabled());
+			expect(screen.getByTestId('series-active-message')).toBeInTheDocument();
+		});
+
+		it('asks to acknowledge the warnings of that edition', async () => {
+			const user = show({
+				editions: [
+					{
+						...secondEdition,
+						warning_count: 1,
+						eligibility: { eligible: true, requires_acknowledgement: true, reasons: [] }
+					}
+				]
+			});
+
+			expect(await screen.findByTestId('activate-edition-button')).toBeDisabled();
+			await user.click(
+				screen.getByRole('checkbox', {
+					name: 'Ich habe alle Warnungen geprüft und gebe die Auflage trotzdem frei.'
+				})
+			);
+			vi.mocked(activateImportEdition).mockRejectedValue(new Error('A newer import exists'));
+			await user.click(screen.getByTestId('activate-edition-button'));
+
+			expect(activateImportEdition).toHaveBeenCalledWith(5, '2', true);
+			await waitFor(() =>
+				expect(screen.getByTestId('error-message')).toHaveTextContent('A newer import exists')
+			);
+		});
+
+		it('names the edition of results and errors and filters by it', async () => {
+			const finding = {
+				id: 1,
+				job_id: 5,
+				source_key: 'maddraxikon',
+				edition_key: '2',
+				edition_name: '2. Auflage',
+				issue_number: 4,
+				source_record_id: null,
+				stage: 'completeness',
+				message: 'no record',
+				created_at: '2026-12-27T10:00:00Z'
+			};
+			const main = { edition_key: '1', edition_name: '1. Auflage' };
+			vi.mocked(fetchImportErrors).mockResolvedValue({
+				data: [
+					finding,
+					{ ...finding, id: 2, issue_number: null },
+					{ ...finding, ...main, id: 3 },
+					{ ...finding, ...main, id: 4, issue_number: null }
+				],
+				page: 1,
+				per_page: 50,
+				total: 4
+			});
+			vi.mocked(fetchImportReviewItems).mockResolvedValue({
+				items: [
+					asReviewItem(mockIssues[0]),
+					{
+						...asReviewItem(mockIssues[0]),
+						id: 9,
+						edition_key: '2',
+						edition_name: '2. Auflage',
+						issue_number: 4,
+						issue_number_end: 5
+					}
+				],
+				page: 1,
+				per_page: 50,
+				total: 2
+			});
+			const user = show({});
+
+			const rows = await screen.findAllByTestId('issue-row');
+			expect(rows[0]).toHaveTextContent(/^\s*1\s+1\. Auflage/);
+			expect(rows[1]).toHaveTextContent(/^\s*4\/5\s+2\. Auflage/);
+			const errors = within(screen.getByTestId('job-errors-section')).getAllByRole('listitem');
+			expect(errors.map((item) => item.textContent?.split('(')[0].trim())).toEqual([
+				'2. Auflage, Heft #4',
+				'2. Auflage',
+				'1. Auflage, Heft #4',
+				'Lauf'
+			]);
+
+			await user.selectOptions(screen.getByLabelText('Auflage'), '2. Auflage');
+			await user.click(screen.getByRole('button', { name: 'Anwenden' }));
+			expect(fetchImportReviewItems).toHaveBeenLastCalledWith(
+				5,
+				expect.objectContaining({ edition: '2', page: 1 })
+			);
+		});
+	});
+
+	it('does not mention editions if the source has only one', async () => {
+		vi.mocked(fetchImportJob).mockResolvedValue(completedJob);
+		vi.mocked(fetchImportSeriesIssues).mockResolvedValue({
+			data: mockIssues,
+			page: 1,
+			per_page: 50,
+			total: 2
+		});
+		render(ImportDetailPage);
+
+		await waitFor(() => expect(screen.getByTestId('issues-table')).toBeInTheDocument());
+		expect(screen.queryByText(/Auflage/)).not.toBeInTheDocument();
+	});
+
 	it('shows stable blocker reasons and prevents activation', async () => {
 		vi.mocked(fetchImportJob).mockResolvedValue({
 			...completedJob,
@@ -537,6 +754,7 @@ describe('Import Detail Page', () => {
 			expect(fetchImportReviewItems).toHaveBeenLastCalledWith(5, {
 				page: 1,
 				query: 'Jason Dark',
+				edition: '',
 				outcome: 'updated',
 				severity: 'warning',
 				coverStatus: 'fetch_failed',
@@ -904,6 +1122,8 @@ describe('Import Detail Page', () => {
 			id: 1,
 			job_id: 5,
 			source_key: 'maddraxikon',
+			edition_key: '1',
+			edition_name: '1. Auflage',
 			issue_number: 409,
 			source_record_id: 'Quelle:MX409',
 			stage: 'validate',
@@ -994,6 +1214,8 @@ describe('Import Detail Page', () => {
 					id: 1,
 					job_id: 5,
 					source_key: 'maddraxikon',
+					edition_key: '1',
+					edition_name: '1. Auflage',
 					issue_number: 409,
 					source_record_id: 'Quelle:MX409',
 					stage: 'validate',
@@ -1019,6 +1241,8 @@ describe('Import Detail Page', () => {
 			id: 1,
 			job_id: 5,
 			source_key: 'maddraxikon',
+			edition_key: '1',
+			edition_name: '1. Auflage',
 			issue_number: null,
 			source_record_id: null,
 			stage: 'fetch',

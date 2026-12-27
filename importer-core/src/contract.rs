@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    AdapterError, CoverFetchResult, SourceReference, WikiAdapter, normalize_and_validate_issue,
-    normalize_and_validate_series, validate_reference_record, validate_source_reference,
+    AdapterError, CoverFetchResult, SourceReference, WikiAdapter, additional_novels,
+    fetch_additional_novel, normalize_and_validate_issue, normalize_and_validate_series,
+    validate_edition_plans, validate_reference_record, validate_source_reference,
 };
 
 /// Exercise the source-independent identity, success and idempotency contract.
@@ -77,6 +78,36 @@ pub async fn verify_adapter_contract(adapter: &dyn WikiAdapter) -> Result<(), Ad
         }
     }
 
+    verify_editions(adapter).await
+}
+
+/// Check the plans of further editions and the novels that only they contain.
+async fn verify_editions(adapter: &dyn WikiAdapter) -> Result<(), AdapterError> {
+    let plans = adapter.editions();
+    validate_edition_plans(adapter.source_descriptor(), &plans)
+        .map_err(|error| contract_error(&error.to_string()))?;
+    for plan in &plans {
+        if let Some(finding) = plan.structure_findings().first() {
+            return Err(contract_error(&format!(
+                "edition '{}': {}",
+                plan.key, finding.message
+            )));
+        }
+    }
+    let mut identities = BTreeSet::new();
+    for number in additional_novels(&plans) {
+        let novel = fetch_additional_novel(adapter, number).await?;
+        if novel != fetch_additional_novel(adapter, number).await? {
+            return Err(contract_error(&format!(
+                "additional novel {number} is not idempotent"
+            )));
+        }
+        if !identities.insert(novel.source.source_record_id) {
+            return Err(contract_error(&format!(
+                "additional novel {number} shares its source record with another one"
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -144,8 +175,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        CoverData, CoverIdentity, IssueData, ReferenceRecord, SeriesData, SeriesStatus,
-        SourceDescriptor, SourceReference,
+        CoverData, CoverIdentity, EditionNovel, EditionPlan, EditionSection, IssueData, NovelData,
+        ReferenceRecord, SeriesData, SeriesStatus, SourceDescriptor, SourceReference,
     };
 
     const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
@@ -170,6 +201,10 @@ mod tests {
         InvalidName,
         InvalidVersion,
         ForeignSeriesHost,
+        InvalidEditionKey,
+        FaultyEdition,
+        ChangingAdditionalNovel,
+        SharedAdditionalNovel,
     }
 
     struct InvalidAdapter {
@@ -178,6 +213,7 @@ mod tests {
         discovery_calls: AtomicUsize,
         detail_calls: AtomicUsize,
         cover_calls: AtomicUsize,
+        novel_calls: AtomicUsize,
     }
 
     impl InvalidAdapter {
@@ -188,6 +224,7 @@ mod tests {
                 discovery_calls: AtomicUsize::new(0),
                 detail_calls: AtomicUsize::new(0),
                 cover_calls: AtomicUsize::new(0),
+                novel_calls: AtomicUsize::new(0),
             }
         }
     }
@@ -232,6 +269,59 @@ mod tests {
                 authors: &["Contract Author"],
                 published_at: chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
             }]
+        }
+
+        fn editions(&self) -> Vec<EditionPlan> {
+            let key = match self.mode {
+                FailureMode::InvalidEditionKey => "2. Auflage",
+                FailureMode::FaultyEdition
+                | FailureMode::ChangingAdditionalNovel
+                | FailureMode::SharedAdditionalNovel => "2",
+                _ => return Vec::new(),
+            };
+            vec![EditionPlan {
+                key,
+                name: "2. Auflage",
+                identification: None,
+                source_url: "https://example.test/editions",
+                sections: if self.mode == FailureMode::FaultyEdition {
+                    &[]
+                } else {
+                    &[EditionSection {
+                        first_number: 1,
+                        last_number: 2,
+                        first_novel: EditionNovel::Additional(1),
+                        novels_per_issue: 1,
+                        exceptions: &[],
+                    }]
+                },
+            }]
+        }
+
+        async fn fetch_additional_novel(&self, number: u32) -> Result<NovelData, AdapterError> {
+            let call = self.novel_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(NovelData {
+                title: if self.mode == FailureMode::ChangingAdditionalNovel {
+                    format!("Title {call}")
+                } else {
+                    "Title".to_string()
+                },
+                authors: vec!["Contract Author".to_string()],
+                part_number: None,
+                part_total: None,
+                cycle: None,
+                keywords: Vec::new(),
+                notes: Vec::new(),
+                source: SourceReference {
+                    source_key: DESCRIPTOR.source_key.to_string(),
+                    source_record_id: if self.mode == FailureMode::SharedAdditionalNovel {
+                        "Novel".to_string()
+                    } else {
+                        format!("Novel:{number}")
+                    },
+                    source_url: "https://example.test/novel".to_string(),
+                },
+            })
         }
 
         async fn fetch_series_metadata(&self) -> Result<SeriesData, AdapterError> {
@@ -376,6 +466,27 @@ mod tests {
     #[tokio::test]
     async fn rejects_changing_covers() {
         assert_contract_rejected(FailureMode::ChangingCover, "cover 1 is not idempotent").await;
+    }
+
+    #[tokio::test]
+    async fn rejects_unusable_editions_and_their_novels() {
+        for (mode, expected) in [
+            (FailureMode::InvalidEditionKey, "'2. Auflage' needs a key"),
+            (
+                FailureMode::FaultyEdition,
+                "edition '2': The edition contains no issue",
+            ),
+            (
+                FailureMode::ChangingAdditionalNovel,
+                "additional novel 1 is not idempotent",
+            ),
+            (
+                FailureMode::SharedAdditionalNovel,
+                "additional novel 2 shares its source record",
+            ),
+        ] {
+            assert_contract_rejected(mode, expected).await;
+        }
     }
 
     #[tokio::test]

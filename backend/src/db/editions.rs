@@ -10,6 +10,7 @@ use sqlx::{Executor, MySql, MySqlConnection, MySqlPool, QueryBuilder};
 
 use super::novels::representative_issue_id;
 use crate::models::series::IssueEdition;
+use lilly_importer_core::EditionPlan;
 
 /// SQL condition: the series of the joined edition `e` has another active edition.
 macro_rules! has_other_edition {
@@ -33,6 +34,35 @@ macro_rules! edition_columns {
 }
 pub(super) use edition_columns;
 
+/// Cover columns of the joined issue `i`, see [`join_main_cover`]. `cover_edition` names the
+/// edition of a cover that stands in for a missing one.
+macro_rules! cover_columns {
+    () => {
+        "COALESCE(i.cover_url, main_cover.cover_url) AS cover_url,
+         COALESCE(i.cover_local_path, main_cover.cover_local_path) AS cover_local_path,
+         main_cover_edition.name AS cover_edition"
+    };
+}
+pub(super) use cover_columns;
+
+/// Joins the cover that the main edition has for the first possible novel of the issue `i` from the
+/// edition `e`. Issues with their own cover and those of the main edition skip the search.
+macro_rules! join_main_cover {
+    () => {
+        " LEFT JOIN issues main_cover ON main_cover.id = IF(
+              e.is_main OR i.cover_url IS NOT NULL OR i.cover_local_path IS NOT NULL, NULL,
+              (SELECT candidate.id FROM issue_novels contents
+               JOIN issue_novels shared ON shared.novel_id = contents.novel_id
+               JOIN issues candidate ON candidate.id = shared.issue_id
+               JOIN editions main ON main.id = candidate.edition_id AND main.is_main
+               WHERE contents.issue_id = i.id
+                 AND (candidate.cover_url IS NOT NULL OR candidate.cover_local_path IS NOT NULL)
+               ORDER BY contents.position LIMIT 1))
+          LEFT JOIN editions main_cover_edition ON main_cover_edition.id = main_cover.edition_id "
+    };
+}
+pub(super) use join_main_cover;
+
 pub async fn find_main_edition_id<'e, E>(executor: E, series_id: u32) -> Result<u32, sqlx::Error>
 where
     E: Executor<'e, Database = MySql>,
@@ -40,6 +70,95 @@ where
     sqlx::query_scalar("SELECT id FROM editions WHERE series_id = ? AND is_main")
         .bind(series_id)
         .fetch_one(executor)
+        .await
+}
+
+/// An edition as administrators see it.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct EditionRow {
+    pub edition_key: String,
+    pub name: String,
+    pub identification: Option<String>,
+    pub is_main: bool,
+    pub active: bool,
+    pub source_url: Option<String>,
+    pub issue_count: u32,
+}
+
+/// All editions of a series including hidden ones, the main edition first.
+pub async fn find_editions(
+    pool: &MySqlPool,
+    series_id: u32,
+) -> Result<Vec<EditionRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT edition_key, name, identification, is_main, active, source_url,
+                CAST((SELECT COUNT(*) FROM issues i WHERE i.edition_id = editions.id)
+                     AS UNSIGNED) AS issue_count
+         FROM editions WHERE series_id = ?
+         ORDER BY is_main DESC, sort_order, edition_key",
+    )
+    .bind(series_id)
+    .fetch_all(pool)
+    .await
+}
+
+/// Lets every wish of a series accept each edition.
+///
+/// While there was a single edition, nobody could choose, so a wish says nothing about the edition.
+/// Open trades agreed on these wishes and stay valid.
+pub async fn open_wishes_to_all_editions(
+    connection: &mut MySqlConnection,
+    series_id: u32,
+) -> Result<u64, sqlx::Error> {
+    sqlx::query(
+        "UPDATE trade_items item
+         JOIN trades trade ON trade.id = item.trade_id AND trade.status IN ('proposed', 'accepted')
+         JOIN collection_entries wish ON wish.id = item.wanted_entry_id AND wish.status = 'wanted'
+         JOIN issues i ON i.id = wish.issue_id AND i.series_id = ?
+         SET item.wanted_edition_specified_snapshot = FALSE",
+    )
+    .bind(series_id)
+    .execute(&mut *connection)
+    .await?;
+    let wishes = sqlx::query(
+        "UPDATE collection_entries wish
+         JOIN issues i ON i.id = wish.issue_id AND i.series_id = ?
+         SET wish.edition_specified = FALSE, wish.revision = wish.revision + 1
+         WHERE wish.status = 'wanted' AND wish.edition_specified",
+    )
+    .bind(series_id)
+    .execute(connection)
+    .await?;
+    Ok(wishes.rows_affected())
+}
+
+/// Stores what an import module says about a further edition. A new edition stays hidden until an
+/// administrator releases it.
+pub async fn store_plan(
+    pool: &MySqlPool,
+    series_id: u32,
+    plan: &EditionPlan,
+    sort_order: u16,
+) -> Result<u32, sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO editions
+            (series_id, edition_key, name, identification, sort_order, source_url)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE name = VALUES(name), identification = VALUES(identification),
+            sort_order = VALUES(sort_order), source_url = VALUES(source_url)",
+    )
+    .bind(series_id)
+    .bind(plan.key)
+    .bind(plan.name)
+    .bind(plan.identification)
+    .bind(sort_order)
+    .bind(plan.source_url)
+    .execute(pool)
+    .await?;
+    sqlx::query_scalar("SELECT id FROM editions WHERE series_id = ? AND edition_key = ?")
+        .bind(series_id)
+        .bind(plan.key)
+        .fetch_one(pool)
         .await
 }
 

@@ -14,6 +14,17 @@ export interface SeriesAdmin {
 	source_record_id?: string | null;
 	source_url: string | null;
 	latest_import_job_id?: number | null;
+	/** The main edition comes first. */
+	editions: EditionAdmin[];
+}
+
+/** The main edition is published and hidden together with its series. */
+export interface EditionAdmin {
+	key: string;
+	name: string;
+	is_main: boolean;
+	active: boolean;
+	issue_count: number;
 }
 
 export interface Adapter {
@@ -63,6 +74,8 @@ export interface ImportJobError {
 	id: number;
 	job_id: number;
 	source_key: string;
+	edition_key: string;
+	edition_name: string;
 	issue_number: number | null;
 	source_record_id: string | null;
 	stage: string;
@@ -130,8 +143,11 @@ export type CoverStatus =
 export interface ReviewItem {
 	id: number;
 	job_id: number;
+	edition_key: string;
+	edition_name: string;
 	issue_id: number | null;
 	issue_number: number;
+	issue_number_end?: number | null;
 	outcome: ReviewOutcome;
 	severity: ReviewSeverity;
 	stage: string | null;
@@ -186,6 +202,7 @@ export interface ReferenceCheck {
 export interface PublicationEvent {
 	id: number;
 	series_id: number;
+	edition_key: string;
 	import_job_id: number | null;
 	actor_user_id: number | null;
 	action: 'activated' | 'deactivated';
@@ -195,9 +212,32 @@ export interface PublicationEvent {
 	created_at: string;
 }
 
+export interface ActivationEligibility {
+	eligible: boolean;
+	requires_acknowledgement: boolean;
+	reasons: EligibilityReason[];
+}
+
+/** Review of an edition that was derived from the main edition. */
+export interface EditionReview {
+	key: string;
+	name: string;
+	identification?: string | null;
+	source_url?: string | null;
+	active: boolean;
+	outcomes: ReviewOutcomeCounts;
+	warning_count: number;
+	blocking_count: number;
+	eligibility: ActivationEligibility;
+	sample_issue_numbers: number[];
+	last_publication_event?: PublicationEvent | null;
+}
+
+/** All values outside of `editions` describe the main edition. */
 export interface ImportReviewSummary {
 	job_id: number;
 	series_id: number;
+	edition_name: string;
 	series_name: string;
 	series_slug: string;
 	series_active: boolean;
@@ -205,20 +245,19 @@ export interface ImportReviewSummary {
 	outcomes: ReviewOutcomeCounts;
 	warning_count: number;
 	blocking_count: number;
-	eligibility: {
-		eligible: boolean;
-		requires_acknowledgement: boolean;
-		reasons: EligibilityReason[];
-	};
+	eligibility: ActivationEligibility;
 	reference_checks: ReferenceCheck[];
 	sample_issue_numbers: number[];
 	last_publication_event: PublicationEvent | null;
+	editions: EditionReview[];
 }
 
 export interface ReviewItemFilters {
 	page?: number;
 	perPage?: number;
 	query?: string;
+	/** Key of the edition. */
+	edition?: string;
 	outcome?: ReviewOutcome | '';
 	severity?: ReviewSeverity | '';
 	coverStatus?: CoverStatus | '';
@@ -278,6 +317,15 @@ export async function deactivateSeries(slug: string): Promise<void> {
 		method: 'POST',
 		credentials: 'same-origin'
 	});
+	await handleResponse(response);
+}
+
+/** Hides a further edition. The main edition is only hidden together with its series. */
+export async function deactivateEdition(slug: string, editionKey: string): Promise<void> {
+	const response = await fetch(
+		`${API_BASE}/admin/series/${encodeURIComponent(slug)}/editions/${encodeURIComponent(editionKey)}/deactivate`,
+		{ method: 'POST', credentials: 'same-origin' }
+	);
 	await handleResponse(response);
 }
 
@@ -357,6 +405,7 @@ export async function fetchImportReviewItems(
 		per_page: String(filters.perPage ?? 50)
 	});
 	if (filters.query?.trim()) parameters.set('q', filters.query.trim());
+	if (filters.edition) parameters.set('edition', filters.edition);
 	if (filters.outcome) parameters.set('outcome', filters.outcome);
 	if (filters.severity) parameters.set('severity', filters.severity);
 	if (filters.coverStatus) parameters.set('cover_status', filters.coverStatus);
@@ -377,6 +426,24 @@ export async function activateImport(
 		credentials: 'same-origin',
 		body: JSON.stringify({ acknowledge_warnings: acknowledgeWarnings })
 	});
+	return handleResponse<ActivationResponse>(response);
+}
+
+/** Publishes a further edition of a series that is already published. */
+export async function activateImportEdition(
+	id: number,
+	editionKey: string,
+	acknowledgeWarnings: boolean
+): Promise<ActivationResponse> {
+	const response = await fetch(
+		`${API_BASE}/admin/import/${id}/editions/${encodeURIComponent(editionKey)}/activate`,
+		{
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			credentials: 'same-origin',
+			body: JSON.stringify({ acknowledge_warnings: acknowledgeWarnings })
+		}
+	);
 	return handleResponse<ActivationResponse>(response);
 }
 
@@ -411,7 +478,13 @@ export interface SeriesWarning {
 	import_job_id: number;
 	import_failed: boolean;
 	error_message: string | null;
-	findings: { code: string; severity: 'warning' | 'blocking'; message: string }[];
+	findings: {
+		/** Missing if the series has only one published edition. */
+		edition_name?: string | null;
+		code: string;
+		severity: 'warning' | 'blocking';
+		message: string;
+	}[];
 	checked_at: string;
 }
 

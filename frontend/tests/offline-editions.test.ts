@@ -102,6 +102,7 @@ describe('editions in the offline queue', () => {
 			edition: thirdSkulls.edition,
 			issue_number: 7,
 			cover_local_path: thirdSkulls.cover_local_path,
+			cover_edition: '1. Auflage',
 			// Only the server knows the next free number.
 			copy_number: null,
 			condition_grade: copy.condition_grade,

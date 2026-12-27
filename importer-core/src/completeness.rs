@@ -9,6 +9,10 @@ use std::fmt::Write as _;
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::editions::{
+    EditionNovel, EditionPlan, NovelRecords, additional_novels, fetch_additional_novel,
+    validate_edition_plans,
+};
 use crate::retry::{fetch_issue_details_with_retry, fetch_issue_list_with_retry};
 use crate::{
     AdapterError, IssueData, PreparedIssue, SeriesData, SeriesStatus, WikiAdapter,
@@ -23,7 +27,8 @@ const MAX_REASONS: usize = 5;
 
 /// What an adapter imports: exactly one sequence of issues with one numbering.
 ///
-/// Restarts, spin-offs and reprints are lines of their own with their own adapter.
+/// Restarts and spin-offs are lines of their own with their own adapter. Reprints belong to the same
+/// adapter as further editions, see [`WikiAdapter::editions`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PublicationLine {
     pub name: &'static str,
@@ -69,6 +74,10 @@ pub enum FindingKind {
     MissingDate,
     UnsupportedStructure,
     Outdated,
+    /// A further edition refers to a novel without a record.
+    UnknownNovel,
+    /// Nothing proves an exception of a further edition.
+    MissingSource,
 }
 
 impl FindingKind {
@@ -81,6 +90,8 @@ impl FindingKind {
             Self::MissingDate => "missing_date",
             Self::UnsupportedStructure => "unsupported_structure",
             Self::Outdated => "outdated",
+            Self::UnknownNovel => "unknown_novel",
+            Self::MissingSource => "missing_source",
         }
     }
 
@@ -92,6 +103,8 @@ impl FindingKind {
             Self::MissingDate => "Fehlendes Datum",
             Self::UnsupportedStructure => "Nicht unterstützte Struktur",
             Self::Outdated => "Veraltet",
+            Self::UnknownNovel => "Unbekannter Roman",
+            Self::MissingSource => "Fehlender Beleg",
         }
     }
 }
@@ -188,14 +201,79 @@ pub struct CompletenessReport {
     pub announced_issues: Vec<AuditedIssue>,
     pub covers_permitted: bool,
     pub findings: Vec<CompletenessFinding>,
+    /// Further editions, which are derived from the main edition.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub editions: Vec<AuditedEdition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditedEdition {
+    pub key: String,
+    pub name: String,
+    pub identification: Option<String>,
+    pub source_url: String,
+    pub issues: u32,
+    /// The rules of the plan, see [`EditionPlan::describe`].
+    pub contents: Vec<String>,
+    pub findings: Vec<CompletenessFinding>,
+}
+
+impl AuditedEdition {
+    #[must_use]
+    pub fn new(plan: &EditionPlan, findings: Vec<CompletenessFinding>) -> Self {
+        Self {
+            key: plan.key.to_string(),
+            name: plan.name.to_string(),
+            identification: plan.identification.map(ToString::to_string),
+            source_url: plan.source_url.to_string(),
+            issues: u32::try_from(plan.issues().len()).unwrap_or(u32::MAX),
+            contents: plan.describe(),
+            findings,
+        }
+    }
+
+    fn report_lines(&self) -> Vec<String> {
+        let mut lines = vec![
+            format!("Quellseite: {}", self.source_url),
+            format!("Schlüssel: {}", self.key),
+            format!("Hefte: {}", self.issues),
+        ];
+        if let Some(identification) = &self.identification {
+            lines.push(format!("Erkennungsmerkmal: {identification}"));
+        }
+        lines.extend(self.contents.iter().cloned());
+        lines.extend(self.findings.iter().map(CompletenessFinding::report_line));
+        lines
+    }
+}
+
+impl CompletenessFinding {
+    fn report_line(&self) -> String {
+        format!(
+            "**{} ({})**: {}",
+            self.kind.label(),
+            self.severity.label(),
+            self.message
+        )
+    }
 }
 
 #[derive(Default)]
-struct Findings(Vec<CompletenessFinding>);
+pub(crate) struct Findings(pub(crate) Vec<CompletenessFinding>);
 
 impl Findings {
+    /// A finding that concerns no particular issue.
+    pub(crate) fn push_blocking(&mut self, kind: FindingKind, message: String) {
+        self.0.push(CompletenessFinding {
+            kind,
+            severity: FindingSeverity::Blocking,
+            issues: Vec::new(),
+            message,
+        });
+    }
+
     /// Nothing is added without affected issues. The message receives their numbers.
-    fn add(
+    pub(crate) fn add(
         &mut self,
         kind: FindingKind,
         severity: FindingSeverity,
@@ -301,6 +379,7 @@ impl CompletenessAudit {
             announced_issues: self.announced.into_values().collect(),
             covers_permitted: adapter.covers_permitted(),
             findings,
+            editions: Vec::new(),
         }
     }
 
@@ -359,12 +438,10 @@ impl CompletenessAudit {
             );
         }
         if self.published.is_empty() {
-            findings.0.push(CompletenessFinding {
-                kind: FindingKind::Gap,
-                severity: FindingSeverity::Blocking,
-                issues: Vec::new(),
-                message: "The source lists no published issue".to_string(),
-            });
+            findings.push_blocking(
+                FindingKind::Gap,
+                "The source lists no published issue".to_string(),
+            );
         }
         findings.add(
             FindingKind::Duplicate,
@@ -565,14 +642,7 @@ impl CompletenessReport {
             "Befunde",
             self.findings
                 .iter()
-                .map(|finding| {
-                    format!(
-                        "**{} ({})**: {}",
-                        finding.kind.label(),
-                        finding.severity.label(),
-                        finding.message
-                    )
-                })
+                .map(CompletenessFinding::report_line)
                 .collect(),
         );
         section(
@@ -592,6 +662,12 @@ impl CompletenessReport {
             "Angekündigte Hefte",
             self.announced_issues.iter().map(issue).collect(),
         );
+        for edition in &self.editions {
+            section(
+                &format!("Weitere Auflage: {}", edition.name),
+                edition.report_lines(),
+            );
+        }
         text
     }
 }
@@ -607,6 +683,9 @@ pub async fn audit_adapter(
     let series = normalize_and_validate_series(descriptor, adapter.fetch_series_metadata().await?)?;
     let listed = fetch_issue_list_with_retry(adapter).await?;
     let references = adapter.reference_records();
+    let plans = adapter.editions();
+    validate_edition_plans(descriptor, &plans)?;
+    let mut records = NovelRecords::new();
     let mut audit = CompletenessAudit::new(&listed);
     let numbers = audit.listed.iter().copied().collect::<Vec<_>>();
     for (index, number) in numbers.iter().enumerate() {
@@ -621,15 +700,39 @@ pub async fn audit_adapter(
                 Ok(issue)
             });
         match issue {
-            Ok(issue) => audit.record(&issue),
-            Err(error) => audit.record_invalid(*number, &error.to_string()),
+            Ok(issue) => {
+                audit.record(&issue);
+                if let PreparedIssue::Published(issue) = &issue
+                    && !plans.is_empty()
+                {
+                    records.insert(EditionNovel::Main(*number), Ok(issue.into()));
+                }
+            }
+            Err(error) => {
+                let error = error.to_string();
+                audit.record_invalid(*number, &error);
+                records.insert(EditionNovel::Main(*number), Err(error));
+            }
         }
     }
-    Ok(audit.finish(adapter, &series, audited_at, today))
+    for number in additional_novels(&plans) {
+        let novel = fetch_additional_novel(adapter, number).await;
+        records.insert(
+            EditionNovel::Additional(number),
+            novel.map_err(|error| error.to_string()),
+        );
+    }
+    let mut report = audit.finish(adapter, &series, audited_at, today);
+    for plan in &plans {
+        let findings = plan.derive(descriptor, &records).findings;
+        report.passed &= findings.is_empty();
+        report.editions.push(AuditedEdition::new(plan, findings));
+    }
+    Ok(report)
 }
 
 /// Merge sorted numbers into ranges.
-fn ranges(numbers: &[u32]) -> Vec<IssueRange> {
+pub(crate) fn ranges(numbers: &[u32]) -> Vec<IssueRange> {
     let mut ranges: Vec<IssueRange> = Vec::new();
     for number in numbers {
         match ranges.last_mut() {
@@ -643,7 +746,7 @@ fn ranges(numbers: &[u32]) -> Vec<IssueRange> {
     ranges
 }
 
-fn describe_ranges(ranges: &[IssueRange]) -> String {
+pub(crate) fn describe_ranges(ranges: &[IssueRange]) -> String {
     const SHOWN: usize = 20;
     let mut text = ranges
         .iter()
@@ -668,7 +771,10 @@ mod tests {
     use async_trait::async_trait;
 
     use super::*;
-    use crate::{CoverFetchResult, ReferenceRecord, SourceDescriptor, SourceReference};
+    use crate::{
+        CoverFetchResult, EditionException, EditionSection, NovelData, ReferenceRecord,
+        SourceDescriptor, SourceReference,
+    };
 
     const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         source_key: "audit-test",
@@ -688,6 +794,7 @@ mod tests {
         listed: Vec<u32>,
         change: fn(&mut IssueData),
         references: Vec<ReferenceRecord>,
+        editions: Vec<EditionPlan>,
     }
 
     impl Default for Source {
@@ -699,6 +806,7 @@ mod tests {
                 listed: (1..=10).collect(),
                 change: |_| {},
                 references: Vec::new(),
+                editions: Vec::new(),
             }
         }
     }
@@ -731,6 +839,17 @@ mod tests {
         }
         fn reference_records(&self) -> Vec<ReferenceRecord> {
             self.references.clone()
+        }
+        fn editions(&self) -> Vec<EditionPlan> {
+            self.editions.clone()
+        }
+        async fn fetch_additional_novel(&self, number: u32) -> Result<NovelData, AdapterError> {
+            if number != 1 {
+                return Err(AdapterError::NotFound(format!("additional novel {number}")));
+            }
+            let mut issue = self.fetch_issue_details(100).await?;
+            issue.title = "Nur in der 2. Auflage".to_string();
+            Ok(NovelData::from(&issue))
         }
         async fn fetch_series_metadata(&self) -> Result<SeriesData, AdapterError> {
             Ok(SeriesData {
@@ -812,6 +931,75 @@ mod tests {
         assert_eq!(announced.collect::<Vec<_>>(), [9, 10]);
         assert!(!report.covers_permitted);
         assert_eq!(report.status, "running");
+    }
+
+    #[tokio::test]
+    async fn further_editions_are_audited_against_the_records_of_the_main_edition() {
+        let edition = |last_number, exception: &'static [EditionException]| EditionPlan {
+            key: "2",
+            name: "2. Auflage",
+            identification: Some("grüner Rand"),
+            source_url: "https://example.test/editions",
+            sections: Box::leak(Box::new([EditionSection {
+                first_number: 1,
+                last_number,
+                first_novel: EditionNovel::Main(1),
+                novels_per_issue: 1,
+                exceptions: exception,
+            }])),
+        };
+        let replaced: &[EditionException] = &[EditionException {
+            number: 2,
+            novels: &[EditionNovel::Additional(1)],
+            source: "Impressum",
+        }];
+        let report = audit(Source {
+            editions: vec![edition(8, replaced)],
+            ..Source::default()
+        })
+        .await;
+        assert!(report.passed);
+        assert_eq!(report.editions[0].issues, 8);
+        assert_eq!(report.editions[0].findings, []);
+        let text = report.to_markdown();
+        assert!(text.contains(
+            "## Weitere Auflage: 2. Auflage\n\n- Quellseite: https://example.test/editions\n\
+             - Schlüssel: 2\n- Hefte: 8\n- Erkennungsmerkmal: grüner Rand\n\
+             - Band 1–8: ab Heft 1 der Hauptauflage\n\
+             - Band 2: zusätzlicher Roman 1 (Beleg: Impressum)\n"
+        ));
+        let json = serde_json::to_string(&report).unwrap();
+        assert_eq!(
+            serde_json::from_str::<CompletenessReport>(&json).unwrap(),
+            report
+        );
+
+        // Neither an announced novel nor an unknown one makes the main edition incomplete.
+        let unknown: &[EditionException] = &[EditionException {
+            number: 2,
+            novels: &[EditionNovel::Additional(2)],
+            source: "Impressum",
+        }];
+        let report = audit(Source {
+            editions: vec![edition(9, unknown)],
+            ..Source::default()
+        })
+        .await;
+        assert!(!report.passed);
+        assert_eq!(report.findings, []);
+        let finding = &report.editions[0].findings[0];
+        assert_eq!(finding.kind, FindingKind::UnknownNovel);
+        assert_eq!(describe_ranges(&finding.issues), "2, 9");
+        assert!(
+            report
+                .to_markdown()
+                .contains("- **Unbekannter Roman (Blockiert)**: ")
+        );
+
+        // Reports of series with one edition look as before.
+        let report = audit(Source::default()).await;
+        assert!(!serde_json::to_string(&report).unwrap().contains("editions"));
+        assert!(!report.to_markdown().contains("Weitere Auflage"));
     }
 
     #[tokio::test]

@@ -3,6 +3,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use lilly_importer_core::MAIN_EDITION_KEY;
 use serde::{Deserialize, Serialize};
 
 use super::AppState;
@@ -32,6 +33,7 @@ pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(list_all_series))
         .routes(utoipa_axum::routes!(activate_series))
         .routes(utoipa_axum::routes!(deactivate_series))
+        .routes(utoipa_axum::routes!(deactivate_edition))
         .routes(utoipa_axum::routes!(list_adapters))
         .routes(utoipa_axum::routes!(start_import))
         .routes(utoipa_axum::routes!(import_schedule))
@@ -43,6 +45,7 @@ pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(get_import_review_summary))
         .routes(utoipa_axum::routes!(get_import_review_items))
         .routes(utoipa_axum::routes!(activate_import))
+        .routes(utoipa_axum::routes!(activate_import_edition))
         .routes(utoipa_axum::routes!(get_import_series_issues))
 }
 
@@ -129,6 +132,11 @@ async fn list_all_series(
     for target_series in &all_series {
         response.push(SeriesAdminResponse {
             series: SeriesResponse::from(target_series),
+            editions: editions::find_editions(&state.inner.pool, target_series.id)
+                .await?
+                .into_iter()
+                .map(EditionAdminResponse::from)
+                .collect(),
             latest_import_job_id: import_review::latest_import_job_id_for_series(
                 &state.inner.pool,
                 target_series.id,
@@ -144,7 +152,32 @@ async fn list_all_series(
 struct SeriesAdminResponse {
     #[serde(flatten)]
     series: SeriesResponse,
+    /// All editions including hidden ones, the main edition first.
+    editions: Vec<EditionAdminResponse>,
     latest_import_job_id: Option<u32>,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = admin::EditionAdminResponse)]
+struct EditionAdminResponse {
+    key: String,
+    name: String,
+    /// The main edition is published and hidden together with its series.
+    is_main: bool,
+    active: bool,
+    issue_count: u32,
+}
+
+impl From<editions::EditionRow> for EditionAdminResponse {
+    fn from(row: editions::EditionRow) -> Self {
+        Self {
+            key: row.edition_key,
+            name: row.name,
+            is_main: row.is_main,
+            active: row.active,
+            issue_count: row.issue_count,
+        }
+    }
 }
 
 #[utoipa::path(
@@ -220,6 +253,45 @@ async fn deactivate_series(
     tracing::info!(slug = %slug, "Series deactivated");
 
     Ok(Json(serde_json::json!({ "message": "Series deactivated" })))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/series/{slug}/editions/{edition_key}/deactivate",
+    operation_id = "admin_deactivate_edition",
+    tag = "admin",
+    summary = "Deactivate edition",
+    description = "Hide a further edition of a series from all other users. Collection entries are kept. The main edition can only be hidden together with its series. Requires the Admin role.",
+    security(("accessCookie" = [])),
+    params(
+        ("slug" = String, Path, description = "slug"),
+        ("edition_key" = String, Path, description = "Key of the edition", max_length = 32)
+    ),
+    responses(
+        (status = 200, description = "Successful operation", body = crate::models::user::MessageResponse),
+        (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
+        (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
+        (status = 404, description = "Resource not found or not visible", body = crate::openapi::ApiError),
+        (status = 409, description = "State conflict", body = crate::openapi::ApiError),
+        (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
+        (status = 500, description = "Internal server error", body = crate::openapi::ApiError)
+    )
+)]
+async fn deactivate_edition(
+    admin: AdminUser,
+    State(state): State<AppState>,
+    Path((slug, edition_key)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let s = series::find_series_by_slug(&state.inner.pool, &slug)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Series '{slug}' not found")))?;
+
+    publication::deactivate_edition(&state.inner, s.id, &edition_key, admin.0.user_id).await?;
+    tracing::info!(slug = %slug, edition = %edition_key, "Edition deactivated");
+
+    Ok(Json(
+        serde_json::json!({ "message": "Edition deactivated" }),
+    ))
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -565,6 +637,8 @@ struct ReviewItemParams {
     #[serde(default = "default_per_page")]
     per_page: u32,
     q: Option<String>,
+    /// Key of an edition. Without it, the items of all editions are listed.
+    edition: Option<String>,
     outcome: Option<String>,
     severity: Option<String>,
     cover_status: Option<String>,
@@ -635,19 +709,27 @@ async fn get_import_review_items(
         "cover_status",
     )?;
     let query = normalize_review_query(params.q)?;
-    let issue_numbers = if params.sample {
-        publication::evaluate_activation_eligibility(&state.inner, id)
-            .await?
-            .sample_issue_numbers
+    let samples = if params.sample {
+        let summary = publication::evaluate_activation_eligibility(&state.inner, id).await?;
+        std::iter::once((MAIN_EDITION_KEY.to_owned(), summary.sample_issue_numbers))
+            .chain(
+                summary
+                    .editions
+                    .into_iter()
+                    .map(|edition| (edition.key, edition.sample_issue_numbers)),
+            )
+            .filter(|(_, numbers)| !numbers.is_empty())
+            .collect()
     } else {
         Vec::new()
     };
     let filter = import_review::ReviewItemFilter {
         query,
+        edition_key: params.edition,
         outcome: params.outcome,
         severity: params.severity,
         cover_status: params.cover_status,
-        issue_numbers,
+        samples,
     };
     let page = params.page.max(1);
     let per_page = params.per_page.clamp(1, 100);
@@ -733,6 +815,56 @@ async fn activate_import(
         job_id = id,
         series_id = response.series_id,
         "Series activated after import review"
+    );
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/import/{id}/editions/{edition_key}/activate",
+    operation_id = "admin_activate_import_edition",
+    tag = "admin",
+    summary = "Activate import edition",
+    description = "Publish a further edition from the latest complete reviewed import of a published series. Blocking findings of this edition prevent activation; non-blocking warnings require acknowledgement. The first further edition of a series opens all of its wishes to every edition. Requires the Admin role.",
+    security(("accessCookie" = [])),
+    params(
+        ("id" = u32, Path, description = "id", minimum = 1),
+        ("edition_key" = String, Path, description = "Key of the edition", max_length = 32)
+    ),
+    request_body = ActivateImportRequest,
+    responses(
+        (status = 200, description = "Successful operation", body = ActivationResponse),
+        (status = 400, description = "Invalid request", body = crate::openapi::ApiError),
+        (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
+        (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
+        (status = 404, description = "Resource not found or not visible", body = crate::openapi::ApiError),
+        (status = 409, description = "State conflict", body = crate::openapi::ApiError),
+        (status = 413, description = "Request too large", body = crate::openapi::ApiError),
+        (status = 415, description = "Unsupported content type", body = crate::openapi::ApiError),
+        (status = 422, description = "Invalid request shape", body = crate::openapi::ApiError),
+        (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
+        (status = 500, description = "Internal server error", body = crate::openapi::ApiError)
+    )
+)]
+async fn activate_import_edition(
+    admin: AdminUser,
+    State(state): State<AppState>,
+    Path((id, edition_key)): Path<(u32, String)>,
+    Json(request): Json<ActivateImportRequest>,
+) -> Result<Json<ActivationResponse>, AppError> {
+    let response = publication::activate_edition(
+        &state.inner,
+        id,
+        &edition_key,
+        admin.0.user_id,
+        request.acknowledge_warnings,
+    )
+    .await?;
+    tracing::info!(
+        job_id = id,
+        series_id = response.series_id,
+        edition = %edition_key,
+        "Edition activated after import review"
     );
     Ok(Json(response))
 }
@@ -949,6 +1081,11 @@ pub(crate) mod tests {
             (Method::GET, "/api/v1/admin/series"),
             (Method::POST, "/api/v1/admin/series/test/activate"),
             (Method::POST, "/api/v1/admin/series/test/deactivate"),
+            (
+                Method::POST,
+                "/api/v1/admin/series/test/editions/2/deactivate",
+            ),
+            (Method::POST, "/api/v1/admin/import/1/editions/2/activate"),
             (Method::GET, "/api/v1/admin/adapters"),
             (Method::POST, "/api/v1/admin/import"),
             (Method::GET, "/api/v1/admin/import/schedule"),

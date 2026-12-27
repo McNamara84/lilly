@@ -1,7 +1,7 @@
 use sqlx::{MySql, MySqlConnection, MySqlPool, Transaction};
 
 use crate::db::collection::{NewCollectionEntry, add_entry_on_connection};
-use crate::db::editions::{self, edition_columns};
+use crate::db::editions::{self, cover_columns, edition_columns, join_main_cover};
 use crate::db::novels::{contains_all_novels, is_covered_by_entries};
 use crate::db::trade_matching::lock_reconciliation_users_for_issues;
 use crate::models::trades::{
@@ -36,16 +36,19 @@ pub async fn find_trade_list_entries(
     sqlx::query_as::<_, TradeListEntryRow>(concat!(
         "SELECT ce.id AS entry_id, ce.issue_id, i.issue_number, i.issue_number_end, i.title,
                 s.id AS series_id, s.name AS series_name, s.slug AS series_slug,
-                i.cover_url, i.cover_local_path, ce.copy_number, ",
+                ce.copy_number, ",
+        cover_columns!(),
+        ", ",
         edition_columns!(),
         ", ce.edition_specified, ce.condition_grade,
                 u.id AS owner_id, u.display_name AS owner_display_name
          FROM collection_entries ce
          JOIN issues i ON i.id = ce.issue_id
-         JOIN editions e ON e.id = i.edition_id
+         JOIN editions e ON e.id = i.edition_id AND e.active
          JOIN series s ON s.id = i.series_id
-         JOIN users u ON u.id = ce.user_id
-         WHERE ce.user_id = ? AND ce.status = ? AND s.active = TRUE
+         JOIN users u ON u.id = ce.user_id",
+        join_main_cover!(),
+        "WHERE ce.user_id = ? AND ce.status = ? AND s.active = TRUE
            AND (? IS NULL OR s.slug = ?)
            AND (? IS NULL OR i.title LIKE CONCAT('%', ?, '%')
                 OR EXISTS (
@@ -82,6 +85,7 @@ pub async fn count_trade_list_entries(
         "SELECT COUNT(*)
          FROM collection_entries ce
          JOIN issues i ON i.id = ce.issue_id
+         JOIN editions e ON e.id = i.edition_id AND e.active
          JOIN series s ON s.id = i.series_id
          WHERE ce.user_id = ? AND ce.status = ? AND s.active = TRUE
            AND (? IS NULL OR s.slug = ?)

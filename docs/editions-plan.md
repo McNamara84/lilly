@@ -1,8 +1,8 @@
 # Umsetzungsplan: Auflagen
 
 Stand: 27.12.2026. Der Plan ersetzt das Freitextfeld „Edition oder Auflage“ durch gepflegte Auflagen, damit
-LILLY auch Serien mit mehreren Auflagen vollständig abbildet. Die Schritte 1 bis 3 sind umgesetzt, die Schritte 4 bis 6
-beschreiben noch nicht vorhandene Funktionen.
+LILLY auch Serien mit mehreren Auflagen vollständig abbildet. Die Schritte 1 bis 4 sind umgesetzt, die Schritte 5
+und 6 beschreiben noch nicht vorhandene Funktionen.
 
 - [Ziel und Umfang](#ziel-und-umfang)
 - [Warum das bisherige Modell nicht reichte](#warum-das-bisherige-modell-nicht-reichte)
@@ -100,6 +100,7 @@ Tabellen und Spalten beschreibt die [Architektur](architecture.md#421-auflagen-u
 - Bei `FALSE` verweist der Eintrag auf das Heft der Hauptauflage. Fehlt der Roman dort, gilt die niedrigste Auflage, die ihn enthält.
 - Hat eine Serie nur eine aktive Auflage, ist der Wert immer `TRUE`. Das setzt der Server durch.
 - Neue Wünsche gelten bei mehreren Auflagen zunächst für jede Auflage, wie früher ein leeres Feld.
+- Die erste Freigabe einer weiteren Auflage öffnet alle Wünsche der Serie für jede Auflage, weil bis dahin niemand wählen konnte. Exemplare behalten ihre Auflage.
 - Variantcover und Aufkleber gehören in die Notiz. Ein weiteres Textfeld ist nicht nötig.
 
 ### Tausch
@@ -131,7 +132,8 @@ eigenem Lesestatus, eigener Bewertung und eigenen Kommentaren.
 ### Cover
 
 Hefte späterer Auflagen zeigen das Cover der Hauptauflage mit dem Hinweis „Cover der 1. Auflage“. Den Namen liefert die
-Auflage, die Antwort nennt dafür die Herkunft des Covers. Gibt es kein Heft in der Hauptauflage, erscheint der vorhandene Platzhalter. Eigene Fotos bleiben davon unberührt.
+Auflage, die Antwort nennt sie unter `cover_edition`. Ein Doppelband zeigt das Cover des ersten Romans, der eines hat.
+Gibt es kein Cover in der Hauptauflage, erscheint der vorhandene Platzhalter. Eigene Fotos bleiben davon unberührt.
 
 ## Umsetzung in sechs Schritten
 
@@ -186,21 +188,21 @@ Issue: [#174](https://github.com/McNamara84/lilly/issues/174) (`SV-013`)
 
 **Fertig, wenn** es kein Freitextfeld für Auflagen mehr gibt und Tests jede Zeile der Tauschregeln, den Abschluss mit anderem Heft, den Auflagenwechsel sowie Offline- und Dateiübertragung abdecken.
 
-### Schritt 4: Import weiterer Auflagen
+### Schritt 4: Import weiterer Auflagen (umgesetzt)
 
 Issue: [#175](https://github.com/McNamara84/lilly/issues/175) (`DI-042`)
 
-- `importer-core` erhält `EditionPlan`: Schlüssel, Name, Erkennungsmerkmal, Quellseite und Abschnitte. Ein Abschnitt nennt Nummernbereich, ersten Roman, Romane je Heft und Ausnahmen. Der Kern bleibt frei von Seriennamen.
-- `WikiAdapter` bekommt zwei Methoden mit Standardverhalten, sodass Adapter mit einer Auflage unverändert bleiben:
+- `importer-core/src/editions.rs` enthält `EditionPlan`: Schlüssel, Name, Erkennungsmerkmal, Quellseite und Abschnitte. Ein Abschnitt nennt Nummernbereich, ersten Roman, Romane je Heft und Ausnahmen. Der Kern bleibt frei von Seriennamen. Die [Adapter-Anleitung](adding-import-adapter.md#weitere-auflagen) erklärt die Regeln.
+- `WikiAdapter` hat zwei Methoden mit Standardverhalten, sodass Adapter mit einer Auflage unverändert bleiben:
   - `editions()` liefert die weiteren Auflagen.
   - `fetch_additional_novel()` liefert Romane, die in der Hauptauflage fehlen. Mehrere Auflagen können denselben Roman enthalten.
-- Der Import verarbeitet zuerst die Hauptauflage wie heute. Danach baut er die weiteren Hefte aus den bereits geladenen Daten, ohne jeden Roman erneut abzurufen. Scheitert eine weitere Auflage, bleibt die Hauptauflage gültig.
-- Abgeleitete Hefte erhalten eine feste Quellenidentität aus Auflage und Nummer, etwa `JS_Romanhefte#2-58`. Ihr Datum bleibt leer, solange keine Quelle es nennt.
-- `import_job_results` und `import_job_errors` führen den Auflagenschlüssel, damit gleiche Nummern nicht kollidieren.
-- Die Meldung über Hefte, die in der Quelle fehlen, die Gesamtzahl der Serie und die Zuordnung vorhandener Hefte nach Nummer gelten in `backend/src/services/import.rs` seit Schritt 1 nur für die Hauptauflage. Weitere Auflagen brauchen eine eigene Zuordnung.
-- Vollständigkeitsprüfung erweitern: Jede Nummer der Auflage hat mindestens einen Roman, jeder Roman existiert, keiner kommt doppelt vor, und jede Ausnahme nennt ihre Quelle.
-- Admins geben jede weitere Auflage einzeln frei, so wie heute eine Serie (DI-009).
-- Das Beispielmodul bekommt eine 2. Auflage mit Verschiebung, Ersatzroman und Doppelband sowie eine 3. Auflage mit demselben Ersatzroman. Damit prüft die CI alle Fälle ohne echtes Wiki.
+- Der Import verarbeitet zuerst die Hauptauflage. Danach baut `backend/src/services/import_editions.rs` die weiteren Hefte aus den bereits geladenen Daten, ohne einen Roman erneut abzurufen. Scheitert eine weitere Auflage, bleibt die Hauptauflage gültig.
+- Abgeleitete Hefte haben eine feste Quellenidentität aus Auflage und Nummer, etwa `JS_Romanhefte#2-58`. Ihr Datum bleibt leer, solange keine Quelle es nennt.
+- `import_job_results`, `import_job_errors` und `series_publication_events` führen den Auflagenschlüssel, damit gleiche Nummern nicht kollidieren. Die Zähler eines Imports und die Gesamtzahl der Serie gelten weiter nur für die Hauptauflage. Hefte, die in der Quelle fehlen, meldet der Import je Auflage getrennt.
+- Die Vollständigkeitsprüfung meldet je Auflage fehlende und doppelte Nummern, unbekannte Romane, einen doppelt enthaltenen Roman und Ausnahmen ohne Beleg.
+- Admins geben jede weitere Auflage unter `/admin/import/{id}` einzeln frei und blenden sie unter `/admin/series` wieder aus (DI-009).
+- Hefte ohne eigenes Cover zeigen das der Hauptauflage mit [Hinweis](#cover).
+- Das Beispielmodul enthält eine 2. Auflage mit Verschiebung, Ersatzroman und Doppelband sowie eine 3. Auflage mit demselben Ersatzroman. Damit prüft die CI alle Fälle ohne echtes Wiki.
 
 **Fertig, wenn** der Import des Beispielmoduls alle drei Auflagen anlegt, ein zweiter Lauf nichts ändert und eine fehlerhafte Auflage verborgen bleibt.
 
@@ -224,7 +226,7 @@ Issue: [#177](https://github.com/McNamara84/lilly/issues/177) (`DI-043`)
 - Auflagenplan im Adapter hinterlegen, Belege nach dem [nächsten Abschnitt](#auflagen-von-john-sinclair) prüfen und den Prüfbericht einchecken.
 - Vollimport in der [lokalen Abnahmeumgebung](mvp-import-acceptance.md), danach jede Auflage einzeln freigeben.
 - Leistungsabnahme für Offline-Bestand und Sammlungssuche mit der größeren Heftzahl wiederholen.
-- Anforderungen, Architektur, Tauschregeln und die Adapter-Anleitung abschließend abgleichen. Letztere beschreibt Nachdrucke heute als eigene Serie.
+- Anforderungen, Architektur, Tauschregeln und die Adapter-Anleitung abschließend abgleichen.
 
 **Fertig, wenn** jeder offene Punkt geklärt ist oder die in der Liste genannte Folge gilt.
 
@@ -282,7 +284,7 @@ Ersatzroman. Widerspricht eine Stichprobe der Ableitung, bleibt die Auflage gesp
 
 | Risiko | Gegenmaßnahme |
 |---|---|
-| Eine vergessene Abfrage mischt Auflagen, etwa bei Gesamtzahlen. | Beispielmodul mit mehreren Auflagen und gleichen Nummern läuft ab Schritt 4 in jedem CI-Lauf. |
+| Eine vergessene Abfrage mischt Auflagen, etwa bei Gesamtzahlen. | Beispielmodul mit mehreren Auflagen und gleichen Nummern läuft seit Schritt 4 in jedem CI-Lauf. |
 | Der Offline-Bestand wächst um etwa die Hälfte. | Leistungsabnahme vor Schritt 6; bei Bedarf nur Auflagen laden, die jemand sammelt. |
 | Tauschabgleich wird durch die Romansuche langsamer. | Index `(novel_id, issue_id)`. Messung in Schritt 3 mit dem Leistungsbestand und einer zweiten Auflage: rund 300 statt 100 Millisekunden bei 30.000 passenden Paaren eines Kontos. |
 | Falsche Ableitung erzeugt falsche Katalogdaten. | Auflagen bleiben bis zur Prüfung gesperrt; der Adapter nennt für jede Regel die Quelle. |
@@ -294,5 +296,4 @@ Ersatzroman. Widerspricht eine Stichprobe der Ableitung, bleibt die Auflage gesp
 |---|---|
 | Vor oder nach der Alpha? | Mindestens Schritt 1 bis 3 vorher, weil sie gespeicherte Daten, API und Dateiformat ändern. Schritt 4 bis 6 sind Ergänzungen und können folgen. |
 | Welcher Alpha-Termin gilt? | Der Meilenstein nennt den 31.12.2026, die Versionshinweise den 08.02.2027. Vor dem Start angleichen. |
-| Was wird aus Wünschen, die vor der Freigabe einer weiteren Auflage erfasst wurden? | Solange eine Serie nur eine Auflage hat, speichert LILLY jeden Wunsch als „nur diese Auflage“. Bei der ersten Freigabe einer weiteren Auflage (Schritt 4) alle Wünsche der Serie auf „Jede Auflage“ setzen, weil niemand die Wahl hatte. |
 | API-Version | `/api/v1` ohne Übergangsphase ändern. Einziger bekannter Client ist die eigene Oberfläche, und die Alpha ist noch nicht erschienen. |

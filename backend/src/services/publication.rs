@@ -1,14 +1,22 @@
 use std::collections::{BTreeSet, HashMap};
 
-use lilly_importer_core::{ReferenceRecord, WikiAdapter};
+use lilly_importer_core::{MAIN_EDITION_KEY, ReferenceRecord, WikiAdapter};
+use sqlx::MySqlConnection;
 
-use crate::db::{import_jobs, import_review, series};
+use crate::db::editions::EditionRow;
+use crate::db::{editions, import_jobs, import_review, series};
 use crate::error::AppError;
 use crate::models::import_review::{
-    ActivationEligibility, ActivationResponse, EligibilityReason, PublicationEvent, ReferenceCheck,
-    ReviewItem, ReviewSummary,
+    ActivationEligibility, ActivationResponse, EditionReview, EligibilityReason, PublicationEvent,
+    ReferenceCheck, ReviewItem, ReviewOutcomeCounts, ReviewSummary,
 };
+use crate::models::series::ImportJob;
 use crate::routes::AppStateInner;
+
+const SERIES_NOT_ACTIVE: (&str, &str) = (
+    "series_not_active",
+    "Publish the series before its further editions",
+);
 
 #[allow(clippy::too_many_lines)]
 pub async fn evaluate_activation_eligibility(
@@ -21,12 +29,14 @@ pub async fn evaluate_activation_eligibility(
     let target_series = series::find_series_by_id(&state.pool, job.series_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Series {} not found", job.series_id)))?;
-    let outcomes = import_review::review_outcome_counts(&state.pool, job_id).await?;
+    let outcomes =
+        import_review::review_outcome_counts(&state.pool, job_id, MAIN_EDITION_KEY).await?;
     let (warning_count, blocking_count) =
-        import_review::review_risk_counts(&state.pool, job_id).await?;
+        import_review::review_risk_counts(&state.pool, job_id, MAIN_EDITION_KEY).await?;
     let latest_job_id =
         import_review::latest_import_job_id_for_series(&state.pool, job.series_id).await?;
-    let range_samples = import_review::range_sample_numbers(&state.pool, job_id).await?;
+    let range_samples =
+        import_review::range_sample_numbers(&state.pool, job_id, MAIN_EDITION_KEY).await?;
 
     let adapter = state.adapter_registry.get(&job.adapter_name);
     let references = adapter.map_or_else(Vec::new, WikiAdapter::reference_records);
@@ -34,9 +44,13 @@ pub async fn evaluate_activation_eligibility(
         .iter()
         .map(|reference| reference.issue_number)
         .collect::<Vec<_>>();
-    let reference_items =
-        import_review::find_review_items_by_numbers(&state.pool, job_id, &reference_numbers)
-            .await?;
+    let reference_items = import_review::find_review_items_by_numbers(
+        &state.pool,
+        job_id,
+        MAIN_EDITION_KEY,
+        &reference_numbers,
+    )
+    .await?;
     let reference_checks = build_reference_checks(&references, &reference_items);
 
     let mut reasons = Vec::new();
@@ -46,28 +60,15 @@ pub async fn evaluate_activation_eligibility(
             "The series is already published",
         ));
     }
-    if !matches!(job.status.as_str(), "completed" | "completed_with_errors") {
-        reasons.push(reason(
-            "job_not_completed",
-            "The import job has not completed successfully",
-        ));
-    }
-    if latest_job_id != Some(job_id) {
-        reasons.push(reason(
-            "newer_import_exists",
-            "A newer import job exists for this series",
-        ));
-    }
+    let is_latest = latest_job_id == Some(job_id);
+    reasons.extend(job_reasons(&job, is_latest));
     if outcomes.total == 0 && job.total_issues > 0 {
         reasons.push(reason(
             "review_data_unavailable",
             "This import predates persistent review results; run a new full import",
         ));
-    } else if outcomes.total != job.total_issues || outcomes.not_processed > 0 {
-        reasons.push(reason(
-            "review_incomplete",
-            "The persisted review results are incomplete",
-        ));
+    } else if !is_complete(&outcomes, Some(job.total_issues)) {
+        reasons.push(review_incomplete());
     }
     if adapter.is_none() || references.is_empty() {
         reasons.push(reason(
@@ -85,10 +86,7 @@ pub async fn evaluate_activation_eligibility(
         ));
     }
     if blocking_count > 0 {
-        reasons.push(reason(
-            "blocking_findings",
-            "The import contains blocking findings",
-        ));
+        reasons.push(blocking_findings());
     }
 
     let sample_issue_numbers = range_samples
@@ -98,11 +96,25 @@ pub async fn evaluate_activation_eligibility(
         .into_iter()
         .collect();
     let last_publication_event =
-        import_review::find_last_publication_event(&state.pool, job.series_id).await?;
+        import_review::find_last_publication_event(&state.pool, job.series_id, MAIN_EDITION_KEY)
+            .await?;
+
+    let mut edition_name = String::new();
+    let mut further_editions = Vec::new();
+    for edition in editions::find_editions(&state.pool, job.series_id).await? {
+        if edition.is_main {
+            edition_name = edition.name;
+        } else {
+            further_editions.extend(
+                review_edition(state, &job, is_latest, target_series.active, edition).await?,
+            );
+        }
+    }
 
     Ok(ReviewSummary {
         job_id,
         series_id: job.series_id,
+        edition_name,
         series_name: target_series.name,
         series_slug: target_series.slug,
         series_active: target_series.active,
@@ -110,15 +122,102 @@ pub async fn evaluate_activation_eligibility(
         outcomes,
         warning_count,
         blocking_count,
-        eligibility: ActivationEligibility {
-            eligible: reasons.is_empty(),
-            requires_acknowledgement: reasons.is_empty() && warning_count > 0,
-            reasons,
-        },
+        eligibility: eligibility(reasons, warning_count),
         reference_checks,
         sample_issue_numbers,
         last_publication_event,
+        editions: further_editions,
     })
+}
+
+/// Returns `None` for an edition that this import did not contain.
+async fn review_edition(
+    state: &AppStateInner,
+    job: &ImportJob,
+    is_latest: bool,
+    series_active: bool,
+    edition: EditionRow,
+) -> Result<Option<EditionReview>, AppError> {
+    let pool = &state.pool;
+    let key = edition.edition_key;
+    let outcomes = import_review::review_outcome_counts(pool, job.id, &key).await?;
+    let (warning_count, blocking_count) =
+        import_review::review_risk_counts(pool, job.id, &key).await?;
+    if outcomes.total == 0 && warning_count == 0 && blocking_count == 0 {
+        return Ok(None);
+    }
+    let mut reasons = Vec::new();
+    if edition.active {
+        reasons.push(reason(
+            "edition_already_active",
+            "The edition is already published",
+        ));
+    }
+    if !series_active {
+        reasons.push(reason(SERIES_NOT_ACTIVE.0, SERIES_NOT_ACTIVE.1));
+    }
+    reasons.extend(job_reasons(job, is_latest));
+    if !is_complete(&outcomes, None) {
+        reasons.push(review_incomplete());
+    }
+    if blocking_count > 0 {
+        reasons.push(blocking_findings());
+    }
+    Ok(Some(EditionReview {
+        name: edition.name,
+        identification: edition.identification,
+        source_url: edition.source_url,
+        active: edition.active,
+        outcomes,
+        warning_count,
+        blocking_count,
+        eligibility: eligibility(reasons, warning_count),
+        sample_issue_numbers: import_review::range_sample_numbers(pool, job.id, &key).await?,
+        last_publication_event: import_review::find_last_publication_event(
+            pool,
+            job.series_id,
+            &key,
+        )
+        .await?,
+        key,
+    }))
+}
+
+fn eligibility(reasons: Vec<EligibilityReason>, warning_count: u32) -> ActivationEligibility {
+    ActivationEligibility {
+        eligible: reasons.is_empty(),
+        requires_acknowledgement: reasons.is_empty() && warning_count > 0,
+        reasons,
+    }
+}
+
+/// Problems of the job itself, which concern all editions.
+fn job_reasons(job: &ImportJob, is_latest: bool) -> Vec<EligibilityReason> {
+    let mut reasons = Vec::new();
+    if !is_completed(&job.status) {
+        reasons.push(reason(
+            "job_not_completed",
+            "The import job has not completed successfully",
+        ));
+    }
+    if !is_latest {
+        reasons.push(reason(
+            "newer_import_exists",
+            "A newer import job exists for this series",
+        ));
+    }
+    reasons
+}
+
+fn review_incomplete() -> EligibilityReason {
+    reason(
+        "review_incomplete",
+        "The persisted review results are incomplete",
+    )
+}
+
+fn blocking_findings() -> EligibilityReason {
+    reason("blocking_findings", "The import contains blocking findings")
 }
 
 fn reason(code: &str, message: &str) -> EligibilityReason {
@@ -167,7 +266,7 @@ fn build_reference_checks(
         .collect()
 }
 
-#[allow(clippy::too_many_lines)]
+/// Publish a series together with its main edition.
 pub async fn activate_from_import(
     state: &AppStateInner,
     job_id: u32,
@@ -182,123 +281,118 @@ pub async fn activate_from_import(
             event: summary.last_publication_event,
         });
     }
-    if let Some(reason) = summary.eligibility.reasons.first() {
-        return Err(conflict(&reason.code, &reason.message));
-    }
-    if summary.eligibility.requires_acknowledgement && !acknowledge_warnings {
-        return Err(conflict(
-            "warning_acknowledgement_required",
-            "The import has warnings that must be acknowledged",
-        ));
-    }
+    require_eligible(&summary.eligibility, acknowledge_warnings)?;
 
     let mut transaction = state.pool.begin().await?;
-    let job: Option<(u32, String, u32)> = sqlx::query_as(
-        "SELECT series_id, status, total_issues FROM import_jobs WHERE id = ? FOR UPDATE",
-    )
-    .bind(job_id)
-    .fetch_optional(&mut *transaction)
-    .await?;
-    let (series_id, status, total_issues) =
-        job.ok_or_else(|| AppError::NotFound(format!("Import job {job_id} not found")))?;
-    let (active,): (bool,) = sqlx::query_as("SELECT active FROM series WHERE id = ? FOR UPDATE")
-        .bind(series_id)
-        .fetch_one(&mut *transaction)
+    let job = lock_job(&mut transaction, job_id).await?;
+    if lock_series(&mut transaction, job.series_id).await? {
+        transaction.commit().await?;
+        return Ok(ActivationResponse {
+            series_id: job.series_id,
+            active: true,
+            event: import_review::find_last_publication_event(
+                &state.pool,
+                job.series_id,
+                MAIN_EDITION_KEY,
+            )
+            .await?,
+        });
+    }
+    let review = Review {
+        job_id,
+        edition_key: MAIN_EDITION_KEY,
+        expected_issues: Some(job.total_issues),
+    };
+    let warning_count = review
+        .confirm(&mut transaction, &job, acknowledge_warnings)
         .await?;
-    if active {
+    sqlx::query("UPDATE series SET active = TRUE WHERE id = ?")
+        .bind(job.series_id)
+        .execute(&mut *transaction)
+        .await?;
+    let event = record_activation(
+        &mut transaction,
+        job.series_id,
+        &review,
+        actor_user_id,
+        warning_count,
+    )
+    .await?;
+    transaction.commit().await?;
+
+    Ok(ActivationResponse {
+        series_id: job.series_id,
+        active: true,
+        event: Some(event),
+    })
+}
+
+/// Publish a further edition of a published series.
+pub async fn activate_edition(
+    state: &AppStateInner,
+    job_id: u32,
+    edition_key: &str,
+    actor_user_id: u32,
+    acknowledge_warnings: bool,
+) -> Result<ActivationResponse, AppError> {
+    let summary = evaluate_activation_eligibility(state, job_id).await?;
+    let series_id = summary.series_id;
+    let edition = summary
+        .editions
+        .into_iter()
+        .find(|edition| edition.key == edition_key)
+        .ok_or_else(|| edition_not_found(edition_key))?;
+    if edition.active {
+        return Ok(ActivationResponse {
+            series_id,
+            active: true,
+            event: edition.last_publication_event,
+        });
+    }
+    require_eligible(&edition.eligibility, acknowledge_warnings)?;
+
+    let mut transaction = state.pool.begin().await?;
+    let job = lock_job(&mut transaction, job_id).await?;
+    if !lock_series(&mut transaction, series_id).await? {
+        return Err(series_not_active());
+    }
+    if lock_edition(&mut transaction, series_id, edition_key).await? {
         transaction.commit().await?;
         return Ok(ActivationResponse {
             series_id,
             active: true,
-            event: import_review::find_last_publication_event(&state.pool, series_id).await?,
+            event: import_review::find_last_publication_event(&state.pool, series_id, edition_key)
+                .await?,
         });
     }
-    if !matches!(status.as_str(), "completed" | "completed_with_errors") {
-        return Err(conflict(
-            "job_not_completed",
-            "The import job is no longer eligible",
-        ));
-    }
-    let (latest_job_id,): (Option<u32>,) =
-        sqlx::query_as("SELECT MAX(id) FROM import_jobs WHERE series_id = ?")
-            .bind(series_id)
-            .fetch_one(&mut *transaction)
-            .await?;
-    if latest_job_id != Some(job_id) {
-        return Err(conflict(
-            "newer_import_exists",
-            "A newer import job exists for this series",
-        ));
-    }
-    let result_counts: (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT COUNT(*), COUNT(CASE WHEN outcome = 'not_processed' THEN 1 END), \
-         COUNT(CASE WHEN severity = 'warning' THEN 1 END), \
-         COUNT(CASE WHEN severity = 'blocking' THEN 1 END) \
-         FROM import_job_results WHERE job_id = ?",
-    )
-    .bind(job_id)
-    .fetch_one(&mut *transaction)
-    .await?;
-    let job_findings: (i64, i64) = sqlx::query_as(
-        "SELECT COUNT(CASE WHEN severity = 'warning' AND issue_number IS NULL THEN 1 END), \
-         COUNT(CASE WHEN severity = 'blocking' AND issue_number IS NULL THEN 1 END) \
-         FROM import_job_errors WHERE job_id = ?",
-    )
-    .bind(job_id)
-    .fetch_one(&mut *transaction)
-    .await?;
-    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
-    let warning_count = (result_counts.2 + job_findings.0) as u32;
-    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
-    let blocking_count = (result_counts.3 + job_findings.1) as u32;
-    if result_counts.0 != i64::from(total_issues) || result_counts.1 > 0 {
-        return Err(conflict(
-            "review_incomplete",
-            "The persisted review results are incomplete",
-        ));
-    }
-    if blocking_count > 0 {
-        return Err(conflict(
-            "blocking_findings",
-            "The import contains blocking findings",
-        ));
-    }
-    if warning_count > 0 && !acknowledge_warnings {
-        return Err(conflict(
-            "warning_acknowledgement_required",
-            "The import has warnings that must be acknowledged",
-        ));
-    }
-
-    sqlx::query("UPDATE series SET active = TRUE WHERE id = ?")
-        .bind(series_id)
-        .execute(&mut *transaction)
-        .await?;
-    let decision = if warning_count > 0 {
-        "warnings_acknowledged"
-    } else {
-        "clean"
+    let review = Review {
+        job_id,
+        edition_key,
+        expected_issues: None,
     };
-    let insert = sqlx::query(
-        "INSERT INTO series_publication_events (series_id, import_job_id, actor_user_id, action, \
-         decision, warning_count, blocking_count) VALUES (?, ?, ?, 'activated', ?, ?, ?)",
+    let warning_count = review
+        .confirm(&mut transaction, &job, acknowledge_warnings)
+        .await?;
+    let has_released_edition: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM series_publication_events \
+         WHERE series_id = ? AND edition_key <> ? AND action = 'activated')",
     )
     .bind(series_id)
-    .bind(job_id)
-    .bind(actor_user_id)
-    .bind(decision)
-    .bind(warning_count)
-    .bind(blocking_count)
-    .execute(&mut *transaction)
-    .await?;
-    #[allow(clippy::cast_possible_truncation)]
-    let event_id = insert.last_insert_id() as u32;
-    let event = sqlx::query_as::<_, PublicationEvent>(
-        "SELECT id, series_id, import_job_id, actor_user_id, action, decision, warning_count, \
-         blocking_count, created_at FROM series_publication_events WHERE id = ?",
-    )
-    .bind(event_id)
+    .bind(MAIN_EDITION_KEY)
     .fetch_one(&mut *transaction)
+    .await?;
+    if !has_released_edition {
+        let wishes = editions::open_wishes_to_all_editions(&mut transaction, series_id).await?;
+        tracing::info!(series_id, wishes, "Wishes accept every edition now");
+    }
+    set_edition_active(&mut transaction, series_id, edition_key, true).await?;
+    let event = record_activation(
+        &mut transaction,
+        series_id,
+        &review,
+        actor_user_id,
+        warning_count,
+    )
     .await?;
     transaction.commit().await?;
 
@@ -315,13 +409,7 @@ pub async fn deactivate_series(
     actor_user_id: u32,
 ) -> Result<Option<PublicationEvent>, AppError> {
     let mut transaction = state.pool.begin().await?;
-    let row: Option<(bool,)> = sqlx::query_as("SELECT active FROM series WHERE id = ? FOR UPDATE")
-        .bind(series_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
-    let (active,) =
-        row.ok_or_else(|| AppError::NotFound(format!("Series {series_id} not found")))?;
-    if !active {
+    if !lock_series(&mut transaction, series_id).await? {
         transaction.commit().await?;
         return Ok(None);
     }
@@ -329,26 +417,247 @@ pub async fn deactivate_series(
         .bind(series_id)
         .execute(&mut *transaction)
         .await?;
-    let insert = sqlx::query(
-        "INSERT INTO series_publication_events \
-         (series_id, actor_user_id, action, warning_count, blocking_count) \
-         VALUES (?, ?, 'deactivated', 0, 0)",
-    )
-    .bind(series_id)
-    .bind(actor_user_id)
-    .execute(&mut *transaction)
-    .await?;
-    #[allow(clippy::cast_possible_truncation)]
-    let event_id = insert.last_insert_id() as u32;
-    let event = sqlx::query_as::<_, PublicationEvent>(
-        "SELECT id, series_id, import_job_id, actor_user_id, action, decision, warning_count, \
-         blocking_count, created_at FROM series_publication_events WHERE id = ?",
-    )
-    .bind(event_id)
-    .fetch_one(&mut *transaction)
-    .await?;
+    let event =
+        record_deactivation(&mut transaction, series_id, MAIN_EDITION_KEY, actor_user_id).await?;
     transaction.commit().await?;
     Ok(Some(event))
+}
+
+/// Hide a further edition. The main edition can only be hidden together with its series.
+pub async fn deactivate_edition(
+    state: &AppStateInner,
+    series_id: u32,
+    edition_key: &str,
+    actor_user_id: u32,
+) -> Result<Option<PublicationEvent>, AppError> {
+    if edition_key == MAIN_EDITION_KEY {
+        return Err(conflict(
+            "main_edition",
+            "The main edition is published and hidden together with its series",
+        ));
+    }
+    let mut transaction = state.pool.begin().await?;
+    lock_series(&mut transaction, series_id).await?;
+    if !lock_edition(&mut transaction, series_id, edition_key).await? {
+        transaction.commit().await?;
+        return Ok(None);
+    }
+    set_edition_active(&mut transaction, series_id, edition_key, false).await?;
+    let event =
+        record_deactivation(&mut transaction, series_id, edition_key, actor_user_id).await?;
+    transaction.commit().await?;
+    Ok(Some(event))
+}
+
+fn require_eligible(
+    eligibility: &ActivationEligibility,
+    acknowledge_warnings: bool,
+) -> Result<(), AppError> {
+    if let Some(reason) = eligibility.reasons.first() {
+        return Err(conflict(&reason.code, &reason.message));
+    }
+    if eligibility.requires_acknowledgement && !acknowledge_warnings {
+        return Err(acknowledgement_required());
+    }
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct LockedJob {
+    series_id: u32,
+    status: String,
+    total_issues: u32,
+}
+
+async fn lock_job(connection: &mut MySqlConnection, job_id: u32) -> Result<LockedJob, AppError> {
+    sqlx::query_as(
+        "SELECT series_id, status, total_issues FROM import_jobs WHERE id = ? FOR UPDATE",
+    )
+    .bind(job_id)
+    .fetch_optional(connection)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Import job {job_id} not found")))
+}
+
+/// Returns whether the series is published.
+async fn lock_series(connection: &mut MySqlConnection, series_id: u32) -> Result<bool, AppError> {
+    sqlx::query_scalar("SELECT active FROM series WHERE id = ? FOR UPDATE")
+        .bind(series_id)
+        .fetch_optional(connection)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Series {series_id} not found")))
+}
+
+/// Returns whether the edition is published.
+async fn lock_edition(
+    connection: &mut MySqlConnection,
+    series_id: u32,
+    edition_key: &str,
+) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT active FROM editions WHERE series_id = ? AND edition_key = ? FOR UPDATE",
+    )
+    .bind(series_id)
+    .bind(edition_key)
+    .fetch_optional(connection)
+    .await?
+    .ok_or_else(|| edition_not_found(edition_key))
+}
+
+async fn set_edition_active(
+    connection: &mut MySqlConnection,
+    series_id: u32,
+    edition_key: &str,
+    active: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE editions SET active = ? WHERE series_id = ? AND edition_key = ?")
+        .bind(active)
+        .bind(series_id)
+        .bind(edition_key)
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+/// Results of one edition in an import job.
+struct Review<'a> {
+    job_id: u32,
+    edition_key: &'a str,
+    /// The job counts the issues of the main edition only.
+    expected_issues: Option<u32>,
+}
+
+impl Review<'_> {
+    /// Repeat the decisive checks while the job is locked. Returns the number of warnings.
+    async fn confirm(
+        &self,
+        connection: &mut MySqlConnection,
+        job: &LockedJob,
+        acknowledge_warnings: bool,
+    ) -> Result<u32, AppError> {
+        if !is_completed(&job.status) {
+            return Err(conflict(
+                "job_not_completed",
+                "The import job is no longer eligible",
+            ));
+        }
+        let (latest_job_id,): (Option<u32>,) =
+            sqlx::query_as("SELECT MAX(id) FROM import_jobs WHERE series_id = ?")
+                .bind(job.series_id)
+                .fetch_one(&mut *connection)
+                .await?;
+        if latest_job_id != Some(self.job_id) {
+            return Err(conflict(
+                "newer_import_exists",
+                "A newer import job exists for this series",
+            ));
+        }
+        let outcomes =
+            import_review::review_outcome_counts(&mut *connection, self.job_id, self.edition_key)
+                .await?;
+        let (warning_count, blocking_count) =
+            import_review::review_risk_counts(connection, self.job_id, self.edition_key).await?;
+        if !is_complete(&outcomes, self.expected_issues) {
+            return Err(conflict(
+                "review_incomplete",
+                "The persisted review results are incomplete",
+            ));
+        }
+        if blocking_count > 0 {
+            return Err(conflict(
+                "blocking_findings",
+                "The import contains blocking findings",
+            ));
+        }
+        if warning_count > 0 && !acknowledge_warnings {
+            return Err(acknowledgement_required());
+        }
+        Ok(warning_count)
+    }
+}
+
+fn is_completed(job_status: &str) -> bool {
+    matches!(job_status, "completed" | "completed_with_errors")
+}
+
+fn is_complete(outcomes: &ReviewOutcomeCounts, expected_issues: Option<u32>) -> bool {
+    outcomes.not_processed == 0
+        && expected_issues.map_or(outcomes.total > 0, |expected| outcomes.total == expected)
+}
+
+async fn record_activation(
+    connection: &mut MySqlConnection,
+    series_id: u32,
+    review: &Review<'_>,
+    actor_user_id: u32,
+    warning_count: u32,
+) -> Result<PublicationEvent, sqlx::Error> {
+    let decision = if warning_count > 0 {
+        "warnings_acknowledged"
+    } else {
+        "clean"
+    };
+    let insert = sqlx::query(
+        "INSERT INTO series_publication_events (series_id, edition_key, import_job_id, \
+         actor_user_id, action, decision, warning_count, blocking_count) \
+         VALUES (?, ?, ?, ?, 'activated', ?, ?, 0)",
+    )
+    .bind(series_id)
+    .bind(review.edition_key)
+    .bind(review.job_id)
+    .bind(actor_user_id)
+    .bind(decision)
+    .bind(warning_count)
+    .execute(&mut *connection)
+    .await?;
+    find_event(connection, insert.last_insert_id()).await
+}
+
+async fn record_deactivation(
+    connection: &mut MySqlConnection,
+    series_id: u32,
+    edition_key: &str,
+    actor_user_id: u32,
+) -> Result<PublicationEvent, sqlx::Error> {
+    let insert = sqlx::query(
+        "INSERT INTO series_publication_events \
+         (series_id, edition_key, actor_user_id, action, warning_count, blocking_count) \
+         VALUES (?, ?, ?, 'deactivated', 0, 0)",
+    )
+    .bind(series_id)
+    .bind(edition_key)
+    .bind(actor_user_id)
+    .execute(&mut *connection)
+    .await?;
+    find_event(connection, insert.last_insert_id()).await
+}
+
+async fn find_event(
+    connection: &mut MySqlConnection,
+    event_id: u64,
+) -> Result<PublicationEvent, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, series_id, edition_key, import_job_id, actor_user_id, action, decision, \
+         warning_count, blocking_count, created_at FROM series_publication_events WHERE id = ?",
+    )
+    .bind(event_id)
+    .fetch_one(connection)
+    .await
+}
+
+fn series_not_active() -> AppError {
+    conflict(SERIES_NOT_ACTIVE.0, SERIES_NOT_ACTIVE.1)
+}
+
+fn acknowledgement_required() -> AppError {
+    conflict(
+        "warning_acknowledgement_required",
+        "The import has warnings that must be acknowledged",
+    )
+}
+
+fn edition_not_found(edition_key: &str) -> AppError {
+    AppError::NotFound(format!("Edition '{edition_key}' not found"))
 }
 
 fn conflict(code: &str, message: &str) -> AppError {
@@ -366,7 +675,7 @@ mod tests {
     use sqlx::mysql::MySqlPoolOptions;
 
     use super::*;
-    use crate::db::import_jobs::{ImportProgress, NewImportJob};
+    use crate::db::import_jobs::{ImportFinding, ImportProgress, NewImportJob};
     use crate::services::email::EmailService;
     use crate::services::import_scheduler::ImportSchedulerConfig;
 
@@ -383,8 +692,11 @@ mod tests {
         ReviewItem {
             id: 1,
             job_id: 2,
+            edition_key: MAIN_EDITION_KEY.to_string(),
+            edition_name: "1. Auflage".to_string(),
             issue_id: Some(3),
             issue_number: 1,
+            issue_number_end: None,
             outcome: "created".to_string(),
             severity: "info".to_string(),
             stage: Some("complete".to_string()),
@@ -497,9 +809,15 @@ mod tests {
             .iter()
             .map(|reference| reference.issue_number)
             .collect::<Vec<_>>();
-        import_review::seed_import_results(&pool, job_id, "maddraxikon", &numbers)
-            .await
-            .unwrap();
+        import_review::seed_import_results(
+            &pool,
+            job_id,
+            "maddraxikon",
+            MAIN_EDITION_KEY,
+            &numbers,
+        )
+        .await
+        .unwrap();
         for reference in &references {
             let authors = reference
                 .authors
@@ -512,8 +830,10 @@ mod tests {
                 job_id,
                 "maddraxikon",
                 &import_review::ReviewResultUpdate {
+                    edition_key: MAIN_EDITION_KEY,
                     issue_id: None,
                     issue_number: reference.issue_number,
+                    issue_number_end: None,
                     outcome: "created",
                     severity: if warning { "warning" } else { "info" },
                     stage: "complete",
@@ -542,13 +862,17 @@ mod tests {
                 import_jobs::record_import_finding(
                     &pool,
                     job_id,
-                    "maddraxikon",
-                    Some(reference.issue_number),
-                    Some("test-reference"),
-                    "cover",
-                    "warning",
-                    "missing_at_source",
-                    "The source does not provide a cover",
+                    &ImportFinding {
+                        issue_number: Some(reference.issue_number),
+                        source_record_id: Some("test-reference"),
+                        severity: "warning",
+                        code: "missing_at_source",
+                        ..ImportFinding::error(
+                            "maddraxikon",
+                            "cover",
+                            "The source does not provide a cover",
+                        )
+                    },
                 )
                 .await
                 .unwrap();
@@ -665,10 +989,11 @@ mod tests {
             .execute(&pool)
             .await
             .expect("actor fixture must be deletable");
-        let retained_event = import_review::find_last_publication_event(&pool, series_id)
-            .await
-            .unwrap()
-            .expect("audit event must survive actor deletion");
+        let retained_event =
+            import_review::find_last_publication_event(&pool, series_id, MAIN_EDITION_KEY)
+                .await
+                .unwrap()
+                .expect("audit event must survive actor deletion");
         assert_eq!(retained_event.actor_user_id, None);
         assert_eq!(retained_event.import_job_id, None);
 

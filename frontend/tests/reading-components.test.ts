@@ -172,6 +172,23 @@ describe('IssueCover', () => {
 		);
 	});
 
+	it('names the edition of a cover that stands in for a missing one', async () => {
+		const view = render(IssueCover, { props: { ...props, cover_edition: '1. Auflage' } });
+
+		const note = screen.getByText('Cover der 1. Auflage');
+		expect(screen.getByTestId('cover')).toHaveAttribute('src', '/media/1.jpg');
+		// The note must not change the size, or the layout would shift.
+		expect(note.parentElement).toHaveClass('h-36', 'w-24');
+		expect(note.parentElement).toContainElement(screen.getByTestId('cover'));
+
+		await fireEvent.error(screen.getByTestId('cover'));
+		expect(screen.getByRole('img', { name: 'Kein Cover verfügbar' })).toBeInTheDocument();
+		expect(screen.queryByText('Cover der 1. Auflage')).not.toBeInTheDocument();
+
+		await view.rerender({ ...props, cover_edition: null });
+		expect(screen.queryByText('Cover der 1. Auflage')).not.toBeInTheDocument();
+	});
+
 	it('replaces a broken image and tries a new source again', async () => {
 		const view = render(IssueCover, { props });
 

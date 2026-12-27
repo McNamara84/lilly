@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
@@ -11,6 +12,37 @@ async function startFixtureImport(page: Page) {
 	await expect(startButton).toBeEnabled();
 	await startButton.click();
 	await expect(page).toHaveURL(/\/admin\/import\/\d+/, { timeout: 15000 });
+}
+
+async function finishFixtureImport(page: Page) {
+	await startFixtureImport(page);
+	await expect(page.getByTestId('job-status')).toHaveText(/^(completed|completed_with_errors)$/, {
+		timeout: 30000
+	});
+	await expect(page.getByTestId('review-section')).toBeVisible();
+}
+
+async function hide(page: Page, path: string) {
+	const response = await page.request.post(
+		`/api/v1/admin/series/e2e-fixture-series${path}/deactivate`
+	);
+	// Nothing exists before the first import.
+	expect([200, 404]).toContain(response.status());
+}
+
+type PublicIssue = {
+	id: number;
+	issue_number: number;
+	title: string;
+	authors: string[];
+	cover_local_path: string | null;
+	editions?: Array<{ issue_id: number; edition: { name: string } }>;
+};
+
+async function publicIssues(page: Page) {
+	const response = await page.request.get('/api/v1/series/e2e-fixture-series/issues');
+	expect(response.ok()).toBe(true);
+	return (await response.json()) as { data: PublicIssue[]; total: number };
 }
 
 test.describe('Admin Import Flow', () => {
@@ -65,23 +97,17 @@ test.describe('Admin Import Flow', () => {
 	});
 
 	test('imports, reviews, activates and publishes the fixture series', async ({ page }) => {
-		const deactivateResponse = await page.request.post(
-			'/api/v1/admin/series/e2e-fixture-series/deactivate'
-		);
-		expect([200, 404]).toContain(deactivateResponse.status());
+		await hide(page, '');
 
 		try {
-			await startFixtureImport(page);
-
-			await expect(page.getByTestId('job-status')).toHaveText(
-				/^(completed|completed_with_errors)$/,
-				{ timeout: 30000 }
-			);
-			await expect(page.getByTestId('review-section')).toBeVisible();
-			await expect(page.getByTestId('issue-row')).toHaveCount(1);
-			await expect(page.getByTestId('issue-row')).toContainText('Deterministic E2E Issue');
-			await expect(page.getByTestId('issue-row')).toContainText('LILLY Test Suite');
-			const reviewCover = page.getByTestId('issue-row').locator('img');
+			await finishFixtureImport(page);
+			await page.getByTestId('review-filters').getByLabel('Auflage').selectOption('1. Auflage');
+			await page.getByRole('button', { name: 'Anwenden' }).click();
+			await expect(page.getByTestId('issue-row')).toHaveCount(4);
+			const firstRow = page.getByTestId('issue-row').first();
+			await expect(firstRow).toContainText('Deterministic E2E Issue');
+			await expect(firstRow).toContainText('LILLY Test Suite');
+			const reviewCover = firstRow.locator('img');
 			await expect(reviewCover).toBeVisible();
 			await expect(reviewCover).toHaveAttribute(
 				'src',
@@ -106,39 +132,81 @@ test.describe('Admin Import Flow', () => {
 				expect.objectContaining({ slug: 'e2e-fixture-series', active: true })
 			);
 
-			const publicIssuesResponse = await page.request.get(
-				'/api/v1/series/e2e-fixture-series/issues'
-			);
-			expect(publicIssuesResponse.ok()).toBe(true);
-			const publicIssues = (await publicIssuesResponse.json()) as {
-				data: Array<{
-					id: number;
-					issue_number: number;
-					title: string;
-					authors: string[];
-					cover_local_path: string | null;
-				}>;
-				total: number;
-			};
-			expect(publicIssues.total).toBe(1);
-			expect(publicIssues.data).toEqual([
+			const { data: issues, total } = await publicIssues(page);
+			expect(total).toBe(4);
+			expect(issues[0]).toEqual(
 				expect.objectContaining({
 					issue_number: 1,
 					title: 'Deterministic E2E Issue',
 					authors: ['LILLY Test Suite'],
 					cover_local_path: expect.stringMatching(/\/media\/covers\/series-\d+\/1-e2e0{37}\.png$/)
 				})
-			]);
+			);
 
-			await page.goto(`/issues/${publicIssues.data[0].id}`);
+			await page.goto(`/issues/${issues[0].id}`);
 			const publicCover = page.getByTestId('issue-detail-cover');
 			await expect(publicCover).toBeVisible();
-			await expect(publicCover).toHaveAttribute('src', publicIssues.data[0].cover_local_path!);
+			await expect(publicCover).toHaveAttribute('src', issues[0].cover_local_path!);
 		} finally {
-			const cleanupResponse = await page.request.post(
-				'/api/v1/admin/series/e2e-fixture-series/deactivate'
+			await hide(page, '');
+		}
+	});
+
+	test('releases and hides a further edition on its own', async ({ page }) => {
+		await hide(page, '/editions/2');
+		await hide(page, '');
+
+		try {
+			await finishFixtureImport(page);
+			const editions = page.getByTestId('edition-review');
+			await expect(editions).toHaveCount(2);
+			const second = editions.filter({ hasText: '2. Auflage' });
+			const release = page.getByRole('button', { name: '2. Auflage freigeben' });
+			await expect(second).toContainText('Erkennungsmerkmal: grüner Rand');
+			await expect(release).toBeDisabled();
+
+			await page.getByTestId('activate-series-button').click();
+			await expect(page.getByTestId('series-active-message')).toBeVisible();
+			const [mainIssue] = (await publicIssues(page)).data;
+			await expect(release).toBeEnabled();
+			await release.click();
+			await expect(second.getByTestId('edition-active-message')).toHaveText(
+				'Auflage ist veröffentlicht.'
 			);
-			expect([200, 404]).toContain(cleanupResponse.status());
+			await expect(page.getByRole('button', { name: '3. Auflage freigeben' })).toBeEnabled();
+
+			await page.getByTestId('review-filters').getByLabel('Auflage').selectOption('2. Auflage');
+			await page.getByRole('button', { name: 'Anwenden' }).click();
+			await expect(page.getByTestId('issue-row')).toHaveCount(4);
+			await expect(page.getByTestId('issue-row').last()).toContainText('4/5');
+			const results = await new AxeBuilder({ page })
+				.include('[data-testid="further-editions"]')
+				.analyze();
+			expect(results.violations).toEqual([]);
+
+			const response = await page.request.get(`/api/v1/issues/${mainIssue.id}`);
+			const { editions: known } = (await response.json()) as PublicIssue;
+			expect(known?.map(({ edition }) => edition.name)).toEqual(['1. Auflage', '2. Auflage']);
+			const reprint = known![1].issue_id;
+			await page.goto(`/issues/${reprint}`);
+			await expect(page.getByTestId('issue-detail-number')).toHaveText('Heft #2 · 2. Auflage');
+			await expect(page.getByTestId('issue-detail-cover')).toHaveAttribute(
+				'src',
+				mainIssue.cover_local_path!
+			);
+			await expect(page.getByTestId('cover-edition-note')).toHaveText('Cover der 1. Auflage');
+
+			await page.goto('/admin/series');
+			const row = page
+				.getByTestId('edition-row')
+				.filter({ has: page.getByRole('button', { name: /E2E Fixture Series, 2\. Auflage/ }) });
+			await row.getByRole('button').click();
+			await expect(row).toHaveCount(0);
+			expect((await page.request.get(`/api/v1/issues/${reprint}`)).status()).toBe(404);
+			expect((await page.request.get(`/api/v1/issues/${mainIssue.id}`)).ok()).toBe(true);
+		} finally {
+			await hide(page, '/editions/2');
+			await hide(page, '');
 		}
 	});
 });

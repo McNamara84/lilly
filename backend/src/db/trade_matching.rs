@@ -4,7 +4,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder, Transaction};
 
-use crate::db::editions::{edition_columns, has_other_edition};
+use crate::db::editions::{cover_columns, edition_columns, has_other_edition, join_main_cover};
 use crate::db::novels::contains_all_novels;
 use crate::db::trade_workflow;
 use crate::models::trade_matching::{
@@ -724,7 +724,9 @@ macro_rules! select_match_items {
             "SELECT mi.match_id, mi.offer_entry_id, mi.wanted_entry_id, mi.issue_id,
                     mi.offered_by_user_id, i.issue_number, i.issue_number_end, i.title,
                     s.id AS series_id, s.name AS series_name, s.slug AS series_slug,
-                    i.cover_url, i.cover_local_path, offer.copy_number, ",
+                    offer.copy_number, ",
+            cover_columns!(),
+            ", ",
             edition_columns!(),
             ", offer.edition_specified, wanted.edition_specified AS wanted_edition_specified,
                     offer.condition_grade
@@ -733,7 +735,8 @@ macro_rules! select_match_items {
              JOIN collection_entries wanted ON wanted.id = mi.wanted_entry_id
              JOIN issues i ON i.id = mi.issue_id
              JOIN editions e ON e.id = i.edition_id
-             JOIN series s ON s.id = i.series_id"
+             JOIN series s ON s.id = i.series_id",
+            join_main_cover!()
         )
     };
 }
