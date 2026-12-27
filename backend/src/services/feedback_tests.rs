@@ -586,6 +586,40 @@ async fn invalid_automated_and_foreign_requests_store_nothing() {
 }
 
 #[tokio::test]
+async fn without_a_reachable_administrator_nothing_is_stored() {
+    let Some(mut setup) = Setup::new().await else {
+        return;
+    };
+    // An empty temporary table hides the accounts from this one connection only, so tests that
+    // run at the same time keep their administrators.
+    let lonely = sqlx::mysql::MySqlPoolOptions::new()
+        .max_connections(1)
+        .connect_with((*setup.pool().connect_options()).clone())
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE TEMPORARY TABLE users (id INT UNSIGNED NOT NULL PRIMARY KEY, \
+         email VARCHAR(255) NOT NULL, role VARCHAR(20) NOT NULL, \
+         account_state VARCHAR(20) NOT NULL, email_verified BOOLEAN NOT NULL)",
+    )
+    .execute(&lonely)
+    .await
+    .unwrap();
+    let state = Arc::get_mut(&mut setup.fixture.state.inner).unwrap();
+    let pool = std::mem::replace(&mut state.pool, lonely);
+    let key = key();
+    let mut guest = Browser::new(&setup.fixture);
+    let (status, body) = guest.post(FEEDBACK, request(&key, json!({}))).await;
+    drop(guest);
+    Arc::get_mut(&mut setup.fixture.state.inner).unwrap().pool = pool;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["code"], "FEEDBACK_UNAVAILABLE");
+    assert!(setup.submission(&key).await.is_none());
+    setup.finish(&[]).await;
+}
+
+#[tokio::test]
 async fn few_messages_per_person_are_accepted() {
     let Some(mut setup) = Setup::new().await else {
         return;
