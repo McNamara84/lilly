@@ -4,13 +4,15 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use lilly_importer_core::{
-    AdapterError, CompletenessAudit, CoverData, CoverFetchResult, CoverIdentity, IssueData,
-    MAX_FETCH_ATTEMPTS, PreparedIssue, SourceDescriptor, WikiAdapter,
-    fetch_issue_details_with_retry, fetch_issue_list_with_retry, fetch_retry_delay, is_transient,
-    normalize_and_validate_series, prepare_issue_for_import, validate_reference_record,
+    AdapterError, CompletenessAudit, CoverData, CoverFetchResult, CoverIdentity, EditionNovel,
+    EditionPlan, IssueData, MAIN_EDITION_KEY, MAX_FETCH_ATTEMPTS, NovelData, NovelRecords,
+    PreparedIssue, SourceDescriptor, WikiAdapter, fetch_issue_details_with_retry,
+    fetch_issue_list_with_retry, fetch_retry_delay, is_transient, normalize_and_validate_series,
+    prepare_issue_for_import, validate_reference_record,
 };
 
-use crate::db::import_jobs::ImportProgress;
+use super::import_editions::EditionImport;
+use crate::db::import_jobs::{ImportFinding, ImportProgress};
 use crate::db::{editions, import_jobs, import_review, issues, series};
 use crate::error::AppError;
 use crate::models::series::{ImportJobResponse, Issue, IssueResponse};
@@ -40,14 +42,14 @@ impl ImportTrigger {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum IssueOutcome {
+pub(super) enum IssueOutcome {
     Created,
     Updated,
     Unchanged,
 }
 
 impl IssueOutcome {
-    const fn as_str(self) -> &'static str {
+    pub(super) const fn as_str(self) -> &'static str {
         match self {
             Self::Created => "created",
             Self::Updated => "updated",
@@ -212,7 +214,7 @@ impl CoverImportResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct CanonicalIssue {
+pub(super) struct CanonicalIssue {
     issue_number: u32,
     title: String,
     authors: Vec<String>,
@@ -613,8 +615,14 @@ async fn execute_import(
         return Ok(());
     }
 
-    import_review::seed_import_results(&state.pool, job_id, descriptor.source_key, &source_numbers)
-        .await?;
+    import_review::seed_import_results(
+        &state.pool,
+        job_id,
+        descriptor.source_key,
+        MAIN_EDITION_KEY,
+        &source_numbers,
+    )
+    .await?;
 
     // Other editions repeat the numbers of the main edition and are not part of the source list.
     let edition_id = editions::find_main_edition_id(&state.pool, series_id).await?;
@@ -641,13 +649,11 @@ async fn execute_import(
         import_jobs::record_import_finding(
             &state.pool,
             job_id,
-            descriptor.source_key,
-            None,
-            None,
-            "source-list",
-            "warning",
-            "source_issue_missing",
-            &message,
+            &ImportFinding {
+                severity: "warning",
+                code: "source_issue_missing",
+                ..ImportFinding::error(descriptor.source_key, "source-list", &message)
+            },
         )
         .await?;
     }
@@ -656,13 +662,11 @@ async fn execute_import(
         import_jobs::record_import_finding(
             &state.pool,
             job_id,
-            descriptor.source_key,
-            None,
-            None,
-            "cover",
-            "warning",
-            "not_permitted",
-            COVERS_NOT_PERMITTED,
+            &ImportFinding {
+                severity: "warning",
+                code: "not_permitted",
+                ..ImportFinding::error(descriptor.source_key, "cover", COVERS_NOT_PERMITTED)
+            },
         )
         .await?;
     }
@@ -682,6 +686,8 @@ async fn execute_import(
         .date_naive();
     let mut error_messages = Vec::new();
     let reference_records = adapter.reference_records();
+    let plans = adapter.editions();
+    let mut novels = NovelRecords::new();
 
     let listed_count = source_numbers.len();
     let mut audit = CompletenessAudit::new(&source_numbers);
@@ -709,6 +715,7 @@ async fn execute_import(
                     &mut error_messages,
                 )
                 .await?;
+                novels.insert(EditionNovel::Main(issue_number), Err(error.to_string()));
                 continue;
             }
         };
@@ -764,6 +771,7 @@ async fn execute_import(
                     &mut error_messages,
                 )
                 .await?;
+                novels.insert(EditionNovel::Main(issue_number), Err(error.to_string()));
                 continue;
             }
         };
@@ -785,6 +793,7 @@ async fn execute_import(
                 &mut error_messages,
             )
             .await?;
+            novels.insert(EditionNovel::Main(issue_number), Err(error.to_string()));
             continue;
         }
 
@@ -811,13 +820,13 @@ async fn execute_import(
             import_jobs::record_import_finding(
                 &state.pool,
                 job_id,
-                descriptor.source_key,
-                Some(issue_number),
-                Some(&details.source.source_record_id),
-                "cover",
-                "warning",
-                cover_result.status,
-                message,
+                &ImportFinding {
+                    issue_number: Some(issue_number),
+                    source_record_id: Some(&details.source.source_record_id),
+                    severity: "warning",
+                    code: cover_result.status,
+                    ..ImportFinding::error(descriptor.source_key, "cover", message)
+                },
             )
             .await?;
         }
@@ -843,6 +852,7 @@ async fn execute_import(
                 )
                 .await?;
             }
+            remember_novel(&mut novels, &plans, &details);
             progress.unchanged = progress.unchanged.saturating_add(1);
             import_jobs::update_import_progress(&state.pool, job_id, progress).await?;
             continue;
@@ -875,10 +885,12 @@ async fn execute_import(
                     &mut error_messages,
                 )
                 .await?;
+                novels.insert(EditionNovel::Main(issue_number), Err(error.to_string()));
                 continue;
             }
         };
         cleanup_replaced_cover(existing_cover, &cover_result.persistence, &cover_dir).await;
+        remember_novel(&mut novels, &plans, &details);
 
         record_review_result(
             &state,
@@ -911,13 +923,11 @@ async fn execute_import(
         import_jobs::record_import_finding(
             &state.pool,
             job_id,
-            descriptor.source_key,
-            None,
-            None,
-            COMPLETENESS_STAGE,
-            finding.severity.as_str(),
-            finding.kind.as_str(),
-            &finding.message,
+            &ImportFinding {
+                severity: finding.severity.as_str(),
+                code: finding.kind.as_str(),
+                ..ImportFinding::error(descriptor.source_key, COMPLETENESS_STAGE, &finding.message)
+            },
         )
         .await?;
     }
@@ -929,7 +939,15 @@ async fn execute_import(
         known_total(metadata.total_issues, listed_count, stored_count),
     )
     .await?;
-    if cancel_if_requested(&state, job_id).await? {
+
+    let editions = EditionImport {
+        state: &state,
+        adapter,
+        series_id,
+        main_edition_id: edition_id,
+        job_id,
+    };
+    if !editions.run(&plans, novels).await? || cancel_if_requested(&state, job_id).await? {
         return Ok(());
     }
 
@@ -956,12 +974,25 @@ async fn execute_import(
     Ok(())
 }
 
-async fn cancel_if_requested(state: &AppStateInner, job_id: u32) -> Result<bool, sqlx::Error> {
+pub(super) async fn cancel_if_requested(
+    state: &AppStateInner,
+    job_id: u32,
+) -> Result<bool, sqlx::Error> {
     if import_jobs::is_cancel_requested(&state.pool, job_id).await? {
         import_jobs::cancel_import_job(&state.pool, job_id).await?;
         return Ok(true);
     }
     Ok(false)
+}
+
+/// Keep the data of a stored issue for further editions. Other series need no second copy.
+fn remember_novel(novels: &mut NovelRecords, plans: &[EditionPlan], details: &IssueData) {
+    if !plans.is_empty() {
+        novels.insert(
+            EditionNovel::Main(details.issue_number),
+            Ok(NovelData::from(details)),
+        );
+    }
 }
 
 struct IssueFailure<'a> {
@@ -1002,8 +1033,10 @@ async fn record_issue_failure(
         job_id,
         failure.source_key,
         &import_review::ReviewResultUpdate {
+            edition_key: MAIN_EDITION_KEY,
             issue_id: None,
             issue_number: failure.issue_number,
+            issue_number_end: None,
             outcome: "failed",
             severity: "blocking",
             stage: failure.processing_stage,
@@ -1045,8 +1078,10 @@ async fn record_review_result(
         job_id,
         source_key,
         &import_review::ReviewResultUpdate {
+            edition_key: MAIN_EDITION_KEY,
             issue_id,
             issue_number: details.issue_number,
+            issue_number_end: None,
             outcome,
             severity,
             stage: result_stage,
@@ -1318,29 +1353,34 @@ async fn persist_issue(
         },
         CoverPersistence::Clear => issues::CoverUpdate::Clear,
     };
-    let issue_id = issues::replace_issue_metadata(
-        &state.pool,
-        &issues::IssueMetadataUpdate {
-            series_id,
-            edition_id,
-            issue_number: details.issue_number,
-            title: &details.title,
-            published_at: details.published_at,
-            part_number: details.part_number,
-            part_total: details.part_total,
-            cycle: details.cycle.as_deref(),
-            cover,
-            source_key: &details.source.source_key,
-            source_record_id: &details.source.source_record_id,
-            source_wiki_url: Some(&details.source.source_url),
-            authors: &details.authors,
-            cover_artists: &details.cover_artists,
-            keywords: &details.keywords,
-            notes: &details.notes,
-        },
-    )
-    .await?;
-    Ok(issue_id)
+    let update = issue_metadata_update(series_id, edition_id, details, cover);
+    Ok(issues::replace_issue_metadata(&state.pool, &update).await?)
+}
+
+pub(super) fn issue_metadata_update<'a>(
+    series_id: u32,
+    edition_id: u32,
+    details: &'a IssueData,
+    cover: issues::CoverUpdate<'a>,
+) -> issues::IssueMetadataUpdate<'a> {
+    issues::IssueMetadataUpdate {
+        series_id,
+        edition_id,
+        issue_number: details.issue_number,
+        title: &details.title,
+        published_at: details.published_at,
+        part_number: details.part_number,
+        part_total: details.part_total,
+        cycle: details.cycle.as_deref(),
+        cover,
+        source_key: &details.source.source_key,
+        source_record_id: &details.source.source_record_id,
+        source_wiki_url: Some(&details.source.source_url),
+        authors: &details.authors,
+        cover_artists: &details.cover_artists,
+        keywords: &details.keywords,
+        notes: &details.notes,
+    }
 }
 
 fn cover_extension(content_type: &str) -> Option<&'static str> {
@@ -1384,7 +1424,7 @@ fn summarize_errors(errors: &[String]) -> Option<String> {
     }
 }
 
-fn summarize_missing_source_numbers(numbers: &[u32]) -> String {
+pub(super) fn summarize_missing_source_numbers(numbers: &[u32]) -> String {
     let shown = numbers
         .iter()
         .take(20)
@@ -1417,7 +1457,8 @@ async fn validate_review_progress(
     job_id: u32,
     progress: ImportProgress,
 ) -> Result<(), anyhow::Error> {
-    let counts = import_review::review_outcome_counts(&state.pool, job_id).await?;
+    let counts =
+        import_review::review_outcome_counts(&state.pool, job_id, MAIN_EDITION_KEY).await?;
     if counts.total != progress.total
         || counts.not_processed != 0
         || counts.created != progress.created
@@ -1434,7 +1475,7 @@ async fn validate_review_progress(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1855,7 +1896,7 @@ mod tests {
         }
     }
 
-    fn test_state(
+    pub(in crate::services) fn test_state(
         pool: sqlx::MySqlPool,
         adapter_registry: AdapterRegistry,
         media_path: &str,
@@ -1939,7 +1980,7 @@ mod tests {
         }
     }
 
-    async fn wait_for_terminal_job(
+    pub(in crate::services) async fn wait_for_terminal_job(
         pool: &sqlx::MySqlPool,
         job_id: u32,
     ) -> crate::models::series::ImportJob {
@@ -2017,6 +2058,7 @@ mod tests {
             notes: Vec::new(),
             cover_url: None,
             cover_local_path: None,
+            cover_edition: None,
             source_key: Some("wiki".to_string()),
             source_record_id: Some("Issue:1".to_string()),
             source_wiki_url: Some("https://example.test/Issue:1".to_string()),
@@ -2726,14 +2768,14 @@ mod tests {
             .expect("example import must start");
         let first = wait_for_terminal_job(&pool, first.id).await;
         assert_eq!(first.status, "completed");
-        assert_eq!((first.created_issues, first.unchanged_issues), (1, 0));
+        assert_eq!((first.created_issues, first.unchanged_issues), (4, 0));
 
         let second = start_import(state.clone(), &name, trigger())
             .await
             .expect("second example import must start");
         let second = wait_for_terminal_job(&pool, second.id).await;
         assert_eq!(second.series_id, first.series_id);
-        assert_eq!((second.created_issues, second.unchanged_issues), (0, 1));
+        assert_eq!((second.created_issues, second.unchanged_issues), (0, 4));
 
         // A series whose module is not registered only loses its own import.
         assert!(matches!(
@@ -3021,7 +3063,7 @@ mod tests {
             Some("Issue:3")
         );
         assert_eq!(validation_error.severity, "blocking");
-        let first_review = import_review::review_outcome_counts(&pool, first.id)
+        let first_review = import_review::review_outcome_counts(&pool, first.id, MAIN_EDITION_KEY)
             .await
             .unwrap();
         assert_eq!(first_review.total, 3);

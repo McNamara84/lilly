@@ -1,6 +1,6 @@
 use sqlx::MySqlPool;
 
-use super::editions::edition_columns;
+use super::editions::{cover_columns, edition_columns, join_main_cover};
 use super::novels::representative_issue_id;
 use crate::models::list_shares::{
     ListShareRow, ListType, SharedListEntryRow, SharedListRow, UpdateListShareRequest,
@@ -12,17 +12,21 @@ use crate::models::list_shares::{
 /// If the owner keeps editions private, the entry shows the issue that stands for all editions
 /// with the same novels. Its number would otherwise reveal the edition.
 macro_rules! select_shared_entries {
-    ($columns:expr, $suffix:literal) => {
+    ($columns:expr, $joins:expr, $suffix:literal) => {
         concat!(
             "SELECT ",
             $columns,
             " FROM collection_entries ce
+              JOIN issues listed ON listed.id = ce.issue_id
+              JOIN editions listed_edition ON listed_edition.id = listed.edition_id
+                   AND listed_edition.active
               JOIN issues i ON i.id = IF(?, ce.issue_id, COALESCE(",
             representative_issue_id!("ce.issue_id"),
             ", ce.issue_id))
               JOIN editions e ON e.id = i.edition_id
-              JOIN series s ON s.id = i.series_id
-              WHERE ce.user_id = ? AND ce.status = ? AND s.active = TRUE
+              JOIN series s ON s.id = i.series_id",
+            $joins,
+            " WHERE ce.user_id = ? AND ce.status = ? AND s.active = TRUE
                 AND NOT EXISTS (
                     SELECT 1 FROM trade_items ti
                     JOIN trades t ON t.id = ti.trade_id AND t.status = 'accepted'
@@ -103,11 +107,14 @@ pub async fn find_shared_entries(
     sqlx::query_as(select_shared_entries!(
         concat!(
             "i.id AS issue_id, i.issue_number, i.issue_number_end, i.title,
-             s.name AS series_name, s.slug AS series_slug, i.cover_local_path, ",
+             s.name AS series_name, s.slug AS series_slug, ",
+            cover_columns!(),
+            ", ",
             edition_columns!(),
             ", CASE WHEN ? THEN ce.edition_specified END AS edition_specified,
              CASE WHEN ? THEN ce.condition_grade END AS condition_grade, COUNT(*) AS copies"
         ),
+        join_main_cover!(),
         " ORDER BY s.name, i.issue_number, e.sort_order, i.id, edition_specified DESC,
                    condition_grade
           LIMIT ? OFFSET ?"
@@ -131,7 +138,7 @@ pub async fn count_shared_entries(
 ) -> Result<u32, sqlx::Error> {
     let count: i64 = sqlx::query_scalar(concat!(
         "SELECT COUNT(*) FROM (",
-        select_shared_entries!("1", ""),
+        select_shared_entries!("1", "", ""),
         ") shared_entries"
     ))
     .bind(list.show_edition)

@@ -84,9 +84,18 @@ mod tests {
         assert!(passed);
         let json = std::fs::read_to_string(directory.join("e2e-fixture-series.json")).unwrap();
         let report: CompletenessReport = serde_json::from_str(&json).unwrap();
-        assert_eq!(report.published_issues, 1);
+        assert_eq!(report.published_issues, 4);
+        assert_eq!(
+            report
+                .editions
+                .iter()
+                .map(|edition| (edition.key.as_str(), edition.issues))
+                .collect::<Vec<_>>(),
+            [("2", 4), ("3", 2)]
+        );
         let text = std::fs::read_to_string(directory.join("e2e-fixture-series.md")).unwrap();
         assert_eq!(text, report.to_markdown());
+        assert!(text.contains("## Weitere Auflage: 2. Auflage"));
         std::fs::remove_dir_all(directory).unwrap();
     }
 

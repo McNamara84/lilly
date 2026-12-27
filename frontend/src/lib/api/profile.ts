@@ -41,6 +41,8 @@ export interface PublicCollectionEntry {
 	series_slug: string;
 	cover_url: string | null;
 	cover_local_path: string | null;
+	/** Edition of a cover that replaces the missing cover of this issue. */
+	cover_edition?: string | null;
 	copy_number: number;
 	edition: EditionSummary;
 	/** False if the edition of a copy is unknown or a wish accepts any edition. */

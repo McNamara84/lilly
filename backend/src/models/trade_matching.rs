@@ -138,6 +138,8 @@ pub struct MatchItemViewRow {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub copy_number: u8,
     #[sqlx(flatten)]
     pub edition: EditionSummary,
@@ -187,6 +189,8 @@ pub struct MatchIssueResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub copy_number: u8,
     /// Edition of the offered issue.
     pub edition: EditionSummary,
@@ -211,6 +215,7 @@ impl From<&MatchItemViewRow> for MatchIssueResponse {
             series_slug: row.series_slug.clone(),
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
+            cover_edition: row.cover_edition.clone(),
             copy_number: row.copy_number,
             edition: row.edition.clone(),
             edition_specified: row.edition_specified,
@@ -340,6 +345,8 @@ pub struct TradeItemViewRow {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub copy_number_snapshot: u8,
     #[sqlx(flatten)]
     pub edition: EditionSummary,
@@ -363,6 +370,8 @@ pub struct TradeItemResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub copy_number: u8,
     /// Edition of the offered issue.
     pub edition: EditionSummary,
@@ -387,6 +396,7 @@ impl From<&TradeItemViewRow> for TradeItemResponse {
             series_slug: row.series_slug.clone(),
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
+            cover_edition: row.cover_edition.clone(),
             copy_number: row.copy_number_snapshot,
             edition: row.edition.clone(),
             edition_specified: row.edition_specified_snapshot,

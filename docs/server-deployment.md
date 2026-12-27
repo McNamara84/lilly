@@ -393,8 +393,15 @@ Every series has a main edition; the migration assigns all existing issues to it
 for each. A second migration moves reading status, ratings, comments, and their reports from the issue to
 its novel, so that every edition shows the same. It keeps all entries and comment IDs. A third migration
 replaces the free text for editions in collections and trades by a reference to the issue of an edition. It
-drops the existing texts without a replacement; copies, conditions, notes, and photos stay. There is nothing
-to configure.
+drops the existing texts without a replacement; copies, conditions, notes, and photos stay. A fourth
+migration lets import results, import errors, and publication events name an edition. There is nothing to
+configure.
+
+- **Further editions:** if an import module describes them, every import creates their issues as well, but
+  they stay hidden. Publish each one in the review of the latest import, and hide it again under
+  `/admin/series`. Problems of a further edition never affect the main edition. The first release opens all
+  existing wishes of the series to every edition. Neither of the two included series describes further
+  editions so far.
 
 - **Clients of the API:** `/api/v1` addresses reading status, ratings, and comments by novel; the previous
   paths by issue are gone. `edition_label` is replaced by `edition` and `edition_specified`. Browsers load the

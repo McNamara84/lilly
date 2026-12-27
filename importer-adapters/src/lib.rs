@@ -58,8 +58,8 @@ mod tests {
     use std::time::Duration;
 
     use lilly_importer_core::{
-        AdapterError, AdapterRegistry, CompletenessReport, CoverFetchResult, FindingSeverity,
-        WikiAdapter, normalize_and_validate_issue, verify_adapter_contract,
+        AdapterError, AdapterRegistry, AuditedEdition, CompletenessReport, CoverFetchResult,
+        FindingSeverity, WikiAdapter, normalize_and_validate_issue, verify_adapter_contract,
     };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -310,6 +310,15 @@ mod tests {
                     .iter()
                     .map(|gap| (gap.first, gap.last, gap.reason))
                     .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                report.editions,
+                adapter
+                    .editions()
+                    .iter()
+                    .map(|plan| AuditedEdition::new(plan, Vec::new()))
+                    .collect::<Vec<_>>(),
+                "{name}: changed editions need a new audit"
             );
             assert_eq!(
                 read(&format!("{slug}.md")),

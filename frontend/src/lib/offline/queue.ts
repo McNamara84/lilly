@@ -108,7 +108,8 @@ function issueFields(issue: Issue) {
 		title: issue.title,
 		novels: issue.novels,
 		cover_url: issue.cover_url,
-		cover_local_path: issue.cover_local_path
+		cover_local_path: issue.cover_local_path,
+		cover_edition: issue.cover_edition
 	};
 }
 

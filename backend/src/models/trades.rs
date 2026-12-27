@@ -87,6 +87,8 @@ pub struct TradeListEntryRow {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub copy_number: u8,
     #[sqlx(flatten)]
     pub edition: EditionSummary,
@@ -110,6 +112,8 @@ pub struct TradeOfferResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub copy_number: u8,
     pub edition: EditionSummary,
     /// False when the edition of the copy is unknown.
@@ -139,6 +143,7 @@ impl TryFrom<&TradeListEntryRow> for TradeOfferResponse {
             series_slug: row.series_slug.clone(),
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
+            cover_edition: row.cover_edition.clone(),
             copy_number: row.copy_number,
             edition: row.edition.clone(),
             edition_specified: row.edition_specified,
@@ -163,6 +168,8 @@ pub struct WantedEntryResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub copy_number: u8,
     pub edition: EditionSummary,
     /// False when the wish accepts any edition.
@@ -183,6 +190,7 @@ impl From<&TradeListEntryRow> for WantedEntryResponse {
             series_slug: row.series_slug.clone(),
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
+            cover_edition: row.cover_edition.clone(),
             copy_number: row.copy_number,
             edition: row.edition.clone(),
             edition_specified: row.edition_specified,
@@ -330,6 +338,7 @@ mod tests {
             series_slug: "test-series".to_string(),
             cover_url: Some("https://example.com/cover.jpg".to_string()),
             cover_local_path: None,
+            cover_edition: None,
             copy_number: 1,
             edition: EditionSummary::only(),
             edition_specified: true,

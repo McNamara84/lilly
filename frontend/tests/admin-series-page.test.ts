@@ -1,18 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import AdminSeriesPage from '../src/routes/admin/series/+page.svelte';
 
 vi.mock('#lib/api/admin.js', () => ({
 	fetchAllSeries: vi.fn(),
-	deactivateSeries: vi.fn()
+	deactivateSeries: vi.fn(),
+	deactivateEdition: vi.fn()
 }));
 
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
 }));
 
-import { fetchAllSeries, deactivateSeries } from '#lib/api/admin.js';
+import { fetchAllSeries, deactivateEdition, deactivateSeries } from '#lib/api/admin.js';
 
 const mockSeries = [
 	{
@@ -25,7 +26,8 @@ const mockSeries = [
 		total_issues: 620,
 		status: 'running',
 		active: true,
-		source_url: 'https://maddraxikon.de'
+		source_url: 'https://maddraxikon.de',
+		editions: [{ key: '1', name: '1. Auflage', is_main: true, active: true, issue_count: 620 }]
 	},
 	{
 		id: 2,
@@ -38,7 +40,8 @@ const mockSeries = [
 		status: 'completed',
 		active: false,
 		latest_import_job_id: 7,
-		source_url: null
+		source_url: null,
+		editions: [{ key: '1', name: '1. Auflage', is_main: true, active: false, issue_count: 60 }]
 	}
 ];
 
@@ -160,6 +163,48 @@ describe('Admin Series Page', () => {
 		await waitFor(() => expect(screen.getByTestId('review-import-link')).toBeInTheDocument());
 		expect(screen.getByTestId('review-import-link')).toHaveTextContent('Import starten');
 		expect(screen.getByTestId('review-import-link')).toHaveAttribute('href', '/admin/import');
+	});
+
+	it('lists further editions below their series', async () => {
+		const [published] = mockSeries;
+		const edition = { key: '2', name: '2. Auflage', is_main: false, active: true, issue_count: 48 };
+		vi.mocked(fetchAllSeries).mockResolvedValue([
+			{
+				...published,
+				latest_import_job_id: 9,
+				editions: [
+					...published.editions,
+					edition,
+					{ ...edition, key: '3', name: '3. Auflage', active: false }
+				]
+			},
+			{
+				...published,
+				id: 3,
+				latest_import_job_id: null,
+				editions: [{ ...edition, active: false }]
+			}
+		]);
+		vi.mocked(deactivateEdition).mockResolvedValue(undefined);
+		render(AdminSeriesPage);
+
+		const [second, third, withoutImport] = await screen.findAllByTestId('edition-row');
+		expect(screen.queryByText('1. Auflage')).not.toBeInTheDocument();
+		expect(second).toHaveTextContent('2. Auflage');
+		expect(second).toHaveTextContent('48');
+		expect(within(second).getByRole('img', { name: 'Aktiv' })).toBeInTheDocument();
+		expect(within(third).getByRole('img', { name: 'Inaktiv' })).toBeInTheDocument();
+		expect(
+			within(third).getByRole('link', { name: 'Import prüfen: Maddrax, 3. Auflage' })
+		).toHaveAttribute('href', '/admin/import/9');
+		expect(within(withoutImport).queryByRole('link')).not.toBeInTheDocument();
+
+		await userEvent.click(
+			within(second).getByRole('button', { name: 'Deaktivieren: Maddrax, 2. Auflage' })
+		);
+		expect(deactivateEdition).toHaveBeenCalledWith('maddrax', '2');
+		expect(deactivateSeries).not.toHaveBeenCalled();
+		await waitFor(() => expect(fetchAllSeries).toHaveBeenCalledTimes(2));
 	});
 
 	it('displays total issue count', async () => {

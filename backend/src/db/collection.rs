@@ -1,6 +1,6 @@
 use sqlx::{MySqlConnection, MySqlPool};
 
-use crate::db::editions::{EntryTarget, edition_columns};
+use crate::db::editions::{EntryTarget, cover_columns, edition_columns, join_main_cover};
 use crate::db::novels::{
     find_novels_by_issues, is_covered_by_entries, issue_novels_json, related_issue_ids,
 };
@@ -13,20 +13,21 @@ use crate::models::series::{EditionSummary, NovelSummary};
 macro_rules! issue_columns {
     () => {
         concat!(
-            "i.issue_number, i.issue_number_end, i.title, i.cover_url, i.cover_local_path,
-             s.id AS series_id, s.name AS series_name, s.slug AS series_slug, ",
+            "i.issue_number, i.issue_number_end, i.title, s.id AS series_id, s.name AS series_name, s.slug AS series_slug, ",
             edition_columns!()
         )
     };
 }
 
-/// Columns of a `CollectionEntryRow` from the tables `ce`, `i`, `e`, and `s`.
+/// Columns of a `CollectionEntryRow` from the tables `ce`, `i`, `e`, `s`, and the joined cover.
 macro_rules! entry_columns {
     () => {
         concat!(
             "ce.id, ce.user_id, ce.issue_id, ce.copy_number, ce.edition_specified,
              ce.condition_grade, ce.status, ce.notes, ce.revision, ce.created_at, ce.updated_at, ",
             issue_columns!(),
+            ", ",
+            cover_columns!(),
             ", ",
             issue_novels_json!(),
             " AS novels"
@@ -35,6 +36,7 @@ macro_rules! entry_columns {
 }
 const ISSUE_COLUMNS: &str = issue_columns!();
 const ENTRY_COLUMNS: &str = entry_columns!();
+const JOIN_MAIN_COVER: &str = join_main_cover!();
 const IS_COVERED: &str = is_covered_by_entries!("");
 
 /// Bind filter parameters to any sqlx query type.
@@ -271,8 +273,9 @@ pub async fn find_entry_row_by_id_and_user_on_connection(
         " FROM collection_entries ce
          JOIN issues i ON ce.issue_id = i.id
          JOIN editions e ON e.id = i.edition_id
-         JOIN series s ON i.series_id = s.id
-         WHERE ce.id = ? AND ce.user_id = ?",
+         JOIN series s ON i.series_id = s.id",
+        join_main_cover!(),
+        "WHERE ce.id = ? AND ce.user_id = ?",
     ))
     .bind(entry_id)
     .bind(user_id)
@@ -291,8 +294,9 @@ pub async fn find_entry_row_by_issue_and_user(
         " FROM collection_entries ce
          JOIN issues i ON ce.issue_id = i.id
          JOIN editions e ON e.id = i.edition_id
-         JOIN series s ON i.series_id = s.id
-         WHERE ce.issue_id = ? AND ce.user_id = ?
+         JOIN series s ON i.series_id = s.id",
+        join_main_cover!(),
+        "WHERE ce.issue_id = ? AND ce.user_id = ?
          LIMIT 1",
     ))
     .bind(issue_id)
@@ -471,6 +475,7 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
              SELECT {join_order}ce.id AS entry_id, {sort_field} AS sort_value
              FROM collection_entries ce
              JOIN issues i ON ce.issue_id = i.id
+             JOIN editions e ON e.id = i.edition_id AND e.active
              JOIN (
                  SELECT id, slug, active,
                         DENSE_RANK() OVER (ORDER BY name) AS name_rank
@@ -485,6 +490,7 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
          JOIN issues i ON ce.issue_id = i.id
          JOIN editions e ON e.id = i.edition_id
          JOIN series s ON i.series_id = s.id
+         {JOIN_MAIN_COVER}
          ORDER BY {result_order}"
     )
 }
@@ -498,9 +504,10 @@ pub async fn find_all_collection_entries_for_user(
         entry_columns!(),
         " FROM collection_entries ce
          JOIN issues i ON ce.issue_id = i.id
-         JOIN editions e ON e.id = i.edition_id
-         JOIN series s ON i.series_id = s.id
-         WHERE ce.user_id = ? AND s.active = TRUE
+         JOIN editions e ON e.id = i.edition_id AND e.active
+         JOIN series s ON i.series_id = s.id",
+        join_main_cover!(),
+        "WHERE ce.user_id = ? AND s.active = TRUE
          ORDER BY s.name, i.issue_number, e.sort_order, ce.copy_number",
     ))
     .bind(user_id)
@@ -576,7 +583,7 @@ pub async fn count_collection_entries(
     let sql = if where_clause.is_empty() {
         // Count copies through one covering user-index range before looking up
         // issue metadata. This avoids thousands of point probes during concurrent
-        // unfiltered/author-sorted requests, while inactive series stay excluded.
+        // unfiltered/author-sorted requests, while inactive series and editions stay excluded.
         // The index is forced here and for the author ranks: otherwise the sampled table
         // statistics decide whether MariaDB reads the entries of all users instead.
         "SELECT CAST(COALESCE(SUM(owned.copy_count), 0) AS SIGNED) AS cnt
@@ -587,6 +594,7 @@ pub async fn count_collection_entries(
              GROUP BY ce.issue_id
          ) owned
          JOIN issues i ON i.id = owned.issue_id
+         JOIN editions e ON e.id = i.edition_id AND e.active
          JOIN series s ON s.id = i.series_id
          WHERE s.active = TRUE"
             .to_owned()
@@ -595,6 +603,7 @@ pub async fn count_collection_entries(
             "SELECT COUNT(*) as cnt
              FROM collection_entries ce
              JOIN issues i ON ce.issue_id = i.id
+             JOIN editions e ON e.id = i.edition_id AND e.active
              JOIN series s ON i.series_id = s.id
              WHERE ce.user_id = ? AND s.active = TRUE {where_clause}"
         )
@@ -626,7 +635,7 @@ pub async fn find_missing_issues(
 
     let (where_clause, order_clause) = build_missing_filter_clauses(params);
     let sql = format!(
-        "SELECT i.id AS issue_id, {ISSUE_COLUMNS}
+        "SELECT i.id AS issue_id, {ISSUE_COLUMNS}, i.cover_url, i.cover_local_path
          FROM issues i
          JOIN editions e ON e.id = i.edition_id AND e.is_main
          JOIN series s ON i.series_id = s.id
@@ -746,6 +755,7 @@ pub async fn get_collection_stats(
         "SELECT
             (SELECT COUNT(*) FROM collection_entries ce
              JOIN issues i ON i.id = ce.issue_id
+             JOIN editions e ON e.id = i.edition_id AND e.active
              JOIN series s ON s.id = i.series_id AND s.active
              WHERE ce.user_id = ?) AS total_entries,
             (SELECT COUNT(*) FROM collection_entries physical_ce
@@ -796,6 +806,7 @@ pub async fn get_series_stats(
          FROM (
              SELECT DISTINCT i.series_id FROM collection_entries ce
              JOIN issues i ON i.id = ce.issue_id
+             JOIN editions e ON e.id = i.edition_id AND e.active
              WHERE ce.user_id = ?
          ) collected
          JOIN series s ON s.id = collected.series_id AND s.active

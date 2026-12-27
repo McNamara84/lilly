@@ -34,7 +34,8 @@ function sinclairIssue(
 		issue_number_end,
 		title,
 		novels,
-		cover_local_path: `/media/covers/series-50/${id}.png`
+		cover_local_path: `/media/covers/series-50/${id}.png`,
+		cover_edition: edition === first ? null : first.name
 	};
 }
 
@@ -98,6 +99,7 @@ export function sinclairEntry(
 		series_name: sinclair.name,
 		series_slug: sinclair.slug,
 		cover_local_path: from.cover_local_path,
+		cover_edition: from.cover_edition,
 		...overrides
 	};
 }

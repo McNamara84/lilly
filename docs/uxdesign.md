@@ -195,7 +195,7 @@ Gelesene Hefte tragen ein ✓ im Serienraster und „✓ Gelesen“ auf der Cove
 
 #### Referenzcover
 
-`IssueCover` reserviert das Seitenverhältnis und zeigt bei fehlendem oder nicht ladbarem Bild den Platzhalter „#42 Kein Cover“. Metadaten und Aktionen bleiben dabei nutzbar. Eigene Fotos erscheinen ausschließlich im getrennten Fotobereich des Exemplars.
+`IssueCover` reserviert das Seitenverhältnis und zeigt bei fehlendem oder nicht ladbarem Bild den Platzhalter „#42 Kein Cover“. Steht das Cover der Hauptauflage für ein fehlendes, nennt ein Textstreifen am unteren Bildrand seine Herkunft: „Cover der 1. Auflage“. Metadaten und Aktionen bleiben dabei nutzbar. Eigene Fotos erscheinen ausschließlich im getrennten Fotobereich des Exemplars.
 
 #### Serienkarten
 
@@ -278,7 +278,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 Der Admin-Bereich ist unter `/admin/` als eigener Routenpräfix vom Nutzer-Bereich getrennt. Zugang nur für authentifizierte Nutzer mit Rolle `admin`. Das Layout enthält eine dedizierte Admin-Navigation (Sidebar-Eintrag oder TopBar-Link, nur für Admins sichtbar).
 
-**Serien-Verwaltung (`/admin/series`):** Tabelle aller Serien (inkl. inaktive) mit Spalten: Name, Status (running/completed/cancelled), Aktiv-Badge (ja/nein), Anzahl importierte Hefte, letzter Import. Pro Serie: Toggle-Button zum Aktivieren/Deaktivieren.
+**Serien-Verwaltung (`/admin/series`):** Tabelle aller Serien (inkl. inaktive) mit Spalten: Name, Status (running/completed/cancelled), Aktiv-Badge (ja/nein), Anzahl importierte Hefte, letzter Import. Pro Serie: Toggle-Button zum Aktivieren/Deaktivieren. Weitere Auflagen stehen als eigene Zeilen unter ihrer Serie und lassen sich einzeln ausblenden.
 
 **Import starten (`/admin/import`):** Dropdown zur Auswahl des Import-Adapters (aus API: Name + Version). Button „Import starten". Darunter: Import-Historie als Tabelle (Datum, Adapter, Status, Dauer, importierte Hefte, gestartet von).
 
@@ -286,6 +286,7 @@ Der Admin-Bereich ist unter `/admin/` als eigener Routenpräfix vom Nutzer-Berei
 
 - _Während Import läuft:_ Fortschrittsbalken mit „243 / 620 Hefte importiert", Status-Badge (pending → running → completed/failed). Automatisches Polling alle 3 Sekunden.
 - _Nach Abschluss:_ Zusammenfassung (Gesamtzahl, Dauer, Fehler). Paginierte Liste der importierten Hefte (Nummer, Titel, Autor, Datum). Klick auf ein Heft öffnet Detail mit Cover-Vorschau, allen Metadaten und Link zum Wiki-Quelleneintrag. Button „Serie aktivieren" (wenn Serie noch inaktiv).
+- _Bei weiteren Auflagen:_ je Auflage eine Karte (`ReleaseCard`) mit Merkmal, Quelle, Ergebnis, Hindernissen und eigenem Button „2. Auflage freigeben“. Heftliste und Fehlerliste nennen die Auflage, weil Nummern mehrfach vorkommen; die Heftliste lässt sich danach filtern.
 
 **Hinweise (`/admin/warnings`):** Feedback-E-Mails, die nicht zugestellt wurden, mit Fehlerart und „Erneut senden“, dazu freigegebene Serien mit fehlgeschlagener oder unvollständiger Prüfung und Link zum Import. Die Admin-Navigation zeigt die Zahl der offenen Hinweise.
 

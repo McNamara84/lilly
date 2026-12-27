@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use thiserror::Error;
 
 use crate::completeness::PublicationLine;
+use crate::editions::{EditionPlan, NovelData};
 use crate::types::{CoverFetchResult, IssueData, SeriesData, SourceReference};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +88,14 @@ pub trait WikiAdapter: Send + Sync {
         PublicationLine::REGULAR
     }
 
+    /// Describe further editions of the same series, for example reprints with their own numbers.
+    ///
+    /// Imports derive their issues from the records of the main edition. The default is a series
+    /// with a single edition.
+    fn editions(&self) -> Vec<EditionPlan> {
+        Vec::new()
+    }
+
     /// Return pinned source records that must match before publication.
     fn reference_records(&self) -> Vec<ReferenceRecord> {
         Vec::new()
@@ -112,6 +121,14 @@ pub trait WikiAdapter: Send + Sync {
     /// interpreted as an issue record, not merely for a generically missing
     /// mandatory field.
     async fn fetch_issue_details(&self, issue_number: u32) -> Result<IssueData, AdapterError>;
+
+    /// Fetch a novel that [`Self::editions`] refers to as [`crate::EditionNovel::Additional`].
+    ///
+    /// Several editions can contain it. An import requests it once and applies
+    /// [`crate::normalize_and_validate_novel`].
+    async fn fetch_additional_novel(&self, number: u32) -> Result<NovelData, AdapterError> {
+        Err(AdapterError::NotFound(format!("additional novel {number}")))
+    }
 
     /// Resolve and conditionally fetch an optional, sanitized reference cover.
     ///

@@ -94,6 +94,7 @@
 						<div class="flex gap-4">
 							<IssueCover
 								src={entry.cover_local_path}
+								cover_edition={entry.cover_edition}
 								issue_number={entry.issue_number}
 								issue_number_end={entry.issue_number_end}
 								title={entry.title}

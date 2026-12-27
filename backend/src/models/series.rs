@@ -161,6 +161,8 @@ pub struct Issue {
     pub cycle: Option<String>,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub cover_source_file: Option<String>,
     pub cover_source_sha1: Option<String>,
     pub cover_source_updated_at: Option<chrono::NaiveDateTime>,
@@ -200,6 +202,8 @@ pub struct IssueResponse {
     pub notes: Vec<String>,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub source_key: Option<String>,
     pub source_record_id: Option<String>,
     pub source_wiki_url: Option<String>,
@@ -275,6 +279,9 @@ pub struct ImportJobError {
     pub id: u32,
     pub job_id: u32,
     pub source_key: String,
+    pub edition_key: String,
+    /// Distinguishes equal numbers of several editions.
+    pub edition_name: String,
     pub issue_number: Option<u32>,
     pub source_record_id: Option<String>,
     pub stage: String,
@@ -335,6 +342,7 @@ impl IssueResponse {
             notes,
             cover_url: i.cover_url.clone(),
             cover_local_path: i.cover_local_path.clone(),
+            cover_edition: i.cover_edition.clone(),
             source_key: i.source_key.clone(),
             source_record_id: i.source_record_id.clone(),
             source_wiki_url: i.source_wiki_url.clone(),
@@ -430,6 +438,7 @@ mod tests {
             cycle: Some("Zyklus 3".to_string()),
             cover_url: None,
             cover_local_path: None,
+            cover_edition: None,
             cover_source_file: None,
             cover_source_sha1: None,
             cover_source_updated_at: None,

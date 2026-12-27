@@ -32,8 +32,10 @@ pub struct SeriesWarning {
 #[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 #[schema(as = admin::SeriesFinding)]
 pub struct SeriesFinding {
+    /// Missing if the series has only one published edition.
+    pub edition_name: Option<String>,
     #[schema(
-        pattern = "^(gap|duplicate|malformed_value|missing_date|unsupported_structure|outdated)$"
+        pattern = "^(gap|duplicate|malformed_value|missing_date|unsupported_structure|outdated|unknown_novel|missing_source)$"
     )]
     pub code: String,
     #[schema(pattern = "^(warning|blocking)$")]

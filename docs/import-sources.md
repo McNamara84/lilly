@@ -92,7 +92,9 @@ erfolgreiche Vollimport-Abnahme. Die Anleitung steht unter
 | Maddrax | Reguläre Heftserie, Erstauflage | fortlaufend | 1 | [maddrax.md](import-audits/maddrax.md) |
 | John Sinclair | Reguläre Heftserie, Erstauflage | fortlaufend | 1 | [john-sinclair.md](import-audits/john-sinclair.md) |
 
-Nachdrucke, Taschenbücher und andere Reihen gehören nicht zu diesen Linien und werden nicht importiert.
+Taschenbücher und andere Reihen gehören nicht zu diesen Linien und werden nicht importiert. Nachdrucke kann
+ein Adapter als [weitere Auflage](adding-import-adapter.md#weitere-auflagen) beschreiben; bisher tut das
+keiner. Für John Sinclair ist das [geplant](editions-plan.md#schritt-6-auflagen-von-john-sinclair-freigeben).
 Die Berichte geben den Quellenstand zum angegebenen Zeitpunkt wieder. Jeder Import wiederholt die
 Prüfung und speichert ihre Befunde in der Phase `completeness`. Kriterien, Befehl und Zeitpunkte
 stehen im [Handbuch für Adapter](adding-import-adapter.md#5-vollständigkeit-nachweisen).

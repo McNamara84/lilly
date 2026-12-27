@@ -51,6 +51,8 @@ nichts aus.
 - `POST /me/collection` setzt `edition_specified` ohne Angabe auf `true`, bei Wünschen auf `false`.
 - `PATCH /me/collection/{id}` ändert die Auflage mit `issue_id`, `edition_specified` oder beidem. `GET /issues/{id}`
   nennt unter `editions` die möglichen Hefte.
+- `cover_edition` nennt die Auflage, zu der ein ersatzweise gezeigtes Cover gehört. Fehlt der Wert, ist
+  `cover_local_path` das eigene Cover des Hefts.
 - `GET /me/collection?issue_id={id}&any_edition=true` liefert die Einträge aller Auflagen mit einem Roman des Hefts.
 
 Das frühere Freitextfeld `edition_label` gibt es nicht mehr. Welche Angebote zu welchem Wunsch passen, steht unter
@@ -113,7 +115,8 @@ noch deren Anzahl. `FEEDBACK_UNAVAILABLE` (`503`) bedeutet, dass derzeit niemand
 kann. Unbekannte Felder werden hier abgelehnt.
 
 `GET /admin/warnings` liefert fehlgeschlagene Zustellungen ohne Inhalt der Nachricht und
-veröffentlichte Serien, deren letzter Import scheiterte oder eine unvollständige Quelle fand.
+veröffentlichte Serien, deren letzter Import scheiterte oder eine unvollständige Quelle fand. Bei Serien mit
+mehreren aktiven Auflagen steht die betroffene unter `edition_name`.
 `POST /admin/feedback-deliveries/{id}/retry` reiht eine Zustellung erneut ein. Ist der Text bereits
 gelöscht, antwortet die Operation mit `FEEDBACK_NOT_RETRYABLE`.
 

@@ -6,8 +6,13 @@ use serde::{Deserialize, Serialize};
 pub struct ReviewItem {
     pub id: u32,
     pub job_id: u32,
+    pub edition_key: String,
+    /// Distinguishes equal numbers of several editions.
+    pub edition_name: String,
     pub issue_id: Option<u32>,
     pub issue_number: u32,
+    /// Last number of an issue that carries several.
+    pub issue_number_end: Option<u32>,
     pub outcome: String,
     pub severity: String,
     pub stage: Option<String>,
@@ -81,6 +86,7 @@ pub struct ReferenceCheck {
 pub struct PublicationEvent {
     pub id: u32,
     pub series_id: u32,
+    pub edition_key: String,
     pub import_job_id: Option<u32>,
     pub actor_user_id: Option<u32>,
     pub action: String,
@@ -96,6 +102,7 @@ pub struct PublicationEvent {
 pub struct ReviewSummary {
     pub job_id: u32,
     pub series_id: u32,
+    pub edition_name: String,
     pub series_name: String,
     pub series_slug: String,
     pub series_active: bool,
@@ -105,6 +112,26 @@ pub struct ReviewSummary {
     pub blocking_count: u32,
     pub eligibility: ActivationEligibility,
     pub reference_checks: Vec<ReferenceCheck>,
+    pub sample_issue_numbers: Vec<u32>,
+    pub last_publication_event: Option<PublicationEvent>,
+    /// Further editions of this import. All other fields describe the main edition.
+    pub editions: Vec<EditionReview>,
+}
+
+/// Review of an edition that administrators release on its own.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, utoipa::ToSchema)]
+#[schema(as = import_review::EditionReview)]
+pub struct EditionReview {
+    pub key: String,
+    pub name: String,
+    /// How collectors recognise a copy.
+    pub identification: Option<String>,
+    pub source_url: Option<String>,
+    pub active: bool,
+    pub outcomes: ReviewOutcomeCounts,
+    pub warning_count: u32,
+    pub blocking_count: u32,
+    pub eligibility: ActivationEligibility,
     pub sample_issue_numbers: Vec<u32>,
     pub last_publication_event: Option<PublicationEvent>,
 }

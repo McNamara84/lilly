@@ -186,6 +186,8 @@ pub struct PublicCollectionEntryResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub copy_number: u8,
     /// False when the edition of a copy is unknown or a wish accepts any edition.
     pub edition_specified: bool,
@@ -208,6 +210,7 @@ impl From<&CollectionEntryRow> for PublicCollectionEntryResponse {
             series_slug: row.series_slug.clone(),
             cover_url: row.cover_url.clone(),
             cover_local_path: row.cover_local_path.clone(),
+            cover_edition: row.cover_edition.clone(),
             copy_number: row.copy_number,
             edition_specified: row.edition_specified,
             condition_grade: row.condition_grade.clone(),
@@ -330,6 +333,7 @@ mod tests {
             series_slug: "series".to_string(),
             cover_url: None,
             cover_local_path: None,
+            cover_edition: None,
             copy_number: 1,
             edition_specified: true,
             condition_grade: Some("Z2".to_string()),

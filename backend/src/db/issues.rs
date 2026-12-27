@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use crate::db::editions::{self, edition_columns};
+use crate::db::editions::{self, cover_columns, edition_columns, join_main_cover};
 use crate::db::novels;
 use crate::models::series::{Issue, IssueResponse};
 use sqlx::{MySqlConnection, MySqlPool};
@@ -11,10 +11,13 @@ macro_rules! select_issues {
             "SELECT i.id, i.series_id, ",
             edition_columns!(),
             ", i.issue_number, i.issue_number_end, i.title, i.published_at, i.part_number, \
-             i.part_total, i.cycle, i.cover_url, i.cover_local_path, i.cover_source_file, \
+             i.part_total, i.cycle, ",
+            cover_columns!(),
+            ", i.cover_source_file, \
              i.cover_source_sha1, i.cover_source_updated_at, i.source_key, i.source_record_id, \
              i.source_wiki_url, i.metadata_synced_at, i.created_at \
              FROM issues i JOIN editions e ON e.id = i.edition_id ",
+            join_main_cover!(),
             $filter
         )
     };
@@ -49,6 +52,14 @@ pub struct IssueMetadataUpdate<'a> {
     pub cover_artists: &'a [String],
     pub keywords: &'a [String],
     pub notes: &'a [String],
+}
+
+/// What distinguishes an issue of a further edition from one that contains its own novel.
+pub struct IssueContents {
+    /// Last number of an issue that carries several.
+    pub number_end: Option<u32>,
+    /// Stored novels in printed order, at least one.
+    pub novel_ids: Vec<u32>,
 }
 
 pub async fn find_issues_by_edition(
@@ -107,6 +118,19 @@ pub async fn find_issue_by_id(
         .await
 }
 
+/// An issue that everybody can see: its series and its edition are published.
+pub async fn find_visible_issue(
+    pool: &MySqlPool,
+    issue_id: u32,
+) -> Result<Option<Issue>, sqlx::Error> {
+    sqlx::query_as::<_, Issue>(select_issues!(
+        "JOIN series s ON s.id = i.series_id AND s.active WHERE i.id = ? AND e.active"
+    ))
+    .bind(issue_id)
+    .fetch_optional(pool)
+    .await
+}
+
 pub async fn count_issues_by_edition(
     pool: &MySqlPool,
     edition_id: u32,
@@ -135,20 +159,41 @@ pub async fn replace_issue_metadata(
         Some(update.source_record_id),
     )
     .await?;
-    apply_cover_update(&mut transaction, issue_id, &update.cover).await?;
-    set_issue_persons(&mut transaction, issue_id, update.authors, "author").await?;
-    set_issue_persons(
-        &mut transaction,
-        issue_id,
-        update.cover_artists,
-        "cover_artist",
-    )
-    .await?;
-    set_issue_keywords(&mut transaction, issue_id, update.keywords).await?;
-    set_issue_notes(&mut transaction, issue_id, update.notes).await?;
-    mark_issue_metadata_synced(&mut transaction, issue_id).await?;
+    replace_issue_relations(&mut transaction, issue_id, update).await?;
     transaction.commit().await?;
     Ok(issue_id)
+}
+
+/// Like [`replace_issue_metadata`], for an issue whose novels are already stored.
+pub async fn replace_derived_issue(
+    pool: &MySqlPool,
+    update: &IssueMetadataUpdate<'_>,
+    contents: &IssueContents,
+) -> Result<u32, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    let issue_id = upsert_issue(&mut transaction, update).await?;
+    sqlx::query("UPDATE issues SET issue_number_end = ? WHERE id = ?")
+        .bind(contents.number_end)
+        .bind(issue_id)
+        .execute(&mut *transaction)
+        .await?;
+    novels::set_issue_novels(&mut transaction, issue_id, &contents.novel_ids).await?;
+    replace_issue_relations(&mut transaction, issue_id, update).await?;
+    transaction.commit().await?;
+    Ok(issue_id)
+}
+
+async fn replace_issue_relations(
+    connection: &mut MySqlConnection,
+    issue_id: u32,
+    update: &IssueMetadataUpdate<'_>,
+) -> Result<(), sqlx::Error> {
+    apply_cover_update(connection, issue_id, &update.cover).await?;
+    set_issue_persons(connection, issue_id, update.authors, "author").await?;
+    set_issue_persons(connection, issue_id, update.cover_artists, "cover_artist").await?;
+    set_issue_keywords(connection, issue_id, update.keywords).await?;
+    set_issue_notes(connection, issue_id, update.notes).await?;
+    mark_issue_metadata_synced(connection, issue_id).await
 }
 
 /// Upsert a single issue (without the normalized relations).

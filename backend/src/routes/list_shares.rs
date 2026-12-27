@@ -361,7 +361,8 @@ mod tests {
                     "issue_id": fixture.issues[0], "issue_number": 1,
                     "title": "Transfer issue 1", "series_name": fixture.slug,
                     "series_slug": fixture.slug, "cover_local_path": null,
-                    "issue_number_end": null, "edition": null, "edition_specified": null,
+                    "cover_edition": null, "issue_number_end": null, "edition": null,
+                    "edition_specified": null,
                     "condition_grade": null, "copies": 4
                 }],
                 "page": 1, "per_page": 24, "total": 1

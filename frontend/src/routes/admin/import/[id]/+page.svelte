@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import {
 		activateImport,
+		activateImportEdition,
 		cancelImport,
 		fetchImportErrors,
 		fetchImportJob,
@@ -18,6 +19,8 @@
 		type ReviewOutcome,
 		type ReviewSeverity
 	} from '#lib/api/admin.js';
+	import { issueNumberLabel, MAIN_EDITION_KEY } from '#lib/collection/editions.js';
+	import ReleaseCard from '#lib/components/admin/ReleaseCard.svelte';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let job = $state<ImportJob | null>(null);
@@ -26,11 +29,11 @@
 	let reviewTotal = $state(0);
 	let reviewPage = $state(1);
 	let query = $state('');
+	let editionFilter = $state('');
 	let outcomeFilter = $state<ReviewOutcome | ''>('');
 	let severityFilter = $state<ReviewSeverity | ''>('');
 	let coverFilter = $state<CoverStatus | ''>('');
 	let sampleOnly = $state(false);
-	let acknowledgeWarnings = $state(false);
 	let jobErrors = $state<ImportJobError[]>([]);
 	let jobErrorsTotal = $state(0);
 	let jobErrorsPage = $state(1);
@@ -43,6 +46,7 @@
 
 	const jobId = $derived(Number(page.params.id));
 	const invalidJobId = $derived(!Number.isFinite(jobId) || jobId < 1);
+	const hasFurtherEditions = $derived((reviewSummary?.editions.length ?? 0) > 0);
 
 	function isTerminal(status: ImportJob['status']): boolean {
 		return !['pending', 'running'].includes(status);
@@ -113,6 +117,7 @@
 				fetchImportReviewItems(jobId, {
 					page: reviewPage,
 					query,
+					edition: editionFilter,
 					outcome: outcomeFilter,
 					severity: severityFilter,
 					coverStatus: coverFilter,
@@ -147,14 +152,25 @@
 		await loadErrors();
 	}
 
-	async function handleActivate(currentJob: ImportJob, currentSummary: ImportReviewSummary) {
+	/** Publishes the series with its main edition, or one of its further editions. */
+	async function release(
+		currentSummary: ImportReviewSummary,
+		editionKey: string,
+		acknowledgeWarnings: boolean
+	) {
 		actionPending = true;
 		error = null;
 		try {
-			const response = await activateImport(currentJob.id, acknowledgeWarnings);
-			if (response.active) {
-				reviewSummary = { ...currentSummary, series_active: true };
-			}
+			const response =
+				editionKey === MAIN_EDITION_KEY
+					? await activateImport(jobId, acknowledgeWarnings)
+					: await activateImportEdition(jobId, editionKey, acknowledgeWarnings);
+			if (!response.active) return;
+			// Further editions can only be released once the series is published.
+			reviewSummary =
+				currentSummary.editions.length > 0
+					? await fetchImportReviewSummary(jobId)
+					: { ...currentSummary, series_active: true };
 		} catch (caught) {
 			error = caught instanceof Error ? caught.message : 'Activation failed';
 		} finally {
@@ -214,17 +230,25 @@
 		reviewTotal = 0;
 		reviewPage = 1;
 		query = '';
+		editionFilter = '';
 		outcomeFilter = '';
 		severityFilter = '';
 		coverFilter = '';
 		sampleOnly = false;
-		acknowledgeWarnings = false;
 		jobErrors = [];
 		jobErrorsTotal = 0;
 		jobErrorsPage = 1;
 		loading = true;
 		error = null;
 		actionPending = false;
+	}
+
+	/** Equal numbers exist in every edition, so an issue number alone is not enough. */
+	function errorSubject(item: ImportJobError): string {
+		const isMain = item.edition_key === MAIN_EDITION_KEY;
+		if (item.issue_number === null) return isMain ? 'Lauf' : item.edition_name;
+		const issue = `Heft #${item.issue_number}`;
+		return isMain && !hasFurtherEditions ? issue : `${item.edition_name}, ${issue}`;
 	}
 
 	function coverLabel(status: CoverStatus): string {
@@ -270,7 +294,7 @@
 {:else if error}
 	<div
 		class="p-4 rounded-lg mb-4"
-		style="background-color: var(--color-error-100); color: var(--color-error-700);"
+		style="background-color: var(--surface-overlay); color: var(--color-error-foreground);"
 		role="alert"
 		data-testid="error-message"
 	>
@@ -320,7 +344,11 @@
 			></div>
 		</div>
 		{#if job.error_message}
-			<p class="mt-3 text-sm" style="color: var(--color-error-500);" data-testid="error-detail">
+			<p
+				class="mt-3 text-sm"
+				style="color: var(--color-error-foreground);"
+				data-testid="error-detail"
+			>
 				Fehler: {job.error_message}
 			</p>
 		{/if}
@@ -329,8 +357,8 @@
 				<button
 					onclick={() => handleCancel(job!)}
 					disabled={actionPending || job.cancel_requested_at != null}
-					class="px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50"
-					style="background-color: var(--color-error-500); color: white;"
+					class="px-4 py-2 rounded-lg border text-sm font-medium disabled:opacity-50"
+					style="border-color: var(--color-error-foreground); color: var(--color-error-foreground);"
 					data-testid="cancel-import-button"
 				>
 					{job.cancel_requested_at ? 'Abbruch angefordert' : 'Import abbrechen'}
@@ -359,8 +387,8 @@
 			<h2 class="text-lg font-semibold mb-3" style="color: var(--text-primary);">Fehlerkontext</h2>
 			<ul class="space-y-2 text-sm">
 				{#each jobErrors as item (item.id)}
-					<li style="color: var(--color-error-700);">
-						{item.issue_number === null ? 'Lauf' : `Heft #${item.issue_number}`}
+					<li style="color: var(--color-error-foreground);">
+						{errorSubject(item)}
 						({item.source_key}{item.source_record_id ? `:${item.source_record_id}` : ''}) [{item.stage}]:
 						{item.message} ({item.severity ?? 'blocking'})
 					</li>
@@ -390,69 +418,21 @@
 
 	{#if (job.status === 'completed' || job.status === 'completed_with_errors') && reviewSummary}
 		<section class="mb-6" data-testid="review-section">
-			<div class="glass-elevated p-5 rounded-lg mb-5" data-testid="review-summary">
-				<div class="flex flex-wrap items-center justify-between gap-3">
-					<h2 class="text-lg font-semibold" style="color: var(--text-primary);">
-						Prüfung: {reviewSummary.series_name}
-					</h2>
-					<span class="text-sm" style="color: var(--text-secondary);">
-						{reviewSummary.warning_count} Warnungen · {reviewSummary.blocking_count} Blocker
-					</span>
-				</div>
-				<p class="mt-2 text-sm" style="color: var(--text-secondary);">
-					{reviewSummary.outcomes.created} neu, {reviewSummary.outcomes.updated} geändert,
-					{reviewSummary.outcomes.unchanged} unverändert, {reviewSummary.outcomes.skipped}
-					übersprungen, {reviewSummary.outcomes.failed} fehlgeschlagen
-				</p>
-				<p class="mt-1 text-sm" style="color: var(--text-secondary);" data-testid="sample-numbers">
-					Angeheftete Stichprobe: {reviewSummary.sample_issue_numbers
-						.map((number) => `#${number}`)
-						.join(', ') || '–'}
-				</p>
-
-				{#if !reviewSummary.series_active && reviewSummary.eligibility.reasons.length > 0}
-					<ul
-						class="mt-4 p-3 rounded text-sm list-disc pl-8"
-						style="background-color: var(--color-error-100); color: var(--color-error-700);"
-						data-testid="activation-blockers"
-					>
-						{#each reviewSummary.eligibility.reasons as reason (reason.code)}
-							<li>{reason.message} ({reason.code})</li>
-						{/each}
-					</ul>
-				{/if}
-
-				{#if reviewSummary.eligibility.requires_acknowledgement}
-					<label
-						class="mt-4 flex items-start gap-2 p-3 rounded text-sm"
-						style="background-color: var(--color-warning-100); color: var(--text-primary);"
-						data-testid="warning-acknowledgement"
-					>
-						<input type="checkbox" bind:checked={acknowledgeWarnings} />
-						<span>Ich habe alle Warnungen geprüft und gebe die Serie trotzdem frei.</span>
-					</label>
-				{/if}
-
-				<div class="mt-4">
-					{#if reviewSummary.series_active}
-						<span style="color: var(--color-success-700);" data-testid="series-active-message">
-							Serie ist veröffentlicht.
-						</span>
-					{:else}
-						<button
-							onclick={() => handleActivate(job!, reviewSummary!)}
-							disabled={!reviewSummary.eligibility.eligible ||
-								actionPending ||
-								(reviewSummary.eligibility.requires_acknowledgement && !acknowledgeWarnings)}
-							class="px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50"
-							style="background-color: var(--color-success-500); color: white;"
-							data-testid="activate-series-button"
-						>
-							Geprüften Import freigeben
-						</button>
-					{/if}
-				</div>
-			</div>
+			<ReleaseCard
+				heading="Prüfung: {reviewSummary.series_name}{hasFurtherEditions
+					? `, ${reviewSummary.edition_name}`
+					: ''}"
+				kind="series"
+				active={reviewSummary.series_active}
+				outcomes={reviewSummary.outcomes}
+				warning_count={reviewSummary.warning_count}
+				blocking_count={reviewSummary.blocking_count}
+				eligibility={reviewSummary.eligibility}
+				sample_issue_numbers={reviewSummary.sample_issue_numbers}
+				pending={actionPending}
+				testid="review-summary"
+				onrelease={(acknowledged) => release(reviewSummary!, MAIN_EDITION_KEY, acknowledged)}
+			/>
 
 			<div class="glass-elevated p-5 rounded-lg mb-5" data-testid="reference-checks">
 				<h3 class="font-semibold mb-3">Referenzprüfungen</h3>
@@ -462,8 +442,8 @@
 							<strong>#{check.issue_number} {check.expected_title}</strong> –
 							<span
 								style:color={check.status === 'passed'
-									? 'var(--color-success-700)'
-									: 'var(--color-error-700)'}
+									? 'var(--text-primary)'
+									: 'var(--color-error-foreground)'}
 							>
 								{check.status === 'passed' ? 'bestanden' : 'fehlgeschlagen'}
 							</span>
@@ -475,8 +455,56 @@
 				</ul>
 			</div>
 
+			{#if hasFurtherEditions}
+				<section aria-labelledby="further-editions" data-testid="further-editions">
+					<h2 id="further-editions" class="text-lg font-semibold">Weitere Auflagen</h2>
+					<p class="mb-3 mt-1 text-sm" style="color: var(--text-secondary);">
+						Jede Auflage wird einzeln freigegeben. Bis dahin ist sie nur für Admins sichtbar. Mit
+						der ersten Freigabe gelten alle bisherigen Wünsche der Serie für jede Auflage.
+					</p>
+					{#each reviewSummary.editions as edition (edition.key)}
+						<ReleaseCard
+							heading={edition.name}
+							kind="edition"
+							active={edition.active}
+							outcomes={edition.outcomes}
+							warning_count={edition.warning_count}
+							blocking_count={edition.blocking_count}
+							eligibility={edition.eligibility}
+							sample_issue_numbers={edition.sample_issue_numbers}
+							pending={actionPending}
+							testid="edition-review"
+							onrelease={(acknowledged) => release(reviewSummary!, edition.key, acknowledged)}
+						>
+							{#if edition.identification || edition.source_url}
+								<p class="mt-2 text-sm" style="color: var(--text-secondary);">
+									{#if edition.identification}
+										Erkennungsmerkmal: {edition.identification}{edition.source_url ? ' · ' : ''}
+									{/if}
+									{#if edition.source_url}
+										<!-- eslint-disable svelte/no-navigation-without-resolve -->
+										<a
+											class="underline"
+											href={edition.source_url}
+											target="_blank"
+											rel="noopener noreferrer"
+										>
+											Quelle der {edition.name}
+										</a>
+										<!-- eslint-enable svelte/no-navigation-without-resolve -->
+									{/if}
+								</p>
+							{/if}
+						</ReleaseCard>
+					{/each}
+				</section>
+			{/if}
+
 			<form
-				class="glass-elevated p-4 rounded-lg mb-4 grid gap-3 md:grid-cols-6"
+				class={[
+					'glass-elevated p-4 rounded-lg mb-4 grid gap-3',
+					hasFurtherEditions ? 'md:grid-cols-7' : 'md:grid-cols-6'
+				]}
 				onsubmit={(event) => {
 					event.preventDefault();
 					applyReviewFilters();
@@ -491,6 +519,18 @@
 						placeholder="Nr., Titel, Autor, Quellen-ID"
 					/>
 				</label>
+				{#if hasFurtherEditions}
+					<label class="text-sm">
+						<span class="block mb-1">Auflage</span>
+						<select class="w-full p-2 rounded" bind:value={editionFilter}>
+							<option value="">Alle</option>
+							<option value={MAIN_EDITION_KEY}>{reviewSummary.edition_name}</option>
+							{#each reviewSummary.editions as edition (edition.key)}
+								<option value={edition.key}>{edition.name}</option>
+							{/each}
+						</select>
+					</label>
+				{/if}
 				<label class="text-sm">
 					<span class="block mb-1">Ergebnis</span>
 					<select class="w-full p-2 rounded" bind:value={outcomeFilter}>
@@ -571,7 +611,10 @@
 						<tbody>
 							{#each reviewItems as item (item.id)}
 								<tr style="border-bottom: 1px solid var(--border-default);" data-testid="issue-row">
-									<td class="py-3 px-2">{item.issue_number}</td>
+									<td class="py-3 px-2">
+										{issueNumberLabel(item)}
+										{#if hasFurtherEditions}<br /><small>{item.edition_name}</small>{/if}
+									</td>
 									<td class="py-3 px-2">
 										<strong>{item.outcome}</strong><br /><small>{item.severity}</small>
 										{#if item.message}<div>{item.message}</div>{/if}
@@ -590,7 +633,7 @@
 										{#if item.cover_local_path}
 											<img
 												src={item.cover_local_path}
-												alt="Cover von #{item.issue_number}: {item.title ?? 'Unbekannt'}"
+												alt="Cover von #{issueNumberLabel(item)}: {item.title ?? 'Unbekannt'}"
 												class="h-16 w-auto rounded"
 											/>
 										{/if}

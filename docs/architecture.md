@@ -209,11 +209,20 @@ erDiagram
 Der Import findet den Roman zuerst über das vorhandene Heft, dann über die Quellenidentität und legt ihn
 sonst neu an. So bleibt er auch bei einer umbenannten Wikiseite derselbe.
 
-Der Import füllt nur die Hauptauflage. Jede Abfrage nach Serie oder Nummer nennt deshalb die Auflage:
-Heftliste, fehlende Hefte, Wunschkandidaten, Statistiken und Lesefortschritt verwenden die Hauptauflage.
-Ob ein Roman vorhanden ist, richtet sich nach allen Auflagen. Die eigene Sammlung, Tausche,
-Sammlungsdateien und der Offline-Bestand enthalten Hefte aller Auflagen. Weitere Auflagen folgen nach
-dem [Umsetzungsplan](editions-plan.md).
+Der Import liest die Hauptauflage Heft für Heft und leitet die Hefte weiterer Auflagen daraus ab (DI-042,
+siehe [6.2](#62-import-ablauf)). Jede Abfrage nach Serie oder Nummer nennt deshalb die Auflage: Heftliste,
+fehlende Hefte, Wunschkandidaten, Statistiken und Lesefortschritt verwenden die Hauptauflage. Ob ein Roman
+vorhanden ist, richtet sich nach allen Auflagen. Die eigene Sammlung, Tausche, Sammlungsdateien und der
+Offline-Bestand enthalten Hefte aller aktiven Auflagen. Was an der Oberfläche noch fehlt, beschreibt der
+[Umsetzungsplan](editions-plan.md).
+
+Eine weitere Auflage ist erst sichtbar, wenn die Serie und die Auflage selbst aktiv sind. Hefte einer
+inaktiven Auflage beantwortet die API mit `404`. Sammlungseinträge dazu bleiben gespeichert und in der
+Datenauskunft, erscheinen aber wie bei einer ausgeblendeten Serie nicht in Sammlung, Listen und Tausch.
+
+Hat ein Heft kein eigenes Cover, liefert die API das Cover der Hauptauflage und nennt sie unter
+`cover_edition`; die Oberfläche zeigt dann „Cover der 1. Auflage“. Bei einem Doppelband ist es das Cover
+des ersten Romans, der eines hat.
 
 Eine Heftantwort nennt unter `edition` die eigene Auflage. `editions` enthält alle sichtbaren Hefte mit
 einem gemeinsamen Roman, das Heft selbst eingeschlossen. Die Liste ist leer, wenn es nichts auszuwählen
@@ -386,7 +395,9 @@ wiederholt._
 | `started_at` / `completed_at`         | DATETIME     | NULL                    | Laufzeitgrenzen                                                                                              |
 | `created_at` / `updated_at`           | DATETIME     | NOT NULL                | Anlage und letzter persistierter Fortschritt                                                                 |
 
-Recordbezogene Fehler liegen zusätzlich in `import_job_errors` mit Job, Quelle, optionaler Heftnummer und Quell-ID, Verarbeitungsstufe und Meldung. Verwaiste aktive Jobs werden nach einem Neustart als `interrupted` sichtbar; sie werden nicht still fortgesetzt.
+Die Zähler beschreiben nur die Hauptauflage. Ergebnisse je Heft stehen in `import_job_results`, eindeutig je Job, `edition_key` und Heftnummer; daraus berechnet die Prüfansicht die Zahlen weiterer Auflagen.
+
+Recordbezogene Fehler liegen zusätzlich in `import_job_errors` mit Job, Quelle, `edition_key`, optionaler Heftnummer und Quell-ID, Verarbeitungsstufe und Meldung. Verwaiste aktive Jobs werden nach einem Neustart als `interrupted` sichtbar; sie werden nicht still fortgesetzt.
 
 Rollenbeförderungen werden separat in `role_change_events` gespeichert. Das Audit enthält
 vorherige und neue Rolle, Methode (`admin_email_bootstrap` oder `cli`) und Zeitpunkt. Es
@@ -549,6 +560,7 @@ Alle Admin-Endpunkte erfordern einen authentifizierten Nutzer mit der Rolle `adm
 | **GET**  | `/api/v1/admin/series`                     | Admin | Alle Serien (inkl. inaktive) auflisten                                                          |
 | **POST** | `/api/v1/admin/series/{slug}/activate`     | Admin | Kompatibilitätsroute; verweigert eine ungeprüfte Aktivierung mit `review_required`              |
 | **POST** | `/api/v1/admin/series/{slug}/deactivate`   | Admin | Serie ausblenden und append-only Auditereignis schreiben                                        |
+| **POST** | `/api/v1/admin/series/{slug}/editions/{edition_key}/deactivate` | Admin | Weitere Auflage ausblenden; die Hauptauflage nur zusammen mit der Serie (`main_edition`) |
 | **GET**  | `/api/v1/admin/adapters`                   | Admin | Verfügbare Import-Adapter einschließlich Quellenart auflisten                                   |
 | **POST** | `/api/v1/admin/import`                     | Admin | Vollscan anlegen (`{ "adapter": "maddrax" }`) → HTTP 202 mit Job                                |
 | **GET**  | `/api/v1/admin/import/{id}`                | Admin | Import-Job-Status & Fortschritt abfragen                                                        |
@@ -558,6 +570,7 @@ Alle Admin-Endpunkte erfordern einen authentifizierten Nutzer mit der Rolle `adm
 | **GET**  | `/api/v1/admin/import/{id}/review/summary` | Admin | Laufbezogene Ergebnis-, Risiko-, Referenz- und Freigabeauswertung lesen                         |
 | **GET**  | `/api/v1/admin/import/{id}/review/items`   | Admin | Persistierte Ergebnisse des konkreten Laufs paginiert suchen und filtern                        |
 | **POST** | `/api/v1/admin/import/{id}/activate`       | Admin | Geprüften, aktuellen und vollständigen Lauf atomar freigeben; Warnungen müssen quittiert werden |
+| **POST** | `/api/v1/admin/import/{id}/editions/{edition_key}/activate` | Admin | Weitere Auflage einer aktiven Serie nach denselben Regeln freigeben |
 | **GET**  | `/api/v1/admin/import/{id}/series-issues`  | Admin | Aktuellen Serienbestand paginiert lesen (Legacy-/Diagnoseendpunkt, nicht freigaberelevant)      |
 | **GET**  | `/api/v1/admin/import/history`             | Admin | Import-Historie aller Jobs                                                                      |
 | **GET**  | `/api/v1/admin/account-erasure-jobs`       | Admin | Nur technische Stati offener oder fehlgeschlagener Kontolöschjobs                               |
@@ -636,6 +649,7 @@ Bei Serien mit mehreren aktiven Auflagen legt `edition_specified` fest, wie gena
 
 - Ohne Angabe gilt `TRUE` für Exemplare und `FALSE` für neue Wünsche. Hat die Serie nur eine aktive Auflage, setzt der Server immer `TRUE`.
 - Bei `FALSE` verweist der Eintrag auf das Heft der Hauptauflage mit denselben Romanen, sonst auf das der niedrigsten Auflage.
+- Die erste Freigabe einer weiteren Auflage setzt alle Wünsche der Serie auf `FALSE`, weil bis dahin niemand wählen konnte. Exemplare behalten ihre Angabe. Offene Tausche übernehmen die Änderung in ihren Snapshot und bleiben gültig.
 - Ein anderes Heft im `PATCH` ordnet das Exemplar einer anderen Auflage zu. Beide Hefte brauchen einen gemeinsamen Roman, sonst antwortet die API mit `400 edition_without_common_novel`. Zustand, Notizen und Fotos bleiben, die Exemplarnummer wird die kleinste freie des neuen Hefts.
 
 Die Kandidatenabfrage verlangt `series_slug`, berücksichtigt nur Hefte der Hauptauflage aktiver Serien und schließt Romane aus, die in irgendeiner Auflage vorhanden sind. Bereits gesuchte Hefte bleiben mit `is_wanted = true` sichtbar. Die Bulk-Anlage dedupliziert höchstens 100 positive Heft-IDs, sperrt Hefte in stabiler Reihenfolge und meldet pro ID `created`, `unchanged` oder `rejected`. Diese Listenendpunkte sind privat.
@@ -814,6 +828,7 @@ Admin-WebUI als asynchrone Tokio-Background-Tasks.
 Das Kernkonzept ist ein Adapter-Pattern mit Trait-basierter Architektur:
 
 - **Trait `WikiAdapter`:** Definiert `source_descriptor()`, `fetch_series_metadata()`, `fetch_issue_list()`, `fetch_issue_details(number)` und `fetch_cover(number, known_source_sha1)`. Der statische Descriptor identifiziert Quelle und Zielserie bereits vor dem ersten Netzwerkzugriff.
+- **Weitere Auflagen:** `editions()` beschreibt sie als `EditionPlan`, `fetch_additional_novel(number)` liefert Romane, die in der Hauptauflage fehlen. Beide Methoden haben ein Standardverhalten; Adapter mit einer Auflage brauchen sie nicht.
 - **Bildfreigaben:** `covers_permitted()` ist standardmäßig `false`; ohne dokumentierte Freigabe lädt der Import keine Cover. `series_media.rs` enthält das Verzeichnis der Serienlogos, die die Serien-API als `logo` ausliefert. Umfang und Pflege stehen in [`docs/media-permissions.md`](media-permissions.md).
 - **`AdapterRegistry`:** Zentrale Registrierung aller verfügbaren Adapter. Doppelte Namen werden abgelehnt, die Ausgabe ist deterministisch sortiert. Das Backend erhält die produktive Registry ausschließlich von `importer-adapters::builtin_registry()` und stellt sie via `AppState` bereit.
 - **`ProgressReporter`-Trait:** Entkoppelt die Fortschrittsmeldung von der Persistenz. Das Backend implementiert dieses Trait mit DB-Writes in die `import_jobs`-Tabelle, die Prüfung auf der Kommandozeile meldet ihren Fortschritt selbst.
@@ -828,6 +843,7 @@ importer-core/             # Quellenunabhängiger Vertrag
     ├── adapter.rs         # WikiAdapter-Trait + AdapterRegistry
     ├── completeness.rs    # Vollständigkeitsprüfung einer Publikationslinie
     ├── contract.rs        # Wiederverwendbare Adapter-Vertragsprüfung
+    ├── editions.rs        # Auflagenplan und Ableitung der Hefte weiterer Auflagen
     ├── retry.rs           # Begrenzte Wiederholung vorübergehender Quellfehler
     ├── types.rs           # SeriesData, IssueData, CoverData, CoverIdentity
     └── progress.rs        # ProgressReporter-Trait
@@ -851,9 +867,10 @@ importer-adapters/         # Konkrete Quellen und lokale Fixtures
 5. **Idempotenter Vergleich:** Vorhandene Metadaten und Relationen werden gebündelt geladen. Nur neue oder geänderte Datensätze werden atomar geschrieben; unveränderte Relationen bleiben unberührt.
 6. **Cover:** Nur freigegebene Serien erhalten Cover. Die technische MediaWiki-Dateiidentität wird bei jedem Vollscan verglichen. Nur fehlende oder geänderte Bildrevisionen werden geladen; ein Coverfehler zerstört keine validen bibliografischen Daten.
 7. **Vollständigkeit:** Nach dem Vollscan prüft `CompletenessAudit`, ob die Quelle die Serie lückenlos abbildet. Blockierende Befunde verhindern die Freigabe einer neuen Serie. Eine bereits freigegebene Serie bleibt sichtbar; ihre Befunde erscheinen unter `/admin/warnings`.
-8. **Recovery:** Abbruchwünsche werden vor Abruf und Persistenz geprüft. Neustart-Waisen enden als `interrupted`; ein zulässiger Retry erzeugt einen neuen verknüpften Vollscan.
-9. **Polling und Prüfung:** Die Adminseite pollt den Job alle drei Sekunden, zeigt Detailzähler und Fehlerkontext und stoppt bei jedem terminalen Status.
-10. **Aktivierung:** Importierte Serien bleiben inaktiv, bis ein Admin die Stichprobe geprüft und die Serie explizit aktiviert hat.
+8. **Weitere Auflagen:** Erst danach leitet `import_editions.rs` ihre Hefte aus den Datensätzen des laufenden Vollscans ab und ruft nur zusätzliche Romane ab. Jede Auflage hat eigene Ergebnisse und Befunde. Scheitert eine, bleiben Hauptauflage und übrige Auflagen unberührt.
+9. **Recovery:** Abbruchwünsche werden vor Abruf und Persistenz geprüft. Neustart-Waisen enden als `interrupted`; ein zulässiger Retry erzeugt einen neuen verknüpften Vollscan.
+10. **Polling und Prüfung:** Die Adminseite pollt den Job alle drei Sekunden, zeigt Detailzähler und Fehlerkontext und stoppt bei jedem terminalen Status.
+11. **Aktivierung:** Importierte Serien bleiben inaktiv, bis ein Admin die Stichprobe geprüft und die Serie explizit aktiviert hat. Weitere Auflagen werden danach einzeln freigegeben und ausgeblendet; `series_publication_events` hält beides mit `edition_key` fest.
 
 Die verbindlichen Hosts, Quell-IDs, Feldmappings und Referenz-Fixtures sind in [`docs/import-sources.md`](import-sources.md) dokumentiert.
 

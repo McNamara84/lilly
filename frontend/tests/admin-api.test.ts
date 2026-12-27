@@ -3,6 +3,7 @@ import {
 	fetchAllSeries,
 	activateSeries,
 	deactivateSeries,
+	deactivateEdition,
 	fetchAdapters,
 	startImport,
 	fetchImportJob,
@@ -13,6 +14,7 @@ import {
 	fetchImportReviewItems,
 	fetchImportReviewSummary,
 	activateImport,
+	activateImportEdition,
 	AdminApiError,
 	fetchImportHistory,
 	fetchImportSchedule
@@ -87,6 +89,30 @@ describe('Admin API', () => {
 			expect(mockFetch).toHaveBeenCalledWith('/api/v1/admin/series/maddrax/deactivate', {
 				method: 'POST',
 				credentials: 'same-origin'
+			});
+		});
+	});
+
+	describe('deactivateEdition', () => {
+		it('names the series and the edition', async () => {
+			mockFetch.mockResolvedValue(jsonResponse({ message: 'Edition deactivated' }));
+
+			await deactivateEdition('my series', '2');
+
+			expect(mockFetch).toHaveBeenCalledWith(
+				'/api/v1/admin/series/my%20series/editions/2/deactivate',
+				{ method: 'POST', credentials: 'same-origin' }
+			);
+		});
+
+		it('passes on a rejection', async () => {
+			mockFetch.mockResolvedValue(
+				jsonResponse({ error: 'Main edition', code: 'main_edition' }, 409)
+			);
+
+			await expect(deactivateEdition('maddrax', '1')).rejects.toMatchObject({
+				status: 409,
+				code: 'main_edition'
 			});
 		});
 	});
@@ -232,6 +258,7 @@ describe('Admin API', () => {
 					page: 2,
 					perPage: 25,
 					query: '  Jason Dark  ',
+					edition: '2',
 					outcome: 'updated',
 					severity: 'warning',
 					coverStatus: 'fetch_failed',
@@ -239,7 +266,7 @@ describe('Admin API', () => {
 				})
 			).resolves.toEqual(result);
 			expect(mockFetch).toHaveBeenCalledWith(
-				'/api/v1/admin/import/5/review/items?page=2&per_page=25&q=Jason+Dark&outcome=updated&severity=warning&cover_status=fetch_failed&sample=true',
+				'/api/v1/admin/import/5/review/items?page=2&per_page=25&q=Jason+Dark&edition=2&outcome=updated&severity=warning&cover_status=fetch_failed&sample=true',
 				{ credentials: 'same-origin' }
 			);
 		});
@@ -251,6 +278,7 @@ describe('Admin API', () => {
 			await expect(
 				fetchImportReviewItems(5, {
 					query: '   ',
+					edition: '',
 					outcome: '',
 					severity: '',
 					coverStatus: '',
@@ -273,6 +301,19 @@ describe('Admin API', () => {
 				headers: { 'Content-Type': 'application/json' },
 				credentials: 'same-origin',
 				body: JSON.stringify({ acknowledge_warnings: true })
+			});
+		});
+
+		it('activates a further edition of the selected job', async () => {
+			const result = { series_id: 1, active: true, event: null };
+			mockFetch.mockResolvedValue(jsonResponse(result));
+
+			await expect(activateImportEdition(5, '2', false)).resolves.toEqual(result);
+			expect(mockFetch).toHaveBeenCalledWith('/api/v1/admin/import/5/editions/2/activate', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				credentials: 'same-origin',
+				body: JSON.stringify({ acknowledge_warnings: false })
 			});
 		});
 

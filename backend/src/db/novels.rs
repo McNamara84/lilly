@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use sqlx::{MySqlConnection, MySqlPool, QueryBuilder};
+use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder};
 
 use crate::models::series::NovelSummary;
 
@@ -216,6 +216,65 @@ pub async fn store_issue_novel(
             .execute(connection)
             .await?;
     }
+    Ok(())
+}
+
+/// Stores a novel that appeared in further editions only and returns its ID.
+pub async fn store_novel(
+    pool: &MySqlPool,
+    title: &str,
+    source_key: &str,
+    source_record_id: &str,
+) -> Result<u32, sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO novels (title, source_key, source_record_id) VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE title = VALUES(title)",
+    )
+    .bind(title)
+    .bind(source_key)
+    .bind(source_record_id)
+    .execute(pool)
+    .await?;
+    sqlx::query_scalar("SELECT id FROM novels WHERE source_key = ? AND source_record_id = ?")
+        .bind(source_key)
+        .bind(source_record_id)
+        .fetch_one(pool)
+        .await
+}
+
+/// Issue numbers of an edition with the first novel of each issue.
+pub async fn find_novels_by_issue_number(
+    pool: &MySqlPool,
+    edition_id: u32,
+) -> Result<Vec<(u32, u32)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT i.issue_number, contents.novel_id FROM issues i
+         JOIN issue_novels contents ON contents.issue_id = i.id AND contents.position = 1
+         WHERE i.edition_id = ?",
+    )
+    .bind(edition_id)
+    .fetch_all(pool)
+    .await
+}
+
+/// Replaces the contents of an issue with these novels in printed order.
+pub async fn set_issue_novels(
+    connection: &mut MySqlConnection,
+    issue_id: u32,
+    novel_ids: &[u32],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM issue_novels WHERE issue_id = ?")
+        .bind(issue_id)
+        .execute(&mut *connection)
+        .await?;
+    let mut query =
+        QueryBuilder::<MySql>::new("INSERT INTO issue_novels (issue_id, position, novel_id) ");
+    query.push_values((1_u8..).zip(novel_ids), |mut row, (position, novel_id)| {
+        row.push_bind(issue_id)
+            .push_bind(position)
+            .push_bind(*novel_id);
+    });
+    query.build().execute(connection).await?;
     Ok(())
 }
 

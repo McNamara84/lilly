@@ -167,6 +167,8 @@ pub struct CollectionEntryResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub copy_number: Option<u8>,
     /// False when the edition of a copy is unknown, a wish accepts any edition, or an issue is
     /// missing in every edition.
@@ -281,6 +283,8 @@ pub struct CollectionEntryRow {
     pub novels: sqlx::types::Json<Vec<NovelSummary>>,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
+    /// Edition whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub series_id: u32,
     pub series_name: String,
     pub series_slug: String,
@@ -301,6 +305,7 @@ impl From<&CollectionEntryRow> for CollectionEntryResponse {
             series_slug: r.series_slug.clone(),
             cover_url: r.cover_url.clone(),
             cover_local_path: r.cover_local_path.clone(),
+            cover_edition: r.cover_edition.clone(),
             copy_number: Some(r.copy_number),
             edition_specified: r.edition_specified,
             condition_grade: r.condition_grade.clone(),
@@ -570,6 +575,7 @@ mod tests {
             }]),
             cover_url: Some("http://example.com/cover.jpg".to_string()),
             cover_local_path: None,
+            cover_edition: None,
             series_id: 5,
             series_name: "Test Series".to_string(),
             series_slug: "test-series".to_string(),
