@@ -106,6 +106,9 @@ test.describe('Navigation on a phone', () => {
 	});
 
 	test('does not cover the end of the page or the connection status', async ({ page }) => {
+		// The connection status scrolls with the page, just below the header.
+		const status = page.getByTestId('offline-status');
+		await expect.poll(() => isReachable(status)).toBe(true);
 		const footerLink = page.getByTestId('footer-imprint-link');
 		// The list above the footer still grows while it loads.
 		await expect
@@ -114,7 +117,7 @@ test.describe('Navigation on a phone', () => {
 				return isReachable(footerLink);
 			})
 			.toBe(true);
-		expect(await isReachable(page.getByTestId('offline-status'))).toBe(true);
+		await expect(status).not.toBeInViewport();
 	});
 
 	for (const colorScheme of ['light', 'dark'] as const) {

@@ -129,7 +129,8 @@
 	}
 </script>
 
-<div class="glass-nav sticky top-14 z-40 px-4 py-3" data-testid="collection-filter-bar">
+<!-- Leave room for the feedback tab on the right edge of wide screens. -->
+<div class="glass-nav sticky top-14 z-40 px-4 py-3 xl:px-8" data-testid="collection-filter-bar">
 	<div class="flex flex-wrap gap-3 items-center">
 		<label class="sr-only" for="filter-series">Serie</label>
 		<select
