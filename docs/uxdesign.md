@@ -341,7 +341,7 @@ SvelteKit Page Transitions mit Crossfade: ausgehende Seite fadet aus (200ms), ei
 | **≥ 1024px** (lg)      | Desktop        | Sidebar erscheint, BottomNav verschwindet (derzeit schon ab `md`, siehe 4.2), 5–8 Cover-Spalten, Zwei-Spalten-Layouts |
 | **≥ 1280px** (xl)      | Großer Desktop | Max-Width-Container greift (1280px), zentrierter Content                           |
 
-Auf dem Telefon und in niedrigen Fenstern zeigt die FilterBar zwei Zeilen: Serie und „Filter“ mit der Zahl der aktiven, gerade verborgenen Filter, darunter die Status-Chips. Die übrigen Felder, die Sortierung und „Zurücksetzen“ liegen in einem Feld über der Liste. „Ergebnisse anzeigen“ und Escape schließen es und setzen den Fokus zurück auf „Filter“.
+Auf dem Telefon und in niedrigen Fenstern zeigt die FilterBar zwei Zeilen: Serie und „Filter“ mit der Zahl der aktiven, gerade verborgenen Filter, darunter die Status-Chips, die sich nur auf sehr schmalen Geräten seitlich verschieben lassen. Die übrigen Felder, die Sortierung und „Zurücksetzen“ liegen in einem Feld über der Liste. „Ergebnisse anzeigen“ und Escape schließen es und setzen den Fokus zurück auf „Filter“.
 
 ### 8.2 Touch vs. Pointer
 

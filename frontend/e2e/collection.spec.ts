@@ -213,6 +213,23 @@ test.describe('Collection Overview', () => {
 			await page.getByTestId('status-filter-owned').click();
 			await expect(page).toHaveURL(/status=owned/);
 			await expect(page.getByTestId('metadata-filters')).toBeHidden();
+
+			// The floating synchronisation status must not cover the panel and its last button.
+			await openFilters(page);
+			const status = (await page.getByTestId('offline-status').boundingBox())!;
+			const onTop = await page.evaluate(
+				({ x, y, width, height }) =>
+					document
+						.elementFromPoint(x + width / 2, y + height / 2)
+						?.closest('[data-testid="offline-status"], [data-testid="collection-filter-bar"]')
+						?.getAttribute('data-testid'),
+				status
+			);
+			const panel = (await page.getByTestId('metadata-filters').boundingBox())!;
+			const overlaps = status.y + status.height / 2 < panel.y + panel.height;
+			expect(onTop).toBe(overlaps ? 'collection-filter-bar' : 'offline-status');
+			await page.getByTestId('close-filters').click();
+			await expect(page.getByTestId('metadata-filters')).toBeHidden();
 		});
 	}
 

@@ -46,9 +46,18 @@ test('closing the details returns to the same position', async ({ page }) => {
 	await openCollection(page);
 	await scrollToLastEntry(page);
 	const card = page.getByTestId('cover-card').nth(149);
-	await card.scrollIntoViewIfNeeded();
-	const position = await page.evaluate(() => window.scrollY);
-	expect(position).toBeGreaterThan(0);
+	const position = () => card.evaluate((element) => element.getBoundingClientRect().top);
+	await card.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+	await expect(card).toBeInViewport();
+	// Rows get their real height only near the visible area, which can move the others.
+	let before = NaN;
+	await expect
+		.poll(async () => {
+			const previous = before;
+			before = await position();
+			return before === previous;
+		})
+		.toBe(true);
 
 	await card.click();
 	await expect(page.getByTestId('issue-detail-sheet')).toBeVisible();
@@ -56,7 +65,7 @@ test('closing the details returns to the same position', async ({ page }) => {
 
 	await expect(page.getByTestId('issue-detail-sheet')).toBeHidden();
 	await expect(card).toBeInViewport();
-	expect(Math.abs((await page.evaluate(() => window.scrollY)) - position)).toBeLessThanOrEqual(2);
+	expect(Math.abs((await position()) - before)).toBeLessThanOrEqual(2);
 });
 
 test('another order starts at its first entry', async ({ page }) => {

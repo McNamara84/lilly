@@ -550,7 +550,7 @@
       "style": "glassmorphism.navbar",
       "layout": {
         "roomy": "From 640px width and 500px height: all filters in the bar",
-        "compact": "Two lines (series and 'Filter' with the number of hidden active filters, status chips) without horizontal scrolling. The other filters open in a panel above the list. 'Ergebnisse anzeigen' and Escape close it and return the focus."
+        "compact": "Two lines (series and 'Filter' with the number of hidden active filters, status chips, which scroll sideways only on very narrow phones). The other filters open in a panel above the list. 'Ergebnisse anzeigen' and Escape close it and return the focus."
       },
       "filters": [
         {

@@ -30,6 +30,38 @@ test.describe('Collection Page Accessibility', () => {
 		await expect(page.getByTestId('advanced-filter-toggle')).toBeFocused();
 	});
 
+	for (const colorScheme of ['light', 'dark'] as const) {
+		// Axe does not check the borders of fields (WCAG 1.4.11).
+		test(`shows where to type in the ${colorScheme} filter panel`, async ({ page }) => {
+			await page.emulateMedia({ colorScheme });
+			await page.setViewportSize({ width: 375, height: 812 });
+			await page.reload();
+			await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+			await openFilters(page);
+
+			const contrasts = await page.getByTestId('metadata-filters').evaluate((panel) => {
+				const channels = (color: string) => color.match(/[\d.]+/g)!.map(Number);
+				const surface = channels(getComputedStyle(panel).backgroundColor);
+				const luminance = (color: number[]) => {
+					const [red, green, blue] = color.slice(0, 3).map((value, index) => {
+						const visible = value * (color[3] ?? 1) + surface[index] * (1 - (color[3] ?? 1));
+						const share = visible / 255;
+						return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+					});
+					return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+				};
+				return [...panel.querySelectorAll('input, select')].map((field) => {
+					const values = [luminance(channels(getComputedStyle(field).borderTopColor))];
+					values.push(luminance(surface));
+					return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
+				});
+			});
+
+			expect(contrasts.length).toBeGreaterThanOrEqual(5);
+			expect(Math.min(...contrasts)).toBeGreaterThanOrEqual(3);
+		});
+	}
+
 	test('has a proper heading hierarchy', async ({ page }) => {
 		const h1 = page.getByRole('heading', { level: 1 });
 		await expect(h1).toBeVisible();

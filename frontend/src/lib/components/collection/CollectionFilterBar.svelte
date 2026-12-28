@@ -184,7 +184,11 @@
 
 <div
 	bind:this={bar}
-	class="glass-nav sticky top-14 z-40 flex flex-col gap-2 px-4 py-3 sm:px-6 lg:px-8 roomy:flex-row roomy:flex-wrap roomy:gap-3"
+	class={[
+		'glass-nav sticky top-14 flex flex-col gap-2 px-4 py-3 sm:px-6 lg:px-8 roomy:flex-row roomy:flex-wrap roomy:gap-3',
+		// The panel covers the floating synchronisation status, but not the header or a dialog.
+		detailsOpen ? 'z-45' : 'z-40'
+	]}
 	data-testid="collection-filter-bar"
 >
 	<div class="flex min-w-0 gap-2">
@@ -197,7 +201,7 @@
 				reportSelection();
 			}}
 			class="min-w-0 flex-1 rounded-lg px-3 py-1.5 text-sm"
-			style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+			style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
 		>
 			<option value="">Alle Serien</option>
 			{#each series_options as series (series.slug)}
@@ -209,7 +213,7 @@
 			type="button"
 			bind:this={detailsToggle}
 			class="roomy:hidden shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-sm"
-			style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+			style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
 			aria-expanded={detailsOpen}
 			aria-controls="collection-metadata-filters"
 			onclick={toggleDetails}
@@ -268,7 +272,7 @@
 					bind:value={selectedEdition}
 					onchange={reportSelection}
 					class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm roomy:w-auto"
-					style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
 					data-testid="edition-filter"
 				>
 					<option value="">Alle Auflagen</option>
@@ -287,7 +291,7 @@
 					bind:value={selectedSort}
 					onchange={reportSelection}
 					class="min-w-0 flex-1 rounded-lg px-3 py-1.5 text-sm"
-					style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
 				>
 					{#each SORT_OPTIONS as option (option.value)}
 						<option value={option.value}>{option.label}</option>
@@ -297,7 +301,7 @@
 				<button
 					type="button"
 					class="cursor-pointer rounded-lg px-3 py-1.5"
-					style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);"
+					style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-secondary);"
 					aria-label={selectedSortDir === 'asc'
 						? 'Aufsteigend — klicken für Absteigend'
 						: 'Absteigend — klicken für Aufsteigend'}
@@ -321,7 +325,7 @@
 				bind:value={issueNumber}
 				oninput={() => reportTyping('issue_number')}
 				class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm roomy:w-28"
-				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
 				data-testid="issue-number-filter"
 			/>
 		</label>
@@ -333,7 +337,7 @@
 				onchange={reportSelection}
 				disabled={conditionDisabled}
 				class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm disabled:opacity-40 roomy:w-32"
-				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
 				data-testid="condition-filter"
 			>
 				<option value="">Alle</option>
@@ -350,7 +354,7 @@
 				bind:value={titleQuery}
 				oninput={() => reportTyping('title')}
 				class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm"
-				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
 				data-testid="title-filter"
 			/>
 		</label>
@@ -362,7 +366,7 @@
 				bind:value={authorQuery}
 				oninput={() => reportTyping('author')}
 				class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm"
-				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
 				data-testid="author-filter"
 			/>
 		</label>
