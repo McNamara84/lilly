@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { tick } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { refreshConnectivity } from '#lib/offline/status.svelte.js';
+import { refreshConnectivity, synchronizeNow } from '#lib/offline/status.svelte.js';
 import { resetOfflineDatabaseForTests, clearOfflineUserData } from '#lib/offline/database.js';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
@@ -11,6 +12,7 @@ import { readingProgress } from './fixtures/reading';
 const mockGetAuthState = vi.fn();
 const mockPerformLogout = vi.fn();
 const mockFetchCollectionStats = vi.fn();
+const mockSyncChanges = vi.fn();
 const mockFetchMatches = vi.fn();
 
 vi.mock('#lib/stores/auth.svelte.js', () => ({
@@ -19,7 +21,8 @@ vi.mock('#lib/stores/auth.svelte.js', () => ({
 }));
 
 vi.mock('#lib/api/collection.js', () => ({
-	fetchCollectionStats: () => mockFetchCollectionStats()
+	fetchCollectionStats: () => mockFetchCollectionStats(),
+	syncPendingCollectionChanges: () => mockSyncChanges()
 }));
 
 vi.mock('#lib/api/trades.js', () => ({
@@ -225,6 +228,91 @@ describe('Dashboard Page', () => {
 			render(DashboardPage);
 			await screen.findByTestId('stats-error');
 			expect(screen.queryByText('42')).not.toBeInTheDocument();
+		});
+
+		it('offers a retry with the saved totals when only the request fails', async () => {
+			mockFetchCollectionStats
+				.mockResolvedValueOnce(totals)
+				.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+				.mockResolvedValueOnce({ ...totals, total_owned: 43 });
+			const page = render(DashboardPage);
+			await screen.findByText('42');
+			page.unmount();
+
+			render(DashboardPage);
+			expect(await screen.findByText(/Stand:/)).not.toHaveTextContent('Offline');
+			expect(screen.getByText('42')).toBeInTheDocument();
+			await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+			expect(await screen.findByText('43')).toBeInTheDocument();
+			expect(screen.queryByText(/Stand:/)).not.toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+		});
+
+		it('offers no retry while the device is offline', async () => {
+			mockFetchCollectionStats.mockResolvedValueOnce(totals);
+			const page = render(DashboardPage);
+			await screen.findByText('42');
+			page.unmount();
+
+			await setOnline(false);
+			render(DashboardPage);
+			expect(await screen.findByText(/Stand:/)).toHaveTextContent('Offline');
+			expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+		});
+
+		it('keeps the figures visible while they are refreshed after a synchronisation', async () => {
+			const pending = Promise.withResolvers();
+			mockFetchCollectionStats.mockResolvedValueOnce(totals).mockReturnValueOnce(pending.promise);
+			mockSyncChanges.mockRejectedValueOnce(new Error('Unavailable'));
+			render(DashboardPage);
+			await screen.findByText('42');
+
+			await synchronizeNow();
+			await waitFor(() => expect(mockFetchCollectionStats).toHaveBeenCalledTimes(2));
+			expect(screen.getByText('42')).toBeInTheDocument();
+			expect(screen.queryByText('—')).not.toBeInTheDocument();
+
+			pending.resolve({ ...totals, total_owned: 43 });
+			expect(await screen.findByText('43')).toBeInTheDocument();
+		});
+
+		it('keeps the error message visible while the figures are requested again', async () => {
+			const pending = Promise.withResolvers();
+			mockFetchCollectionStats
+				.mockRejectedValueOnce(new Error('Unavailable'))
+				.mockReturnValueOnce(pending.promise);
+			mockSyncChanges.mockRejectedValueOnce(new Error('Unavailable'));
+			render(DashboardPage);
+			await screen.findByTestId('stats-error');
+
+			await synchronizeNow();
+			await waitFor(() => expect(mockFetchCollectionStats).toHaveBeenCalledTimes(2));
+			expect(screen.getByTestId('stats-error')).toBeInTheDocument();
+
+			pending.resolve(totals);
+			expect(await screen.findByText('42')).toBeInTheDocument();
+			expect(screen.queryByTestId('stats-error')).not.toBeInTheDocument();
+		});
+
+		it('hides the figures at once when another account signs in', async () => {
+			const session = new SvelteMap([['user', { id: 1, display_name: 'Collector' }]]);
+			mockGetAuthState.mockReturnValue({
+				isAuthenticated: true,
+				isLoading: false,
+				get user() {
+					return session.get('user');
+				}
+			});
+			mockFetchCollectionStats
+				.mockResolvedValueOnce(totals)
+				.mockReturnValueOnce(new Promise(() => undefined));
+			render(DashboardPage);
+			await screen.findByText('42');
+
+			session.set('user', { id: 2, display_name: 'Someone else' });
+			await waitFor(() => expect(mockFetchCollectionStats).toHaveBeenCalledTimes(2));
+			expect(screen.queryByText('42')).not.toBeInTheDocument();
+			expect(screen.getAllByText('—')).toHaveLength(4);
 		});
 
 		it('does not use another account’s totals or keep them after logout', async () => {
