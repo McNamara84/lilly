@@ -3,7 +3,7 @@
 
 	interface Props {
 		src: string | null | undefined;
-		/** Edition that the cover belongs to if the issue has no cover of its own. */
+		/** Edition or earlier publication of the cover if the issue has none of its own. */
 		cover_edition?: string | null;
 		issue_number: number;
 		issue_number_end?: number | null;
@@ -59,7 +59,7 @@
 	<div class="{className} relative overflow-hidden">
 		{@render image('h-full w-full')}
 		<span
-			class="absolute inset-x-0 bottom-0 px-1 py-0.5 text-center text-[10px] leading-tight"
+			class="absolute inset-x-0 bottom-0 px-1 py-0.5 text-center text-[10px] leading-tight text-balance"
 			style="background: #1f2937; color: #f8fafc;"
 			data-testid="cover-edition-note"
 		>

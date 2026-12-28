@@ -15,6 +15,9 @@ Freigegeben sind sämtliche Cover der Serien von Bastei Lübbe.
 | Maddrax – Die dunkle Zukunft der Erde | `maddrax` | Bastei Lübbe |
 | Geisterjäger John Sinclair | `john-sinclair` | Bastei Lübbe |
 
+John Sinclair verwendet außerdem Cover der Reihe „Gespenster-Krimi“ von Bastei Lübbe. Dort erschienen die Romane,
+mit denen die 2. bis 5. Auflage beginnen, zum ersten Mal.
+
 Ohne Eintrag in dieser Tabelle werden keine Cover importiert:
 
 - Der Adapter einer Serie erlaubt Cover erst mit `covers_permitted() -> true`. Ohne diese

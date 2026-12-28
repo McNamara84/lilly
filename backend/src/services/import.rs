@@ -13,6 +13,7 @@ use lilly_importer_core::{
 
 use super::import_editions::EditionImport;
 use crate::db::import_jobs::{ImportFinding, ImportProgress};
+use crate::db::novels::NovelCover;
 use crate::db::{editions, import_jobs, import_review, issues, series};
 use crate::error::AppError;
 use crate::models::series::{ImportJobResponse, Issue, IssueResponse};
@@ -59,15 +60,15 @@ impl IssueOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct CoverImportResult {
-    status: &'static str,
-    local_path: Option<String>,
-    reason: Option<String>,
-    persistence: CoverPersistence,
+pub(super) struct CoverImportResult {
+    pub(super) status: &'static str,
+    pub(super) local_path: Option<String>,
+    pub(super) reason: Option<String>,
+    pub(super) persistence: CoverPersistence,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum CoverPersistence {
+pub(super) enum CoverPersistence {
     Keep,
     Set {
         local_path: String,
@@ -77,8 +78,27 @@ enum CoverPersistence {
     Clear,
 }
 
+impl CoverPersistence {
+    pub(super) fn as_update(&self) -> issues::CoverUpdate<'_> {
+        match self {
+            Self::Keep => issues::CoverUpdate::Keep,
+            Self::Set {
+                local_path,
+                identity,
+                ..
+            } => issues::CoverUpdate::Set {
+                local_path,
+                source_file: &identity.file_name,
+                source_sha1: &identity.source_sha1,
+                source_updated_at: identity.source_updated_at.naive_utc(),
+            },
+            Self::Clear => issues::CoverUpdate::Clear,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct StoredCover {
+pub(super) struct StoredCover {
     local_path: Option<String>,
     remote_url: Option<String>,
     source_file: Option<String>,
@@ -114,6 +134,18 @@ impl From<&Issue> for StoredCover {
             source_file: issue.cover_source_file.clone(),
             source_sha1: issue.cover_source_sha1.clone(),
             source_updated_at: issue.cover_source_updated_at,
+        }
+    }
+}
+
+impl From<NovelCover> for StoredCover {
+    fn from(cover: NovelCover) -> Self {
+        Self {
+            local_path: cover.local_path,
+            remote_url: None,
+            source_file: cover.source_file,
+            source_sha1: cover.source_sha1,
+            source_updated_at: cover.source_updated_at,
         }
     }
 }
@@ -187,7 +219,7 @@ impl CoverImportResult {
     }
 
     /// A missing permission concerns the whole series and is reported once per job.
-    fn severity(&self) -> &'static str {
+    pub(super) fn severity(&self) -> &'static str {
         if matches!(
             self.status,
             "missing_at_source" | "fetch_failed" | "invalid" | "storage_failed"
@@ -677,10 +709,7 @@ async fn execute_import(
     };
     import_jobs::update_import_progress(&state.pool, job_id, progress).await?;
 
-    let cover_dir = state
-        .media_path
-        .join("covers")
-        .join(format!("series-{series_id}"));
+    let cover_dir = cover_directory(&state, series_id);
     let today = Utc::now()
         .with_timezone(&chrono_tz::Europe::Berlin)
         .date_naive();
@@ -804,11 +833,10 @@ async fn execute_import(
             return Ok(());
         }
         let cover_result = fetch_and_store_cover(
+            &state,
             adapter,
-            issue_number,
-            &cover_dir,
-            &state.media_url_prefix,
             series_id,
+            EditionNovel::Main(issue_number),
             existing_cover,
         )
         .await;
@@ -1142,12 +1170,12 @@ fn classify_issue(details: &IssueData, existing: Option<&IssueResponse>) -> Issu
 
 async fn fetch_cover_with_retry(
     adapter: &dyn WikiAdapter,
-    issue_number: u32,
+    novel: EditionNovel,
     known_source_sha1: Option<&str>,
 ) -> Result<CoverFetchResult, AdapterError> {
     let mut attempt = 1u8;
     loop {
-        match adapter.fetch_cover(issue_number, known_source_sha1).await {
+        match novel.fetch_cover(adapter, known_source_sha1).await {
             Ok(cover) => return Ok(cover),
             Err(error) if attempt < MAX_FETCH_ATTEMPTS && is_transient(&error) => {
                 tokio::time::sleep(fetch_retry_delay(attempt)).await;
@@ -1158,17 +1186,25 @@ async fn fetch_cover_with_retry(
     }
 }
 
-async fn fetch_and_store_cover(
+/// Where the import keeps the covers of a series.
+pub(super) fn cover_directory(state: &AppStateInner, series_id: u32) -> PathBuf {
+    state
+        .media_path
+        .join("covers")
+        .join(format!("series-{series_id}"))
+}
+
+pub(super) async fn fetch_and_store_cover(
+    state: &AppStateInner,
     adapter: &dyn WikiAdapter,
-    issue_number: u32,
-    cover_dir: &Path,
-    media_url_prefix: &str,
     series_id: u32,
+    novel: EditionNovel,
     existing: Option<&StoredCover>,
 ) -> CoverImportResult {
     if !adapter.covers_permitted() {
         return CoverImportResult::not_permitted(existing);
     }
+    let cover_dir = &cover_directory(state, series_id);
     let known_source_sha1 = if let Some(existing) = existing
         && let (Some(local_path), Some(source_sha1)) = (
             existing.local_path.as_deref(),
@@ -1181,47 +1217,50 @@ async fn fetch_and_store_cover(
     } else {
         None
     };
-    let (cover, identity) =
-        match fetch_cover_with_retry(adapter, issue_number, known_source_sha1).await {
-            Ok(CoverFetchResult::Missing) => {
-                return CoverImportResult::missing(
+    let (cover, identity) = match fetch_cover_with_retry(adapter, novel, known_source_sha1).await {
+        Ok(CoverFetchResult::Missing) => {
+            return CoverImportResult::missing(
+                existing,
+                "The source does not provide an unambiguous canonical cover".to_string(),
+            );
+        }
+        Ok(CoverFetchResult::Unchanged(identity)) => {
+            if existing
+                .and_then(|cover| cover.local_path.as_ref())
+                .is_none()
+            {
+                return CoverImportResult::warning_keep(
+                    "fetch_failed",
+                    "The adapter reported an unchanged cover without a stored local file"
+                        .to_string(),
                     existing,
-                    "The source does not provide an unambiguous canonical cover".to_string(),
                 );
             }
-            Ok(CoverFetchResult::Unchanged(identity)) => {
-                if existing
-                    .and_then(|cover| cover.local_path.as_ref())
-                    .is_none()
-                {
-                    return CoverImportResult::warning_keep(
-                        "fetch_failed",
-                        "The adapter reported an unchanged cover without a stored local file"
-                            .to_string(),
-                        existing,
-                    );
-                }
-                return CoverImportResult::reused(existing, Some(identity));
-            }
-            Ok(CoverFetchResult::Downloaded { data, identity }) => (data, identity),
-            Err(error) => {
-                let message = format!("Failed to fetch cover: {error}");
-                let status = if matches!(error, AdapterError::Parse(_)) {
-                    "invalid"
-                } else {
-                    "fetch_failed"
-                };
-                return CoverImportResult::warning_keep(status, message, existing);
-            }
-        };
+            return CoverImportResult::reused(existing, Some(identity));
+        }
+        Ok(CoverFetchResult::Downloaded { data, identity }) => (data, identity),
+        Err(error) => {
+            let message = format!("Failed to fetch cover: {error}");
+            let status = if matches!(error, AdapterError::Parse(_)) {
+                "invalid"
+            } else {
+                "fetch_failed"
+            };
+            return CoverImportResult::warning_keep(status, message, existing);
+        }
+    };
 
+    // Additional novels have their own numbers, which must not meet those of the issues.
+    let file_stem = match novel {
+        EditionNovel::Main(number) => format!("{number}-{}", identity.source_sha1),
+        EditionNovel::Additional(number) => format!("novel-{number}-{}", identity.source_sha1),
+    };
     store_downloaded_cover(
         cover,
         identity,
-        issue_number,
+        &file_stem,
         cover_dir,
-        media_url_prefix,
-        series_id,
+        &format!("{}/covers/series-{series_id}", state.media_url_prefix),
         existing,
     )
     .await
@@ -1230,10 +1269,9 @@ async fn fetch_and_store_cover(
 async fn store_downloaded_cover(
     cover: CoverData,
     identity: CoverIdentity,
-    issue_number: u32,
+    file_stem: &str,
     cover_dir: &Path,
-    media_url_prefix: &str,
-    series_id: u32,
+    cover_url: &str,
     existing: Option<&StoredCover>,
 ) -> CoverImportResult {
     let Some(extension) = cover_extension(&cover.content_type) else {
@@ -1250,13 +1288,12 @@ async fn store_downloaded_cover(
             existing,
         );
     }
-    let file_name = format!("{issue_number}-{}.{}", identity.source_sha1, extension);
+    let file_name = format!("{file_stem}.{extension}");
     let target = cover_dir.join(&file_name);
     let created_file = if tokio::fs::try_exists(&target).await.unwrap_or(false) {
         None
     } else {
-        let temporary =
-            temporary_cover_path(cover_dir, issue_number, &identity.source_sha1, extension);
+        let temporary = cover_dir.join(format!(".{file_name}.tmp"));
         if let Err(error) = tokio::fs::write(&temporary, &cover.bytes).await {
             return CoverImportResult::warning_keep(
                 "storage_failed",
@@ -1275,7 +1312,7 @@ async fn store_downloaded_cover(
         Some(target)
     };
 
-    let local_path = format!("{media_url_prefix}/covers/series-{series_id}/{file_name}");
+    let local_path = format!("{cover_url}/{file_name}");
     match created_file {
         Some(created_file) => CoverImportResult::imported(local_path, identity, created_file),
         None => CoverImportResult {
@@ -1291,7 +1328,7 @@ async fn store_downloaded_cover(
     }
 }
 
-async fn discard_created_cover(cover: &CoverImportResult) {
+pub(super) async fn discard_created_cover(cover: &CoverImportResult) {
     if let Some(path) = cover.created_file()
         && let Err(error) = tokio::fs::remove_file(path).await
         && error.kind() != std::io::ErrorKind::NotFound
@@ -1300,7 +1337,7 @@ async fn discard_created_cover(cover: &CoverImportResult) {
     }
 }
 
-async fn cleanup_replaced_cover(
+pub(super) async fn cleanup_replaced_cover(
     existing: Option<&StoredCover>,
     update: &CoverPersistence,
     cover_dir: &Path,
@@ -1339,21 +1376,7 @@ async fn persist_issue(
     details: &IssueData,
     cover: &CoverPersistence,
 ) -> Result<u32, anyhow::Error> {
-    let cover = match cover {
-        CoverPersistence::Keep => issues::CoverUpdate::Keep,
-        CoverPersistence::Set {
-            local_path,
-            identity,
-            ..
-        } => issues::CoverUpdate::Set {
-            local_path,
-            source_file: &identity.file_name,
-            source_sha1: &identity.source_sha1,
-            source_updated_at: identity.source_updated_at.naive_utc(),
-        },
-        CoverPersistence::Clear => issues::CoverUpdate::Clear,
-    };
-    let update = issue_metadata_update(series_id, edition_id, details, cover);
+    let update = issue_metadata_update(series_id, edition_id, details, cover.as_update());
     Ok(issues::replace_issue_metadata(&state.pool, &update).await?)
 }
 
@@ -1396,15 +1419,6 @@ fn cover_extension(content_type: &str) -> Option<&'static str> {
         "image/webp" => Some("webp"),
         _ => None,
     }
-}
-
-fn temporary_cover_path(
-    cover_dir: &Path,
-    issue_number: u32,
-    source_sha1: &str,
-    extension: &str,
-) -> PathBuf {
-    cover_dir.join(format!(".{issue_number}-{source_sha1}.{extension}.tmp"))
 }
 
 fn summarize_errors(errors: &[String]) -> Option<String> {
@@ -2326,7 +2340,7 @@ pub(super) mod tests {
             assert_eq!(details.calls(), (failures + 1).min(maximum));
             let cover = ListRetryAdapter::new(failures, ListFailureKind::TemporarilyUnavailable);
             assert_eq!(
-                fetch_cover_with_retry(&cover, 1, Some("known-sha1"))
+                fetch_cover_with_retry(&cover, EditionNovel::Main(1), Some("known-sha1"))
                     .await
                     .is_ok(),
                 failures < maximum
@@ -2335,7 +2349,7 @@ pub(super) mod tests {
         }
         let permanent = ListRetryAdapter::new(usize::MAX, ListFailureKind::NonTransient);
         assert!(matches!(
-            fetch_cover_with_retry(&permanent, 1, None).await,
+            fetch_cover_with_retry(&permanent, EditionNovel::Main(1), None).await,
             Err(AdapterError::Parse(_))
         ));
         assert_eq!(permanent.calls(), 1);

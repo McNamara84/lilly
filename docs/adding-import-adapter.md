@@ -183,8 +183,8 @@ const EDITIONS: [EditionPlan; 1] = [EditionPlan {
 - **Schlüssel:** `key` ist eine gespeicherte Identität und innerhalb der Serie eindeutig. `1` gehört der
   Hauptauflage. Aus `series_record_id`, Schlüssel und Nummer entsteht die feste Quellenidentität jedes
   Hefts, zum Beispiel `Series:Example#2-13`.
-- **Name und Merkmal:** `name` und `identification` sehen Nutzer bei der Auswahl. Der Name muss in den
-  Hinweis „Cover der …“ passen.
+- **Name und Merkmal:** `name` und `identification` sehen Nutzer bei der Auswahl. Der Name steht auch im
+  Hinweis „Cover: …“.
 - **Abschnitt:** eine Folge von Nummern mit aufeinanderfolgenden Romanen. Bei jeder Verschiebung beginnt ein
   neuer. Ein Heft mit mehreren Romanen trägt ebenso viele Nummern.
 - **Ausnahme:** ersetzt die Romane eines einzelnen Hefts und verschiebt die folgenden nicht. `number` ist die
@@ -194,6 +194,11 @@ const EDITIONS: [EditionPlan; 1] = [EditionPlan {
   und einmal gespeichert. Seine `source_record_id` muss gleich bleiben, auch wenn die Quelle die Seite
   umbenennt.
 - **Datum und Cover:** Abgeleitete Hefte haben kein Datum und zeigen das Cover der Hauptauflage mit Hinweis.
+- **Cover zusätzlicher Romane:** Erschien ein zusätzlicher Roman zuerst in einer anderen Reihe, nennt
+  `first_publication` diese Veröffentlichung, zum Beispiel `Gespenster-Krimi 66`. Das Cover liefert
+  `fetch_additional_cover(number, known_source_sha1)` nach denselben Regeln wie `fetch_cover`. Die
+  [Bildfreigabe](media-permissions.md) muss auch diese Reihe umfassen. Fehlt das Cover, erhält jede Auflage mit
+  dem Roman eine Coverwarnung.
 
 Jede weitere Auflage wird im Adminbereich einzeln geprüft und freigegeben. Probleme mit ihr halten die
 Hauptauflage nicht auf. Das Beispielmodul enthält eine zweite Auflage mit Verschiebung, Ersatzroman und

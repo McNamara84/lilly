@@ -374,7 +374,7 @@ describe('CoverCard', () => {
 			}
 		});
 		const card = screen.getByTestId('cover-card');
-		expect(card).toHaveAccessibleName(/^Cover der 1\. Auflage #42 Z2/);
+		expect(card).toHaveAccessibleName(/^Cover: 1\. Auflage #42 Z2/);
 
 		await fireEvent.error(within(card).getByAltText(/Cover von Maddrax #42/));
 		expect(card).toHaveAccessibleName(/^#42 Kein Cover #42 Z2/);

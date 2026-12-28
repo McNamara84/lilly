@@ -2,7 +2,7 @@ use sqlx::{MySqlConnection, MySqlPool};
 
 use crate::db::editions::{
     EntryTarget, cover_columns, edition_columns, has_other_edition, is_owned_in_edition,
-    join_main_cover, wish_for_edition,
+    join_substitute_cover, wish_for_edition,
 };
 use crate::db::novels::{
     find_novels_by_issues, is_covered_by_entries, issue_novels_json, related_issue_ids,
@@ -39,7 +39,7 @@ macro_rules! entry_columns {
 }
 const ISSUE_COLUMNS: &str = issue_columns!();
 const ENTRY_COLUMNS: &str = entry_columns!();
-const JOIN_MAIN_COVER: &str = join_main_cover!();
+const JOIN_SUBSTITUTE_COVER: &str = join_substitute_cover!();
 const COVER_COLUMNS: &str = cover_columns!();
 /// A double issue is found under both of its numbers.
 const HAS_NUMBER: &str =
@@ -339,7 +339,7 @@ pub async fn find_entry_row_by_id_and_user_on_connection(
          JOIN issues i ON ce.issue_id = i.id
          JOIN editions e ON e.id = i.edition_id
          JOIN series s ON i.series_id = s.id",
-        join_main_cover!(),
+        join_substitute_cover!(),
         "WHERE ce.id = ? AND ce.user_id = ?",
     ))
     .bind(entry_id)
@@ -360,7 +360,7 @@ pub async fn find_entry_row_by_issue_and_user(
          JOIN issues i ON ce.issue_id = i.id
          JOIN editions e ON e.id = i.edition_id
          JOIN series s ON i.series_id = s.id",
-        join_main_cover!(),
+        join_substitute_cover!(),
         "WHERE ce.issue_id = ? AND ce.user_id = ?
          LIMIT 1",
     ))
@@ -551,7 +551,7 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
          JOIN issues i ON ce.issue_id = i.id
          JOIN editions e ON e.id = i.edition_id
          JOIN series s ON i.series_id = s.id
-         {JOIN_MAIN_COVER}
+         {JOIN_SUBSTITUTE_COVER}
          ORDER BY {result_order}"
     )
 }
@@ -567,7 +567,7 @@ pub async fn find_all_collection_entries_for_user(
          JOIN issues i ON ce.issue_id = i.id
          JOIN editions e ON e.id = i.edition_id AND e.active
          JOIN series s ON i.series_id = s.id",
-        join_main_cover!(),
+        join_substitute_cover!(),
         "WHERE ce.user_id = ? AND s.active = TRUE
          ORDER BY s.name, i.issue_number, e.sort_order, ce.copy_number",
     ))
@@ -740,7 +740,7 @@ fn build_missing_page_query(params: &CollectionQueryParams) -> String {
     format!(
         "SELECT STRAIGHT_JOIN i.id AS issue_id, {ISSUE_COLUMNS}, {COVER_COLUMNS}
          FROM {tables}
-         {JOIN_MAIN_COVER}
+         {JOIN_SUBSTITUTE_COVER}
          WHERE {is_missing} {where_clause}
          ORDER BY {order_clause}
          LIMIT ? OFFSET ?"

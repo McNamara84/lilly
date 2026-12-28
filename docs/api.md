@@ -51,8 +51,9 @@ nichts aus.
 - `POST /me/collection` setzt `edition_specified` ohne Angabe auf `true`, bei Wünschen auf `false`.
 - `PATCH /me/collection/{id}` ändert die Auflage mit `issue_id`, `edition_specified` oder beidem. `GET /issues/{id}`
   nennt unter `editions` die möglichen Hefte.
-- `cover_edition` nennt die Auflage, zu der ein ersatzweise gezeigtes Cover gehört. Fehlt der Wert, ist
-  `cover_local_path` das eigene Cover des Hefts.
+- `cover_edition` nennt die Auflage oder frühere Veröffentlichung, zu der ein ersatzweise gezeigtes Cover gehört,
+  zum Beispiel `1. Auflage` oder `Gespenster-Krimi 66`. Fehlt der Wert, ist `cover_local_path` das eigene Cover des
+  Hefts.
 - `GET /me/collection?issue_id={id}&any_edition=true` liefert die Einträge aller Auflagen mit einem Roman des Hefts.
 - `GET /series` nennt je Serie unter `active_editions` die freigegebenen Auflagen, die Hauptauflage zuerst.
 

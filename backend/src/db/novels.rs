@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder};
 
+use super::issues::CoverUpdate;
 use crate::models::series::NovelSummary;
 
 /// Novels of the joined issue `i` as a JSON array in printed order.
@@ -240,6 +241,63 @@ pub async fn store_novel(
         .bind(source_record_id)
         .fetch_one(pool)
         .await
+}
+
+/// Cover from an earlier publication of a novel.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct NovelCover {
+    pub local_path: Option<String>,
+    pub source_file: Option<String>,
+    pub source_sha1: Option<String>,
+    pub source_updated_at: Option<chrono::NaiveDateTime>,
+}
+
+pub async fn find_cover(pool: &MySqlPool, novel_id: u32) -> Result<NovelCover, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT cover_local_path AS local_path, cover_source_file AS source_file,
+                cover_source_sha1 AS source_sha1, cover_source_updated_at AS source_updated_at
+         FROM novels WHERE id = ?",
+    )
+    .bind(novel_id)
+    .fetch_one(pool)
+    .await
+}
+
+/// Stores the cover together with the publication that it comes from.
+pub async fn store_cover(
+    pool: &MySqlPool,
+    novel_id: u32,
+    publication: &str,
+    cover: &CoverUpdate<'_>,
+) -> Result<(), sqlx::Error> {
+    let query = match cover {
+        CoverUpdate::Keep => sqlx::query(
+            "UPDATE novels SET cover_publication = ? WHERE id = ? AND cover_local_path IS NOT NULL",
+        )
+        .bind(publication),
+        CoverUpdate::Set {
+            local_path,
+            source_file,
+            source_sha1,
+            source_updated_at,
+        } => sqlx::query(
+            "UPDATE novels SET cover_publication = ?, cover_local_path = ?, cover_source_file = ?,
+                cover_source_sha1 = ?, cover_source_updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(publication)
+        .bind(*local_path)
+        .bind(*source_file)
+        .bind(*source_sha1)
+        .bind(*source_updated_at),
+        CoverUpdate::Clear => sqlx::query(
+            "UPDATE novels SET cover_publication = NULL, cover_local_path = NULL,
+                cover_source_file = NULL, cover_source_sha1 = NULL, cover_source_updated_at = NULL
+             WHERE id = ?",
+        ),
+    };
+    query.bind(novel_id).execute(pool).await?;
+    Ok(())
 }
 
 /// Issue numbers of an edition with the first novel of each issue.

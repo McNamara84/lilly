@@ -173,17 +173,26 @@ fn gespenster_krimi_page(number: u32) -> Option<&'static str> {
     GESPENSTER_KRIMI_PAGES.get(index).copied()
 }
 
+/// The issue of "Gespenster-Krimi" in which an additional novel appeared first, with its page.
+/// The replacement novels have none.
+pub(super) fn gespenster_krimi_issue(number: u32) -> Option<(u32, &'static str)> {
+    let page = gespenster_krimi_page(number)?;
+    let issue_number = page.split_whitespace().nth(1)?.parse().ok()?;
+    Some((issue_number, page))
+}
+
 pub(super) fn map_additional_novel(
     number: u32,
     page: &WikiPage,
 ) -> Result<NovelData, AdapterError> {
-    match gespenster_krimi_page(number) {
-        Some(known_title) => map_gespenster_krimi(known_title, page),
+    match gespenster_krimi_issue(number) {
+        Some((issue_number, known_title)) => map_gespenster_krimi(issue_number, known_title, page),
         None => map_replacement(number, page),
     }
 }
 
 fn map_gespenster_krimi(
+    issue_number: u32,
     known_title: &'static str,
     page: &WikiPage,
 ) -> Result<NovelData, AdapterError> {
@@ -215,6 +224,7 @@ fn map_gespenster_krimi(
         cycle: None,
         keywords: Vec::new(),
         notes,
+        first_publication: Some(format!("Gespenster-Krimi {issue_number}")),
         source: SourceReference {
             source_key: SOURCE_DESCRIPTOR.source_key.to_string(),
             source_record_id: known_title.to_string(),
@@ -251,6 +261,7 @@ fn map_replacement(number: u32, page: &WikiPage) -> Result<NovelData, AdapterErr
         cycle: None,
         keywords: Vec::new(),
         notes: Vec::new(),
+        first_publication: None,
         source: SourceReference {
             source_key: SOURCE_DESCRIPTOR.source_key.to_string(),
             source_record_id: record_id,
@@ -400,12 +411,12 @@ mod tests {
     /// A transposed or repeated line would shift the issues of all four editions.
     #[test]
     fn the_first_fifty_novels_are_in_order_of_publication() {
-        let numbers = GESPENSTER_KRIMI_PAGES.map(|page| {
-            page.strip_prefix("GK ")
-                .and_then(|page| page[..3].parse::<u32>().ok())
-                .unwrap()
-        });
+        let numbers = (1..=50)
+            .map(|number| gespenster_krimi_issue(number).unwrap().0)
+            .collect::<Vec<_>>();
         assert!(numbers.is_sorted_by(|a, b| a < b), "{numbers:?}");
+        assert_eq!((numbers[0], numbers[49]), (1, 215));
+        assert_eq!(gespenster_krimi_issue(51), None);
     }
 
     #[test]
@@ -417,6 +428,10 @@ mod tests {
         assert_eq!((novel.part_number, novel.part_total), (None, None));
         assert_eq!(novel.notes, [] as [String; 0]);
         assert_eq!(novel.source.source_record_id, title);
+        assert_eq!(
+            novel.first_publication.as_deref(),
+            Some("Gespenster-Krimi 66")
+        );
         assert_eq!(
             novel.source.source_url,
             "https://www.gruselroman-wiki.de/index.php?title=GK_066_-_Die_teuflischen_Sch%C3%A4del"
@@ -466,6 +481,8 @@ mod tests {
             assert_eq!(novel.authors, ["Jason Dark"], "{number}");
             assert_eq!(novel.source.source_record_id, format!("JS4E 00{number}"));
             assert_eq!(novel.source.source_url, REPLACEMENTS_URL);
+            // They appeared in the fourth edition first, so no other cover fits.
+            assert_eq!(novel.first_publication, None);
             novel.title
         });
         assert_eq!(

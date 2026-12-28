@@ -195,7 +195,19 @@ test.describe('Admin Import Flow', () => {
 				'src',
 				mainIssue.cover_local_path!
 			);
-			await expect(page.getByTestId('cover-edition-note')).toHaveText('Cover der 1. Auflage');
+			await expect(page.getByTestId('cover-edition-note')).toHaveText('Cover: 1. Auflage');
+
+			// The first edition lacks this novel, so its cover comes from an earlier publication.
+			const reprints = await page.request.get(
+				'/api/v1/series/e2e-fixture-series/issues?edition=2&per_page=1'
+			);
+			const [fromElsewhere] = ((await reprints.json()) as { data: PublicIssue[] }).data;
+			await page.goto(`/issues/${fromElsewhere.id}`);
+			await expect(page.getByTestId('issue-detail-cover')).toHaveAttribute(
+				'src',
+				/\/novel-1-[0-9a-f]{40}\.png$/
+			);
+			await expect(page.getByTestId('cover-edition-note')).toHaveText('Cover: E2E Magazin 7');
 
 			await page.goto('/admin/series');
 			const row = page

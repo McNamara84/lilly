@@ -18,7 +18,7 @@ use super::import::{ImportTrigger, start_import};
 use super::publication::{
     activate_edition, activate_from_import, deactivate_edition, evaluate_activation_eligibility,
 };
-use crate::db::import_review::{ReviewItemFilter, find_review_items};
+use crate::db::import_review::{ReviewItemFilter, find_review_items, find_review_items_by_numbers};
 use crate::db::{admin_warnings, collection, editions, import_jobs, issues, list_shares, trades};
 use crate::error::AppError;
 use crate::models::collection::CollectionQueryParams;
@@ -34,6 +34,10 @@ struct Changes {
     editions: Option<Vec<EditionPlan>>,
     failing_issue: Option<u32>,
     failing_novel: Option<u32>,
+    missing_cover: bool,
+    /// Another image for the cover of the first additional novel.
+    cover_revision: Option<&'static str>,
+    covers_forbidden: bool,
 }
 
 struct ChangingAdapter(Arc<RwLock<Changes>>);
@@ -57,7 +61,7 @@ impl WikiAdapter for ChangingAdapter {
     }
 
     fn covers_permitted(&self) -> bool {
-        true
+        !self.0.read().unwrap().covers_forbidden
     }
 
     fn reference_records(&self) -> Vec<ReferenceRecord> {
@@ -100,6 +104,27 @@ impl WikiAdapter for ChangingAdapter {
         known_source_sha1: Option<&str>,
     ) -> Result<CoverFetchResult, AdapterError> {
         ExampleAdapter.fetch_cover(number, known_source_sha1).await
+    }
+
+    async fn fetch_additional_cover(
+        &self,
+        number: u32,
+        known_source_sha1: Option<&str>,
+    ) -> Result<CoverFetchResult, AdapterError> {
+        let mut cover = ExampleAdapter.fetch_additional_cover(number, None).await?;
+        let changes = self.0.read().unwrap();
+        if changes.missing_cover {
+            return Ok(CoverFetchResult::Missing);
+        }
+        if let CoverFetchResult::Downloaded { identity, .. } = &mut cover {
+            if let Some(sha1) = changes.cover_revision {
+                identity.source_sha1 = sha1.to_string();
+            }
+            if known_source_sha1 == Some(&identity.source_sha1) {
+                return Ok(CoverFetchResult::Unchanged(identity.clone()));
+            }
+        }
+        Ok(cover)
     }
 }
 
@@ -701,8 +726,8 @@ async fn issues_without_a_cover_show_the_one_of_the_main_edition() {
     // An issue with several novels shows the cover of the first one.
     let (third, _) = cover("1", "3").await;
     assert_eq!(cover("2", "4-5").await, (third.clone(), name.clone()));
-    // The main edition never contained this novel.
-    assert_eq!(cover("2", "1").await, (None, None));
+    // The main edition never contained this novel, which has not appeared elsewhere either.
+    assert_eq!(cover("2", "3").await, (None, None));
 
     let set_path = async |edition_key: &str, number: &str, path: Option<&str>| {
         let issue_id = fixture.issue_id(edition_key, number).await;
@@ -723,6 +748,88 @@ async fn issues_without_a_cover_show_the_one_of_the_main_edition() {
         cover("2", "2").await,
         (Some("/media/own.png".to_string()), None)
     );
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn novels_from_elsewhere_show_the_cover_of_their_first_publication() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let first = fixture.import().await;
+    let issue_id = fixture.issue_id("2", "1").await;
+    let cover = async || {
+        let issue = issues::find_issue_by_id(&fixture.pool, issue_id).await;
+        let issue = issue.unwrap().unwrap();
+        (issue.cover_local_path, issue.cover_edition)
+    };
+    let covers = fixture
+        .media_path
+        .join(format!("covers/series-{}", first.series_id));
+    // The import reports the cover with the issue: its status and whether somebody has to look at it.
+    let reported = async |job_id: u32| {
+        let items = find_review_items_by_numbers(&fixture.pool, job_id, "2", &[1])
+            .await
+            .unwrap();
+        (items[0].cover_status.clone(), items[0].severity.clone())
+    };
+
+    let (path, note) = cover().await;
+    let path = path.expect("the cover must be stored");
+    let file_name = |path: &str| path.rsplit('/').next().unwrap().to_string();
+    assert_eq!(
+        file_name(&path),
+        "novel-1-e2ea000000000000000000000000000000000007.png"
+    );
+    assert_eq!(note.as_deref(), Some("E2E Magazin 7"));
+    assert!(covers.join(file_name(&path)).is_file());
+    assert_eq!(
+        reported(first.id).await,
+        ("imported".to_string(), "info".to_string())
+    );
+
+    let second = fixture.import().await;
+    assert_eq!(cover().await.0.as_ref(), Some(&path));
+    assert_eq!(
+        reported(second.id).await,
+        ("reused".to_string(), "info".to_string())
+    );
+
+    let revision = "e2ea000000000000000000000000000000000008";
+    fixture.changes.write().unwrap().cover_revision = Some(revision);
+    fixture.import().await;
+    let (replaced, _) = cover().await;
+    let replaced = replaced.unwrap();
+    assert!(replaced.contains(revision), "{replaced}");
+    assert!(covers.join(file_name(&replaced)).is_file());
+    assert!(!covers.join(file_name(&path)).exists());
+
+    // Without permission nothing remains, neither in the database nor on the disk.
+    fixture.changes.write().unwrap().covers_forbidden = true;
+    let forbidden = fixture.import().await;
+    assert_eq!(cover().await, (None, None));
+    assert!(!covers.join(file_name(&replaced)).exists());
+    assert_eq!(
+        reported(forbidden.id).await,
+        ("not_permitted".to_string(), "info".to_string())
+    );
+
+    // A missing cover is a warning for its edition and does not concern the main edition.
+    *fixture.changes.write().unwrap() = Changes {
+        missing_cover: true,
+        ..Changes::default()
+    };
+    let missing = fixture.import().await;
+    assert_eq!(
+        reported(missing.id).await,
+        ("missing_at_source".to_string(), "warning".to_string())
+    );
+    fixture.release_series(missing.id).await;
+    let review = fixture.review(missing.id, "2").await;
+    assert!(review.eligibility.eligible && review.eligibility.requires_acknowledgement);
+    let review = fixture.review(missing.id, "3").await;
+    assert!(review.eligibility.eligible && !review.eligibility.requires_acknowledgement);
     fixture.finish().await;
 }
 

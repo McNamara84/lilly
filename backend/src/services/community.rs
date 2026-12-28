@@ -104,6 +104,7 @@ async fn calculate(pool: &MySqlPool) -> Result<Snapshot, AppError> {
             series_name: row.series_name,
             series_slug: row.series_slug,
             cover_local_path: row.cover_local_path,
+            cover_edition: row.cover_edition,
             member_count: row.member_count,
         })
         .collect();
@@ -473,6 +474,28 @@ mod tests {
                 (fixture.issues[2], 2),
                 (second.issues[2], 1)
             ]
+        );
+        // The main edition has no cover for this novel, but an earlier publication does.
+        sqlx::query(
+            "UPDATE novels JOIN issue_novels contents ON contents.novel_id = novels.id
+             SET cover_publication = 'Magazine 7', cover_local_path = '/media/magazine.png'
+             WHERE contents.issue_id = ?",
+        )
+        .bind(second.issues[2])
+        .execute(pool)
+        .await
+        .unwrap();
+        let ranking = community::wanted_issues(pool, 1, 1_000_000).await.unwrap();
+        let entry = ranking
+            .iter()
+            .find(|row| row.issue_id == second.issues[2])
+            .unwrap();
+        assert_eq!(
+            (
+                entry.cover_local_path.as_deref(),
+                entry.cover_edition.as_deref()
+            ),
+            (Some("/media/magazine.png"), Some("Magazine 7"))
         );
         // Novels of the main edition stay listed when the reprint is withdrawn.
         fixture.set_edition_active(second.id, false).await;

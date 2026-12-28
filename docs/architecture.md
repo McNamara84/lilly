@@ -202,7 +202,8 @@ erDiagram
   Serie an. Die Datenbank lehnt eine zweite Hauptauflage ebenso ab wie das Löschen oder Umwandeln der
   vorhandenen.
 - `novels`: `title`, `source_key` und `source_record_id` (paarweise gesetzt und eindeutig) sowie
-  `created_at`. Autoren, Datum, Cover und Schlagwörter bleiben am Heft.
+  `created_at`. Autoren, Datum, Cover und Schlagwörter bleiben am Heft. `cover_publication` und die übrigen
+  Felder `cover_*` beschreiben nur das Cover einer Erstveröffentlichung in einer anderen Reihe, siehe unten.
 - `issue_novels`: `issue_id`, `position` (ab 1) und `novel_id`. Ein Heft enthält jeden Roman höchstens
   einmal. Ein Roman lässt sich nicht löschen, solange ihn ein Heft enthält.
 
@@ -225,8 +226,10 @@ inaktiven Auflage beantwortet die API mit `404`. Sammlungseinträge dazu bleiben
 Datenauskunft, erscheinen aber wie bei einer ausgeblendeten Serie nicht in Sammlung, Listen und Tausch.
 
 Hat ein Heft kein eigenes Cover, liefert die API das Cover der Hauptauflage und nennt sie unter
-`cover_edition`; die Oberfläche zeigt dann „Cover der 1. Auflage“. Bei einem Doppelband ist es das Cover
-des ersten Romans, der eines hat.
+`cover_edition`; die Oberfläche zeigt dann „Cover: 1. Auflage“. Bei einem Doppelband ist es das Cover
+des ersten Romans, der eines hat. Fehlt der Roman in der Hauptauflage, erscheint das Cover seiner
+Erstveröffentlichung in einer anderen Reihe, zum Beispiel „Cover: Gespenster-Krimi 66“. Es ist am Roman
+gespeichert und gilt deshalb für alle seine Auflagen.
 
 Eine Heftantwort nennt unter `edition` die eigene Auflage. `editions` enthält alle sichtbaren Hefte mit
 einem gemeinsamen Roman, das Heft selbst eingeschlossen. Die Liste ist leer, wenn es nichts auszuwählen

@@ -4,7 +4,8 @@ use crate::db::collection::{
     NewCollectionEntry, add_entry_on_connection, next_copy_number_on_connection,
 };
 use crate::db::editions::{
-    self, cover_columns, edition_columns, is_owned_in_edition, join_main_cover, wish_for_edition,
+    self, cover_columns, edition_columns, is_owned_in_edition, join_substitute_cover,
+    wish_for_edition,
 };
 use crate::db::novels::{contains_all_novels, is_covered_by_entries};
 use crate::db::trade_matching::lock_reconciliation_users_for_issues;
@@ -87,7 +88,7 @@ pub async fn find_trade_list_entries(
          JOIN editions e ON e.id = i.edition_id AND e.active
          JOIN series s ON s.id = i.series_id
          JOIN users u ON u.id = ce.user_id",
-        join_main_cover!(),
+        join_substitute_cover!(),
         "WHERE ce.user_id = ? AND ce.status = ? AND s.active = TRUE
            AND (? IS NULL OR s.slug = ?)
            AND (? IS NULL OR i.title LIKE CONCAT('%', ?, '%')

@@ -22,3 +22,4 @@ backend/migrations/20261227000002_add_editions_and_novels.sql text eol=lf
 backend/migrations/20261227000003_move_reading_and_reviews_to_novels.sql text eol=lf
 backend/migrations/20261227000004_replace_edition_labels.sql text eol=lf
 backend/migrations/20261227000005_import_further_editions.sql text eol=lf
+backend/migrations/20261228000001_add_novel_covers.sql text eol=lf

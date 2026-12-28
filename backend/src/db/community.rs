@@ -1,5 +1,6 @@
 use sqlx::{MySql, MySqlPool, QueryBuilder};
 
+use crate::db::editions::{cover_columns, join_substitute_cover};
 use crate::db::novels::preferred_issue_id;
 use crate::models::community::{
     ActiveTraderRow, CollectorQueryParams, CollectorRow, CollectorSort, PopularSeriesRow,
@@ -109,28 +110,32 @@ pub async fn wanted_issues(
 ) -> Result<Vec<WantedIssueRow>, sqlx::Error> {
     sqlx::query_as(concat!(
         "SELECT i.id AS issue_id, i.issue_number, i.title, s.name AS series_name,
-                s.slug AS series_slug, i.cover_local_path,
-                COUNT(*) AS member_count
-         FROM (
-             SELECT DISTINCT ce.user_id, ",
+                s.slug AS series_slug, wanted.member_count, ",
+        cover_columns!(),
+        " FROM (
+             SELECT wishes.issue_id, COUNT(*) AS member_count
+             FROM (
+                 SELECT DISTINCT ce.user_id, ",
         preferred_issue_id!("wanted_novels.novel_id"),
         " AS issue_id
-             FROM collection_entries ce
-             JOIN users u ON u.id = ce.user_id AND u.account_state = 'active'
-             JOIN issue_novels wanted_novels ON wanted_novels.issue_id = ce.issue_id
-             WHERE ce.status = 'wanted'
-               AND NOT EXISTS (
-                   SELECT 1 FROM trade_items ti
-                   JOIN trades t ON t.id = ti.trade_id AND t.status = 'accepted'
-                   WHERE ti.wanted_entry_id = ce.id
-               )
-         ) wishes
-         JOIN issues i ON i.id = wishes.issue_id
+                 FROM collection_entries ce
+                 JOIN users u ON u.id = ce.user_id AND u.account_state = 'active'
+                 JOIN issue_novels wanted_novels ON wanted_novels.issue_id = ce.issue_id
+                 WHERE ce.status = 'wanted'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM trade_items ti
+                       JOIN trades t ON t.id = ti.trade_id AND t.status = 'accepted'
+                       WHERE ti.wanted_entry_id = ce.id
+                   )
+             ) wishes
+             GROUP BY wishes.issue_id
+             HAVING member_count >= ?
+         ) wanted
+         JOIN issues i ON i.id = wanted.issue_id
          JOIN editions e ON e.id = i.edition_id AND e.active = TRUE
-         JOIN series s ON s.id = i.series_id AND s.active = TRUE
-         GROUP BY i.id, i.issue_number, i.title, s.name, s.slug, i.cover_local_path
-         HAVING member_count >= ?
-         ORDER BY member_count DESC, s.name, i.issue_number, i.id
+         JOIN series s ON s.id = i.series_id AND s.active = TRUE",
+        join_substitute_cover!(),
+        "ORDER BY wanted.member_count DESC, s.name, i.issue_number, i.id
          LIMIT ?"
     ))
     .bind(minimum_members)

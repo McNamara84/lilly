@@ -52,6 +52,8 @@ export interface CommunityStatistics {
 		series_name: string;
 		series_slug: string;
 		cover_local_path: string | null;
+		/** Edition or earlier publication of a cover that replaces the missing cover of this issue. */
+		cover_edition?: string | null;
 		member_count: number;
 	}[];
 	active_traders: {

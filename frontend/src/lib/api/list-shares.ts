@@ -27,7 +27,7 @@ export interface SharedListEntry {
 	series_name: string;
 	series_slug: string;
 	cover_local_path: string | null;
-	/** Edition of a cover that replaces the missing cover of this issue. */
+	/** Edition or earlier publication of a cover that replaces the missing cover of this issue. */
 	cover_edition?: string | null;
 	/** Null if the owner does not publish editions. */
 	edition: EditionSummary | null;

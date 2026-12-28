@@ -101,7 +101,7 @@ export interface Issue {
 	notes: string[];
 	cover_url: string | null;
 	cover_local_path: string | null;
-	/** Edition of a cover that replaces the missing cover of this issue. */
+	/** Edition or earlier publication of a cover that replaces the missing cover of this issue. */
 	cover_edition?: string | null;
 	source_key?: string | null;
 	source_record_id?: string | null;

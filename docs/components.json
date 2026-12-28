@@ -244,7 +244,7 @@
       "file": "src/lib/components/collection/IssueCover.svelte",
       "props": {
         "src": { "type": "string | null", "required": true },
-        "cover_edition": { "type": "string | null", "default": null, "description": "Edition of a cover that stands in for a missing one; shown as 'Cover der {cover_edition}' at the bottom of the image" },
+        "cover_edition": { "type": "string | null", "default": null, "description": "Edition or earlier publication of a cover that stands in for a missing one; shown as 'Cover: {cover_edition}' at the bottom of the image" },
         "issue_number": { "type": "number", "required": true },
         "title": { "type": "string", "required": true },
         "faded": { "type": "boolean", "default": false, "description": "Shows the image at 40% opacity because the issue is missing" },

@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use crate::db::editions::{self, cover_columns, edition_columns, join_main_cover};
+use crate::db::editions::{self, cover_columns, edition_columns, join_substitute_cover};
 use crate::db::novels;
 use crate::models::series::{Issue, IssueResponse};
 use sqlx::{MySqlConnection, MySqlPool};
@@ -17,7 +17,7 @@ macro_rules! select_issues {
              i.cover_source_sha1, i.cover_source_updated_at, i.source_key, i.source_record_id, \
              i.source_wiki_url, i.metadata_synced_at, i.created_at \
              FROM issues i JOIN editions e ON e.id = i.edition_id ",
-            join_main_cover!(),
+            join_substitute_cover!(),
             $filter
         )
     };

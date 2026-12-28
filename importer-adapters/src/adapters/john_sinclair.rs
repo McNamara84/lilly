@@ -145,6 +145,36 @@ impl JohnSinclairAdapter {
         })
     }
 
+    /// The image of a page whose file name consists of this code, for example `JS0001`.
+    async fn fetch_page_cover(
+        &self,
+        page_title: &str,
+        code: &str,
+        known_source_sha1: Option<&str>,
+    ) -> Result<CoverFetchResult, AdapterError> {
+        self.rate_limit().await;
+        let url = format!(
+            "{}/api.php?action=query&generator=images&titles={}&redirects=1&gimlimit=max&prop=imageinfo&iiprop=url%7Csha1%7Ctimestamp&format=json&formatversion=2",
+            self.request_base_url,
+            urlencoding::encode(page_title)
+        );
+        let response = self.client.get(url).send().await?.error_for_status()?;
+        let json = parse_json(response).await?;
+        let Some(reference) = extract_cover_reference(&json, code)? else {
+            return Ok(CoverFetchResult::Missing);
+        };
+
+        if known_source_sha1 == Some(reference.identity.source_sha1.as_str()) {
+            return Ok(CoverFetchResult::Unchanged(reference.identity));
+        }
+
+        let data = download_cover_image(&self.client, &reference.download_url).await?;
+        Ok(CoverFetchResult::Downloaded {
+            data,
+            identity: reference.identity,
+        })
+    }
+
     async fn ensure_index(&self) -> Result<(), AdapterError> {
         if self.issue_index.read().await.is_empty() {
             self.fetch_issue_list().await?;
@@ -400,28 +430,24 @@ impl WikiAdapter for JohnSinclairAdapter {
             .get(&issue_number)
             .map(|summary| summary.page_title.clone())
             .ok_or_else(|| AdapterError::NotFound(format!("Issue {issue_number} not found")))?;
+        self.fetch_page_cover(
+            &page_title,
+            &format!("JS{issue_number:04}"),
+            known_source_sha1,
+        )
+        .await
+    }
 
-        self.rate_limit().await;
-        let url = format!(
-            "{}/api.php?action=query&generator=images&titles={}&gimlimit=max&prop=imageinfo&iiprop=url%7Csha1%7Ctimestamp&format=json&formatversion=2",
-            self.request_base_url,
-            urlencoding::encode(&page_title)
-        );
-        let response = self.client.get(url).send().await?.error_for_status()?;
-        let json = parse_json(response).await?;
-        let Some(reference) = extract_cover_reference(&json, issue_number)? else {
-            return Ok(CoverFetchResult::Missing);
-        };
-
-        if known_source_sha1 == Some(reference.identity.source_sha1.as_str()) {
-            return Ok(CoverFetchResult::Unchanged(reference.identity));
-        }
-
-        let data = download_cover_image(&self.client, &reference.download_url).await?;
-        Ok(CoverFetchResult::Downloaded {
-            data,
-            identity: reference.identity,
-        })
+    async fn fetch_additional_cover(
+        &self,
+        number: u32,
+        known_source_sha1: Option<&str>,
+    ) -> Result<CoverFetchResult, AdapterError> {
+        let (issue_number, page) = editions::gespenster_krimi_issue(number).ok_or_else(|| {
+            AdapterError::NotFound(format!("Additional novel {number} has no earlier cover"))
+        })?;
+        self.fetch_page_cover(page, &format!("GK{issue_number:03}"), known_source_sha1)
+            .await
     }
 }
 
@@ -581,7 +607,7 @@ fn parse_german_date(value: &str) -> Option<NaiveDate> {
 
 fn extract_cover_reference(
     json: &serde_json::Value,
-    issue_number: u32,
+    code: &str,
 ) -> Result<Option<CoverReference>, AdapterError> {
     validate_mediawiki_response(json)?;
     let pages = &json["query"]["pages"];
@@ -591,7 +617,7 @@ fn extract_cover_reference(
             .filter(|page| {
                 page["title"]
                     .as_str()
-                    .is_some_and(|title| is_issue_cover_title(title, issue_number))
+                    .is_some_and(|title| is_cover_title(title, code))
             })
             .collect::<Vec<_>>()
     } else if let Some(pages) = pages.as_object() {
@@ -600,7 +626,7 @@ fn extract_cover_reference(
             .filter(|page| {
                 page["title"]
                     .as_str()
-                    .is_some_and(|title| is_issue_cover_title(title, issue_number))
+                    .is_some_and(|title| is_cover_title(title, code))
             })
             .collect::<Vec<_>>()
     } else {
@@ -611,13 +637,13 @@ fn extract_cover_reference(
     }
     if candidates.len() > 1 {
         return Err(AdapterError::Parse(format!(
-            "Issue {issue_number} has multiple canonical cover candidates"
+            "{code} has multiple canonical cover candidates"
         )));
     }
     cover_reference_from_page(candidates[0]).map(Some)
 }
 
-fn is_issue_cover_title(title: &str, issue_number: u32) -> bool {
+fn is_cover_title(title: &str, code: &str) -> bool {
     let file_name = title.rsplit(':').next().unwrap_or(title);
     let stem = file_name
         .rsplit_once('.')
@@ -626,7 +652,7 @@ fn is_issue_cover_title(title: &str, issue_number: u32) -> bool {
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .collect::<String>();
-    normalized.eq_ignore_ascii_case(&format!("js{issue_number:04}"))
+    normalized.eq_ignore_ascii_case(code)
 }
 
 #[cfg(test)]
@@ -884,7 +910,7 @@ mod tests {
             } }
         });
         assert_eq!(
-            extract_cover_reference(&cover, 2391)
+            extract_cover_reference(&cover, "JS2391")
                 .unwrap()
                 .unwrap()
                 .download_url,
@@ -902,7 +928,7 @@ mod tests {
                         }]
                     }
                 } } }),
-                2391,
+                "JS2391",
             )
             .unwrap(),
             None
@@ -911,10 +937,14 @@ mod tests {
 
     #[test]
     fn cover_title_matching_normalizes_historical_file_names() {
-        assert!(is_issue_cover_title("Datei:Js0001.jpg", 1));
-        assert!(is_issue_cover_title("Datei:JS 2391.jpg", 2391));
-        assert!(!is_issue_cover_title("Datei:JS 2392.jpg", 2391));
-        assert!(!is_issue_cover_title("Datei:Logo.png", 2391));
+        assert!(is_cover_title("Datei:Js0001.jpg", "JS0001"));
+        assert!(is_cover_title("Datei:JS 2391.jpg", "JS2391"));
+        assert!(!is_cover_title("Datei:JS 2392.jpg", "JS2391"));
+        assert!(!is_cover_title("Datei:Logo.png", "JS2391"));
+        assert!(is_cover_title("Datei:Gk001.jpg", "GK001"));
+        assert!(is_cover_title("Datei:GK 066.jpg", "GK066"));
+        // The second series of that name uses the same numbers.
+        assert!(!is_cover_title("Datei:GKN 066.jpg", "GK066"));
     }
 
     #[test]

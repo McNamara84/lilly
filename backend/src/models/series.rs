@@ -177,7 +177,7 @@ pub struct Issue {
     pub cycle: Option<String>,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub cover_source_file: Option<String>,
     pub cover_source_sha1: Option<String>,
@@ -218,7 +218,7 @@ pub struct IssueResponse {
     pub notes: Vec<String>,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub source_key: Option<String>,
     pub source_record_id: Option<String>,

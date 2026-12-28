@@ -48,7 +48,8 @@ Taschenbücher, Jubiläumsbände, Classics und Sonder-Editionen.
 | [Wikipedia](https://de.wikipedia.org/wiki/Geisterj%C3%A4ger_John_Sinclair) | Liste der 50 Romane aus dem Gespenster-Krimi |
 | Angaben des Projektinhabers vom 27.12.2026 | Band 12 der 2., Band 55 der 3. und Band 58 der 5. Auflage |
 
-LILLY verlinkt die Fotos nur als Beleg. Sie liegen weder im Projekt noch werden sie importiert.
+LILLY verlinkt die Fotos nur als Beleg. Sie liegen weder im Projekt noch werden sie importiert. Band 1–50 zeigen
+stattdessen das Cover des Gespenster-Krimis aus dem Wiki. Dessen Motiv kann von den Auflagen abweichen.
 
 ## Vergleich aller Bandnummern
 

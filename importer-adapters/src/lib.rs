@@ -650,6 +650,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn john_sinclair_finds_the_cover_of_the_gespenster_krimi() {
+        let (base_url, server) = spawn_cover_server("Datei:GK 066.jpg").await;
+        let adapter = JohnSinclairAdapter::new()
+            .unwrap()
+            .with_delay(Duration::ZERO)
+            .with_request_base_url(base_url);
+
+        let cover = adapter.fetch_additional_cover(12, None).await.unwrap();
+        let CoverFetchResult::Downloaded { identity, .. } = cover else {
+            panic!("the cover must be downloaded, got {cover:?}");
+        };
+        assert_eq!(
+            adapter
+                .fetch_additional_cover(12, Some(&identity.source_sha1))
+                .await
+                .unwrap(),
+            CoverFetchResult::Unchanged(identity)
+        );
+        // The page of another novel does not contain this image.
+        assert_eq!(
+            adapter.fetch_additional_cover(13, None).await.unwrap(),
+            CoverFetchResult::Missing
+        );
+        for number in [51, 58] {
+            assert!(matches!(
+                adapter.fetch_additional_cover(number, None).await,
+                Err(AdapterError::NotFound(_))
+            ));
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn every_adapter_preserves_body_read_failures_as_network_errors() {
         let (maddrax_url, maddrax_server) =
             spawn_fixture_server(FixtureSource::Maddrax, FixtureMode::TruncatedBody).await;

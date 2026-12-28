@@ -166,6 +166,8 @@ pub struct WantedIssueRow {
     pub series_name: String,
     pub series_slug: String,
     pub cover_local_path: Option<String>,
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub member_count: i64,
 }
 
@@ -180,6 +182,8 @@ pub struct WantedIssueEntry {
     pub series_name: String,
     pub series_slug: String,
     pub cover_local_path: Option<String>,
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
+    pub cover_edition: Option<String>,
     pub member_count: i64,
 }
 

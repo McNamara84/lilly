@@ -237,6 +237,7 @@ const statistics = {
 			series_name: 'Maddrax',
 			series_slug: 'maddrax',
 			cover_local_path: '/media/covers/42.jpg',
+			cover_edition: '1. Auflage',
 			member_count: 3
 		}
 	],
@@ -275,6 +276,7 @@ describe('community statistics page', () => {
 		expect(
 			within(issues).getByRole('link', { name: 'Maddrax #42: Dunkle Zukunft' })
 		).toHaveAttribute('href', '/issues/42');
+		expect(within(issues).getByText('Cover: 1. Auflage')).toBeInTheDocument();
 		expect(screen.getByTestId('wanted-issues-rule')).toHaveTextContent('Aktueller Stand');
 		expect(screen.getByTestId('active-traders-rule')).toHaveTextContent('Letzte 90 Tage');
 	});

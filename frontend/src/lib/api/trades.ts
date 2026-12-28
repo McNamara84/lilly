@@ -15,7 +15,7 @@ export interface TradeOffer {
 	series_slug: string;
 	cover_url: string | null;
 	cover_local_path: string | null;
-	/** Edition of a cover that replaces the missing cover of this issue. */
+	/** Edition or earlier publication of a cover that replaces the missing cover of this issue. */
 	cover_edition?: string | null;
 	copy_number: number;
 	edition: EditionSummary;
@@ -37,7 +37,7 @@ export interface WantedEntry {
 	series_slug: string;
 	cover_url: string | null;
 	cover_local_path: string | null;
-	/** Edition of a cover that replaces the missing cover of this issue. */
+	/** Edition or earlier publication of a cover that replaces the missing cover of this issue. */
 	cover_edition?: string | null;
 	copy_number: number;
 	edition: EditionSummary;
@@ -135,7 +135,7 @@ export interface MatchIssue {
 	series_slug: string;
 	cover_url: string | null;
 	cover_local_path: string | null;
-	/** Edition of a cover that replaces the missing cover of this issue. */
+	/** Edition or earlier publication of a cover that replaces the missing cover of this issue. */
 	cover_edition?: string | null;
 	copy_number: number;
 	/** Edition of the offered issue. */
@@ -175,7 +175,7 @@ export interface TradeItem {
 	series_slug: string;
 	cover_url: string | null;
 	cover_local_path: string | null;
-	/** Edition of a cover that replaces the missing cover of this issue. */
+	/** Edition or earlier publication of a cover that replaces the missing cover of this issue. */
 	cover_edition?: string | null;
 	copy_number: number;
 	/** Edition of the offered issue. */

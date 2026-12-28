@@ -59,9 +59,9 @@ export function issueNumberLabel({ issue_number, issue_number_end }: NumberedIss
 	return `${issue_number}${issue_number_end === issue_number + 1 ? '/' : '–'}${issue_number_end}`;
 }
 
-/** Note for a cover that stands in for the missing cover of another edition. */
+/** Note for a cover that stands in for a missing one: `1. Auflage` or `Gespenster-Krimi 66`. */
 export function coverEditionNote(cover_edition: string | null | undefined): string | null {
-	return cover_edition ? `Cover der ${cover_edition}` : null;
+	return cover_edition ? `Cover: ${cover_edition}` : null;
 }
 
 export function uncertainEditionLabel(status: CollectionStatus): string {

@@ -197,7 +197,7 @@ Gelesene Hefte tragen ein ✓ im Serienraster und „✓ Gelesen“ auf der Cove
 
 #### Referenzcover
 
-`IssueCover` reserviert das Seitenverhältnis und zeigt bei fehlendem oder nicht ladbarem Bild den Platzhalter „#42 Kein Cover“. Steht das Cover der Hauptauflage für ein fehlendes, nennt ein Textstreifen am unteren Bildrand seine Herkunft: „Cover der 1. Auflage“. Metadaten und Aktionen bleiben dabei nutzbar. Eigene Fotos erscheinen ausschließlich im getrennten Fotobereich des Exemplars.
+`IssueCover` reserviert das Seitenverhältnis und zeigt bei fehlendem oder nicht ladbarem Bild den Platzhalter „#42 Kein Cover“. Steht ein anderes Cover für ein fehlendes, nennt ein Textstreifen am unteren Bildrand seine Herkunft, zum Beispiel „Cover: 1. Auflage“ oder „Cover: Gespenster-Krimi 66“. In der Statistik und auf Tauschkarten steht dieser Hinweis als Text neben dem kleinen Cover. Metadaten und Aktionen bleiben dabei nutzbar. Eigene Fotos erscheinen ausschließlich im getrennten Fotobereich des Exemplars.
 
 #### Serienkarten
 

@@ -130,9 +130,14 @@ eigenem Lesestatus, eigener Bewertung und eigenen Kommentaren.
 
 ### Cover
 
-Hefte späterer Auflagen zeigen das Cover der Hauptauflage mit dem Hinweis „Cover der 1. Auflage“. Den Namen liefert die
+Hefte späterer Auflagen zeigen das Cover der Hauptauflage mit dem Hinweis „Cover: 1. Auflage“. Den Namen liefert die
 Auflage, die Antwort nennt sie unter `cover_edition`. Ein Doppelband zeigt das Cover des ersten Romans, der eines hat.
-Gibt es kein Cover in der Hauptauflage, erscheint der vorhandene Platzhalter. Eigene Fotos bleiben davon unberührt.
+Fehlt der Roman in der Hauptauflage, erscheint das Cover seiner Erstveröffentlichung, zum Beispiel „Cover:
+Gespenster-Krimi 66“. Gibt es auch das nicht, erscheint der vorhandene Platzhalter. Eigene Fotos bleiben davon
+unberührt.
+
+Eigene Cover der 2. bis 5. Auflage fehlen weiterhin. [romanhefte-info.de](http://www.romanhefte-info.de) zeigt 1.588 der
+1.593 Hefte, der Betreiber muss einer Übernahme aber erst zustimmen.
 
 ## Umsetzung in sechs Schritten
 
