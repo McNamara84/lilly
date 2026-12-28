@@ -217,6 +217,19 @@ describe('logout and in-flight authentication', () => {
 		expect(await (await import('#lib/offline/database.js')).getCachedProfile()).toEqual(profile(8));
 	});
 
+	it('keeps a login that succeeds while the offline profile is read', async () => {
+		const auth = await import('#lib/stores/auth.svelte.js');
+		const api = await import('#lib/api/auth.js');
+		const database = await import('#lib/offline/database.js');
+		vi.mocked(api.fetchMe).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		vi.spyOn(database, 'getCachedProfile').mockImplementationOnce(async () => {
+			auth.setUser(profile(8));
+			return null;
+		});
+		await auth.initAuth();
+		expect(auth.getAuthState().user).toEqual(profile(8));
+	});
+
 	it('keeps a fresh login and its data when an account-deletion cleanup resumes late', async () => {
 		const auth = await import('#lib/stores/auth.svelte.js');
 		const api = await import('#lib/api/auth.js');

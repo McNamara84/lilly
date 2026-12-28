@@ -20,8 +20,8 @@ export function onSessionEnded(listener: () => void): void {
  * token that the next one needs, and one that ends after the sign-out would sign in again.
  */
 export async function changeSession<T>(task: () => Promise<T>): Promise<T> {
-	const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-	return locks ? locks.request('lilly-session', task) : task();
+	// Missing without HTTPS, for example on a phone in the local network during development.
+	return navigator.locks ? navigator.locks.request('lilly-session', task) : task();
 }
 
 async function renew(): Promise<boolean> {

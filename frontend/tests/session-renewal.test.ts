@@ -179,8 +179,11 @@ describe('public answers with a personal part', () => {
 		expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([rating]);
 	});
 
-	it('are loaded even if the session cannot be checked', async () => {
-		fetchMock.mockImplementation(async (path) => answer(path === rating ? 200 : 503));
+	it.each([
+		['the server fails', async () => answer(503)],
+		['the connection breaks', () => Promise.reject(new TypeError('Failed to fetch'))]
+	])('are loaded even if %s during the check of the session', async (_name, check) => {
+		fetchMock.mockImplementation(async (path) => (path === rating ? answer(200) : check()));
 		await expect(fetchNovelRating(5, true)).resolves.toEqual({});
 	});
 });
