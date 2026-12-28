@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { Trade } from '#lib/api/trades.js';
 
 const API_BASE = '/api/v1';
@@ -69,7 +70,7 @@ export class ReportError extends Error {
 async function send(path: string, method = 'GET', body?: unknown): Promise<Response> {
 	let response: Response;
 	try {
-		response = await fetch(`${API_BASE}${path}`, {
+		response = await apiFetch(`${API_BASE}${path}`, {
 			method,
 			credentials: 'same-origin',
 			...(body === undefined

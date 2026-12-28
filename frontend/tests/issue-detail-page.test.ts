@@ -939,7 +939,7 @@ describe('Issue Detail Page', () => {
 		await waitFor(() => expect(mockFetchIssue).toHaveBeenLastCalledWith(43));
 		await waitFor(() => expect(screen.getByRole('switch', { name: 'Gelesen' })).toBeChecked());
 		expect(mockReading.fetchReadingStatus).toHaveBeenLastCalledWith(4201);
-		expect(mockReviews.fetchNovelRating).toHaveBeenLastCalledWith(4201);
+		expect(mockReviews.fetchNovelRating).toHaveBeenLastCalledWith(4201, true);
 	});
 
 	it('links the same novels in the other editions', async () => {

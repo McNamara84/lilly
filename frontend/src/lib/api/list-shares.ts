@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { EditionSummary } from '#lib/api/series.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 
@@ -57,7 +58,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 export async function fetchListShares(): Promise<ListShares> {
-	const response = await fetch(`${API_BASE}/me/list-shares`, { credentials: 'same-origin' });
+	const response = await apiFetch(`${API_BASE}/me/list-shares`, { credentials: 'same-origin' });
 	return handleResponse<ListShares>(response);
 }
 
@@ -65,7 +66,7 @@ export async function updateListShare(
 	list: SharedListType,
 	settings: ListShareSettings
 ): Promise<ListShare> {
-	const response = await fetch(`${API_BASE}/me/list-shares/${list}`, {
+	const response = await apiFetch(`${API_BASE}/me/list-shares/${list}`, {
 		method: 'PUT',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -81,9 +82,12 @@ export async function fetchSharedList(
 	perPage: number
 ): Promise<SharedList | null> {
 	const query = new URLSearchParams({ page: String(page), per_page: String(perPage) });
-	const response = await fetch(`${API_BASE}/shared-lists/${encodeURIComponent(token)}?${query}`, {
-		credentials: 'same-origin'
-	});
+	const response = await apiFetch(
+		`${API_BASE}/shared-lists/${encodeURIComponent(token)}?${query}`,
+		{
+			credentials: 'same-origin'
+		}
+	);
 	if (response.status === 404) return null;
 	return handleResponse<SharedList>(response);
 }

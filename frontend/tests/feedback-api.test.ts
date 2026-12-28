@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sendFeedback, type Feedback } from '#lib/api/feedback.js';
 
-const refreshToken = vi.hoisted(() => vi.fn());
-vi.mock('#lib/api/auth.js', () => ({ refreshToken }));
-
 const fetchMock = vi.fn();
 const answer = (status: number, body: unknown = {}) => ({
 	ok: status < 400,
@@ -23,7 +20,6 @@ const feedback: Feedback = {
 
 beforeEach(() => {
 	fetchMock.mockReset();
-	refreshToken.mockReset().mockResolvedValue(undefined);
 	vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -42,13 +38,16 @@ describe('feedback API client', () => {
 	});
 
 	it('renews an expired session once and repeats the same message', async () => {
-		fetchMock.mockResolvedValueOnce(answer(401)).mockResolvedValueOnce(answer(202));
+		const expired = () => Response.json({ code: 'SESSION_REQUIRED' }, { status: 401 });
+		fetchMock
+			.mockResolvedValueOnce(expired())
+			.mockResolvedValueOnce(answer(200))
+			.mockResolvedValueOnce(answer(202));
 		await sendFeedback(feedback);
-		expect(refreshToken).toHaveBeenCalledOnce();
-		expect(fetchMock.mock.calls[1]).toEqual(fetchMock.mock.calls[0]);
+		expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/auth/refresh');
+		expect(fetchMock.mock.calls[2]).toEqual(fetchMock.mock.calls[0]);
 
-		refreshToken.mockRejectedValue(new Error('expired'));
-		fetchMock.mockReset().mockResolvedValue(answer(401));
+		fetchMock.mockReset().mockImplementation(async () => expired());
 		await expect(sendFeedback(feedback)).rejects.toThrow('Deine Anmeldung ist abgelaufen.');
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});

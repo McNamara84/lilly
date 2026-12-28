@@ -400,8 +400,8 @@ configure.
 - **Further editions:** if an import module describes them, every import creates their issues as well, but
   they stay hidden. Publish each one in the review of the latest import, and hide it again under
   `/admin/series`. Problems of a further edition never affect the main edition. The first release opens all
-  existing wishes of the series to every edition. Neither of the two included series describes further
-  editions so far.
+  existing wishes of the series to every edition. Of the two included series, John Sinclair describes
+  further editions: the second to the fifth.
 
 - **Clients of the API:** `/api/v1` addresses reading status, ratings, and comments by novel; the previous
   paths by issue are gone. `edition_label` is replaced by `edition` and `edition_specified`. Browsers load the

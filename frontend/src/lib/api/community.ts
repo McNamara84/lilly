@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { RatingSummary } from '#lib/api/trades.js';
 
 const API_BASE = '/api/v1';
@@ -75,9 +76,9 @@ export async function fetchCollectors(
 ): Promise<PaginatedCollectors> {
 	const query = new URLSearchParams({ sort, page: String(page), per_page: String(perPage) });
 	if (q) query.set('q', q);
-	return handleResponse(await fetch(`${API_BASE}/users?${query}`));
+	return handleResponse(await apiFetch(`${API_BASE}/users?${query}`));
 }
 
 export async function fetchCommunityStatistics(): Promise<CommunityStatistics> {
-	return handleResponse(await fetch(`${API_BASE}/community/statistics`));
+	return handleResponse(await apiFetch(`${API_BASE}/community/statistics`));
 }

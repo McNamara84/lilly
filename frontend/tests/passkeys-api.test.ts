@@ -4,11 +4,7 @@ import { PasskeyCancelled, PasskeyError } from '#lib/passkeys/errors.js';
 import { authenticationJson, registrationJson } from './fixtures/passkeys';
 
 const fetchMock = vi.fn();
-const answer = (body: unknown, status = 200) => ({
-	ok: status < 400,
-	status,
-	json: async () => body
-});
+const answer = (body: unknown, status = 200) => Response.json(body, { status });
 
 beforeEach(() => {
 	fetchMock.mockReset();

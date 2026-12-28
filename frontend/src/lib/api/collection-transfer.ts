@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import { fetchMe } from './auth';
 import { refreshOfflineSnapshot, syncPendingCollectionChanges } from './collection';
 import { listConflicts, listMutations } from '#lib/offline/database.js';
@@ -99,7 +100,7 @@ async function handle(response: Response): Promise<Response> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	const version = offlineSessionVersion();
 	const response = await handle(
-		await fetch(`${BASE}${path}`, { credentials: 'same-origin', cache: 'no-store', ...init })
+		await apiFetch(`${BASE}${path}`, { credentials: 'same-origin', cache: 'no-store', ...init })
 	);
 	const result: T = (await response.json()) as T;
 	if (!isCurrentOfflineSession(version))
@@ -162,10 +163,13 @@ export async function downloadCollection(format: TransferFormat, template = fals
 	if (!template) await prepareCollectionTransfer();
 	const version = offlineSessionVersion();
 	const response = await handle(
-		await fetch(`${BASE}/collection/${template ? 'import/template' : 'export'}?format=${format}`, {
-			credentials: 'same-origin',
-			cache: 'no-store'
-		})
+		await apiFetch(
+			`${BASE}/collection/${template ? 'import/template' : 'export'}?format=${format}`,
+			{
+				credentials: 'same-origin',
+				cache: 'no-store'
+			}
+		)
 	);
 	const blob = await response.blob();
 	if (!isCurrentOfflineSession(version))

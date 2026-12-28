@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { LoginResponse, OAuthProvider } from '#lib/api/auth.js';
 
 const API_BASE = '/api/v1';
@@ -38,21 +39,21 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 export async function fetchAccountDeletionOptions(): Promise<AccountDeletionOptions> {
-	const response = await fetch(`${API_BASE}/me/account-deletion/options`, {
+	const response = await apiFetch(`${API_BASE}/me/account-deletion/options`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<AccountDeletionOptions>(response);
 }
 
 export async function fetchAccountDeletionStatus(): Promise<AccountDeletionStatus> {
-	const response = await fetch(`${API_BASE}/me/account-deletion`, {
+	const response = await apiFetch(`${API_BASE}/me/account-deletion`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<AccountDeletionStatus>(response);
 }
 
 export async function reauthenticateWithPassword(password: string, code?: string): Promise<void> {
-	const response = await fetch(`${API_BASE}/auth/reauth/password`, {
+	const response = await apiFetch(`${API_BASE}/auth/reauth/password`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -62,7 +63,7 @@ export async function reauthenticateWithPassword(password: string, code?: string
 }
 
 export async function requestAccountDeletion(confirmation: string): Promise<AccountDeletionStatus> {
-	const response = await fetch(`${API_BASE}/me/account-deletion`, {
+	const response = await apiFetch(`${API_BASE}/me/account-deletion`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -72,7 +73,7 @@ export async function requestAccountDeletion(confirmation: string): Promise<Acco
 }
 
 export async function cancelAccountDeletion(): Promise<LoginResponse> {
-	const response = await fetch(`${API_BASE}/me/account-deletion`, {
+	const response = await apiFetch(`${API_BASE}/me/account-deletion`, {
 		method: 'DELETE',
 		credentials: 'same-origin'
 	});

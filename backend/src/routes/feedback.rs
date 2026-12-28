@@ -55,7 +55,7 @@ async fn submit(
         (StatusCode::ACCEPTED, Json(FeedbackResponse { message }))
     };
     if payload.reply_to_account && auth.is_none() {
-        return Err(AppError::Unauthorized(
+        return Err(AppError::SessionRequired(
             "The session ended before the feedback was sent".to_string(),
         ));
     }

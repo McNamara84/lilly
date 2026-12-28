@@ -114,7 +114,7 @@ describe('Trades API', () => {
 	});
 
 	it('surfaces JSON and non-JSON API errors', async () => {
-		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401));
+		mockFetch.mockResolvedValueOnce(Response.json({ error: 'Unauthorized' }, { status: 401 }));
 		await expect(fetchTradeOffers()).rejects.toThrow('Unauthorized');
 
 		mockFetch.mockResolvedValueOnce({

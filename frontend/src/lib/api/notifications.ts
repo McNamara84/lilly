@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { PaginatedResponse } from '#lib/api/trades.js';
 
 const API_BASE = '/api/v1';
@@ -41,7 +42,7 @@ export async function fetchNotifications(
 	for (const [key, value] of Object.entries(params)) {
 		if (value !== undefined) query.set(key, String(value));
 	}
-	const response = await fetch(`${API_BASE}/me/notifications${query.size ? `?${query}` : ''}`, {
+	const response = await apiFetch(`${API_BASE}/me/notifications${query.size ? `?${query}` : ''}`, {
 		credentials: 'same-origin',
 		signal
 	});
@@ -49,7 +50,7 @@ export async function fetchNotifications(
 }
 
 export async function fetchUnreadNotificationCount(signal?: AbortSignal): Promise<number> {
-	const response = await fetch(`${API_BASE}/me/notifications/unread-count`, {
+	const response = await apiFetch(`${API_BASE}/me/notifications/unread-count`, {
 		credentials: 'same-origin',
 		signal
 	});
@@ -57,7 +58,7 @@ export async function fetchUnreadNotificationCount(signal?: AbortSignal): Promis
 }
 
 export async function markNotificationRead(notificationId: number): Promise<void> {
-	const response = await fetch(`${API_BASE}/me/notifications/${notificationId}/read`, {
+	const response = await apiFetch(`${API_BASE}/me/notifications/${notificationId}/read`, {
 		method: 'PATCH',
 		credentials: 'same-origin'
 	});
@@ -65,7 +66,7 @@ export async function markNotificationRead(notificationId: number): Promise<void
 }
 
 export async function markAllNotificationsRead(): Promise<void> {
-	const response = await fetch(`${API_BASE}/me/notifications/read-all`, {
+	const response = await apiFetch(`${API_BASE}/me/notifications/read-all`, {
 		method: 'POST',
 		credentials: 'same-origin'
 	});

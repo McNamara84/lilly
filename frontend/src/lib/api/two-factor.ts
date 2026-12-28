@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { LoginResponse } from '#lib/api/auth.js';
 import { TwoFactorError } from '#lib/two-factor/errors.js';
 
@@ -23,7 +24,7 @@ export interface RecoveryCodes {
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
 	let response: Response;
 	try {
-		response = await fetch(`/api/v1${path}`, {
+		response = await apiFetch(`/api/v1${path}`, {
 			method,
 			credentials: 'same-origin',
 			cache: 'no-store',

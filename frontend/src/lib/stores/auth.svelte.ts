@@ -1,5 +1,6 @@
-import { fetchMe, logout as apiLogout, refreshToken } from '#lib/api/auth.js';
+import { fetchMe, logout as apiLogout } from '#lib/api/auth.js';
 import type { MeResponse } from '#lib/api/auth.js';
+import { onSessionEnded } from '#lib/api/session.js';
 import { SvelteURLSearchParams } from 'svelte/reactivity';
 import { refreshOfflineSnapshot, syncPendingCollectionChanges } from '#lib/api/collection.js';
 import {
@@ -23,6 +24,11 @@ let isLoading = $state(true);
 let isOfflineSession = $state(false);
 let logoutError = $state<string | null>(null);
 let authBroadcastInitialized = false;
+
+onSessionEnded(() => {
+	user = null;
+	isOfflineSession = false;
+});
 
 function initializeAuthBroadcast(): void {
 	if (authBroadcastInitialized || typeof BroadcastChannel === 'undefined') return;
@@ -130,31 +136,16 @@ export async function initAuth(interactive = false): Promise<void> {
 		await clearBlockedOfflineUsers().catch(() => undefined);
 		if (!isCurrentOfflineSession(version)) return;
 		await confirmOnlineUser(await fetchMe(), version, interactive);
-	} catch (initialError) {
+	} catch (error) {
 		if (!isCurrentOfflineSession(version)) return;
-		if (hasAccountDeletionCode(initialError)) {
+		if (hasAccountDeletionCode(error)) {
 			await clearCurrentOfflineData(version);
 			return;
 		}
-		if (isNetworkFailure(initialError) && (await restoreOfflineUser())) {
-			isLoading = false;
-			return;
-		}
-		// Try refreshing the token once
-		try {
-			await refreshToken();
-			await confirmOnlineUser(await fetchMe(), version, interactive);
-		} catch (refreshError) {
-			if (!isCurrentOfflineSession(version)) return;
-			if (hasAccountDeletionCode(refreshError)) {
-				await clearCurrentOfflineData(version);
-				return;
-			}
-			if (!isNetworkFailure(refreshError) || !(await restoreOfflineUser())) {
-				user = null;
-				isOfflineSession = false;
-			}
-		}
+		if (isNetworkFailure(error) && (await restoreOfflineUser())) return;
+		if (!isCurrentOfflineSession(version)) return;
+		user = null;
+		isOfflineSession = false;
 	} finally {
 		isLoading = false;
 	}

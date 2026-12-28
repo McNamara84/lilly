@@ -1,3 +1,5 @@
+import { apiFetch, ensureSession } from '#lib/api/session.js';
+
 const API_BASE = '/api/v1';
 
 /** Star ratings of one novel by active members. Every edition shows the same. */
@@ -32,7 +34,7 @@ export interface PaginatedNovelComments {
 }
 
 async function send(path: string, method = 'GET', body?: unknown): Promise<Response> {
-	const response = await fetch(`${API_BASE}${path}`, {
+	const response = await apiFetch(`${API_BASE}${path}`, {
 		method,
 		credentials: 'same-origin',
 		...(body === undefined
@@ -46,7 +48,9 @@ async function send(path: string, method = 'GET', body?: unknown): Promise<Respo
 	return response;
 }
 
-export async function fetchNovelRating(novelId: number): Promise<NovelRating> {
+/** Members need a valid session, because the answer contains their own rating. */
+export async function fetchNovelRating(novelId: number, member: boolean): Promise<NovelRating> {
+	if (member) await ensureSession();
 	return (await send(`/novels/${novelId}/rating`)).json();
 }
 
@@ -58,11 +62,14 @@ export async function withdrawNovelRating(novelId: number): Promise<NovelRating>
 	return (await send(`/me/novel-ratings/${novelId}`, 'DELETE')).json();
 }
 
+/** Members need a valid session, because the answer names the comments that they can change. */
 export async function fetchNovelComments(
 	novelId: number,
 	page: number,
-	perPage: number
+	perPage: number,
+	member: boolean
 ): Promise<PaginatedNovelComments> {
+	if (member) await ensureSession();
 	const query = new URLSearchParams({ page: String(page), per_page: String(perPage) });
 	return (await send(`/novels/${novelId}/comments?${query}`)).json();
 }

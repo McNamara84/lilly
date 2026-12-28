@@ -316,13 +316,14 @@ async fn signed_in_people_decide_about_their_address() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body["fields"]["contact_email"].is_string());
     let mut signed_out = Browser::new(&setup.fixture);
-    let (status, _) = signed_out
+    let (status, body) = signed_out
         .post(
             FEEDBACK,
             request(&keys[2], json!({"reply_to_account": true})),
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["code"], "SESSION_REQUIRED");
     assert!(setup.submission(&keys[2]).await.is_none());
     setup.finish(&[&keys[0], &keys[1]]).await;
 }

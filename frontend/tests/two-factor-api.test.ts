@@ -3,11 +3,7 @@ import * as api from '#lib/api/two-factor.js';
 import { TwoFactorError, twoFactorErrorMessage } from '#lib/two-factor/errors.js';
 
 const fetchMock = vi.fn();
-const answer = (body: unknown, status = 200) => ({
-	ok: status < 400,
-	status,
-	json: async () => body
-});
+const answer = (body: unknown, status = 200) => Response.json(body, { status });
 
 beforeEach(() => {
 	fetchMock.mockReset();

@@ -26,6 +26,11 @@ pub enum AppError {
     #[error("{0}")]
     Unauthorized(String),
 
+    /// The access token is missing, expired or revoked, and nothing has been done yet. A client may
+    /// renew the session and repeat the request, which would be wrong after a rejected password.
+    #[error("{0}")]
+    SessionRequired(String),
+
     #[error("{message}")]
     Forbidden {
         message: String,
@@ -113,6 +118,12 @@ impl IntoResponse for AppError {
                 None,
             ),
             AppError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg.clone(), None, None),
+            AppError::SessionRequired(msg) => (
+                StatusCode::UNAUTHORIZED,
+                msg.clone(),
+                Some("SESSION_REQUIRED".to_string()),
+                None,
+            ),
             AppError::Forbidden { message, code } => {
                 (StatusCode::FORBIDDEN, message.clone(), code.clone(), None)
             }

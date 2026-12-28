@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { CollectionStats, PersistedCollectionStatus } from '#lib/api/collection.js';
 import type { EditionSummary } from '#lib/api/series.js';
 import type { RatingSummary } from '#lib/api/trades.js';
@@ -88,12 +89,12 @@ export interface ProfileUpdate {
 }
 
 export async function fetchOwnProfile(): Promise<OwnProfile> {
-	const response = await fetch(`${API_BASE}/me/profile`, { credentials: 'same-origin' });
+	const response = await apiFetch(`${API_BASE}/me/profile`, { credentials: 'same-origin' });
 	return handleResponse<OwnProfile>(response);
 }
 
 export async function updateProfile(profile: ProfileUpdate): Promise<OwnProfile> {
-	const response = await fetch(`${API_BASE}/me/profile`, {
+	const response = await apiFetch(`${API_BASE}/me/profile`, {
 		method: 'PATCH',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -105,7 +106,7 @@ export async function updateProfile(profile: ProfileUpdate): Promise<OwnProfile>
 export async function uploadAvatar(photo: File): Promise<OwnProfile> {
 	const body = new FormData();
 	body.append('photo', photo);
-	const response = await fetch(`${API_BASE}/me/profile/avatar`, {
+	const response = await apiFetch(`${API_BASE}/me/profile/avatar`, {
 		method: 'POST',
 		credentials: 'same-origin',
 		body
@@ -114,7 +115,7 @@ export async function uploadAvatar(photo: File): Promise<OwnProfile> {
 }
 
 export async function deleteAvatar(): Promise<void> {
-	const response = await fetch(`${API_BASE}/me/profile/avatar`, {
+	const response = await apiFetch(`${API_BASE}/me/profile/avatar`, {
 		method: 'DELETE',
 		credentials: 'same-origin'
 	});
@@ -122,7 +123,7 @@ export async function deleteAvatar(): Promise<void> {
 }
 
 export async function updateVisibility(settings: VisibilitySettings): Promise<VisibilitySettings> {
-	const response = await fetch(`${API_BASE}/me/profile/visibility`, {
+	const response = await apiFetch(`${API_BASE}/me/profile/visibility`, {
 		method: 'PATCH',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -132,7 +133,7 @@ export async function updateVisibility(settings: VisibilitySettings): Promise<Vi
 }
 
 export async function fetchPublicProfile(userId: number): Promise<PublicProfile> {
-	const response = await fetch(`${API_BASE}/users/${userId}/profile`);
+	const response = await apiFetch(`${API_BASE}/users/${userId}/profile`);
 	return handleResponse<PublicProfile>(response);
 }
 
@@ -142,11 +143,11 @@ export async function fetchPublicCollection(
 	perPage = 100
 ): Promise<PaginatedPublicCollection> {
 	const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
-	const response = await fetch(`${API_BASE}/users/${userId}/collection?${params}`);
+	const response = await apiFetch(`${API_BASE}/users/${userId}/collection?${params}`);
 	return handleResponse<PaginatedPublicCollection>(response);
 }
 
 export async function fetchPublicCollectionStats(userId: number): Promise<CollectionStats> {
-	const response = await fetch(`${API_BASE}/users/${userId}/collection/stats`);
+	const response = await apiFetch(`${API_BASE}/users/${userId}/collection/stats`);
 	return handleResponse<CollectionStats>(response);
 }

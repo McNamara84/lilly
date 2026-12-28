@@ -2,14 +2,14 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { profile, snapshot } from './fixtures/offline';
 
-vi.mock('#lib/api/auth.js', () => ({ fetchMe: vi.fn(), logout: vi.fn(), refreshToken: vi.fn() }));
+vi.mock('#lib/api/auth.js', () => ({ fetchMe: vi.fn(), logout: vi.fn() }));
 vi.mock('#lib/api/collection.js', () => ({
 	refreshOfflineSnapshot: vi.fn(),
 	syncPendingCollectionChanges: vi.fn()
 }));
 
 describe('logout and in-flight authentication', () => {
-	it.each(['confirmation', 'direct', 'oauth', 'refresh'] as const)(
+	it.each(['confirmation', 'direct', 'oauth'] as const)(
 		'clears a previous logout error after a successful %s login',
 		async (path) => {
 			const auth = await import('#lib/stores/auth.svelte.js');
@@ -23,10 +23,7 @@ describe('logout and in-flight authentication', () => {
 				sessionStorage.setItem('lilly-interactive-oauth', String(Date.now()));
 				window.history.replaceState({}, '', '/?oauth=success');
 				await auth.initAuth();
-			} else {
-				if (path === 'refresh') vi.mocked(api.fetchMe).mockRejectedValueOnce(new Error('expired'));
-				await auth.initAuth(true);
-			}
+			} else await auth.initAuth(true);
 			expect(auth.getAuthState().user).toEqual(profile(7));
 			expect(auth.getAuthState().logoutError).toBeNull();
 		}
@@ -41,7 +38,6 @@ describe('logout and in-flight authentication', () => {
 		const error = auth.getAuthState().logoutError;
 		auth.setUser(null);
 		vi.mocked(api.fetchMe).mockRejectedValueOnce(new Error('login failed'));
-		vi.mocked(api.refreshToken).mockRejectedValueOnce(new Error('refresh failed'));
 		await auth.initAuth(true);
 		expect(auth.getAuthState().isAuthenticated).toBe(false);
 		expect(auth.getAuthState().logoutError).toBe(error);
@@ -170,7 +166,6 @@ describe('logout and in-flight authentication', () => {
 		vi.mocked(api.fetchMe).mockRejectedValueOnce(
 			Object.assign(new Error('deleted'), { code: 'ACCOUNT_DELETION_PENDING' })
 		);
-		vi.mocked(api.refreshToken).mockRejectedValueOnce(new Error('unauthorized'));
 		const auth = await import('#lib/stores/auth.svelte.js');
 		await auth.initAuth();
 		expect(auth.getAuthState().isAuthenticated).toBe(false);
@@ -193,7 +188,6 @@ describe('logout and in-flight authentication', () => {
 		expect(clear).not.toHaveBeenCalled();
 		expect(auth.getAuthState().user).toEqual(profile(8));
 		expect(await database.getCachedProfile()).toEqual(profile(8));
-		expect(api.refreshToken).not.toHaveBeenCalled();
 	});
 
 	it('keeps a deleted account blocked when its local cleanup fails', async () => {
@@ -208,58 +202,49 @@ describe('logout and in-flight authentication', () => {
 		await auth.initAuth();
 		expect(auth.getAuthState().user).toBeNull();
 		expect((await import('#lib/offline/session.js')).isOfflineUserBlocked(7)).toBe(true);
-		expect(api.refreshToken).not.toHaveBeenCalled();
 	});
 
-	it('ignores a late refresh failure after another login has succeeded', async () => {
+	it('ignores a late failure after another login has succeeded', async () => {
 		const auth = await import('#lib/stores/auth.svelte.js');
 		const api = await import('#lib/api/auth.js');
 		await auth.initAuth();
-		vi.mocked(api.fetchMe).mockRejectedValueOnce(new Error('unauthorized'));
-		vi.mocked(api.refreshToken).mockImplementationOnce(async () => {
+		vi.mocked(api.fetchMe).mockImplementationOnce(async () => {
 			auth.setUser(profile(8));
-			throw new Error('late refresh failure');
+			throw new Error('late failure');
 		});
 		await auth.initAuth();
 		expect(auth.getAuthState().user).toEqual(profile(8));
 		expect(await (await import('#lib/offline/database.js')).getCachedProfile()).toEqual(profile(8));
 	});
 
-	it.each(['initial', 'refresh'] as const)(
-		'keeps a fresh login and its data when an %s account-deletion cleanup resumes late',
-		async (phase) => {
-			const auth = await import('#lib/stores/auth.svelte.js');
-			const api = await import('#lib/api/auth.js');
-			const database = await import('#lib/offline/database.js');
-			await auth.initAuth();
-			await database.replaceOfflineSnapshot(snapshot(7));
-			const deletion = Object.assign(new Error('deleted'), { code: 'ACCOUNT_DELETION_PENDING' });
-			if (phase === 'initial') vi.mocked(api.fetchMe).mockRejectedValueOnce(deletion);
-			else {
-				vi.mocked(api.fetchMe).mockRejectedValueOnce(new Error('unauthorized'));
-				vi.mocked(api.refreshToken).mockRejectedValueOnce(deletion);
+	it('keeps a fresh login and its data when an account-deletion cleanup resumes late', async () => {
+		const auth = await import('#lib/stores/auth.svelte.js');
+		const api = await import('#lib/api/auth.js');
+		const database = await import('#lib/offline/database.js');
+		await auth.initAuth();
+		await database.replaceOfflineSnapshot(snapshot(7));
+		vi.mocked(api.fetchMe).mockRejectedValueOnce(
+			Object.assign(new Error('deleted'), { code: 'ACCOUNT_DELETION_PENDING' })
+		);
+		const get = IDBObjectStore.prototype.get;
+		let relogged = false;
+		vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (
+			this: IDBObjectStore,
+			key
+		) {
+			const request = get.call(this, key);
+			if (!relogged && this.name === 'metadata' && key === 'active_user_id') {
+				relogged = true;
+				request.addEventListener('success', () => auth.setUser(profile(7)), { once: true });
 			}
-			const get = IDBObjectStore.prototype.get;
-			let relogged = false;
-			vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (
-				this: IDBObjectStore,
-				key
-			) {
-				const request = get.call(this, key);
-				if (!relogged && this.name === 'metadata' && key === 'active_user_id') {
-					relogged = true;
-					request.addEventListener('success', () => auth.setUser(profile(7)), { once: true });
-				}
-				return request;
-			});
-			await auth.initAuth();
-			expect(relogged).toBe(true);
-			expect(auth.getAuthState().user).toEqual(profile(7));
-			expect(await database.getCachedProfile()).toEqual(profile(7));
-			expect(await database.listStoredCollectionEntries(7)).toEqual(snapshot(7).collection_entries);
-			expect(api.refreshToken).toHaveBeenCalledTimes(phase === 'initial' ? 0 : 1);
-		}
-	);
+			return request;
+		});
+		await auth.initAuth();
+		expect(relogged).toBe(true);
+		expect(auth.getAuthState().user).toEqual(profile(7));
+		expect(await database.getCachedProfile()).toEqual(profile(7));
+		expect(await database.listStoredCollectionEntries(7)).toEqual(snapshot(7).collection_entries);
+	});
 
 	it('does not purge a newer login when service-worker readiness delays account cleanup', async () => {
 		const ready = Promise.withResolvers<ServiceWorkerRegistration>();
@@ -342,7 +327,6 @@ describe('logout and in-flight authentication', () => {
 			else deferred.reject(new TypeError('late network error'));
 			await pending;
 			expect(auth.getAuthState().user).toBeNull();
-			expect(api.refreshToken).not.toHaveBeenCalled();
 		}
 	);
 
@@ -458,7 +442,6 @@ describe('logout and in-flight authentication', () => {
 		expect(auth.getAuthState().isAuthenticated).toBe(false);
 		const api = await import('#lib/api/auth.js');
 		vi.mocked(api.fetchMe).mockRejectedValueOnce(new TypeError('offline'));
-		vi.mocked(api.refreshToken).mockRejectedValueOnce(new TypeError('offline'));
 		await auth.initAuth();
 		expect(auth.getAuthState().isAuthenticated).toBe(false);
 		await auth.initAuth(true);

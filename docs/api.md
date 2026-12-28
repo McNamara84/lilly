@@ -190,6 +190,10 @@ Operationen verändern echte Daten der angesprochenen Umgebung.
 - `POST /auth/refresh` erneuert die Sitzung und übernimmt die aktuelle Datenbankrolle.
   Ein bestehender Access-Token behält seine Rolle bis zum Ablauf, standardmäßig 15 Minuten.
   Kontodeaktivierung widerruft den Zugang zusätzlich über den vorhandenen Sitzungsmechanismus.
+- Fehlt der Access-Token oder gilt er nicht mehr, antwortet der Server mit `401` und dem Code
+  `SESSION_REQUIRED`, bevor er etwas ändert. Der Client erneuert dann die Sitzung und wiederholt die
+  Anfrage einmal. Andere `401`, etwa nach einem falschen Passwort, tragen diesen Code nicht. Eine
+  Erneuerung ersetzt auch den Refresh-Token, deshalb darf immer nur eine laufen.
 - Neue Passwort-, OAuth- und Passkey-Konten erhalten die Rolle `user`. Administratoren entstehen
   über den dokumentierten Bootstrap-/CLI-Weg. Allgemeine Konto- und Profiloperationen
   vergeben keine Rollen.

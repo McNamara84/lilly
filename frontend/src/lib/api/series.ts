@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import {
 	getCachedProfile,
 	getStoredIssue,
@@ -130,7 +131,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
 
 export async function fetchSeries(): Promise<Series[]> {
 	try {
-		const response = await fetch(`${API_BASE}/series`, {
+		const response = await apiFetch(`${API_BASE}/series`, {
 			credentials: 'same-origin'
 		});
 		return handleResponse<Series[]>(response);
@@ -187,7 +188,7 @@ async function requestSeriesIssues(
 	const params = new URLSearchParams({ page: String(page) });
 	if (per_page !== undefined) params.set('per_page', String(per_page));
 	if (edition !== undefined) params.set('edition', edition);
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/series/${encodeURIComponent(slug)}/issues?${params.toString()}`,
 		{
 			credentials: 'same-origin'
@@ -222,7 +223,7 @@ export async function fetchAllSeriesIssues(slug: string, edition?: string): Prom
 
 export async function fetchIssue(id: number): Promise<Issue> {
 	try {
-		const response = await fetch(`${API_BASE}/issues/${id}`, {
+		const response = await apiFetch(`${API_BASE}/issues/${id}`, {
 			credentials: 'same-origin'
 		});
 		return handleResponse<Issue>(response);

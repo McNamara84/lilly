@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { PaginatedResponse, TradePartner } from '#lib/api/trades.js';
 
 const API_BASE = '/api/v1';
@@ -44,7 +45,7 @@ export async function fetchMessageThreads(
 	for (const [key, value] of Object.entries(params)) {
 		if (value !== undefined) query.set(key, String(value));
 	}
-	const response = await fetch(`${API_BASE}/me/messages${query.size ? `?${query}` : ''}`, {
+	const response = await apiFetch(`${API_BASE}/me/messages${query.size ? `?${query}` : ''}`, {
 		credentials: 'same-origin',
 		signal
 	});
@@ -60,7 +61,7 @@ export async function fetchMessages(
 	for (const [key, value] of Object.entries(params)) {
 		if (value !== undefined) query.set(key, String(value));
 	}
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/me/messages/${threadId}${query.size ? `?${query}` : ''}`,
 		{ credentials: 'same-origin', signal }
 	);
@@ -72,7 +73,7 @@ export async function sendMessage(
 	content: string,
 	clientMessageId = crypto.randomUUID()
 ): Promise<TradeMessage> {
-	const response = await fetch(`${API_BASE}/me/messages/${threadId}`, {
+	const response = await apiFetch(`${API_BASE}/me/messages/${threadId}`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -82,7 +83,7 @@ export async function sendMessage(
 }
 
 export async function markThreadRead(threadId: number, throughMessageId: number): Promise<void> {
-	const response = await fetch(`${API_BASE}/me/messages/${threadId}/read`, {
+	const response = await apiFetch(`${API_BASE}/me/messages/${threadId}/read`, {
 		method: 'PATCH',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',

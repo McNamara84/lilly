@@ -4,8 +4,7 @@ import { profile } from './fixtures/offline';
 
 vi.mock('#lib/api/auth.js', () => ({
 	fetchMe: vi.fn(),
-	logout: vi.fn(),
-	refreshToken: vi.fn()
+	logout: vi.fn()
 }));
 
 vi.mock('#lib/api/collection.js', () => ({
@@ -204,13 +203,12 @@ describe('offline authentication context', () => {
 	it('removes a cached identity when the backend reports pending account deletion', async () => {
 		const { saveConfirmedProfile } = await import('#lib/offline/database.js');
 		await saveConfirmedProfile(profile(7));
-		const { fetchMe, refreshToken } = await import('#lib/api/auth.js');
+		const { fetchMe } = await import('#lib/api/auth.js');
 		vi.mocked(fetchMe).mockRejectedValue(
 			Object.assign(new Error('Account deletion is pending'), {
 				code: 'ACCOUNT_DELETION_PENDING'
 			})
 		);
-		vi.mocked(refreshToken).mockRejectedValue(new Error('Refresh rejected'));
 		const { getAuthState, initAuth } = await import('#lib/stores/auth.svelte.js');
 
 		await initAuth();
@@ -223,7 +221,7 @@ describe('offline authentication context', () => {
 	it('restores only a confirmed cached user after a network failure', async () => {
 		const { saveConfirmedProfile } = await import('#lib/offline/database.js');
 		await saveConfirmedProfile(profile(7));
-		const { fetchMe, refreshToken } = await import('#lib/api/auth.js');
+		const { fetchMe } = await import('#lib/api/auth.js');
 		vi.mocked(fetchMe).mockRejectedValue(new TypeError('Network unavailable'));
 
 		const { getAuthState, initAuth } = await import('#lib/stores/auth.svelte.js');
@@ -231,15 +229,13 @@ describe('offline authentication context', () => {
 
 		expect(getAuthState().user).toEqual(profile(7));
 		expect(getAuthState().isOfflineSession).toBe(true);
-		expect(refreshToken).not.toHaveBeenCalled();
 	});
 
 	it('does not use cached identity for an authentication rejection', async () => {
 		const { saveConfirmedProfile } = await import('#lib/offline/database.js');
 		await saveConfirmedProfile(profile(7));
-		const { fetchMe, refreshToken } = await import('#lib/api/auth.js');
+		const { fetchMe } = await import('#lib/api/auth.js');
 		vi.mocked(fetchMe).mockRejectedValue(new Error('Unauthorized'));
-		vi.mocked(refreshToken).mockRejectedValue(new Error('Refresh rejected'));
 
 		const { getAuthState, initAuth } = await import('#lib/stores/auth.svelte.js');
 		await initAuth();

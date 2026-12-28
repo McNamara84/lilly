@@ -24,11 +24,7 @@ const mockFetch = vi.fn();
 globalThis.fetch = mockFetch;
 
 function jsonResponse(data: unknown, status = 200) {
-	return {
-		ok: status >= 200 && status < 300,
-		status,
-		json: () => Promise.resolve(data)
-	};
+	return Response.json(data, { status });
 }
 
 describe('Admin API', () => {

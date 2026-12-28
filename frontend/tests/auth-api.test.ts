@@ -9,7 +9,6 @@ import {
 	cancelOAuthLink,
 	fetchPrivacyConsents,
 	fetchMe,
-	refreshToken,
 	logout,
 	resendVerification,
 	requestPasswordReset,
@@ -338,25 +337,6 @@ describe('Auth API Client', () => {
 				credentials: 'same-origin'
 			});
 			expect(consents[0].registration_method).toBe('github');
-		});
-	});
-
-	describe('refreshToken', () => {
-		it('sends POST request with credentials', async () => {
-			mockFetch.mockResolvedValue({ ok: true });
-
-			await refreshToken();
-
-			expect(mockFetch).toHaveBeenCalledWith('/api/v1/auth/refresh', {
-				method: 'POST',
-				credentials: 'same-origin'
-			});
-		});
-
-		it('throws on failure', async () => {
-			mockFetch.mockResolvedValue({ ok: false });
-
-			await expect(refreshToken()).rejects.toThrow('Token refresh failed');
 		});
 	});
 

@@ -1,3 +1,5 @@
+import { apiFetch, isSessionRequired, withSession } from '#lib/api/session.js';
+
 const API_BASE = '/api/v1';
 
 export interface CollectionPhoto {
@@ -33,7 +35,7 @@ async function errorMessage(response: Response): Promise<string> {
 }
 
 export async function fetchPhotoPolicy(signal?: AbortSignal): Promise<PhotoPolicy> {
-	const response = await fetch(`${API_BASE}/media/photo-policy`, { signal });
+	const response = await apiFetch(`${API_BASE}/media/photo-policy`, { signal });
 	if (!response.ok) throw new Error(await errorMessage(response));
 	return response.json();
 }
@@ -42,7 +44,7 @@ export async function fetchCollectionPhotos(
 	entryId: number,
 	signal?: AbortSignal
 ): Promise<CollectionPhoto[]> {
-	const response = await fetch(`${API_BASE}/me/collection/${entryId}/photos`, {
+	const response = await apiFetch(`${API_BASE}/me/collection/${entryId}/photos`, {
 		credentials: 'same-origin',
 		signal
 	});
@@ -50,12 +52,34 @@ export async function fetchCollectionPhotos(
 	return response.json();
 }
 
-export function uploadCollectionPhoto(
+export async function uploadCollectionPhoto(
 	entryId: number,
 	file: File,
 	onProgress: (percent: number) => void,
 	signal?: AbortSignal
 ): Promise<CollectionPhoto> {
+	const { status, response } = await withSession(
+		() => sendPhoto(entryId, file, onProgress, signal),
+		(request) => isSessionRequired(request.status, request.response)
+	);
+	if (status >= 200 && status < 300) {
+		onProgress(100);
+		return response as CollectionPhoto;
+	}
+	throw new Error(
+		typeof response?.error === 'string' && response.error
+			? response.error
+			: `Foto-Upload fehlgeschlagen (${status})`
+	);
+}
+
+/** Resolves with every answer of the server. `fetch` cannot report the progress of an upload. */
+function sendPhoto(
+	entryId: number,
+	file: File,
+	onProgress: (percent: number) => void,
+	signal?: AbortSignal
+): Promise<XMLHttpRequest> {
 	return new Promise((resolve, reject) => {
 		if (signal?.aborted) {
 			reject(new DOMException('Foto-Upload abgebrochen', 'AbortError'));
@@ -73,16 +97,7 @@ export function uploadCollectionPhoto(
 		});
 		request.addEventListener('load', () => {
 			signal?.removeEventListener('abort', abort);
-			if (request.status >= 200 && request.status < 300) {
-				onProgress(100);
-				resolve(request.response as CollectionPhoto);
-				return;
-			}
-			const message =
-				typeof request.response?.error === 'string' && request.response.error
-					? request.response.error
-					: `Foto-Upload fehlgeschlagen (${request.status})`;
-			reject(new Error(message));
+			resolve(request);
 		});
 		request.addEventListener('error', () => {
 			signal?.removeEventListener('abort', abort);
@@ -104,7 +119,7 @@ export async function deleteCollectionPhoto(
 	photoId: number,
 	signal?: AbortSignal
 ): Promise<void> {
-	const response = await fetch(`${API_BASE}/me/collection/${entryId}/photos/${photoId}`, {
+	const response = await apiFetch(`${API_BASE}/me/collection/${entryId}/photos/${photoId}`, {
 		method: 'DELETE',
 		credentials: 'same-origin',
 		signal

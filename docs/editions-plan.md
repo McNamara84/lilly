@@ -1,6 +1,6 @@
 # Umsetzungsplan: Auflagen
 
-Stand: 27.12.2026. Der Plan ersetzt das Freitextfeld „Edition oder Auflage“ durch gepflegte Auflagen, damit
+Stand: 28.12.2026. Der Plan ersetzt das Freitextfeld „Edition oder Auflage“ durch gepflegte Auflagen, damit
 LILLY auch Serien mit mehreren Auflagen vollständig abbildet. Alle sechs Schritte sind umgesetzt.
 
 - [Ziel und Umfang](#ziel-und-umfang)
@@ -227,8 +227,8 @@ Issue: [#177](https://github.com/McNamara84/lilly/issues/177) (`DI-043`)
 - `scripts/verify-mvp-imports.py` prüft bei der [Abnahme](mvp-import-acceptance.md) jede weitere Auflage einzeln.
 - Die Leistungsabnahme der [Sammlungssuche](collection-performance-acceptance.md) und des [Offline-Bestands](pwa-performance-acceptance.md) enthält die vier Auflagen.
 
-Nach dem Deployment importiert ein Admin John Sinclair neu und gibt jede Auflage unter `/admin/import/{id}` einzeln frei.
-Bis dahin ändert sich für Nutzer nichts.
+Seit dem 28.12.2026 sind alle vier Auflagen in der Produktion importiert und freigegeben. Auf einer anderen Installation
+importiert ein Admin John Sinclair neu und gibt jede Auflage unter `/admin/import/{id}` einzeln frei.
 
 ## Auflagen von John Sinclair
 
