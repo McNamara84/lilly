@@ -95,7 +95,7 @@ pub struct TradeListEntryRow {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub copy_number: u8,
     #[sqlx(flatten)]
@@ -120,7 +120,7 @@ pub struct TradeOfferResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub copy_number: u8,
     pub edition: EditionSummary,
@@ -176,7 +176,7 @@ pub struct WantedEntryResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub copy_number: u8,
     pub edition: EditionSummary,

@@ -572,7 +572,7 @@
             ]
           },
           "cover_edition": {
-            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
             "type": [
               "string",
               "null"
@@ -1691,6 +1691,13 @@
       },
       "community.WantedIssueEntry": {
         "properties": {
+          "cover_edition": {
+            "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cover_local_path": {
             "type": [
               "string",
@@ -2549,7 +2556,7 @@
             "type": "integer"
           },
           "cover_edition": {
-            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
             "type": [
               "string",
               "null"
@@ -3896,7 +3903,7 @@
             "type": "integer"
           },
           "cover_edition": {
-            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
             "type": [
               "string",
               "null"
@@ -4820,7 +4827,7 @@
             "type": "array"
           },
           "cover_edition": {
-            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
             "type": [
               "string",
               "null"
@@ -4994,7 +5001,7 @@
                   "type": "array"
                 },
                 "cover_edition": {
-                  "description": "Edition whose cover stands in for the missing cover of this issue.",
+                  "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
                   "type": [
                     "string",
                     "null"
@@ -5342,7 +5349,7 @@
             "type": "integer"
           },
           "cover_edition": {
-            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
             "type": [
               "string",
               "null"
@@ -5508,7 +5515,7 @@
             "type": "integer"
           },
           "cover_edition": {
-            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
             "type": [
               "string",
               "null"
@@ -6085,7 +6092,7 @@
             "type": "integer"
           },
           "cover_edition": {
-            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
             "type": [
               "string",
               "null"
@@ -6262,7 +6269,7 @@
             "type": "integer"
           },
           "cover_edition": {
-            "description": "Edition whose cover stands in for the missing cover of this issue.",
+            "description": "Edition or earlier publication whose cover stands in for the missing cover of this issue.",
             "type": [
               "string",
               "null"

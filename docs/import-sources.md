@@ -61,6 +61,11 @@ mit einer Coverwarnung weiter importiert. Ein nicht mehr vorhandener Kandidat en
 alte Referenz, während bei mehreren widersprüchlichen Kandidaten das zuletzt funktionierende
 Cover erhalten bleibt.
 
+Bei John Sinclair muss der Dateiname aus `JS` und der vierstelligen Heftnummer bestehen, beispielsweise
+`JS 0001.jpg`. Band 1–50 der 2. bis 5. Auflage zeigen das Cover des Gespenster-Krimis, in dem der Roman zuerst
+erschien. Dessen Datei heißt nach `GK` und der dreistelligen Nummer, beispielsweise `GK 066.jpg`. Dateien der
+zweiten Reihe dieses Namens beginnen mit `GKN` und passen deshalb nicht.
+
 Verkürzte John-Sinclair-Übersichtszeilen bleiben Teil der Quellliste: Fehlende nachfolgende
 Spalten für Autoren, Coverzeichner, Teilposition oder Datum werden zunächst als unbekannt
 behandelt und aus der Detailseite ergänzt. Nummer und kanonischer Seitenlink sind für die

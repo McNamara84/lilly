@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    AdapterError, CoverFetchResult, SourceReference, WikiAdapter, additional_novels,
+    AdapterError, CoverFetchResult, EditionNovel, SourceReference, WikiAdapter, additional_novels,
     fetch_additional_novel, normalize_and_validate_issue, normalize_and_validate_series,
     validate_edition_plans, validate_reference_record, validate_source_reference,
 };
@@ -57,28 +57,30 @@ pub async fn verify_adapter_contract(adapter: &dyn WikiAdapter) -> Result<(), Ad
             )));
         }
 
-        let first_cover = adapter.fetch_cover(reference.issue_number, None).await?;
-        let second_cover = adapter.fetch_cover(reference.issue_number, None).await?;
-        if first_cover != second_cover {
-            return Err(contract_error(&format!(
-                "cover {} is not idempotent",
-                reference.issue_number
-            )));
-        }
-        if let CoverFetchResult::Downloaded { identity, .. } = &first_cover {
-            let unchanged = adapter
-                .fetch_cover(reference.issue_number, Some(&identity.source_sha1))
-                .await?;
-            if unchanged != CoverFetchResult::Unchanged(identity.clone()) {
-                return Err(contract_error(&format!(
-                    "cover {} ignores its known source revision",
-                    reference.issue_number
-                )));
-            }
-        }
+        verify_cover(adapter, EditionNovel::Main(reference.issue_number)).await?;
     }
 
     verify_editions(adapter).await
+}
+
+async fn verify_cover(adapter: &dyn WikiAdapter, novel: EditionNovel) -> Result<(), AdapterError> {
+    let first = novel.fetch_cover(adapter, None).await?;
+    if first != novel.fetch_cover(adapter, None).await? {
+        return Err(contract_error(&format!(
+            "the cover of {novel} is not idempotent"
+        )));
+    }
+    if let CoverFetchResult::Downloaded { identity, .. } = first {
+        let unchanged = novel
+            .fetch_cover(adapter, Some(&identity.source_sha1))
+            .await?;
+        if unchanged != CoverFetchResult::Unchanged(identity) {
+            return Err(contract_error(&format!(
+                "the cover of {novel} ignores its known source revision"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Check the plans of further editions and the novels that only they contain.
@@ -106,6 +108,9 @@ async fn verify_editions(adapter: &dyn WikiAdapter) -> Result<(), AdapterError> 
             return Err(contract_error(&format!(
                 "additional novel {number} shares its source record with another one"
             )));
+        }
+        if novel.first_publication.is_some() {
+            verify_cover(adapter, EditionNovel::Additional(number)).await?;
         }
     }
     Ok(())
@@ -195,6 +200,7 @@ mod tests {
         ChangingIssueDiscovery,
         ChangingIssueDetails,
         ChangingCover,
+        IgnoredCoverRevision,
         ZeroIssueNumber,
         DuplicateIssueNumber,
         MissingReferenceIssue,
@@ -205,6 +211,7 @@ mod tests {
         FaultyEdition,
         ChangingAdditionalNovel,
         SharedAdditionalNovel,
+        MissingAdditionalCover,
     }
 
     struct InvalidAdapter {
@@ -276,7 +283,8 @@ mod tests {
                 FailureMode::InvalidEditionKey => "2. Auflage",
                 FailureMode::FaultyEdition
                 | FailureMode::ChangingAdditionalNovel
-                | FailureMode::SharedAdditionalNovel => "2",
+                | FailureMode::SharedAdditionalNovel
+                | FailureMode::MissingAdditionalCover => "2",
                 _ => return Vec::new(),
             };
             vec![EditionPlan {
@@ -312,6 +320,8 @@ mod tests {
                 cycle: None,
                 keywords: Vec::new(),
                 notes: Vec::new(),
+                first_publication: (self.mode == FailureMode::MissingAdditionalCover)
+                    .then(|| "Magazine 7".to_string()),
                 source: SourceReference {
                     source_key: DESCRIPTOR.source_key.to_string(),
                     source_record_id: if self.mode == FailureMode::SharedAdditionalNovel {
@@ -382,10 +392,12 @@ mod tests {
         async fn fetch_cover(
             &self,
             _issue_number: u32,
-            known_source_sha1: Option<&str>,
+            _known_source_sha1: Option<&str>,
         ) -> Result<CoverFetchResult, AdapterError> {
             let call = self.cover_calls.fetch_add(1, Ordering::SeqCst);
-            if self.mode == FailureMode::ChangingCover && call > 0 {
+            if self.mode == FailureMode::IgnoredCoverRevision
+                || self.mode == FailureMode::ChangingCover && call > 0
+            {
                 let identity = CoverIdentity {
                     file_name: "001tibi.png".to_string(),
                     source_sha1: "1111111111111111111111111111111111111111".to_string(),
@@ -393,17 +405,13 @@ mod tests {
                         .unwrap()
                         .with_timezone(&chrono::Utc),
                 };
-                if known_source_sha1 == Some(identity.source_sha1.as_str()) {
-                    Ok(CoverFetchResult::Unchanged(identity))
-                } else {
-                    Ok(CoverFetchResult::Downloaded {
-                        data: CoverData {
-                            bytes: vec![1, 2, 3],
-                            content_type: "image/png".to_string(),
-                        },
-                        identity,
-                    })
-                }
+                Ok(CoverFetchResult::Downloaded {
+                    data: CoverData {
+                        bytes: vec![1, 2, 3],
+                        content_type: "image/png".to_string(),
+                    },
+                    identity,
+                })
             } else {
                 Ok(CoverFetchResult::Missing)
             }
@@ -465,7 +473,29 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_changing_covers() {
-        assert_contract_rejected(FailureMode::ChangingCover, "cover 1 is not idempotent").await;
+        assert_contract_rejected(
+            FailureMode::ChangingCover,
+            "the cover of issue 1 of the main edition is not idempotent",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn rejects_covers_that_ignore_the_known_revision() {
+        assert_contract_rejected(
+            FailureMode::IgnoredCoverRevision,
+            "the cover of issue 1 of the main edition ignores its known source revision",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn rejects_a_first_publication_without_access_to_its_cover() {
+        let adapter = InvalidAdapter::new(FailureMode::MissingAdditionalCover);
+        assert!(matches!(
+            verify_adapter_contract(&adapter).await,
+            Err(AdapterError::NotFound(message)) if message == "cover of additional novel 1"
+        ));
     }
 
     #[tokio::test]

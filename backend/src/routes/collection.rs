@@ -1790,6 +1790,16 @@ mod tests {
         .expect("second edition must be added");
         assert_eq!(second.copy_number, Some(2));
 
+        let by_issue = async |issue_id| {
+            get_entry_by_issue(State(state.clone()), auth.clone(), Path(issue_id))
+                .await
+                .expect("the entry must be readable")
+                .0
+                .map(|entry| entry.issue_id)
+        };
+        assert_eq!(by_issue(issue_id).await, Some(issue_id));
+        assert_eq!(by_issue(other_issue_id).await, None);
+
         let duplicate_copy = add_to_collection(
             State(state.clone()),
             auth.clone(),

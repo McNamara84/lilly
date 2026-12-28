@@ -4,7 +4,9 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder, Transaction};
 
-use crate::db::editions::{cover_columns, edition_columns, has_other_edition, join_main_cover};
+use crate::db::editions::{
+    cover_columns, edition_columns, has_other_edition, join_substitute_cover,
+};
 use crate::db::novels::contains_all_novels;
 use crate::db::trade_workflow;
 use crate::models::trade_matching::{
@@ -736,7 +738,7 @@ macro_rules! select_match_items {
              JOIN issues i ON i.id = mi.issue_id
              JOIN editions e ON e.id = i.edition_id
              JOIN series s ON s.id = i.series_id",
-            join_main_cover!()
+            join_substitute_cover!()
         )
     };
 }

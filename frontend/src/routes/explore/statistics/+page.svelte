@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { fetchCommunityStatistics, type CommunityStatistics } from '#lib/api/community.js';
+	import { coverEditionNote } from '#lib/collection/editions.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import MemberAvatar from '#lib/components/community/MemberAvatar.svelte';
 	import StatsCard from '#lib/components/stats/StatsCard.svelte';
@@ -137,9 +138,17 @@
 					class="h-20 w-14 shrink-0 rounded"
 				/>
 				<div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:justify-between sm:gap-3">
-					<a href={resolve(`issues/${entry.issue_id}`)} class="break-words underline">
-						{entry.series_name} #{entry.issue_number}: {entry.title}
-					</a>
+					<div class="min-w-0">
+						<a href={resolve(`issues/${entry.issue_id}`)} class="break-words underline">
+							{entry.series_name} #{entry.issue_number}: {entry.title}
+						</a>
+						{#if entry.cover_local_path && entry.cover_edition}
+							<!-- The image is too small to carry the note itself. -->
+							<span class="block text-xs" style="color: var(--text-secondary);">
+								{coverEditionNote(entry.cover_edition)}
+							</span>
+						{/if}
+					</div>
 					<span class="block shrink-0 text-sm">
 						{count(entry.member_count, 'Mitglied', 'Mitglieder')}
 					</span>

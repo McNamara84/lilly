@@ -34,20 +34,22 @@ macro_rules! edition_columns {
 }
 pub(super) use edition_columns;
 
-/// Cover columns of the joined issue `i`, see [`join_main_cover`]. `cover_edition` names the
-/// edition of a cover that stands in for a missing one.
+/// Cover columns of the joined issue `i`, see [`join_substitute_cover`]. `cover_edition` names the
+/// edition or earlier publication of a cover that stands in for a missing one.
 macro_rules! cover_columns {
     () => {
         "COALESCE(i.cover_url, main_cover.cover_url) AS cover_url,
-         COALESCE(i.cover_local_path, main_cover.cover_local_path) AS cover_local_path,
-         main_cover_edition.name AS cover_edition"
+         COALESCE(i.cover_local_path, main_cover.cover_local_path, earlier_cover.cover_local_path)
+             AS cover_local_path,
+         COALESCE(main_cover_edition.name, earlier_cover.cover_publication) AS cover_edition"
     };
 }
 pub(super) use cover_columns;
 
 /// Joins the cover that the main edition has for the first possible novel of the issue `i` from the
-/// edition `e`. Issues with their own cover and those of the main edition skip the search.
-macro_rules! join_main_cover {
+/// edition `e`. If there is none, it joins the one from an earlier publication of a novel instead.
+/// Issues with their own cover and those of the main edition skip the search.
+macro_rules! join_substitute_cover {
     () => {
         " LEFT JOIN issues main_cover ON main_cover.id = IF(
               e.is_main OR i.cover_url IS NOT NULL OR i.cover_local_path IS NOT NULL, NULL,
@@ -58,10 +60,17 @@ macro_rules! join_main_cover {
                WHERE contents.issue_id = i.id
                  AND (candidate.cover_url IS NOT NULL OR candidate.cover_local_path IS NOT NULL)
                ORDER BY contents.position LIMIT 1))
-          LEFT JOIN editions main_cover_edition ON main_cover_edition.id = main_cover.edition_id "
+          LEFT JOIN editions main_cover_edition ON main_cover_edition.id = main_cover.edition_id
+          LEFT JOIN novels earlier_cover ON earlier_cover.id = IF(
+              e.is_main OR i.cover_url IS NOT NULL OR i.cover_local_path IS NOT NULL
+                  OR main_cover.id IS NOT NULL, NULL,
+              (SELECT novel.id FROM issue_novels contents
+               JOIN novels novel ON novel.id = contents.novel_id
+               WHERE contents.issue_id = i.id AND novel.cover_local_path IS NOT NULL
+               ORDER BY contents.position LIMIT 1)) "
     };
 }
-pub(super) use join_main_cover;
+pub(super) use join_substitute_cover;
 
 /// SQL condition: the bound user owns a copy of the joined issue `i` itself. Neither copies of other
 /// editions count nor those whose edition is unknown.

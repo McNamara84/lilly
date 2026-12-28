@@ -473,9 +473,9 @@ describe('Trade cards', () => {
 			}
 		});
 
-		const notes = screen.getAllByText(/Cover der 1\. Auflage/);
+		const notes = screen.getAllByText(/Cover: 1\. Auflage/);
 		expect(notes).toHaveLength(1);
-		expect(notes[0]).toHaveTextContent('Dunkle Zukunft · Z2 · 2. Auflage · Cover der 1. Auflage');
+		expect(notes[0]).toHaveTextContent('Dunkle Zukunft · Z2 · 2. Auflage · Cover: 1. Auflage');
 	});
 
 	it('shows the fallback proposal error', async () => {

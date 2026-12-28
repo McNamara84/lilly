@@ -130,6 +130,21 @@ pub trait WikiAdapter: Send + Sync {
         Err(AdapterError::NotFound(format!("additional novel {number}")))
     }
 
+    /// Fetch the cover under which an additional novel first appeared, by the rules of
+    /// [`Self::fetch_cover`].
+    ///
+    /// An import only asks for it if the novel names its [`NovelData::first_publication`]. Its
+    /// publisher must be part of the permission behind [`Self::covers_permitted`] as well.
+    async fn fetch_additional_cover(
+        &self,
+        number: u32,
+        _known_source_sha1: Option<&str>,
+    ) -> Result<CoverFetchResult, AdapterError> {
+        Err(AdapterError::NotFound(format!(
+            "cover of additional novel {number}"
+        )))
+    }
+
     /// Resolve and conditionally fetch an optional, sanitized reference cover.
     ///
     /// [`CoverFetchResult::Missing`] is reserved for a successful source response

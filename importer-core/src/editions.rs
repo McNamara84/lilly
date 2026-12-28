@@ -9,8 +9,9 @@ use std::fmt::Write as _;
 
 use crate::completeness::{Findings, describe_ranges, ranges};
 use crate::{
-    AdapterError, CompletenessFinding, FindingKind, FindingSeverity, IssueData, SourceDescriptor,
-    SourceReference, WikiAdapter, normalize_and_validate_issue, validate_source_reference,
+    AdapterError, CompletenessFinding, CoverFetchResult, FindingKind, FindingSeverity, IssueData,
+    SourceDescriptor, SourceReference, WikiAdapter, normalize_and_validate_issue,
+    validate_source_reference,
 };
 
 /// Key of the main edition, whose issues the adapter reads one by one.
@@ -75,6 +76,9 @@ pub struct NovelData {
     pub cycle: Option<String>,
     pub keywords: Vec<String>,
     pub notes: Vec<String>,
+    /// Where an additional novel appeared before, for example `Gespenster-Krimi 66`. Issues without
+    /// their own cover then show the one from there and name it.
+    pub first_publication: Option<String>,
     /// Identity of the novel. It has to survive a renamed source page.
     pub source: SourceReference,
 }
@@ -89,6 +93,7 @@ impl From<&IssueData> for NovelData {
             cycle: issue.cycle.clone(),
             keywords: issue.keywords.clone(),
             notes: issue.notes.clone(),
+            first_publication: None,
             source: issue.source.clone(),
         }
     }
@@ -165,6 +170,22 @@ impl EditionNovel {
         match self {
             Self::Main(number) => number.checked_add(offset).map(Self::Main),
             Self::Additional(number) => number.checked_add(offset).map(Self::Additional),
+        }
+    }
+
+    /// Fetch the cover that belongs to this novel, see [`WikiAdapter::fetch_cover`].
+    pub async fn fetch_cover(
+        self,
+        adapter: &dyn WikiAdapter,
+        known_source_sha1: Option<&str>,
+    ) -> Result<CoverFetchResult, AdapterError> {
+        match self {
+            Self::Main(number) => adapter.fetch_cover(number, known_source_sha1).await,
+            Self::Additional(number) => {
+                adapter
+                    .fetch_additional_cover(number, known_source_sha1)
+                    .await
+            }
         }
     }
 
@@ -512,6 +533,17 @@ pub fn normalize_and_validate_novel(
     novel: NovelData,
 ) -> Result<NovelData, AdapterError> {
     const NUMBER: u32 = 1;
+    let first_publication = novel
+        .first_publication
+        .map(|publication| publication.trim().to_string());
+    if first_publication
+        .as_deref()
+        .is_some_and(|name| name.is_empty() || name.chars().count() > MAX_NAME_LENGTH)
+    {
+        return Err(AdapterError::Parse(format!(
+            "The first publication of a novel needs a name of 1 to {MAX_NAME_LENGTH} characters"
+        )));
+    }
     let issue = IssueData {
         issue_number: NUMBER,
         title: novel.title,
@@ -525,7 +557,10 @@ pub fn normalize_and_validate_novel(
         notes: novel.notes,
         source: novel.source,
     };
-    normalize_and_validate_issue(descriptor, NUMBER, issue).map(|issue| NovelData::from(&issue))
+    normalize_and_validate_issue(descriptor, NUMBER, issue).map(|issue| NovelData {
+        first_publication,
+        ..NovelData::from(&issue)
+    })
 }
 
 /// Read one additional novel, repeating requests that failed temporarily.
@@ -604,6 +639,7 @@ mod tests {
 
     fn novel(name: &str) -> NovelData {
         NovelData {
+            first_publication: None,
             title: format!("Title {name}"),
             authors: vec![format!("Author {name}"), "Shared author".to_string()],
             part_number: Some(1),
@@ -915,6 +951,21 @@ mod tests {
         let tidy = normalize_and_validate_novel(DESCRIPTOR, untidy).unwrap();
         assert_eq!(tidy.title, "Title");
         assert_eq!(tidy.authors, ["A", "B"]);
+        assert_eq!(tidy.first_publication, None);
+
+        let publication = |name: &str| {
+            let mut reprint = novel("extra");
+            reprint.first_publication = Some(name.to_string());
+            normalize_and_validate_novel(DESCRIPTOR, reprint).map(|novel| novel.first_publication)
+        };
+        assert_eq!(
+            publication(" Magazine 7 ").unwrap().as_deref(),
+            Some("Magazine 7")
+        );
+        assert!(publication(&"x".repeat(MAX_NAME_LENGTH)).is_ok());
+        for invalid in ["", "  ", &"x".repeat(MAX_NAME_LENGTH + 1)] {
+            assert!(publication(invalid).is_err(), "{invalid:?}");
+        }
 
         for change in [
             (|novel| novel.title.clear()) as fn(&mut NovelData),

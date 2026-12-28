@@ -1,0 +1,8 @@
+# Every commit gets two reports, first the one of the frontend and minutes later that of the backend.
+# Without this, Codecov judges the first one alone and marks the pull request as failed for a while.
+# Adjust both numbers when a workflow uploads another report.
+codecov:
+  notify:
+    after_n_builds: 2
+comment:
+  after_n_builds: 2

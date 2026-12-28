@@ -11,8 +11,9 @@ use lilly_importer_core::{
 };
 
 use super::import::{
-    COMPLETENESS_STAGE, CanonicalIssue, IssueOutcome, cancel_if_requested, issue_metadata_update,
-    summarize_missing_source_numbers,
+    COMPLETENESS_STAGE, CanonicalIssue, CoverImportResult, IssueOutcome, StoredCover,
+    cancel_if_requested, cleanup_replaced_cover, cover_directory, discard_created_cover,
+    fetch_and_store_cover, issue_metadata_update, summarize_missing_source_numbers,
 };
 use crate::db::import_jobs::{self, ImportFinding};
 use crate::db::import_review::{self, ReviewResultUpdate};
@@ -21,6 +22,9 @@ use crate::models::series::IssueResponse;
 use crate::routes::AppStateInner;
 
 const COVER_NOTE: &str = "Issues of a further edition show the cover of the main edition";
+
+/// Covers from earlier publications of additional novels. Issues with these novels show them.
+type EarlierCovers = BTreeMap<EditionNovel, CoverImportResult>;
 
 pub(super) struct EditionImport<'a> {
     pub state: &'a AppStateInner,
@@ -60,6 +64,7 @@ impl EditionImport<'_> {
                 .into_iter()
                 .map(|(number, novel_id)| (EditionNovel::Main(number), novel_id))
                 .collect();
+        let mut covers = EarlierCovers::new();
         for number in additional_novels(plans) {
             if cancel_if_requested(self.state, self.job_id).await? {
                 return Ok(false);
@@ -76,6 +81,12 @@ impl EditionImport<'_> {
                 {
                     Ok(novel_id) => {
                         novel_ids.insert(reference, novel_id);
+                        if let Some(publication) = &novel.first_publication {
+                            let cover = self
+                                .store_earlier_cover(reference, novel_id, publication)
+                                .await?;
+                            covers.insert(reference, cover);
+                        }
                         Ok(novel)
                     }
                     Err(error) => Err(error.to_string()),
@@ -89,7 +100,7 @@ impl EditionImport<'_> {
             // The main edition comes first.
             let sort_order = u16::try_from(index + 2).unwrap_or(u16::MAX);
             match self
-                .import_edition(plan, sort_order, &records, &novel_ids)
+                .import_edition(plan, sort_order, &records, &novel_ids, &covers)
                 .await
             {
                 Ok(true) => {}
@@ -113,12 +124,44 @@ impl EditionImport<'_> {
         Ok(true)
     }
 
+    async fn store_earlier_cover(
+        &self,
+        novel: EditionNovel,
+        novel_id: u32,
+        publication: &str,
+    ) -> Result<CoverImportResult, sqlx::Error> {
+        let pool = &self.state.pool;
+        let existing = StoredCover::from(novels::find_cover(pool, novel_id).await?);
+        let cover = fetch_and_store_cover(
+            self.state,
+            self.adapter,
+            self.series_id,
+            novel,
+            Some(&existing),
+        )
+        .await;
+        let update = cover.persistence.as_update();
+        if let Err(error) = novels::store_cover(pool, novel_id, publication, &update).await {
+            discard_created_cover(&cover).await;
+            // Like every other problem with a cover, this must not stop the import of the issues.
+            return Ok(CoverImportResult::warning_keep(
+                "storage_failed",
+                format!("Failed to save the cover: {error}"),
+                Some(&existing),
+            ));
+        }
+        let directory = cover_directory(self.state, self.series_id);
+        cleanup_replaced_cover(Some(&existing), &cover.persistence, &directory).await;
+        Ok(cover)
+    }
+
     async fn import_edition(
         &self,
         plan: &EditionPlan,
         sort_order: u16,
         records: &NovelRecords,
         novel_ids: &BTreeMap<EditionNovel, u32>,
+        covers: &EarlierCovers,
     ) -> Result<bool, anyhow::Error> {
         let pool = &self.state.pool;
         let descriptor = self.adapter.source_descriptor();
@@ -176,7 +219,13 @@ impl EditionImport<'_> {
                 .await;
             match result {
                 Ok((issue_id, outcome)) => {
-                    self.record_issue(plan, issue, issue_id, outcome).await?;
+                    let cover = issue
+                        .planned
+                        .novels
+                        .iter()
+                        .find_map(|novel| covers.get(novel));
+                    self.record_issue(plan, issue, issue_id, outcome, cover)
+                        .await?;
                 }
                 Err(error) => {
                     let message = error.to_string();
@@ -268,8 +317,30 @@ impl EditionImport<'_> {
         issue: &DerivedIssue,
         issue_id: u32,
         outcome: IssueOutcome,
+        cover: Option<&CoverImportResult>,
     ) -> Result<(), sqlx::Error> {
         let data = &issue.data;
+        let severity = cover.map_or("info", CoverImportResult::severity);
+        let reason = cover.and_then(|cover| cover.reason.as_deref());
+        if severity == "warning" {
+            import_jobs::record_import_finding(
+                &self.state.pool,
+                self.job_id,
+                &ImportFinding {
+                    edition_key: plan.key,
+                    issue_number: Some(data.issue_number),
+                    source_record_id: Some(&data.source.source_record_id),
+                    severity,
+                    code: cover.map_or("not_checked", |cover| cover.status),
+                    ..ImportFinding::error(
+                        &data.source.source_key,
+                        "cover",
+                        reason.unwrap_or("Cover is unavailable"),
+                    )
+                },
+            )
+            .await?;
+        }
         import_review::record_import_result(
             &self.state.pool,
             self.job_id,
@@ -280,9 +351,9 @@ impl EditionImport<'_> {
                 issue_number: data.issue_number,
                 issue_number_end: issue.planned.number_end,
                 outcome: outcome.as_str(),
-                severity: "info",
+                severity,
                 stage: "complete",
-                message: None,
+                message: reason,
                 source_record_id: Some(&data.source.source_record_id),
                 source_url: Some(&data.source.source_url),
                 title: Some(&data.title),
@@ -292,9 +363,9 @@ impl EditionImport<'_> {
                 part_number: data.part_number,
                 part_total: data.part_total,
                 cycle: data.cycle.as_deref(),
-                cover_status: "not_checked",
-                cover_reason: Some(COVER_NOTE),
-                cover_local_path: None,
+                cover_status: cover.map_or("not_checked", |cover| cover.status),
+                cover_reason: cover.map_or(Some(COVER_NOTE), |_| reason),
+                cover_local_path: cover.and_then(|cover| cover.local_path.as_deref()),
             },
         )
         .await

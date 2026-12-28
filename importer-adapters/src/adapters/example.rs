@@ -197,9 +197,9 @@ impl WikiAdapter for ExampleAdapter {
     }
 
     async fn fetch_additional_novel(&self, number: u32) -> Result<NovelData, AdapterError> {
-        let title = match number {
-            1 => "E2E Novel From Another Series",
-            2 => "E2E Replacement Novel",
+        let (title, first_publication) = match number {
+            1 => ("E2E Novel From Another Series", Some("E2E Magazin 7")),
+            2 => ("E2E Replacement Novel", None),
             _ => return Err(AdapterError::NotFound(format!("additional novel {number}"))),
         };
         Ok(NovelData {
@@ -210,6 +210,7 @@ impl WikiAdapter for ExampleAdapter {
             cycle: None,
             keywords: vec!["e2e".to_string()],
             notes: Vec::new(),
+            first_publication: first_publication.map(str::to_string),
             source: source(
                 format!("Novel:E2E-{number}"),
                 &format!("novels/e2e-{number}"),
@@ -225,21 +226,50 @@ impl WikiAdapter for ExampleAdapter {
         if !(1..=ISSUE_COUNT).contains(&issue_number) {
             return Err(AdapterError::NotFound(format!("cover {issue_number}")));
         }
-        let identity = CoverIdentity {
-            file_name: format!("{issue_number:03}tibi.png"),
-            source_sha1: cover_sha1(issue_number),
-            source_updated_at: "2026-08-14T12:00:00Z".parse().unwrap(),
-        };
-        if known_source_sha1 == Some(identity.source_sha1.as_str()) {
-            Ok(CoverFetchResult::Unchanged(identity))
-        } else {
-            Ok(CoverFetchResult::Downloaded {
-                data: CoverData {
-                    bytes: COVER_PNG.to_vec(),
-                    content_type: "image/png".to_string(),
-                },
-                identity,
-            })
+        Ok(cover(
+            format!("{issue_number:03}tibi.png"),
+            cover_sha1(issue_number),
+            known_source_sha1,
+        ))
+    }
+
+    async fn fetch_additional_cover(
+        &self,
+        number: u32,
+        known_source_sha1: Option<&str>,
+    ) -> Result<CoverFetchResult, AdapterError> {
+        if number != 1 {
+            return Err(AdapterError::NotFound(format!(
+                "cover of additional novel {number}"
+            )));
+        }
+        Ok(cover(
+            "magazine-7.png".to_string(),
+            "e2ea000000000000000000000000000000000007".to_string(),
+            known_source_sha1,
+        ))
+    }
+}
+
+fn cover(
+    file_name: String,
+    source_sha1: String,
+    known_source_sha1: Option<&str>,
+) -> CoverFetchResult {
+    let identity = CoverIdentity {
+        file_name,
+        source_sha1,
+        source_updated_at: "2026-08-14T12:00:00Z".parse().unwrap(),
+    };
+    if known_source_sha1 == Some(identity.source_sha1.as_str()) {
+        CoverFetchResult::Unchanged(identity)
+    } else {
+        CoverFetchResult::Downloaded {
+            data: CoverData {
+                bytes: COVER_PNG.to_vec(),
+                content_type: "image/png".to_string(),
+            },
+            identity,
         }
     }
 }

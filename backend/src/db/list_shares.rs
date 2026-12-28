@@ -1,6 +1,6 @@
 use sqlx::MySqlPool;
 
-use super::editions::{cover_columns, edition_columns, join_main_cover};
+use super::editions::{cover_columns, edition_columns, join_substitute_cover};
 use super::novels::representative_issue_id;
 use crate::models::list_shares::{
     ListShareRow, ListType, SharedListEntryRow, SharedListRow, UpdateListShareRequest,
@@ -114,7 +114,7 @@ pub async fn find_shared_entries(
             ", CASE WHEN ? THEN ce.edition_specified END AS edition_specified,
              CASE WHEN ? THEN ce.condition_grade END AS condition_grade, COUNT(*) AS copies"
         ),
-        join_main_cover!(),
+        join_substitute_cover!(),
         " ORDER BY s.name, i.issue_number, e.sort_order, i.id, edition_specified DESC,
                    condition_grade
           LIMIT ? OFFSET ?"

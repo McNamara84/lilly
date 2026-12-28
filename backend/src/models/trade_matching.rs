@@ -138,7 +138,7 @@ pub struct MatchItemViewRow {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub copy_number: u8,
     #[sqlx(flatten)]
@@ -189,7 +189,7 @@ pub struct MatchIssueResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub copy_number: u8,
     /// Edition of the offered issue.
@@ -345,7 +345,7 @@ pub struct TradeItemViewRow {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub copy_number_snapshot: u8,
     #[sqlx(flatten)]
@@ -370,7 +370,7 @@ pub struct TradeItemResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub copy_number: u8,
     /// Edition of the offered issue.

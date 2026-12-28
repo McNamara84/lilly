@@ -171,7 +171,7 @@ pub struct CollectionEntryResponse {
     pub series_slug: String,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub copy_number: Option<u8>,
     /// False when the edition of a copy is unknown, a wish accepts any edition, or an issue is
@@ -305,7 +305,7 @@ pub struct CollectionEntryRow {
     pub novels: sqlx::types::Json<Vec<NovelSummary>>,
     pub cover_url: Option<String>,
     pub cover_local_path: Option<String>,
-    /// Edition whose cover stands in for the missing cover of this issue.
+    /// Edition or earlier publication whose cover stands in for the missing cover of this issue.
     pub cover_edition: Option<String>,
     pub series_id: u32,
     pub series_name: String,
