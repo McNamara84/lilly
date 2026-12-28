@@ -151,7 +151,7 @@
 			selectedIssue = issue;
 			selectedSeriesName = entry.series_name;
 			selectedEntries = issueEntries;
-			selectedEntry = entry.id > 0 ? entry : null;
+			selectedEntry = entry.id !== 0 ? entry : null;
 			openedRow = entry;
 		} catch (e) {
 			sheetError = e instanceof Error ? e.message : 'Heftdetails konnten nicht geladen werden';
@@ -168,7 +168,7 @@
 	async function handleSave(data: CollectionEntryForm) {
 		sheetError = null;
 		try {
-			if (selectedEntry && selectedEntry.id > 0) {
+			if (selectedEntry) {
 				list.replaceRow(selectedEntry, await updateCollectionEntry(selectedEntry.id, data));
 			} else if (selectedIssue) {
 				await addToCollection({ issue_id: selectedIssue.id, ...data });

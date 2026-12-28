@@ -15,6 +15,7 @@ import { listStoredCollectionEntries, listStoredIssues, listStoredSeries } from 
 export { listConflicts, listMutations } from './database';
 export {
 	IncompleteCatalogueError,
+	answeredChanges,
 	confirmedEntryId,
 	queueCollectionCreate,
 	queueCollectionUpdate,

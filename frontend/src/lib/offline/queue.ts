@@ -24,6 +24,9 @@ const LEASE_MS = 60_000;
 /** The server's IDs of entries that were created offline and sent by this tab. */
 const confirmedIds = new Map<number, number>();
 
+/** Changes whose saving caller receives and shows the result, so that nobody else has to. */
+export const answeredChanges = new Set<string>();
+
 /** An open detail sheet can still know an entry by its temporary ID. */
 export function confirmedEntryId(id: number): number {
 	return confirmedIds.get(id) ?? id;

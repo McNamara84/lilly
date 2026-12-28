@@ -429,6 +429,20 @@ describe('Collection API', () => {
 	});
 
 	describe('fetchAllCollectionEntries', () => {
+		it('requests no further page after it was aborted', async () => {
+			const controller = new AbortController();
+			mockFetch.mockImplementation(async () => {
+				controller.abort();
+				return jsonResponse({ data: [{ id: 1 }], page: 1, per_page: 100, total: 2 });
+			});
+
+			await expect(fetchAllCollectionEntries('maddrax', controller.signal)).rejects.toThrow(
+				controller.signal.reason
+			);
+
+			expect(mockFetch).toHaveBeenCalledOnce();
+		});
+
 		it('fetches all pages until complete', async () => {
 			const page1 = {
 				data: Array.from({ length: 100 }, (_, i) => ({ ...sampleEntry, id: i + 1 })),

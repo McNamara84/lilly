@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	addToCollection,
+	deleteCollectionEntry,
 	fetchCollection,
 	fetchOfflineSnapshot,
 	refreshOfflineSnapshot,
@@ -17,6 +18,7 @@ import {
 	resetOfflineDatabaseForTests,
 	saveConfirmedProfile
 } from '#lib/offline/database.js';
+import { getOfflineStatus, refreshOfflineStatus } from '#lib/offline/status.svelte.js';
 import { entry, profile, snapshot } from './fixtures/offline';
 
 const mockFetch = vi.fn();
@@ -28,6 +30,22 @@ function jsonResponse(data: unknown, status = 200): Response {
 		status,
 		json: () => Promise.resolve(data)
 	} as Response;
+}
+
+/** Applies all changes of a request like the server. */
+async function applyChanges(_url: string, init: RequestInit): Promise<Response> {
+	const { mutations } = JSON.parse(String(init.body)) as {
+		mutations: { mutation_id: string; entry_id?: number; changes?: object }[];
+	};
+	return jsonResponse({
+		results: mutations.map(({ mutation_id, entry_id = 99, changes }) => ({
+			mutation_id,
+			status: 'applied',
+			entry: { ...entry, id: entry_id, ...changes },
+			error: null,
+			code: null
+		}))
+	});
 }
 
 describe('collection API offline integration', () => {
@@ -216,6 +234,54 @@ describe('collection API offline integration', () => {
 		expect(JSON.parse(String(sync.body)).mutations).toEqual([
 			expect.objectContaining({ operation: 'update', entry_id: 99, changes: { notes: 'Neu' } })
 		]);
+	});
+
+	it('announces only confirmed changes that no caller knows yet', async () => {
+		const status = getOfflineStatus();
+		const follow = () => void refreshOfflineStatus();
+		window.addEventListener('lilly:offline-change', follow);
+		const settled = () => vi.waitFor(() => expect(status.pendingCount).toBe(0));
+		// The queue is counted while the request is running.
+		mockFetch.mockImplementation(async (url, init) => {
+			await vi.waitFor(() => expect(status.pendingCount).toBeGreaterThan(0));
+			return applyChanges(url, init);
+		});
+		try {
+			await refreshOfflineStatus();
+			const before = status.collectionRevision;
+
+			await addToCollection({ issue_id: 20 });
+			await settled();
+			await updateCollectionEntry(entry.id, { notes: 'online' });
+			await settled();
+			expect(status.collectionRevision).toBe(before);
+
+			mockFetch.mockRejectedValueOnce(new TypeError('Network unavailable'));
+			await updateCollectionEntry(entry.id, { notes: 'offline' });
+			await vi.waitFor(() => expect(status.pendingCount).toBe(1));
+			await addToCollection({ issue_id: 20 });
+			await settled();
+			expect(status.collectionRevision).toBe(before + 1);
+		} finally {
+			window.removeEventListener('lilly:offline-change', follow);
+		}
+	});
+
+	it('forgets a deleted entry while another change is waiting', async () => {
+		const other = { ...entry, id: 41 };
+		await mergeCollectionEntries(1, [other]);
+		mockFetch.mockRejectedValueOnce(new TypeError('Network unavailable'));
+		await updateCollectionEntry(entry.id, { notes: 'offline' });
+		mockFetch.mockResolvedValueOnce(jsonResponse(null, 204));
+
+		await deleteCollectionEntry(other.id);
+
+		mockFetch.mockResolvedValueOnce(
+			jsonResponse({ data: [entry], page: 1, per_page: 100, total: 1 })
+		);
+		const { data, total } = await fetchCollection();
+		expect(data.map(({ id }) => id)).toEqual([entry.id]);
+		expect(total).toBe(1);
 	});
 
 	it('returns the synchronized or optimistic result for cached updates', async () => {

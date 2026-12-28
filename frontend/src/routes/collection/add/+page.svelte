@@ -52,7 +52,7 @@
 	let loading = $state(true);
 	let gridLoading = $state(false);
 	/** The latest request wins, whether it loads the whole grid or only the entries. */
-	let latestGridRequest = 0;
+	let gridRequest = new AbortController();
 	let refreshingEntries = false;
 	let shownRevision = offline.collectionRevision;
 	let error = $state<string | null>(null);
@@ -107,6 +107,7 @@
 
 	$effect(() => {
 		return () => {
+			gridRequest.abort();
 			if (toastTimeoutId !== null) clearTimeout(toastTimeoutId);
 		};
 	});
@@ -151,8 +152,14 @@
 		];
 	}
 
+	function startGridRequest(): AbortSignal {
+		gridRequest.abort();
+		gridRequest = new AbortController();
+		return gridRequest.signal;
+	}
+
 	async function loadGrid(series: Series | null, selectedEdition: SeriesEdition | null) {
-		const request = ++latestGridRequest;
+		const signal = startGridRequest();
 		refreshingEntries = false;
 		issues = [];
 		entries = [];
@@ -163,16 +170,16 @@
 		try {
 			const [loadedIssues, loadedEntries] = await Promise.all([
 				fetchAllSeriesIssues(series.slug, editionParameter(selectedEdition)),
-				fetchAllCollectionEntries(series.slug)
+				fetchAllCollectionEntries(series.slug, signal)
 			]);
-			if (request !== latestGridRequest) return;
+			if (signal.aborted) return;
 			issues = loadedIssues;
 			entries = loadedEntries;
 		} catch (cause) {
-			if (request !== latestGridRequest) return;
+			if (signal.aborted) return;
 			error = cause instanceof Error ? cause.message : 'Hefte konnten nicht geladen werden.';
 		} finally {
-			if (request === latestGridRequest) gridLoading = false;
+			if (!signal.aborted) gridLoading = false;
 		}
 	}
 
@@ -180,10 +187,10 @@
 	async function refreshEntries() {
 		if (!selectedSeries || !edition) return;
 		if (gridLoading) return loadGrid(selectedSeries, edition);
-		const request = ++latestGridRequest;
+		const signal = startGridRequest();
 		refreshingEntries = true;
-		const loaded = await fetchAllCollectionEntries(selectedSeries.slug).catch(() => null);
-		if (request !== latestGridRequest) return;
+		const loaded = await fetchAllCollectionEntries(selectedSeries.slug, signal).catch(() => null);
+		if (signal.aborted) return;
 		refreshingEntries = false;
 		if (loaded) entries = loaded;
 	}

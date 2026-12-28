@@ -16,6 +16,7 @@ vi.mock('#lib/offline/database.js', () => ({
 	getSnapshotTimestamp: mocks.getSnapshotTimestamp
 }));
 vi.mock('#lib/offline/collection.js', () => ({
+	answeredChanges: new Set(),
 	listMutations: mocks.listMutations,
 	listConflicts: mocks.listConflicts
 }));
@@ -97,7 +98,9 @@ describe('offline status lifecycle', () => {
 		const module = await import('#lib/offline/status.svelte.js');
 		const revision = () => module.getOfflineStatus().collectionRevision;
 		const show = async (pending: number, conflicts: number) => {
-			mocks.listMutations.mockResolvedValue(Array(pending).fill({}));
+			mocks.listMutations.mockResolvedValue(
+				Array.from({ length: pending }, (_, index) => ({ mutation_id: String(index) }))
+			);
 			mocks.listConflicts.mockResolvedValue(Array(conflicts).fill({}));
 			await module.refreshOfflineStatus();
 		};

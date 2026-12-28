@@ -39,6 +39,11 @@ function uniqueRows(rows: CollectionEntry[]): CollectionEntry[] {
 	return [...new Map(rows.map((row) => [collectionRowKey(row), row])).values()];
 }
 
+/** A repeated row has moved to a later page, so another one could be missing. */
+function hasRepeatedRow(rows: CollectionEntry[], next: CollectionEntry[]): boolean {
+	return uniqueRows([...rows, ...next]).length < rows.length + next.length;
+}
+
 /** The entries of one query, loaded page by page. */
 export function createCollectionList(): CollectionList {
 	let entries = $state.raw<CollectionEntry[]>([]);
@@ -53,6 +58,8 @@ export function createCollectionList(): CollectionList {
 	let query: CollectionListQuery | null = null;
 	/** A running refresh also loads a page that was requested in the meantime. */
 	let requestedPages = 0;
+	/** The entries have changed, and no refresh has succeeded since then. */
+	let outdated = false;
 	let running: AbortController | null = null;
 	let settled: Promise<void> = Promise.resolve();
 
@@ -78,7 +85,7 @@ export function createCollectionList(): CollectionList {
 		total = newTotal;
 		loadedPages = requestedPages = pages;
 		endReached = isEnd;
-		loading = loadingMore = false;
+		loading = loadingMore = outdated = false;
 		error = moreError = null;
 	}
 
@@ -98,6 +105,7 @@ export function createCollectionList(): CollectionList {
 	}
 
 	async function reloadPages(signal: AbortSignal) {
+		outdated = true;
 		try {
 			let rows: CollectionEntry[] = [];
 			let expectedTotal: number | null = null;
@@ -105,8 +113,9 @@ export function createCollectionList(): CollectionList {
 			for (let page = 1; ; page++) {
 				const result = await fetchPage(page, signal);
 				if (signal.aborted) return;
-				if (page > 1 && result.total !== expectedTotal && restarts < MAX_RESTARTS) {
-					// The entries have moved, so one of them could be missing between two pages.
+				const moved = result.total !== expectedTotal || hasRepeatedRow(rows, result.data);
+				if (page > 1 && moved && restarts < MAX_RESTARTS) {
+					// One of the entries could be missing between two pages.
 					restarts++;
 					rows = [];
 					page = 0;
@@ -128,11 +137,12 @@ export function createCollectionList(): CollectionList {
 	}
 
 	async function appendPage(signal: AbortSignal) {
+		if (outdated) return reloadPages(signal);
 		const page = requestedPages;
 		try {
 			const result = await fetchPage(page, signal);
 			if (signal.aborted) return;
-			if (result.total === total) {
+			if (result.total === total && !hasRepeatedRow(entries, result.data)) {
 				show([...entries, ...result.data], total, page, result.data.length === 0);
 			} else {
 				await reloadPages(signal);

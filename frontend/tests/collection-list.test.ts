@@ -109,14 +109,41 @@ describe('collection list', () => {
 		expect(list.error).toBeNull();
 	});
 
-	it('replaces a repeated row instead of adding it', async () => {
+	it('starts over when a row repeats although the total stays the same', async () => {
 		await list.load({});
-		// One entry was added and another one removed, so the total stays the same.
+		// One entry was added and another one removed.
 		stock = [{ ...entry, id: 999 }, ...ids(1, 249)];
 
 		await list.loadMore();
 
-		expect(shownIds()).toEqual(ids(1, 199).map(({ id }) => id));
+		expect(shownIds()).toEqual([999, ...ids(1, 199).map(({ id }) => id)]);
+		expect(requestedPages()).toEqual([1, 2, 1, 2]);
+	});
+
+	it('starts over when a row repeats during a refresh', async () => {
+		await list.load({});
+		await list.loadMore();
+		const lastPage = holdNextRequest();
+		const refreshed = list.refresh();
+		stock = [{ ...entry, id: 999 }, ...ids(1, 249)];
+		lastPage.release();
+		await refreshed;
+
+		expect(shownIds()).toEqual([999, ...ids(1, 199).map(({ id }) => id)]);
+	});
+
+	it('reloads the shown pages with the next one after a failed refresh', async () => {
+		await list.load({});
+		stock = ids(2, 250);
+		list.replaceRow(list.entries[0], null);
+		fetchCollection.mockRejectedValueOnce(new Error('Unavailable'));
+		await list.refresh();
+		expect(list.error).toBe('Unavailable');
+
+		await list.loadMore();
+
+		expect(shownIds()).toEqual(ids(2, 201).map(({ id }) => id));
+		expect(list.error).toBeNull();
 	});
 
 	it('treats missing issues as different rows', async () => {

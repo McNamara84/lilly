@@ -244,7 +244,7 @@ describe('Collection Add Page', () => {
 		await selectMaddrax(user);
 
 		expect(mockFetchAllSeriesIssues).toHaveBeenCalledWith('maddrax', undefined);
-		expect(mockFetchAllCollectionEntries).toHaveBeenCalledWith('maddrax');
+		expect(mockFetchAllCollectionEntries).toHaveBeenCalledWith('maddrax', expect.any(AbortSignal));
 		expect(screen.getAllByTestId('series-status-cell')).toHaveLength(2);
 		expect(screen.getByTestId('add-title')).toHaveTextContent('Maddrax');
 		for (const status of ['owned', 'duplicate', 'wanted', 'missing']) {
@@ -496,6 +496,9 @@ describe('Collection Add Page', () => {
 
 		setTestURL('/collection/add?series=perry-rhodan');
 		await waitFor(() => expect(mockFetchAllCollectionEntries).toHaveBeenCalledTimes(3));
+		// The remaining pages of the other series are not requested any more.
+		const signals = mockFetchAllCollectionEntries.mock.calls.map(([, signal]) => signal.aborted);
+		expect(signals).toEqual([true, true, false]);
 		await waitFor(() => expect(screen.getAllByTestId('series-status-cell')).toHaveLength(2));
 		late.resolve([makeEntry()]);
 		await settle();

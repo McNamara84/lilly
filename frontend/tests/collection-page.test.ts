@@ -359,6 +359,28 @@ describe('Collection Page', () => {
 		});
 	});
 
+	it('changes an entry that was added offline instead of adding another copy', async () => {
+		const pending = { ...sampleEntry, id: -5, notes: 'Offline', sync_state: 'pending' };
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchCollection.mockResolvedValue({ data: [pending], page: 1, per_page: 100, total: 1 });
+		mockFetchCollectionEntriesByIssue.mockResolvedValue([pending]);
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockUpdateCollectionEntry.mockResolvedValue(sampleEntry);
+		render(CollectionPage);
+
+		await (await screen.findByTestId('cover-card')).click();
+		expect(await screen.findByTestId('notes-textarea')).toHaveValue('Offline');
+		await screen.getByTestId('save-button').click();
+
+		await waitFor(() =>
+			expect(mockUpdateCollectionEntry).toHaveBeenCalledWith(
+				-5,
+				expect.objectContaining({ notes: 'Offline' })
+			)
+		);
+		expect(mockAddToCollection).not.toHaveBeenCalled();
+	});
+
 	it('calls addToCollection on save when entry is missing', async () => {
 		const missingEntry = {
 			...sampleEntry,
