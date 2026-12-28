@@ -33,6 +33,7 @@
 	let detailsOpen = $state(false);
 	let detailsToggle = $state<HTMLButtonElement>();
 	let detailsPanel = $state<HTMLElement>();
+	let bar = $state<HTMLElement>();
 	type TextField = 'issue_number' | 'title' | 'author';
 	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	/** The query that this bar reported or took over last. It comes back as `value`. */
@@ -162,6 +163,9 @@
 
 	function closeDetailsOnEscape(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || !detailsOpen) return;
+		// Safari does not focus the button that opened the filters, so the page gets the key.
+		const { target } = event;
+		if (target !== document.body && !(target instanceof Node && bar?.contains(target))) return;
 		// Browsers would also empty a search field.
 		event.preventDefault();
 		closeDetails();
@@ -176,7 +180,10 @@
 	}
 </script>
 
+<svelte:window onkeydown={closeDetailsOnEscape} />
+
 <div
+	bind:this={bar}
 	class="glass-nav sticky top-14 z-40 flex flex-col gap-2 px-4 py-3 sm:px-6 lg:px-8 roomy:flex-row roomy:flex-wrap roomy:gap-3"
 	data-testid="collection-filter-bar"
 >
@@ -240,11 +247,9 @@
 	</div>
 
 	<!-- Without enough room, the panel covers the list instead of pushing it down. -->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		id="collection-metadata-filters"
 		bind:this={detailsPanel}
-		onkeydown={closeDetailsOnEscape}
 		class={[
 			detailsOpen ? 'grid' : 'hidden',
 			'absolute inset-x-0 top-full grid-cols-2 items-end gap-3 overflow-y-auto overscroll-contain border-b border-(--glass-border) bg-(--surface-raised) px-4 py-4 text-xs shadow-xl sm:grid-cols-4 sm:px-6',

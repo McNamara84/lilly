@@ -126,10 +126,13 @@
 		const firstNewItem = list.entries.length;
 		const focused = document.activeElement;
 		await list.loadMore();
-		if (!requested || list.entries.length <= firstNewItem) return;
+		if (list.entries.length <= firstNewItem) return;
 		await tick();
-		// The user may have gone on in the meantime. The button itself disappears at the end.
-		if (document.activeElement === focused || document.activeElement === document.body) {
+		const { activeElement, body } = document;
+		// The button disappears at the end, and the keyboard position with it.
+		const lost = activeElement === body && focused !== body;
+		// The user may have gone on in the meantime.
+		if (lost || (requested && [focused, body].includes(activeElement))) {
 			grid?.focusItem(firstNewItem);
 		}
 	}

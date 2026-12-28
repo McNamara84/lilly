@@ -101,13 +101,13 @@
           "id": "filter_bar",
           "component": "CollectionFilterBar",
           "position": "Sticky below TopBar",
-          "description": "Series selector, edition selector for series with several editions, status chips, condition range, sort, inline search"
+          "description": "Series selector, edition selector for series with several editions, status chips, condition range, sort, inline search. On phones and in low windows only series and status stay in the bar, the rest opens in a panel"
         },
         {
           "id": "collection_grid",
           "component": "CoverGrid",
-          "data_source": "GET /api/v1/me/collection?series_slug={slug}&edition={edition_key}&status={status}&condition_min={condition_min}&condition_max={condition_max}&sort={field}&q={search}&page={n}",
-          "pagination": "Infinite scroll with Intersection Observer",
+          "data_source": "GET /api/v1/me/collection?series_slug={slug}&edition={edition_key}&status={status}&condition_min={condition_min}&condition_max={condition_max}&sort={field}&q={search}&page={n}&per_page=100",
+          "pagination": "LoadMore: three automatic loads while scrolling, then a button. A changed query starts at the first entry. Saving, deleting and synchronising keep the loaded entries and the position",
           "interactions": {
             "tap_card": "Opens IssueDetailSheet for the tapped issue",
             "long_press": "Enters multi-select mode for batch operations (mobile)",

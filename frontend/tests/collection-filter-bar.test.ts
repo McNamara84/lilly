@@ -343,6 +343,30 @@ describe('CollectionFilterBar', () => {
 		expect(onfilterchange).not.toHaveBeenCalled();
 	});
 
+	it('closes the detailed filters with Escape before a field was used', async () => {
+		render(CollectionFilterBar, { props: { series_options: seriesOptions, onfilterchange } });
+		const outside = document.body.appendChild(document.createElement('button'));
+		const user = userEvent.setup();
+		const toggle = screen.getByTestId('advanced-filter-toggle');
+
+		await user.click(toggle);
+		await user.keyboard('{Escape}');
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+		// Safari does not focus a button on click.
+		await user.click(toggle);
+		toggle.blur();
+		await user.keyboard('{Escape}');
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+		// Another part of the page, such as the detail sheet, uses the key itself.
+		await user.click(toggle);
+		outside.focus();
+		await user.keyboard('{Escape}');
+		expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		outside.remove();
+	});
+
 	it.each([
 		[{}, 'Filter'],
 		[{ series_slug: 'maddrax', status: 'owned', sort: 'title' }, 'Filter'],

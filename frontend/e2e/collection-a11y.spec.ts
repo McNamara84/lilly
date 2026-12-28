@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { openFilters } from './collection-helpers';
 import { expect, test } from './fixtures';
 
 // ---------------------------------------------------------------------------
@@ -17,6 +18,18 @@ test.describe('Collection Page Accessibility', () => {
 		expect(results.violations).toEqual([]);
 	});
 
+	test('has no accessibility violations with open filters on a phone', async ({ page }) => {
+		await page.setViewportSize({ width: 375, height: 812 });
+		await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden();
+		await openFilters(page);
+		const results = await new AxeBuilder({ page }).analyze();
+		expect(results.violations).toEqual([]);
+
+		await page.keyboard.press('Escape');
+		await expect(page.getByTestId('metadata-filters')).toBeHidden();
+		await expect(page.getByTestId('advanced-filter-toggle')).toBeFocused();
+	});
+
 	test('has a proper heading hierarchy', async ({ page }) => {
 		const h1 = page.getByRole('heading', { level: 1 });
 		await expect(h1).toBeVisible();
@@ -28,8 +41,7 @@ test.describe('Collection Page Accessibility', () => {
 	});
 
 	test('filter bar labels are accessible', async ({ page }) => {
-		const advancedToggle = page.getByTestId('advanced-filter-toggle');
-		if (await advancedToggle.isVisible()) await advancedToggle.click();
+		await openFilters(page);
 
 		// Series dropdown has an associated sr-only label
 		const seriesSelect = page.getByLabel(/serie/i);
@@ -57,6 +69,7 @@ test.describe('Collection Page Accessibility', () => {
 	});
 
 	test('sort direction toggle has descriptive aria-label', async ({ page }) => {
+		await openFilters(page);
 		const toggle = page.getByTestId('sort-dir-toggle');
 		const label = await toggle.getAttribute('aria-label');
 		expect(label).toMatch(/aufsteigend|absteigend/i);

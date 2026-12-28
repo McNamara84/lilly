@@ -676,6 +676,29 @@ describe('Collection Page', () => {
 		await waitFor(() => expect(screen.getAllByTestId('cover-card')[100]).toHaveFocus());
 	});
 
+	it('keeps the keyboard position when an automatic load removes the button', async () => {
+		vi.stubGlobal(
+			'IntersectionObserver',
+			class {
+				constructor(private readonly report: IntersectionObserverCallback) {}
+				observe(target: Element) {
+					target.addEventListener('focus', () =>
+						this.report([{ isIntersecting: true } as IntersectionObserverEntry], {} as never)
+					);
+				}
+				disconnect() {}
+			}
+		);
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(150) });
+		render(CollectionPage);
+		await screen.findAllByTestId('cover-card');
+
+		screen.getByTestId('collection-load-more').focus();
+
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')[100]).toHaveFocus());
+	});
+
 	it.each([
 		['the user', async () => screen.getByTestId('title-filter').focus()],
 		['an automatic load', undefined]
