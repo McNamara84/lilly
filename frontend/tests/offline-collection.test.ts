@@ -105,6 +105,28 @@ describe('offline collection queue', () => {
 		expect(filterLocalCollection(entries, { per_page: 0 }).per_page).toBe(1);
 	});
 
+	it.each([
+		['title', 'muller', ['Müller']],
+		['title', 'CAFE', ['Café']],
+		['title', '100%', ['100% Tod']],
+		['title', '_', []],
+		['title', 'strasse', []],
+		['author', 'bela', ['Müller']],
+		['q', 'bela', ['Müller']]
+	] as const)('finds %s "%s" like the server', (field, term, titles) => {
+		const entries = ['Müller', 'Café', '100% Tod', '1000 Jahre', 'Straße'].map((title, index) => ({
+			...entry,
+			id: index + 1,
+			issue_id: index + 1,
+			issue_number: index + 1,
+			title
+		}));
+
+		const result = filterLocalCollection(entries, { [field]: term }, new Map([[1, ['Béla Kühn']]]));
+
+		expect(result.data.map(({ title }) => title)).toEqual(titles);
+	});
+
 	it('derives missing issues from the cached reference data', async () => {
 		await replaceOfflineSnapshot({
 			...snapshot(1),
