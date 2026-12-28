@@ -4,8 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Mock API module before importing auth store
 vi.mock('#lib/api/auth.js', () => ({
 	fetchMe: vi.fn(),
-	logout: vi.fn(),
-	refreshToken: vi.fn()
+	logout: vi.fn()
 }));
 
 describe('Auth Store', () => {
@@ -53,51 +52,40 @@ describe('Auth Store', () => {
 		expect(auth.isLoading).toBe(false);
 	});
 
-	it('initAuth refreshes token and retries on initial fetchMe failure', async () => {
-		const { fetchMe, refreshToken } = await import('#lib/api/auth.js');
-		const mockFetchMe = vi.mocked(fetchMe);
-		const mockRefreshToken = vi.mocked(refreshToken);
-
-		mockFetchMe.mockRejectedValueOnce(new Error('Unauthorized')).mockResolvedValueOnce({
-			id: 2,
-			email: 'refreshed@test.com',
-			display_name: 'Refreshed',
-			email_verified: true,
-			role: 'user'
-		});
-		mockRefreshToken.mockResolvedValue(undefined);
+	it('initAuth sets user to null when there is no session', async () => {
+		const { fetchMe } = await import('#lib/api/auth.js');
+		vi.mocked(fetchMe).mockRejectedValue(new Error('Unauthorized'));
 
 		const { initAuth, getAuthState } = await import('#lib/stores/auth.svelte.js');
 		await initAuth();
 		const auth = getAuthState();
 
-		expect(mockRefreshToken).toHaveBeenCalledOnce();
-		expect(mockFetchMe).toHaveBeenCalledTimes(2);
-		expect(auth.user).toEqual({
-			id: 2,
-			email: 'refreshed@test.com',
-			display_name: 'Refreshed',
-			email_verified: true,
-			role: 'user'
-		});
-		expect(auth.isAuthenticated).toBe(true);
-	});
-
-	it('initAuth sets user to null when both fetchMe and refresh fail', async () => {
-		const { fetchMe, refreshToken } = await import('#lib/api/auth.js');
-		const mockFetchMe = vi.mocked(fetchMe);
-		const mockRefreshToken = vi.mocked(refreshToken);
-
-		mockFetchMe.mockRejectedValue(new Error('Unauthorized'));
-		mockRefreshToken.mockRejectedValue(new Error('Refresh failed'));
-
-		const { initAuth, getAuthState } = await import('#lib/stores/auth.svelte.js');
-		await initAuth();
-		const auth = getAuthState();
-
+		expect(fetchMe).toHaveBeenCalledOnce();
 		expect(auth.user).toBeNull();
 		expect(auth.isAuthenticated).toBe(false);
 		expect(auth.isLoading).toBe(false);
+	});
+
+	it('signs out when the server refuses to renew the session', async () => {
+		const { setUser, getAuthState } = await import('#lib/stores/auth.svelte.js');
+		const { apiFetch } = await import('#lib/api/session.js');
+		setUser({
+			id: 5,
+			email: 'set@test.com',
+			display_name: 'Set User',
+			email_verified: true,
+			role: 'user'
+		});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => Response.json({ code: 'SESSION_REQUIRED' }, { status: 401 }))
+		);
+		try {
+			expect((await apiFetch('/api/v1/me/profile')).status).toBe(401);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+		expect(getAuthState().isAuthenticated).toBe(false);
 	});
 
 	it('performLogout calls API and clears user', async () => {

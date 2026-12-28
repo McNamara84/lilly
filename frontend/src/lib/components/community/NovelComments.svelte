@@ -63,11 +63,13 @@
 		const current = ++request;
 		loading = true;
 		loadError = null;
+		const fetchPage = (number: number) =>
+			fetchNovelComments(novel_id, number, PER_PAGE, auth.isAuthenticated);
 		try {
-			let result = await fetchNovelComments(novel_id, target, PER_PAGE);
+			let result = await fetchPage(target);
 			// The last comment of a page may have been removed in the meantime.
 			if (result.data.length === 0 && result.total > 0) {
-				result = await fetchNovelComments(novel_id, Math.ceil(result.total / PER_PAGE), PER_PAGE);
+				result = await fetchPage(Math.ceil(result.total / PER_PAGE));
 			}
 			if (current !== request) return;
 			comments = result.data;

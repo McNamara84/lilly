@@ -1,3 +1,5 @@
+import { apiFetch } from '#lib/api/session.js';
+
 const API_BASE = '/api/v1';
 
 export type ReadingStatus = 'read' | 'unread';
@@ -31,14 +33,14 @@ async function handleResponse<T>(response: Response): Promise<T> {
 /** Novels in active series that the signed-in user has read, optionally of one series. */
 export async function fetchReadNovelIds(seriesSlug?: string): Promise<ReadonlySet<number>> {
 	const query = seriesSlug ? `?${new URLSearchParams({ series_slug: seriesSlug })}` : '';
-	const response = await fetch(`${API_BASE}/me/reading-status${query}`, {
+	const response = await apiFetch(`${API_BASE}/me/reading-status${query}`, {
 		credentials: 'same-origin'
 	});
 	return new Set((await handleResponse<{ read_novel_ids: number[] }>(response)).read_novel_ids);
 }
 
 export async function fetchReadingStatus(novelId: number): Promise<NovelReadingStatus> {
-	const response = await fetch(`${API_BASE}/me/reading-status/${novelId}`, {
+	const response = await apiFetch(`${API_BASE}/me/reading-status/${novelId}`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<NovelReadingStatus>(response);
@@ -48,7 +50,7 @@ export async function setReadingStatus(
 	novelId: number,
 	status: ReadingStatus
 ): Promise<NovelReadingStatus> {
-	const response = await fetch(`${API_BASE}/me/reading-status/${novelId}`, {
+	const response = await apiFetch(`${API_BASE}/me/reading-status/${novelId}`, {
 		method: 'PUT',
 		credentials: 'same-origin',
 		headers: { 'Content-Type': 'application/json' },
@@ -59,6 +61,8 @@ export async function setReadingStatus(
 
 /** Reading progress of every active series, including series without a read novel. */
 export async function fetchReadingProgress(): Promise<SeriesReadingProgress[]> {
-	const response = await fetch(`${API_BASE}/me/reading-progress`, { credentials: 'same-origin' });
+	const response = await apiFetch(`${API_BASE}/me/reading-progress`, {
+		credentials: 'same-origin'
+	});
 	return (await handleResponse<{ series: SeriesReadingProgress[] }>(response)).series;
 }

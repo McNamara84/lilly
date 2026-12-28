@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 import {
 	getCachedProfile,
@@ -205,7 +206,7 @@ export async function fetchCollection(
 	const init: RequestInit = { credentials: 'same-origin' };
 	if (signal) init.signal = signal;
 	try {
-		const response = await fetch(`${API_BASE}/me/collection${qs}`, init);
+		const response = await apiFetch(`${API_BASE}/me/collection${qs}`, init);
 		const result = await handleResponse<PaginatedCollection>(response);
 		signal?.throwIfAborted();
 		if (!isCurrentOfflineSession(version)) throw new Error('Die Sitzung wurde inzwischen beendet.');
@@ -280,7 +281,7 @@ function assertCollectionWriteSession(version: string): void {
 }
 
 async function addToCollectionOnline(body: AddCollectionEntryRequest): Promise<CollectionEntry> {
-	const response = await fetch(`${API_BASE}/me/collection`, {
+	const response = await apiFetch(`${API_BASE}/me/collection`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -338,7 +339,7 @@ async function updateCollectionEntryOnline(
 	id: number,
 	body: UpdateCollectionEntryRequest
 ): Promise<CollectionEntry> {
-	const response = await fetch(`${API_BASE}/me/collection/${id}`, {
+	const response = await apiFetch(`${API_BASE}/me/collection/${id}`, {
 		method: 'PATCH',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -392,7 +393,7 @@ export async function updateCollectionEntry(
 }
 
 export async function deleteCollectionEntry(id: number): Promise<void> {
-	const response = await fetch(`${API_BASE}/me/collection/${id}`, {
+	const response = await apiFetch(`${API_BASE}/me/collection/${id}`, {
 		method: 'DELETE',
 		credentials: 'same-origin'
 	});
@@ -409,7 +410,7 @@ export async function deleteCollectionEntry(id: number): Promise<void> {
 }
 
 export async function fetchCollectionStats(): Promise<CollectionStats> {
-	const response = await fetch(`${API_BASE}/me/collection/stats`, {
+	const response = await apiFetch(`${API_BASE}/me/collection/stats`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<CollectionStats>(response);
@@ -418,7 +419,7 @@ export async function fetchCollectionStats(): Promise<CollectionStats> {
 export async function fetchCollectionEntryByIssue(
 	issueId: number
 ): Promise<CollectionEntry | null> {
-	const response = await fetch(`${API_BASE}/me/collection/by-issue/${issueId}`, {
+	const response = await apiFetch(`${API_BASE}/me/collection/by-issue/${issueId}`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<CollectionEntry | null>(response);
@@ -430,7 +431,7 @@ export async function fetchCollectionEntriesByIssue(issueId: number): Promise<Co
 }
 
 export async function fetchOfflineSnapshot(): Promise<OfflineSnapshot> {
-	const response = await fetch(`${API_BASE}/me/collection/offline-snapshot`, {
+	const response = await apiFetch(`${API_BASE}/me/collection/offline-snapshot`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<OfflineSnapshot>(response);
@@ -447,7 +448,7 @@ export async function sendCollectionSync(
 	mutations: Record<string, unknown>[]
 ): Promise<CollectionSyncResponse> {
 	const version = offlineSessionVersion();
-	const response = await fetch(`${API_BASE}/me/collection/sync`, {
+	const response = await apiFetch(`${API_BASE}/me/collection/sync`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',

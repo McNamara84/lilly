@@ -612,7 +612,10 @@ mod tests {
                     .unwrap();
             assert_eq!(
                 value,
-                json!({"error": "Authentication required for reauthentication"})
+                json!({
+                    "error": "Authentication required for reauthentication",
+                    "code": "SESSION_REQUIRED"
+                })
             );
             assert_schema(
                 &spec,

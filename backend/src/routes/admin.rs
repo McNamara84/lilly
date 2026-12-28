@@ -1132,6 +1132,9 @@ pub(crate) mod tests {
                 StatusCode::UNAUTHORIZED,
                 "{method} {uri}"
             );
+            let body = to_bytes(anonymous.into_body(), 4_096).await.unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["code"], "SESSION_REQUIRED", "{method} {uri}");
 
             let user = app
                 .oneshot(request(method.clone(), uri, Some("user")))

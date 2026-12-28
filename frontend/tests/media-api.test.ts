@@ -132,6 +132,23 @@ describe('media API', () => {
 		await expect(promise).rejects.toThrow('Invalid or malformed image');
 	});
 
+	it('renews an expired session and sends the photo again', async () => {
+		const requests = captureRequests();
+		fetchMock.mockResolvedValueOnce(new Response('{}'));
+		const file = new File(['photo'], 'condition.png', { type: 'image/png' });
+		const promise = uploadCollectionPhoto(7, file, vi.fn());
+		requests[0].status = 401;
+		requests[0].response = { error: 'Missing authentication', code: 'SESSION_REQUIRED' };
+		requests[0].emit('load');
+		await vi.waitFor(() => expect(requests).toHaveLength(2));
+		expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/auth/refresh', expect.anything());
+		expect(requests[1].sentBody).toEqual(requests[0].sentBody);
+		requests[1].status = 201;
+		requests[1].response = { id: 45 };
+		requests[1].emit('load');
+		await expect(promise).resolves.toEqual({ id: 45 });
+	});
+
 	it('uses a stable fallback when a failed XHR has no JSON error', async () => {
 		const requests = captureRequests();
 		const promise = uploadCollectionPhoto(

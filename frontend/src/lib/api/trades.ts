@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { EditionSummary } from '#lib/api/series.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 
@@ -254,7 +255,7 @@ export async function fetchTradeOffers(
 	params: TradeListParams = {},
 	signal?: AbortSignal
 ): Promise<PaginatedResponse<TradeOffer>> {
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/me/trade-offers${buildQueryString(params)}`,
 		requestInit(signal)
 	);
@@ -265,7 +266,7 @@ export async function fetchWantedEntries(
 	params: TradeListParams = {},
 	signal?: AbortSignal
 ): Promise<PaginatedResponse<WantedEntry>> {
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/me/wanted${buildQueryString(params)}`,
 		requestInit(signal)
 	);
@@ -276,7 +277,7 @@ export async function fetchWantedCandidates(
 	params: WantedCandidateParams,
 	signal?: AbortSignal
 ): Promise<PaginatedResponse<WantedCandidate>> {
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/me/wanted/candidates${buildQueryString(params)}`,
 		requestInit(signal)
 	);
@@ -288,7 +289,7 @@ export async function addWantedBulk(
 	issueIds: number[],
 	editionSpecified = false
 ): Promise<BulkWantedResult> {
-	const response = await fetch(`${API_BASE}/me/wanted/bulk`, {
+	const response = await apiFetch(`${API_BASE}/me/wanted/bulk`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -298,7 +299,7 @@ export async function addWantedBulk(
 }
 
 export async function deleteWantedEntry(entryId: number): Promise<void> {
-	const response = await fetch(`${API_BASE}/me/wanted/${entryId}`, {
+	const response = await apiFetch(`${API_BASE}/me/wanted/${entryId}`, {
 		method: 'DELETE',
 		credentials: 'same-origin'
 	});
@@ -309,7 +310,7 @@ export async function fetchMatches(
 	params: PageParams = {},
 	signal?: AbortSignal
 ): Promise<PaginatedResponse<TradeMatch>> {
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/me/matches${buildQueryString(params)}`,
 		requestInit(signal)
 	);
@@ -317,7 +318,7 @@ export async function fetchMatches(
 }
 
 export async function fetchMatch(matchId: number, signal?: AbortSignal): Promise<TradeMatch> {
-	const response = await fetch(`${API_BASE}/me/matches/${matchId}`, requestInit(signal));
+	const response = await apiFetch(`${API_BASE}/me/matches/${matchId}`, requestInit(signal));
 	return handleResponse<TradeMatch>(response);
 }
 
@@ -326,7 +327,7 @@ export async function createTradeProposal(
 	offeredEntryIds: number[],
 	requestedEntryIds: number[]
 ): Promise<Trade> {
-	const response = await fetch(`${API_BASE}/me/matches/${matchId}/proposals`, {
+	const response = await apiFetch(`${API_BASE}/me/matches/${matchId}/proposals`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -342,7 +343,7 @@ export async function fetchOpenTrades(
 	params: PageParams = {},
 	signal?: AbortSignal
 ): Promise<PaginatedResponse<Trade>> {
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/me/trades${buildQueryString(params)}`,
 		requestInit(signal)
 	);
@@ -353,7 +354,7 @@ export async function fetchClosedTrades(
 	params: PageParams = {},
 	signal?: AbortSignal
 ): Promise<PaginatedResponse<Trade>> {
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/me/trades${buildQueryString({ ...params, scope: 'closed' })}`,
 		requestInit(signal)
 	);
@@ -361,12 +362,12 @@ export async function fetchClosedTrades(
 }
 
 export async function fetchTrade(tradeId: number, signal?: AbortSignal): Promise<Trade> {
-	const response = await fetch(`${API_BASE}/me/trades/${tradeId}`, requestInit(signal));
+	const response = await apiFetch(`${API_BASE}/me/trades/${tradeId}`, requestInit(signal));
 	return handleResponse<Trade>(response);
 }
 
 export async function acceptTrade(tradeId: number): Promise<Trade> {
-	const response = await fetch(`${API_BASE}/me/trades/${tradeId}/accept`, {
+	const response = await apiFetch(`${API_BASE}/me/trades/${tradeId}/accept`, {
 		method: 'POST',
 		credentials: 'same-origin'
 	});
@@ -374,7 +375,7 @@ export async function acceptTrade(tradeId: number): Promise<Trade> {
 }
 
 export async function cancelTrade(tradeId: number): Promise<void> {
-	const response = await fetch(`${API_BASE}/me/trades/${tradeId}/cancel`, {
+	const response = await apiFetch(`${API_BASE}/me/trades/${tradeId}/cancel`, {
 		method: 'POST',
 		credentials: 'same-origin'
 	});
@@ -382,7 +383,7 @@ export async function cancelTrade(tradeId: number): Promise<void> {
 }
 
 export async function completeTrade(tradeId: number): Promise<Trade> {
-	const response = await fetch(`${API_BASE}/me/trades/${tradeId}/complete`, {
+	const response = await apiFetch(`${API_BASE}/me/trades/${tradeId}/complete`, {
 		method: 'POST',
 		credentials: 'same-origin'
 	});
@@ -391,7 +392,7 @@ export async function completeTrade(tradeId: number): Promise<Trade> {
 
 /** Create or change the own rating of the trade partner. */
 export async function rateTrade(tradeId: number, scores: TradeRatingScores): Promise<Trade> {
-	const response = await fetch(`${API_BASE}/me/trades/${tradeId}/rating`, {
+	const response = await apiFetch(`${API_BASE}/me/trades/${tradeId}/rating`, {
 		method: 'PUT',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -401,7 +402,7 @@ export async function rateTrade(tradeId: number, scores: TradeRatingScores): Pro
 }
 
 export async function withdrawTradeRating(tradeId: number): Promise<void> {
-	const response = await fetch(`${API_BASE}/me/trades/${tradeId}/rating`, {
+	const response = await apiFetch(`${API_BASE}/me/trades/${tradeId}/rating`, {
 		method: 'DELETE',
 		credentials: 'same-origin'
 	});

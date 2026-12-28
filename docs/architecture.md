@@ -680,6 +680,7 @@ Die Authentifizierung basiert auf einem JWT-Paar:
 
 - **Access Token:** Kurzlebig (15 Minuten), wird als httpOnly-Cookie gespeichert. Enthält user_id, display_name und role als Claims.
 - **Refresh Token:** Langlebig (30 Tage), wird als httpOnly-Cookie gespeichert. Dient ausschließlich zur Erneuerung des Access Tokens. Der Zeitpunkt der letzten echten Credential-Prüfung wird bei einem Refresh nicht erneuert.
+- **Erneuerung in der Oberfläche:** Alle API-Anfragen laufen über `apiFetch` in `frontend/src/lib/api/session.ts`. Meldet der Server `SESSION_REQUIRED`, erneuert die App die Sitzung einmal für alle wartenden Anfragen und wiederholt sie. Eine Web-Locks-Sperre lässt Erneuerung und Abmeldung über alle Tabs hinweg nacheinander laufen. Lehnt der Server die Erneuerung ab, gilt der Nutzer als abgemeldet. Nach einer Abmeldung oder einem Kontowechsel wird nichts wiederholt.
 - **Sofortiger Session-Widerruf:** Access-Tokens enthalten `session_version` und `auth_time`. Jede authentifizierte Anfrage gleicht Version und aktiven Kontostatus mit MariaDB ab; eine Löschanforderung sperrt dadurch auch bereits ausgestellte Tokens sofort. Eine neue Sitzung entsteht nur, wenn die Version seit der Prüfung der Anmeldung unverändert ist.
 - **Rollenwechsel:** Bereits ausgestellte Access Tokens behalten ihre Rolle bis zum Ablauf. Ein Refresh liest die aktuelle Rolle aus MariaDB und stellt danach einen Token mit der neuen Rolle aus.
 - **OAuth2 Flow:** Authorization Code Flow mit PKCE S256, zufälligem State und zusätzlicher

@@ -215,7 +215,7 @@ describe('NovelComments', () => {
 			'Spannend!',
 			expect.stringMatching(/^[0-9a-f-]{36}$/)
 		);
-		expect(api.fetchNovelComments).toHaveBeenLastCalledWith(42, 1, 20);
+		expect(api.fetchNovelComments).toHaveBeenLastCalledWith(42, 1, 20, true);
 		expect(screen.getByLabelText('Dein Kommentar')).toHaveValue('');
 		expect(screen.getByTestId('comment-message')).toHaveTextContent('Kommentar veröffentlicht.');
 	});
@@ -395,7 +395,7 @@ describe('NovelComments', () => {
 		api.fetchNovelComments.mockResolvedValueOnce(commentPage([novelComment()], { total: 20 }));
 		await userEvent.click(screen.getByRole('button', { name: 'Zurück' }));
 		await waitFor(() => expect(api.fetchNovelComments).toHaveBeenCalledTimes(2));
-		expect(api.fetchNovelComments).toHaveBeenLastCalledWith(42, 1, 20);
+		expect(api.fetchNovelComments).toHaveBeenLastCalledWith(42, 1, 20, true);
 	});
 
 	it('offers a retry after a failed request and needs a connection', async () => {

@@ -1,3 +1,5 @@
+import { apiFetch } from '#lib/api/session.js';
+
 const API_BASE = '/api/v1';
 
 export interface SeriesAdmin {
@@ -298,14 +300,14 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 export async function fetchAllSeries(): Promise<SeriesAdmin[]> {
-	const response = await fetch(`${API_BASE}/admin/series`, {
+	const response = await apiFetch(`${API_BASE}/admin/series`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<SeriesAdmin[]>(response);
 }
 
 export async function activateSeries(slug: string): Promise<void> {
-	const response = await fetch(`${API_BASE}/admin/series/${encodeURIComponent(slug)}/activate`, {
+	const response = await apiFetch(`${API_BASE}/admin/series/${encodeURIComponent(slug)}/activate`, {
 		method: 'POST',
 		credentials: 'same-origin'
 	});
@@ -313,16 +315,19 @@ export async function activateSeries(slug: string): Promise<void> {
 }
 
 export async function deactivateSeries(slug: string): Promise<void> {
-	const response = await fetch(`${API_BASE}/admin/series/${encodeURIComponent(slug)}/deactivate`, {
-		method: 'POST',
-		credentials: 'same-origin'
-	});
+	const response = await apiFetch(
+		`${API_BASE}/admin/series/${encodeURIComponent(slug)}/deactivate`,
+		{
+			method: 'POST',
+			credentials: 'same-origin'
+		}
+	);
 	await handleResponse(response);
 }
 
 /** Hides a further edition. The main edition is only hidden together with its series. */
 export async function deactivateEdition(slug: string, editionKey: string): Promise<void> {
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/admin/series/${encodeURIComponent(slug)}/editions/${encodeURIComponent(editionKey)}/deactivate`,
 		{ method: 'POST', credentials: 'same-origin' }
 	);
@@ -330,14 +335,14 @@ export async function deactivateEdition(slug: string, editionKey: string): Promi
 }
 
 export async function fetchAdapters(): Promise<Adapter[]> {
-	const response = await fetch(`${API_BASE}/admin/adapters`, {
+	const response = await apiFetch(`${API_BASE}/admin/adapters`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<Adapter[]>(response);
 }
 
 export async function startImport(adapterName: string): Promise<ImportJob> {
-	const response = await fetch(`${API_BASE}/admin/import`, {
+	const response = await apiFetch(`${API_BASE}/admin/import`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -347,14 +352,14 @@ export async function startImport(adapterName: string): Promise<ImportJob> {
 }
 
 export async function fetchImportJob(id: number): Promise<ImportJob> {
-	const response = await fetch(`${API_BASE}/admin/import/${id}`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/${id}`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<ImportJob>(response);
 }
 
 export async function cancelImport(id: number): Promise<ImportJob> {
-	const response = await fetch(`${API_BASE}/admin/import/${id}/cancel`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/${id}/cancel`, {
 		method: 'POST',
 		credentials: 'same-origin'
 	});
@@ -362,7 +367,7 @@ export async function cancelImport(id: number): Promise<ImportJob> {
 }
 
 export async function retryImport(id: number): Promise<ImportJob> {
-	const response = await fetch(`${API_BASE}/admin/import/${id}/retry`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/${id}/retry`, {
 		method: 'POST',
 		credentials: 'same-origin'
 	});
@@ -373,7 +378,7 @@ export async function fetchImportErrors(
 	id: number,
 	page: number = 1
 ): Promise<PaginatedImportErrors> {
-	const response = await fetch(`${API_BASE}/admin/import/${id}/errors?page=${page}`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/${id}/errors?page=${page}`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<PaginatedImportErrors>(response);
@@ -383,14 +388,14 @@ export async function fetchImportSeriesIssues(
 	id: number,
 	page: number = 1
 ): Promise<PaginatedIssues> {
-	const response = await fetch(`${API_BASE}/admin/import/${id}/series-issues?page=${page}`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/${id}/series-issues?page=${page}`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<PaginatedIssues>(response);
 }
 
 export async function fetchImportReviewSummary(id: number): Promise<ImportReviewSummary> {
-	const response = await fetch(`${API_BASE}/admin/import/${id}/review/summary`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/${id}/review/summary`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<ImportReviewSummary>(response);
@@ -410,7 +415,7 @@ export async function fetchImportReviewItems(
 	if (filters.severity) parameters.set('severity', filters.severity);
 	if (filters.coverStatus) parameters.set('cover_status', filters.coverStatus);
 	if (filters.sample) parameters.set('sample', 'true');
-	const response = await fetch(`${API_BASE}/admin/import/${id}/review/items?${parameters}`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/${id}/review/items?${parameters}`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<PaginatedReviewItems>(response);
@@ -420,7 +425,7 @@ export async function activateImport(
 	id: number,
 	acknowledgeWarnings: boolean
 ): Promise<ActivationResponse> {
-	const response = await fetch(`${API_BASE}/admin/import/${id}/activate`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/${id}/activate`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -435,7 +440,7 @@ export async function activateImportEdition(
 	editionKey: string,
 	acknowledgeWarnings: boolean
 ): Promise<ActivationResponse> {
-	const response = await fetch(
+	const response = await apiFetch(
 		`${API_BASE}/admin/import/${id}/editions/${encodeURIComponent(editionKey)}/activate`,
 		{
 			method: 'POST',
@@ -448,14 +453,14 @@ export async function activateImportEdition(
 }
 
 export async function fetchImportHistory(): Promise<ImportJob[]> {
-	const response = await fetch(`${API_BASE}/admin/import/history`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/history`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<ImportJob[]>(response);
 }
 
 export async function fetchImportSchedule(): Promise<ImportScheduleStatus> {
-	const response = await fetch(`${API_BASE}/admin/import/schedule`, {
+	const response = await apiFetch(`${API_BASE}/admin/import/schedule`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<ImportScheduleStatus>(response);
@@ -494,12 +499,12 @@ export interface AdminWarnings {
 }
 
 export async function fetchAdminWarnings(): Promise<AdminWarnings> {
-	const response = await fetch(`${API_BASE}/admin/warnings`, { credentials: 'same-origin' });
+	const response = await apiFetch(`${API_BASE}/admin/warnings`, { credentials: 'same-origin' });
 	return handleResponse<AdminWarnings>(response);
 }
 
 export async function retryFeedbackDelivery(id: number): Promise<void> {
-	const response = await fetch(`${API_BASE}/admin/feedback-deliveries/${id}/retry`, {
+	const response = await apiFetch(`${API_BASE}/admin/feedback-deliveries/${id}/retry`, {
 		method: 'POST',
 		credentials: 'same-origin'
 	});

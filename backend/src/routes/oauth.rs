@@ -127,7 +127,9 @@ async fn start_oauth(
     let reauth_user_id = match payload.intent {
         OAuthIntent::Reauth => {
             let auth = auth.0.ok_or_else(|| {
-                AppError::Unauthorized("Authentication required for reauthentication".to_string())
+                AppError::SessionRequired(
+                    "Authentication required for reauthentication".to_string(),
+                )
             })?;
             let methods = oauth_auth_methods(&state, auth.user_id).await?;
             let linked = match provider {

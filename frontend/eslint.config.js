@@ -33,6 +33,14 @@ export default ts.config(
 		}
 	},
 	{
+		// `apiFetch` renews an expired session, which every request to the API may run into.
+		files: ['src/lib/api/**/*.ts'],
+		ignores: ['src/lib/api/session.ts'],
+		rules: {
+			'no-restricted-globals': ['error', { name: 'fetch', message: 'Use apiFetch instead.' }]
+		}
+	},
+	{
 		ignores: [
 			'build/',
 			'.svelte-kit/',

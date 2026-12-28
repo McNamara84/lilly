@@ -1,3 +1,4 @@
+import { apiFetch } from '#lib/api/session.js';
 import type { LoginResponse } from '#lib/api/auth.js';
 import { networkRequestError, PasskeyError } from '#lib/passkeys/errors.js';
 
@@ -66,7 +67,7 @@ async function request<T>(
 ): Promise<T> {
 	let response: Response;
 	try {
-		response = await fetch(`${API_BASE}${path}`, {
+		response = await apiFetch(`${API_BASE}${path}`, {
 			method,
 			credentials: 'same-origin',
 			cache: 'no-store',

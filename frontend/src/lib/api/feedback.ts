@@ -1,4 +1,4 @@
-import { refreshToken } from '#lib/api/auth.js';
+import { apiFetch } from '#lib/api/session.js';
 
 export type FeedbackCategory = 'bug' | 'idea' | 'usability' | 'other';
 
@@ -31,7 +31,7 @@ export class FeedbackError extends Error {
 
 async function post(feedback: Feedback): Promise<Response> {
 	try {
-		return await fetch('/api/v1/feedback', {
+		return await apiFetch('/api/v1/feedback', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			credentials: 'same-origin',
@@ -46,12 +46,7 @@ async function post(feedback: Feedback): Promise<Response> {
 }
 
 export async function sendFeedback(feedback: Feedback): Promise<void> {
-	let response = await post(feedback);
-	if (response.status === 401) {
-		// Writing can take longer than the short-lived session lasts.
-		await refreshToken().catch(() => undefined);
-		response = await post(feedback);
-	}
+	const response = await post(feedback);
 	if (response.ok) return;
 	const body = (await response.json().catch(() => null)) as {
 		fields?: Record<string, string>;

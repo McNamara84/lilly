@@ -1,3 +1,5 @@
+import { apiFetch, changeSession } from '#lib/api/session.js';
+
 export interface LoginRequest {
 	email: string;
 	password: string;
@@ -93,7 +95,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 export async function login(credentials: LoginRequest): Promise<LoginResponse> {
-	const response = await fetch(`${API_BASE}/auth/login`, {
+	const response = await apiFetch(`${API_BASE}/auth/login`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -103,7 +105,7 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 }
 
 export async function register(data: RegisterRequest): Promise<RegisterResponse> {
-	const response = await fetch(`${API_BASE}/auth/register`, {
+	const response = await apiFetch(`${API_BASE}/auth/register`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -113,7 +115,7 @@ export async function register(data: RegisterRequest): Promise<RegisterResponse>
 }
 
 export async function fetchAuthOptions(): Promise<AuthOptionsResponse> {
-	const response = await fetch(`${API_BASE}/auth/options`, { credentials: 'same-origin' });
+	const response = await apiFetch(`${API_BASE}/auth/options`, { credentials: 'same-origin' });
 	return handleResponse<AuthOptionsResponse>(response);
 }
 
@@ -122,7 +124,7 @@ export async function startOAuth(
 	intent: OAuthIntent,
 	consent?: { privacy_consent: boolean; privacy_policy_version: string }
 ): Promise<string> {
-	const response = await fetch(`${API_BASE}/auth/oauth/${provider}/start`, {
+	const response = await apiFetch(`${API_BASE}/auth/oauth/${provider}/start`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -135,12 +137,12 @@ export async function startOAuth(
 }
 
 export async function fetchPendingOAuthLink(): Promise<PendingOAuthLink> {
-	const response = await fetch(`${API_BASE}/auth/oauth/link`, { credentials: 'same-origin' });
+	const response = await apiFetch(`${API_BASE}/auth/oauth/link`, { credentials: 'same-origin' });
 	return handleResponse<PendingOAuthLink>(response);
 }
 
 export async function confirmOAuthLink(confirmationToken: string): Promise<void> {
-	const response = await fetch(`${API_BASE}/auth/oauth/link`, {
+	const response = await apiFetch(`${API_BASE}/auth/oauth/link`, {
 		method: 'POST',
 		headers: {
 			'Content-Type': 'application/json',
@@ -153,7 +155,7 @@ export async function confirmOAuthLink(confirmationToken: string): Promise<void>
 }
 
 export async function cancelOAuthLink(): Promise<void> {
-	const response = await fetch(`${API_BASE}/auth/oauth/link`, {
+	const response = await apiFetch(`${API_BASE}/auth/oauth/link`, {
 		method: 'DELETE',
 		credentials: 'same-origin'
 	});
@@ -161,39 +163,31 @@ export async function cancelOAuthLink(): Promise<void> {
 }
 
 export async function fetchPrivacyConsents(): Promise<PrivacyConsent[]> {
-	const response = await fetch(`${API_BASE}/me/privacy-consents`, {
+	const response = await apiFetch(`${API_BASE}/me/privacy-consents`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<PrivacyConsent[]>(response);
 }
 
 export async function fetchMe(): Promise<MeResponse> {
-	const response = await fetch(`${API_BASE}/auth/me`, {
+	const response = await apiFetch(`${API_BASE}/auth/me`, {
 		credentials: 'same-origin'
 	});
 	return handleResponse<MeResponse>(response);
 }
 
-export async function refreshToken(): Promise<void> {
-	const response = await fetch(`${API_BASE}/auth/refresh`, {
-		method: 'POST',
-		credentials: 'same-origin'
-	});
-	if (!response.ok) {
-		throw new Error('Token refresh failed');
-	}
-}
-
 export async function logout(): Promise<void> {
-	const response = await fetch(`${API_BASE}/auth/logout`, {
-		method: 'POST',
-		credentials: 'same-origin'
-	});
+	const response = await changeSession(() =>
+		apiFetch(`${API_BASE}/auth/logout`, {
+			method: 'POST',
+			credentials: 'same-origin'
+		})
+	);
 	if (!response.ok) await handleResponse<void>(response);
 }
 
 export async function resendVerification(email: string): Promise<void> {
-	const response = await fetch(`${API_BASE}/auth/resend-verification`, {
+	const response = await apiFetch(`${API_BASE}/auth/resend-verification`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -203,7 +197,7 @@ export async function resendVerification(email: string): Promise<void> {
 }
 
 export async function requestPasswordReset(email: string): Promise<{ message: string }> {
-	const response = await fetch(`${API_BASE}/auth/password-reset/request`, {
+	const response = await apiFetch(`${API_BASE}/auth/password-reset/request`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',
@@ -215,7 +209,7 @@ export async function requestPasswordReset(email: string): Promise<{ message: st
 export async function confirmPasswordReset(
 	data: PasswordResetConfirmRequest
 ): Promise<{ message: string }> {
-	const response = await fetch(`${API_BASE}/auth/password-reset/confirm`, {
+	const response = await apiFetch(`${API_BASE}/auth/password-reset/confirm`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'same-origin',

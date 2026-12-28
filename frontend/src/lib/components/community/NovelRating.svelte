@@ -33,7 +33,7 @@
 		const current = ++request;
 		error = null;
 		try {
-			const loaded = await fetchNovelRating(novel_id);
+			const loaded = await fetchNovelRating(novel_id, auth.isAuthenticated);
 			if (current === request) rating = loaded;
 		} catch {
 			if (current === request) error = 'Bewertungen konnten nicht geladen werden.';

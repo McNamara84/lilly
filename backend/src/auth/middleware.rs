@@ -15,7 +15,7 @@ async fn validate_active_claims(state: &AppState, claims: &jwt::Claims) -> Resul
 
     let auth_state = crate::db::users::find_auth_state(&state.inner.pool, claims.sub)
         .await?
-        .ok_or_else(|| AppError::Unauthorized("Invalid or expired token".to_string()))?;
+        .ok_or_else(|| AppError::SessionRequired("Invalid or expired token".to_string()))?;
     if auth_state.account_state != "active" {
         return Err(AppError::Forbidden {
             message: "Account deletion is pending".to_string(),
@@ -23,7 +23,7 @@ async fn validate_active_claims(state: &AppState, claims: &jwt::Claims) -> Resul
         });
     }
     if auth_state.session_version != claims.session_version {
-        return Err(AppError::Unauthorized(
+        return Err(AppError::SessionRequired(
             "Invalid or expired token".to_string(),
         ));
     }
@@ -86,15 +86,15 @@ impl FromRequestParts<AppState> for AuthUser {
     ) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_request_parts(parts, state)
             .await
-            .map_err(|_| AppError::Unauthorized("Missing authentication".to_string()))?;
+            .map_err(|_| AppError::SessionRequired("Missing authentication".to_string()))?;
 
         let access_token = jar
             .get("access_token")
             .map(|c| c.value().to_string())
-            .ok_or_else(|| AppError::Unauthorized("Missing authentication".to_string()))?;
+            .ok_or_else(|| AppError::SessionRequired("Missing authentication".to_string()))?;
 
         let claims = jwt::validate_token(&access_token, &state.inner.jwt_secret)
-            .map_err(|_| AppError::Unauthorized("Invalid or expired token".to_string()))?;
+            .map_err(|_| AppError::SessionRequired("Invalid or expired token".to_string()))?;
         validate_active_claims(state, &claims).await?;
 
         Ok(Self {
