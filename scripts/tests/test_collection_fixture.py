@@ -85,10 +85,10 @@ class FixtureTests(unittest.TestCase):
             for direction in ("asc", "desc"):
                 self.assertIn((f"sort-{field}-{direction}", {"sort": field, "sort_dir": direction}), scenarios)
 
-    def test_collation_and_like_wildcards(self):
+    def test_collation_and_literal_wildcards(self):
         for value, query, match in [("Müller", "muller", True), ("Café", "cafe", True),
-                                     ("ABCD", "a_d", False), ("ABCD", "a%d", True),
-                                     ("ABCD", "b_c", False), ("A\nC", "a_c", True),
+                                     ("ABCD", "a%d", False), ("A%D", "a%d", True),
+                                     ("ABC", "a_c", False), ("A_C", "a_c", True),
                                      ("ABCD", "  bc  ", True), ("ABCD", "z", False)]:
             with self.subTest(value=value, query=query):
                 self.assertEqual(fixture.contains(value, query), match)

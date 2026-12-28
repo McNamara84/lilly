@@ -4,7 +4,6 @@ from datetime import date, timedelta
 from functools import lru_cache
 import hashlib
 import json
-import re
 import unicodedata
 
 VERSION = 5
@@ -29,10 +28,8 @@ def text_key(value):
 
 
 def contains(value, pattern):
-    pattern = text_key(pattern.strip())
-    expression = "".join(".*" if c == "%" else "." if c == "_" else re.escape(c)
-                         for c in pattern)
-    return re.search(expression, text_key(value), re.DOTALL) is not None
+    """The search takes the wildcards of LIKE literally."""
+    return text_key(pattern.strip()) in text_key(value)
 
 
 def issues():
