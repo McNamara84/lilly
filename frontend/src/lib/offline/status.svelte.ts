@@ -8,6 +8,9 @@ let pendingCount = $state(0);
 let conflictCount = $state(0);
 let lastSyncedAt = $state<string | null>(null);
 let syncError = $state<string | null>(null);
+let collectionRevision = $state(0);
+/** The member whose queue the counts describe. */
+let countedUserId: number | null = null;
 let initialized = false;
 let connectivityVersion = 0;
 
@@ -57,6 +60,10 @@ export function getOfflineStatus() {
 		},
 		get syncError() {
 			return syncError;
+		},
+		/** Increases when the server has confirmed or refused changes, also those of other tabs. */
+		get collectionRevision() {
+			return collectionRevision;
 		}
 	};
 }
@@ -64,6 +71,7 @@ export function getOfflineStatus() {
 export async function refreshOfflineStatus(): Promise<void> {
 	const profile = await getCachedProfile().catch(() => null);
 	if (!profile) {
+		countedUserId = null;
 		pendingCount = 0;
 		conflictCount = 0;
 		lastSyncedAt = null;
@@ -74,6 +82,9 @@ export async function refreshOfflineStatus(): Promise<void> {
 		listConflicts(profile.id),
 		getSnapshotTimestamp(profile.id)
 	]);
+	const settled = mutations.length < pendingCount || conflicts.length !== conflictCount;
+	if (settled && countedUserId === profile.id) collectionRevision++;
+	countedUserId = profile.id;
 	pendingCount = mutations.length;
 	conflictCount = conflicts.length;
 	lastSyncedAt = timestamp;

@@ -21,6 +21,13 @@ import type {
 
 const activeSyncs = new Map<number, Promise<CollectionSyncResponse | null>>();
 const LEASE_MS = 60_000;
+/** The server's IDs of entries that were created offline and sent by this tab. */
+const confirmedIds = new Map<number, number>();
+
+/** An open detail sheet can still know an entry by its temporary ID. */
+export function confirmedEntryId(id: number): number {
+	return confirmedIds.get(id) ?? id;
+}
 
 function changed(): void {
 	if (typeof window !== 'undefined') window.dispatchEvent(new Event('lilly:offline-change'));
@@ -404,6 +411,12 @@ async function drainQueue(
 					return true;
 				});
 				if (!committed) break;
+				for (const { mutation_id, status, entry } of response.results) {
+					const mutation = batch.find((item) => item.mutation_id === mutation_id);
+					const applied = status === 'applied' || status === 'already_applied';
+					if (applied && entry && mutation?.operation === 'create')
+						confirmedIds.set(mutation.temp_entry_id, entry.id);
+				}
 				results.push(...response.results);
 				if (
 					batch.some(

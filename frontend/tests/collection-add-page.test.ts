@@ -1,9 +1,18 @@
+import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { tick } from 'svelte';
 import AddPage from '../src/routes/collection/add/+page.svelte';
+import { queueCollectionCreate, synchronizeCollection } from '#lib/offline/collection.js';
+import { replaceOfflineSnapshot } from '#lib/offline/database.js';
+import {
+	entry as offlineEntry,
+	issue as offlineIssue,
+	snapshot as offlineSnapshot
+} from './fixtures/offline';
 import { setTestURL } from '../test-support/navigation.svelte.js';
+import { testOfflineStatus } from '../test-support/offline-status.svelte.js';
 import { novelsOf, readingProgress, readingStatus, settle } from './fixtures/reading';
 import {
 	firstDragons,
@@ -14,6 +23,11 @@ import {
 	sinclairEntry,
 	thirdSkulls
 } from './fixtures/editions';
+
+vi.mock('#lib/offline/status.svelte.js', async () => {
+	const { testOfflineStatus } = await import('../test-support/offline-status.svelte.js');
+	return { getOfflineStatus: () => testOfflineStatus };
+});
 
 const mockGetAuthState = vi.fn();
 
@@ -444,6 +458,117 @@ describe('Collection Add Page', () => {
 		(toastTimer?.[0] as () => void)();
 		await tick();
 		expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
+	});
+
+	it('shows the result of a synchronisation without closing the details', async () => {
+		mockFetchAllCollectionEntries.mockResolvedValue([]);
+		render(AddPage);
+		const user = userEvent.setup();
+		await selectMaddrax(user);
+		const [first, second] = screen.getAllByTestId('series-status-cell');
+		await user.click(second);
+		await user.type(screen.getByTestId('notes-textarea'), 'Noch nicht gespeichert');
+
+		mockFetchAllCollectionEntries.mockResolvedValue([makeEntry()]);
+		testOfflineStatus.collectionRevision++;
+
+		await waitFor(() => expect(first).toHaveAttribute('data-status', 'owned'));
+		expect(first).toBeInTheDocument();
+		expect(screen.getByTestId('notes-textarea')).toHaveValue('Noch nicht gespeichert');
+		expect(mockFetchAllSeriesIssues).toHaveBeenCalledOnce();
+
+		// A failed update leaves everything as it was.
+		mockFetchAllCollectionEntries.mockRejectedValueOnce(new Error('Unavailable'));
+		testOfflineStatus.collectionRevision++;
+		await settle();
+		expect(first).toHaveAttribute('data-status', 'owned');
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('ignores synchronised entries of a series that was left in the meantime', async () => {
+		render(AddPage);
+		const user = userEvent.setup();
+		await selectMaddrax(user);
+		const late = Promise.withResolvers<unknown>();
+		mockFetchAllCollectionEntries.mockReturnValueOnce(late.promise);
+		testOfflineStatus.collectionRevision++;
+		await waitFor(() => expect(mockFetchAllCollectionEntries).toHaveBeenCalledTimes(2));
+
+		setTestURL('/collection/add?series=perry-rhodan');
+		await waitFor(() => expect(mockFetchAllCollectionEntries).toHaveBeenCalledTimes(3));
+		await waitFor(() => expect(screen.getAllByTestId('series-status-cell')).toHaveLength(2));
+		late.resolve([makeEntry()]);
+		await settle();
+
+		expect(screen.getAllByTestId('series-status-cell')[0]).toHaveAttribute(
+			'data-status',
+			'missing'
+		);
+	});
+
+	it('loads the grid again when a synchronisation ends before it is complete', async () => {
+		const outdated = Promise.withResolvers<unknown>();
+		mockFetchAllCollectionEntries.mockReturnValueOnce(outdated.promise);
+		setTestURL('/collection/add?series=maddrax');
+		render(AddPage);
+		await waitFor(() => expect(mockFetchAllCollectionEntries).toHaveBeenCalledOnce());
+
+		mockFetchAllCollectionEntries.mockResolvedValue([makeEntry()]);
+		testOfflineStatus.collectionRevision++;
+
+		const [first] = await screen.findAllByTestId('series-status-cell');
+		outdated.resolve([]);
+		await settle();
+		expect(first).toHaveAttribute('data-status', 'owned');
+	});
+
+	it('does not lose an added issue to an older answer', async () => {
+		mockAddToCollection.mockResolvedValue(makeEntry());
+		render(AddPage);
+		const user = userEvent.setup();
+		await selectMaddrax(user);
+		const outdated = Promise.withResolvers<unknown>();
+		mockFetchAllCollectionEntries.mockReturnValueOnce(outdated.promise);
+		testOfflineStatus.collectionRevision++;
+		await waitFor(() => expect(mockFetchAllCollectionEntries).toHaveBeenCalledTimes(2));
+
+		mockFetchAllCollectionEntries.mockResolvedValue([makeEntry()]);
+		const [first] = screen.getAllByTestId('series-status-cell');
+		await user.click(first);
+		await user.click(screen.getByTestId('save-button'));
+		await waitFor(() => expect(first).toHaveAttribute('data-status', 'owned'));
+		outdated.resolve([]);
+		await settle();
+
+		expect(first).toHaveAttribute('data-status', 'owned');
+	});
+
+	it('replaces the temporary entry that was confirmed while saving', async () => {
+		const send = async (mutations: Record<string, unknown>[]) => ({
+			results: mutations.map(({ mutation_id }) => ({
+				mutation_id: String(mutation_id),
+				status: 'applied' as const,
+				entry: { ...offlineEntry, id: 99 },
+				error: null,
+				code: null
+			}))
+		});
+		await replaceOfflineSnapshot(offlineSnapshot(1, []));
+		const { entry: temporary } = await queueCollectionCreate(1, { issue_id: offlineIssue.id });
+		mockFetchAllCollectionEntries.mockResolvedValue([makeEntry({ id: temporary.id })]);
+		mockUpdateCollectionEntry.mockImplementation(async () => {
+			await synchronizeCollection(1, send);
+			return makeEntry({ id: 99, status: 'wanted' });
+		});
+		render(AddPage);
+		const user = userEvent.setup();
+		await selectMaddrax(user);
+		const [first] = screen.getAllByTestId('series-status-cell');
+
+		await user.click(first);
+		await user.click(screen.getByTestId('save-button'));
+
+		await waitFor(() => expect(first).toHaveAttribute('data-status', 'wanted'));
 	});
 
 	it('removes an existing entry only through the explicit delete action', async () => {

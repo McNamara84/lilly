@@ -9,6 +9,7 @@ import {
 } from '#lib/offline/database.js';
 import {
 	IncompleteCatalogueError,
+	confirmedEntryId,
 	queueCollectionCreate,
 	queueCollectionUpdate,
 	readLocalCollection,
@@ -349,9 +350,10 @@ async function updateCollectionEntryOnline(
 }
 
 export async function updateCollectionEntry(
-	id: number,
+	knownId: number,
 	body: UpdateCollectionEntryRequest
 ): Promise<CollectionEntry> {
+	const id = confirmedEntryId(knownId);
 	const version = offlineSessionVersion();
 	assertCollectionWriteSession(version);
 	const profile = await getCachedProfile().catch(() => null);

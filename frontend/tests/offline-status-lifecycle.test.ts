@@ -93,6 +93,34 @@ describe('offline status lifecycle', () => {
 		expect(mocks.getSnapshotTimestamp).toHaveBeenCalledWith(7);
 	});
 
+	it('reports confirmed and parked changes, but not the first look at the queue', async () => {
+		const module = await import('#lib/offline/status.svelte.js');
+		const revision = () => module.getOfflineStatus().collectionRevision;
+		const show = async (pending: number, conflicts: number) => {
+			mocks.listMutations.mockResolvedValue(Array(pending).fill({}));
+			mocks.listConflicts.mockResolvedValue(Array(conflicts).fill({}));
+			await module.refreshOfflineStatus();
+		};
+		await show(2, 1);
+		expect(revision()).toBe(0);
+		await show(3, 1); // a new local change
+		expect(revision()).toBe(0);
+		await show(1, 1); // sent, by this or another tab
+		expect(revision()).toBe(1);
+		await show(0, 2); // parked
+		expect(revision()).toBe(2);
+		await show(0, 1); // resolved
+		expect(revision()).toBe(3);
+		mocks.getCachedProfile.mockResolvedValue({ id: 8 });
+		await show(0, 0); // another member
+		expect(revision()).toBe(3);
+		mocks.getCachedProfile.mockResolvedValue(null);
+		await show(0, 0); // signed out
+		mocks.getCachedProfile.mockResolvedValue({ id: 8 });
+		await show(0, 1); // the first look after signing in again
+		expect(revision()).toBe(3);
+	});
+
 	it('clears private status when no cached profile can be read', async () => {
 		const module = await import('#lib/offline/status.svelte.js');
 		await module.refreshOfflineStatus();

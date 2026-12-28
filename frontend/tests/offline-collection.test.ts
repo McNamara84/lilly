@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	confirmedEntryId,
 	listConflicts,
 	listMutations,
 	filterLocalCollection,
@@ -249,8 +250,11 @@ describe('offline collection queue', () => {
 				}
 			]
 		}));
+		expect(confirmedEntryId(created.entry.id)).toBe(created.entry.id);
 		await synchronizeCollection(1, send);
 
+		expect(confirmedEntryId(created.entry.id)).toBe(99);
+		expect([entry.id, -1].map(confirmedEntryId)).toEqual([entry.id, -1]);
 		expect(send).toHaveBeenCalledOnce();
 		expect(await listMutations(1)).toEqual([]);
 		expect(

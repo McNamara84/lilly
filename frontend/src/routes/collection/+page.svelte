@@ -22,9 +22,11 @@
 	import LoadMore from '#lib/components/collection/LoadMore.svelte';
 	import { fetchIssue, fetchSeries, type Issue, type Series } from '#lib/api/series.js';
 	import { findEdition } from '#lib/collection/editions.js';
+	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { parseCollectionQuery, serializeCollectionQuery } from '#lib/utils/collection-query.js';
 
 	const auth = getAuthState();
+	const offline = getOfflineStatus();
 
 	const list = createCollectionList();
 	let listStart = $state<HTMLElement>();
@@ -40,6 +42,7 @@
 		return series && edition ? findEdition(series, edition) : undefined;
 	});
 	let seriesLoaded = false;
+	let shownRevision = offline.collectionRevision;
 	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
 
 	// Detail sheet state
@@ -72,6 +75,13 @@
 				untrack(() => showQuery(params));
 			}
 		}
+	});
+
+	// Leaves the detail sheet alone, because its fields would lose what the user has typed.
+	$effect(() => {
+		if (offline.collectionRevision === shownRevision) return;
+		shownRevision = offline.collectionRevision;
+		untrack(() => void list.refresh());
 	});
 
 	$effect(() => list.dispose);

@@ -36,9 +36,12 @@
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import SeriesCard from '#lib/components/collection/SeriesCard.svelte';
 	import SeriesStatusGrid from '#lib/components/collection/SeriesStatusGrid.svelte';
+	import { confirmedEntryId } from '#lib/offline/collection.js';
+	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 
 	const auth = getAuthState();
+	const offline = getOfflineStatus();
 
 	let seriesList = $state.raw<Series[]>([]);
 	let issues = $state<Issue[]>([]);
@@ -48,7 +51,10 @@
 	let selectedEntries = $state<CollectionEntry[]>([]);
 	let loading = $state(true);
 	let gridLoading = $state(false);
+	/** The latest request wins, whether it loads the whole grid or only the entries. */
 	let latestGridRequest = 0;
+	let refreshingEntries = false;
+	let shownRevision = offline.collectionRevision;
 	let error = $state<string | null>(null);
 	let sheetError = $state<string | null>(null);
 	let toast = $state<string | null>(null);
@@ -90,6 +96,13 @@
 			closeSheet(false);
 			void loadGrid(series, selectedEdition);
 		});
+	});
+
+	// Leaves the detail sheet alone, because its fields would lose what the user has typed.
+	$effect(() => {
+		if (offline.collectionRevision === shownRevision) return;
+		shownRevision = offline.collectionRevision;
+		untrack(() => void refreshEntries());
 	});
 
 	$effect(() => {
@@ -140,6 +153,7 @@
 
 	async function loadGrid(series: Series | null, selectedEdition: SeriesEdition | null) {
 		const request = ++latestGridRequest;
+		refreshingEntries = false;
 		issues = [];
 		entries = [];
 		gridLoading = false;
@@ -160,6 +174,24 @@
 		} finally {
 			if (request === latestGridRequest) gridLoading = false;
 		}
+	}
+
+	/** Replaces the entries without hiding the grid. A failure keeps the ones that are shown. */
+	async function refreshEntries() {
+		if (!selectedSeries || !edition) return;
+		if (gridLoading) return loadGrid(selectedSeries, edition);
+		const request = ++latestGridRequest;
+		refreshingEntries = true;
+		const loaded = await fetchAllCollectionEntries(selectedSeries.slug).catch(() => null);
+		if (request !== latestGridRequest) return;
+		refreshingEntries = false;
+		if (loaded) entries = loaded;
+	}
+
+	function showChangedEntries(changed: CollectionEntry[]) {
+		entries = changed;
+		// An answer that is still on its way may not know the change yet.
+		if (refreshingEntries) void refreshEntries();
 	}
 
 	function gridHref(series: string, key?: string): string {
@@ -211,11 +243,13 @@
 		try {
 			if (selectedEntry) {
 				const updated = await updateCollectionEntry(selectedEntry.id, data);
-				entries = entries.map((entry) => (entry.id === updated.id ? updated : entry));
+				showChangedEntries(
+					entries.map((entry) => (confirmedEntryId(entry.id) === updated.id ? updated : entry))
+				);
 				showToast(`Heft #${issueNumberLabel(updated)} aktualisiert`);
 			} else if (selectedIssue) {
 				const created = await addToCollection({ issue_id: selectedIssue.id, ...data });
-				entries = [...entries, created];
+				showChangedEntries([...entries, created]);
 				showToast(`Heft #${issueNumberLabel(created)} hinzugefügt`);
 			}
 			closeSheet();
@@ -231,7 +265,7 @@
 		try {
 			await deleteCollectionEntry(selectedEntry.id);
 			const removedIssueNumber = issueNumberLabel(selectedEntry);
-			entries = entries.filter((entry) => entry.id !== selectedEntry?.id);
+			showChangedEntries(entries.filter((entry) => entry.id !== selectedEntry?.id));
 			closeSheet();
 			showToast(`Heft #${removedIssueNumber} entfernt`);
 		} catch (cause) {

@@ -7,10 +7,16 @@ import { mockWaitingUpdate } from './fixtures/pwa-update';
 import { secondSkulls, sinclair, sinclairEntry } from './fixtures/editions';
 import { novelsOf, readingStatus } from './fixtures/reading';
 import { setTestURL } from '../test-support/navigation.svelte.js';
+import { testOfflineStatus } from '../test-support/offline-status.svelte.js';
 
 vi.mock('$app/state', async () => {
 	const { testPage } = await import('../test-support/navigation.svelte.js');
 	return { page: testPage };
+});
+
+vi.mock('#lib/offline/status.svelte.js', async () => {
+	const { testOfflineStatus } = await import('../test-support/offline-status.svelte.js');
+	return { getOfflineStatus: () => testOfflineStatus };
 });
 
 const mockGetAuthState = vi.fn();
@@ -607,6 +613,35 @@ describe('Collection Page', () => {
 		await fireEvent.click(await screen.findByTestId('delete-button'));
 		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(1));
 		expect(screen.queryByText('Heft 1')).not.toBeInTheDocument();
+	});
+
+	it('shows the result of a synchronisation without closing the details', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		const [first, second, third] = sampleEntries(3);
+		const stock = {
+			current: [
+				{ ...first, sync_state: 'pending' },
+				{ ...second, sync_state: 'pending' },
+				third
+			] as object[]
+		};
+		serveCollection(stock);
+		mockFetchIssue.mockResolvedValue({ ...sampleIssue, id: 3 });
+		mockFetchCollectionEntriesByIssue.mockResolvedValue([third]);
+		render(CollectionPage);
+		expect(await screen.findAllByText('Ausstehend')).toHaveLength(2);
+		const grid = screen.getByTestId('cover-grid');
+		await fireEvent.click(screen.getAllByTestId('cover-card')[2]);
+		await userEvent.type(await screen.findByTestId('notes-textarea'), 'Noch nicht gespeichert');
+
+		stock.current = [first, { ...second, sync_state: 'conflict' }, { ...third, title: 'Neu' }];
+		testOfflineStatus.collectionRevision++;
+
+		await waitFor(() => expect(screen.queryByText('Ausstehend')).not.toBeInTheDocument());
+		expect(screen.getByText('Konflikt')).toBeInTheDocument();
+		expect(screen.getByTestId('cover-grid')).toBe(grid);
+		expect(screen.getByTestId('notes-textarea')).toHaveValue('Noch nicht gespeichert');
+		expect(mockFetchCollection).toHaveBeenCalledTimes(2);
 	});
 
 	it('starts a changed query at the first entry', async () => {

@@ -184,6 +184,40 @@ describe('collection API offline integration', () => {
 		);
 	});
 
+	// A detail sheet keeps the temporary ID while the entry behind it is sent.
+	it('changes a confirmed entry through its temporary ID', async () => {
+		mockFetch.mockRejectedValueOnce(new TypeError('Network unavailable'));
+		const optimistic = await addToCollection({ issue_id: 20, status: 'owned' });
+		mockFetch.mockImplementation(async (_url, init: RequestInit) => {
+			const [mutation] = JSON.parse(String(init.body)).mutations;
+			return jsonResponse({
+				results: [
+					{
+						mutation_id: mutation.mutation_id,
+						status: 'applied',
+						entry: { ...entry, id: 99, notes: mutation.changes?.notes ?? null },
+						error: null,
+						code: null
+					}
+				]
+			});
+		});
+		await syncPendingCollectionChanges();
+		mockFetch.mockClear();
+
+		await expect(updateCollectionEntry(optimistic.id, { notes: 'Neu' })).resolves.toMatchObject({
+			id: 99,
+			notes: 'Neu'
+		});
+
+		expect(mockFetch).toHaveBeenCalledOnce();
+		const [url, sync] = mockFetch.mock.calls[0];
+		expect(url).toBe('/api/v1/me/collection/sync');
+		expect(JSON.parse(String(sync.body)).mutations).toEqual([
+			expect.objectContaining({ operation: 'update', entry_id: 99, changes: { notes: 'Neu' } })
+		]);
+	});
+
 	it('returns the synchronized or optimistic result for cached updates', async () => {
 		const serverEntry = { ...entry, notes: 'vom Server', revision: 2 };
 		mockFetch.mockImplementationOnce(async (_url, init: RequestInit) => {
