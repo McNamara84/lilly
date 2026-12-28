@@ -251,6 +251,18 @@ describe('collection API offline integration', () => {
 		await refreshOfflineSnapshot();
 		expect((await listStoredCollectionEntries(1))[0].id).toBe(88);
 	});
+	it('notifies the status bar when the first snapshot is stored', async () => {
+		const changed = vi.fn();
+		window.addEventListener('lilly:offline-change', changed);
+		try {
+			mockFetch.mockResolvedValueOnce(jsonResponse(snapshot(1)));
+			await refreshOfflineSnapshot();
+			expect(changed).toHaveBeenCalledOnce();
+		} finally {
+			window.removeEventListener('lilly:offline-change', changed);
+		}
+	});
+
 	it('keeps optimistic content visible when a successful list refresh arrives before sync', async () => {
 		const { queueCollectionUpdate } = await import('#lib/offline/queue.js');
 		await queueCollectionUpdate(1, entry.id, { notes: 'unsent' });

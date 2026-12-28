@@ -93,7 +93,7 @@
 {/if}
 
 <div
-	class="min-h-screen pb-(--bottom-nav-space)"
+	class="min-h-screen pt-14 pb-(--bottom-nav-space)"
 	style="background-color: var(--surface-base); color: var(--text-primary);"
 >
 	<header class="fixed top-0 left-0 right-0 z-50 h-14 flex items-center justify-between px-4">
@@ -215,7 +215,10 @@
 		</div>
 	</header>
 
-	<main class="pt-14">
+	{#key auth.user?.id}
+		<OfflineStatus signedIn={auth.isAuthenticated} />
+	{/key}
+	<main>
 		{@render children()}
 	</main>
 	<footer
@@ -231,5 +234,4 @@
 			</a>
 		</nav>
 	</footer>
-	<OfflineStatus />
 </div>

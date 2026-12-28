@@ -127,10 +127,21 @@ describe('OfflineStatus', () => {
 
 	afterEach(cleanup);
 
+	it('keeps app actions available to visitors without showing collection status', () => {
+		Object.assign(mocks.pwa, { canInstall: true, updateAvailable: true });
+		mocks.status.conflictCount = 2;
+		render(OfflineStatus, { signedIn: false });
+
+		expect(screen.getByTestId('pwa-install-button')).toBeVisible();
+		expect(screen.getByTestId('pwa-update-notice')).toBeVisible();
+		expect(screen.queryByTestId('offline-status')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('conflict-panel')).not.toBeInTheDocument();
+	});
+
 	it('announces an update failure while keeping the retry action available', () => {
 		mocks.pwa.updateAvailable = true;
 		mocks.pwa.updateError = 'Update interrupted. Please retry.';
-		render(OfflineStatus);
+		render(OfflineStatus, { signedIn: true });
 		expect(screen.getByRole('alert')).toHaveTextContent('Update interrupted. Please retry.');
 		expect(screen.getByRole('button', { name: 'Jetzt aktualisieren' })).toBeEnabled();
 	});
@@ -138,7 +149,7 @@ describe('OfflineStatus', () => {
 	it('offers installation, activation and manual synchronization actions', async () => {
 		Object.assign(mocks.pwa, { canInstall: true, updateAvailable: true });
 		mocks.status.lastSyncedAt = '2026-08-15T02:03:04Z';
-		render(OfflineStatus);
+		render(OfflineStatus, { signedIn: true });
 
 		await userEvent.click(screen.getByTestId('pwa-install-button'));
 		await userEvent.click(screen.getByRole('button', { name: 'Jetzt aktualisieren' }));
@@ -147,13 +158,15 @@ describe('OfflineStatus', () => {
 		expect(mocks.promptInstall).toHaveBeenCalledOnce();
 		expect(mocks.activateWaitingServiceWorker).toHaveBeenCalledOnce();
 		expect(mocks.synchronizeNow).toHaveBeenCalledOnce();
+		expect(screen.getByText(/Letzter Datenstand/)).toBeVisible();
+		expect(screen.getByRole('time')).toHaveAttribute('datetime', mocks.status.lastSyncedAt);
 		expect(screen.getByTestId('offline-status').title).toContain('Letzter Datenstand:');
 	});
 
 	it('shows both conflict variants and applies both resolution strategies', async () => {
 		mocks.status.conflictCount = 2;
 		mocks.listConflicts.mockResolvedValue([updateConflict, createConflict]);
-		render(OfflineStatus);
+		render(OfflineStatus, { signedIn: true });
 
 		await userEvent.click(screen.getByTestId('offline-status'));
 		expect(await screen.findByTestId('conflict-panel')).toHaveTextContent('Server');
@@ -177,7 +190,7 @@ describe('OfflineStatus', () => {
 	it('handles an unavailable cached profile without opening an empty conflict panel', async () => {
 		mocks.status.conflictCount = 1;
 		mocks.getCachedProfile.mockRejectedValue(new Error('IndexedDB unavailable'));
-		render(OfflineStatus);
+		render(OfflineStatus, { signedIn: true });
 
 		await userEvent.click(screen.getByTestId('offline-status'));
 

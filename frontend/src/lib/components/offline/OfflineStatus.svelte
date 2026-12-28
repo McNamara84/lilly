@@ -18,12 +18,22 @@
 		promptInstall
 	} from '#lib/offline/pwa.svelte.js';
 
+	let { signedIn }: { signedIn: boolean } = $props();
+
 	const status = getOfflineStatus();
 	const pwa = getPwaState();
 	let showConflicts = $state(false);
 	let conflicts = $state<StoredConflict[]>([]);
 
 	let label = $derived(formatOfflineStatusLabel(status));
+	let lastSync = $derived(
+		status.lastSyncedAt
+			? new Date(status.lastSyncedAt).toLocaleString('de-DE', {
+					dateStyle: 'short',
+					timeStyle: 'short'
+				})
+			: null
+	);
 
 	async function toggleConflicts() {
 		showConflicts = !showConflicts;
@@ -46,7 +56,7 @@
 </script>
 
 <aside
-	class="fixed right-4 bottom-[calc(var(--bottom-nav-space)+1rem)] z-40 flex max-w-sm flex-col items-end gap-2"
+	class="flex flex-wrap items-center justify-end gap-2 px-4 py-2 wrap-anywhere empty:hidden"
 	aria-live="polite"
 >
 	{#if pwa.updateAvailable}
@@ -70,9 +80,9 @@
 		</button>
 	{/if}
 
-	{#if showConflicts && conflicts.length > 0}
+	{#if signedIn && showConflicts && conflicts.length > 0}
 		<div
-			class="glass-elevated max-h-[60vh] overflow-auto rounded-lg p-4 text-sm"
+			class="glass-elevated max-w-sm basis-full max-h-[60vh] overflow-auto rounded-lg p-4 text-sm"
 			data-testid="conflict-panel"
 		>
 			<h2 class="font-semibold">Offline-Konflikte</h2>
@@ -114,16 +124,23 @@
 		</div>
 	{/if}
 
-	<button
-		type="button"
-		class="glass-elevated cursor-pointer rounded-full px-3 py-2 text-xs"
-		class:border-red-500={!status.online || status.conflictCount > 0 || !!status.syncError}
-		onclick={status.conflictCount > 0 ? toggleConflicts : synchronizeNow}
-		data-testid="offline-status"
-		title={status.lastSyncedAt
-			? `Letzter Datenstand: ${new Date(status.lastSyncedAt).toLocaleString('de-DE')}`
-			: label}
-	>
-		{label}
-	</button>
+	{#if signedIn}
+		{#if lastSync && status.lastSyncedAt}
+			<span class="text-xs" style="color: var(--text-secondary);">
+				Letzter Datenstand: <time datetime={status.lastSyncedAt}>{lastSync}</time>
+			</span>
+		{/if}
+		<button
+			type="button"
+			class="glass-elevated cursor-pointer rounded-full px-3 py-2 text-xs"
+			class:border-red-500={!status.online || status.conflictCount > 0 || !!status.syncError}
+			onclick={status.conflictCount > 0 ? toggleConflicts : synchronizeNow}
+			data-testid="offline-status"
+			title={status.lastSyncedAt
+				? `Letzter Datenstand: ${new Date(status.lastSyncedAt).toLocaleString('de-DE')}`
+				: label}
+		>
+			{label}
+		</button>
+	{/if}
 </aside>

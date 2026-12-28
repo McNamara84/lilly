@@ -109,12 +109,22 @@ describe('Layout', () => {
 		expect(link).toHaveAttribute('href', '/');
 	});
 
+	it('places the member sync control before the page content', () => {
+		mockGetAuthState.mockReturnValue({ isAuthenticated: true, user: { id: 1, role: 'user' } });
+		renderLayout();
+		const sync = screen.getByTestId('offline-status');
+		expect(sync.compareDocumentPosition(screen.getByRole('main'))).toBe(
+			Node.DOCUMENT_POSITION_FOLLOWING
+		);
+	});
+
 	it('shows visitors the public community pages as text and no member navigation', () => {
 		renderLayout();
 		const explore = screen.getByRole('link', { name: 'Entdecken' });
 		expect(explore).toHaveAttribute('href', '/explore');
 		expect(explore.querySelector('svg')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('main-navigation')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('offline-status')).not.toBeInTheDocument();
 	});
 
 	it.each([
