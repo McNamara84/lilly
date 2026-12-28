@@ -3,7 +3,12 @@ import { tick } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { refreshConnectivity, synchronizeNow } from '#lib/offline/status.svelte.js';
-import { resetOfflineDatabaseForTests, clearOfflineUserData } from '#lib/offline/database.js';
+import {
+	clearOfflineUserData,
+	getCachedDashboardStats,
+	resetOfflineDatabaseForTests
+} from '#lib/offline/database.js';
+import type { CachedDashboardStats } from '#lib/offline/types.js';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import DashboardPage from '../src/routes/+page.svelte';
@@ -24,6 +29,15 @@ vi.mock('#lib/api/collection.js', () => ({
 	fetchCollectionStats: () => mockFetchCollectionStats(),
 	syncPendingCollectionChanges: () => mockSyncChanges()
 }));
+
+// Uses the real database, but lets a test delay a single answer.
+vi.mock('#lib/offline/database.js', async (importOriginal) => {
+	const original = await importOriginal<typeof import('#lib/offline/database.js')>();
+	return {
+		...original,
+		getCachedDashboardStats: vi.fn(original.getCachedDashboardStats)
+	};
+});
 
 vi.mock('#lib/api/trades.js', () => ({
 	fetchMatches: (...args: unknown[]) => mockFetchMatches(...args)
@@ -199,18 +213,38 @@ describe('Dashboard Page', () => {
 			expect(screen.queryByText(/Stand:/)).not.toBeInTheDocument();
 		});
 
-		it('does not replace a newer result with a late response', async () => {
-			const pending = Promise.withResolvers();
-			mockFetchCollectionStats.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(totals);
-			render(DashboardPage);
+		it.each(['answer', 'failure'])(
+			'does not replace a newer result with a late %s',
+			async (late) => {
+				const pending = Promise.withResolvers();
+				mockFetchCollectionStats.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(totals);
+				render(DashboardPage);
+				await setOnline(false);
+				await screen.findByTestId('stats-error');
+				await setOnline(true);
+				await screen.findByText('42');
+				if (late === 'answer') pending.resolve({ ...totals, total_owned: 10 });
+				else pending.reject(new Error('Unavailable'));
+				await pending.promise.catch(() => undefined);
+				await tick();
+				expect(screen.getByText('42')).toBeInTheDocument();
+			}
+		);
+
+		it('does not replace a newer result with saved totals that arrive late', async () => {
+			const pending = Promise.withResolvers<CachedDashboardStats | null>();
+			vi.mocked(getCachedDashboardStats).mockReturnValueOnce(pending.promise);
+			mockFetchCollectionStats.mockResolvedValueOnce(totals);
 			await setOnline(false);
-			await screen.findByTestId('stats-error');
+			render(DashboardPage);
+			await waitFor(() => expect(getCachedDashboardStats).toHaveBeenCalled());
 			await setOnline(true);
 			await screen.findByText('42');
-			pending.resolve({ ...totals, total_owned: 10 });
-			await pending.promise;
-			await tick();
+
+			pending.resolve({ ...totals, total_owned: 10, savedAt: Date.now() });
+			await new Promise((resolve) => setTimeout(resolve));
 			expect(screen.getByText('42')).toBeInTheDocument();
+			expect(screen.queryByText(/Stand:/)).not.toBeInTheDocument();
 		});
 
 		it('uses the cache for a network failure but not for a rejected API request', async () => {
