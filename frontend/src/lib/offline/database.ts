@@ -1,8 +1,9 @@
-import type { CollectionEntry } from '#lib/api/collection.js';
+import type { CollectionEntry, CollectionStats } from '#lib/api/collection.js';
 import type { MeResponse } from '#lib/api/auth.js';
 import type { Issue, Series } from '#lib/api/series.js';
 import { isOfflineUserBlocked, offlineSessionVersion, isCurrentOfflineSession } from './session';
 import type {
+	CachedDashboardStats,
 	CollectionMutation,
 	OfflineMetadata,
 	OfflineSnapshot,
@@ -475,6 +476,41 @@ export async function deleteConflict(mutationId: string): Promise<void> {
 	const done = transactionDone(transaction);
 	transaction.objectStore(STORES.conflicts).delete(mutationId);
 	await done;
+}
+
+// Cache only the four dashboard figures. Counting local copies would count reprints twice.
+export async function saveDashboardStats(userId: number, stats: CollectionStats): Promise<void> {
+	const version = offlineSessionVersion();
+	const database = await openDatabase();
+	if (!isCurrentOfflineSession(version) || isOfflineUserBlocked(userId)) return;
+	const transaction = database.transaction(STORES.metadata, 'readwrite');
+	const done = transactionDone(transaction);
+	const { total_owned, total_duplicate, total_wanted, overall_progress_percent } = stats;
+	transaction.objectStore(STORES.metadata).put({
+		key: `dashboard:${userId}`,
+		user_id: userId,
+		value: {
+			total_owned,
+			total_duplicate,
+			total_wanted,
+			overall_progress_percent,
+			savedAt: Date.now()
+		}
+	} satisfies OfflineMetadata);
+	await done;
+}
+
+export async function getCachedDashboardStats(
+	userId: number
+): Promise<CachedDashboardStats | null> {
+	const version = offlineSessionVersion();
+	const database = await openDatabase();
+	const transaction = database.transaction(STORES.metadata, 'readonly');
+	const record = await requestResult<OfflineMetadata | undefined>(
+		transaction.objectStore(STORES.metadata).get(`dashboard:${userId}`)
+	);
+	if (!isCurrentOfflineSession(version) || isOfflineUserBlocked(userId)) return null;
+	return record?.user_id === userId && typeof record.value === 'object' ? record.value : null;
 }
 
 export async function getSnapshotTimestamp(userId: number): Promise<string | null> {

@@ -1,6 +1,7 @@
 import type {
 	AddCollectionEntryRequest,
 	CollectionEntry,
+	CollectionStats,
 	UpdateCollectionEntryRequest
 } from '#lib/api/collection.js';
 import type { MeResponse } from '#lib/api/auth.js';
@@ -22,10 +23,17 @@ export interface StoredProfile {
 	confirmed_at: string;
 }
 
+export interface CachedDashboardStats extends Pick<
+	CollectionStats,
+	'total_owned' | 'total_duplicate' | 'total_wanted' | 'overall_progress_percent'
+> {
+	savedAt: number;
+}
+
 export interface OfflineMetadata {
 	key: string;
 	user_id: number;
-	value: string | number;
+	value: string | number | CachedDashboardStats;
 }
 
 export interface StoredSeries extends Series {
