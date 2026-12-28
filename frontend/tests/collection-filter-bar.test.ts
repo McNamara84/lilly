@@ -301,6 +301,70 @@ describe('CollectionFilterBar', () => {
 		});
 	});
 
+	it('opens and closes the detailed filters only on request', async () => {
+		const { rerender } = render(CollectionFilterBar, {
+			props: {
+				series_options: seriesOptions,
+				value: { title: 'Eis', author: 'Zybell', status: 'owned' },
+				onfilterchange
+			}
+		});
+		const toggle = screen.getByTestId('advanced-filter-toggle');
+		expect(toggle).toHaveTextContent('Filter (2)'); // The status is visible anyway.
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+		await userEvent.click(toggle);
+		expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		await rerender({ value: { title: 'Eis' } });
+		expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+		await userEvent.click(screen.getByTestId('close-filters'));
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		expect(toggle).toHaveFocus();
+		await rerender({ value: { title: 'Eis', status: 'wanted' } });
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	});
+
+	it('closes the detailed filters with Escape and keeps the typed text', async () => {
+		render(CollectionFilterBar, {
+			props: { series_options: seriesOptions, value: { title: 'Eis' }, onfilterchange }
+		});
+		const user = userEvent.setup();
+		const toggle = screen.getByTestId('advanced-filter-toggle');
+		const title = screen.getByTestId('title-filter');
+
+		await user.click(toggle);
+		await user.click(title);
+		await user.keyboard('{Escape}');
+
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		expect(toggle).toHaveFocus();
+		expect(title).toHaveValue('Eis');
+		expect(onfilterchange).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[{}, 'Filter'],
+		[{ series_slug: 'maddrax', status: 'owned', sort: 'title' }, 'Filter'],
+		[
+			{
+				series_slug: 'john-sinclair',
+				edition: '2',
+				issue_number: 5,
+				condition: 'Z1',
+				title: 'Eis',
+				author: 'Dark'
+			},
+			'Filter (5)'
+		]
+	])('counts only the hidden filters of %o', (value, label) => {
+		render(CollectionFilterBar, {
+			props: { series_options: [...seriesOptions, sinclair], value, onfilterchange }
+		});
+
+		expect(screen.getByTestId('advanced-filter-toggle').textContent?.trim()).toBe(label);
+	});
+
 	it('shows the order that applies to missing issues', async () => {
 		render(CollectionFilterBar, {
 			props: {

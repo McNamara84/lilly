@@ -120,16 +120,3 @@ export function collectionQueryHref(params: CollectionQueryParams): string {
 	const query = serializeCollectionQuery(params).toString();
 	return query ? `/collection?${query}` : '/collection';
 }
-
-export function countActiveCollectionFilters(params: CollectionQueryParams): number {
-	const normalized = normalizeCollectionQuery(params);
-	return [
-		'series_slug',
-		'edition',
-		'status',
-		'issue_number',
-		'condition',
-		'title',
-		'author'
-	].filter((key) => normalized[key as keyof CollectionQueryParams] !== undefined).length;
-}

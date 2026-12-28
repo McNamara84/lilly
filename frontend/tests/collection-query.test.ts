@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
 	collectionQueryHref,
-	countActiveCollectionFilters,
 	normalizeCollectionQuery,
 	parseCollectionQuery,
 	serializeCollectionQuery
@@ -30,9 +29,8 @@ describe('collection query utilities', () => {
 		});
 	});
 
-	it('drops an edition without its series and counts it as a filter', () => {
+	it('drops an edition without its series', () => {
 		expect(normalizeCollectionQuery({ edition: '2' })).toEqual({});
-		expect(countActiveCollectionFilters({ series_slug: 'maddrax', edition: '2' })).toBe(2);
 		expect(collectionQueryHref({ series_slug: 'maddrax', edition: '2' })).toBe(
 			'/collection?series_slug=maddrax&edition=2'
 		);
@@ -84,17 +82,5 @@ describe('collection query utilities', () => {
 		expect(collectionQueryHref({ title: 'Dunkle Zukunft', sort_dir: 'desc' })).toBe(
 			'/collection?title=Dunkle+Zukunft&sort_dir=desc'
 		);
-	});
-
-	it('counts only user-facing filters', () => {
-		expect(
-			countActiveCollectionFilters({
-				series_slug: 'maddrax',
-				status: 'owned',
-				title: 'Dunkle',
-				sort: 'author',
-				sort_dir: 'desc'
-			})
-		).toBe(3);
 	});
 });
