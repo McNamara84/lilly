@@ -143,7 +143,12 @@ impl EditionImport<'_> {
         let update = cover.persistence.as_update();
         if let Err(error) = novels::store_cover(pool, novel_id, publication, &update).await {
             discard_created_cover(&cover).await;
-            return Err(error);
+            // Like every other problem with a cover, this must not stop the import of the issues.
+            return Ok(CoverImportResult::warning_keep(
+                "storage_failed",
+                format!("Failed to save the cover: {error}"),
+                Some(&existing),
+            ));
         }
         let directory = cover_directory(self.state, self.series_id);
         cleanup_replaced_cover(Some(&existing), &cover.persistence, &directory).await;

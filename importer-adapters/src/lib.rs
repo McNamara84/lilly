@@ -657,17 +657,15 @@ mod tests {
             .with_delay(Duration::ZERO)
             .with_request_base_url(base_url);
 
-        let cover = adapter.fetch_additional_cover(12, None).await.unwrap();
-        let CoverFetchResult::Downloaded { identity, .. } = cover else {
-            panic!("the cover must be downloaded, got {cover:?}");
-        };
-        assert_eq!(
-            adapter
-                .fetch_additional_cover(12, Some(&identity.source_sha1))
-                .await
-                .unwrap(),
-            CoverFetchResult::Unchanged(identity)
-        );
+        assert!(matches!(
+            adapter.fetch_additional_cover(12, None).await,
+            Ok(CoverFetchResult::Downloaded { .. })
+        ));
+        let known = Some("0123456789abcdef0123456789abcdef01234567");
+        assert!(matches!(
+            adapter.fetch_additional_cover(12, known).await,
+            Ok(CoverFetchResult::Unchanged(_))
+        ));
         // The page of another novel does not contain this image.
         assert_eq!(
             adapter.fetch_additional_cover(13, None).await.unwrap(),

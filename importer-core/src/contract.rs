@@ -200,6 +200,7 @@ mod tests {
         ChangingIssueDiscovery,
         ChangingIssueDetails,
         ChangingCover,
+        IgnoredCoverRevision,
         ZeroIssueNumber,
         DuplicateIssueNumber,
         MissingReferenceIssue,
@@ -391,10 +392,12 @@ mod tests {
         async fn fetch_cover(
             &self,
             _issue_number: u32,
-            known_source_sha1: Option<&str>,
+            _known_source_sha1: Option<&str>,
         ) -> Result<CoverFetchResult, AdapterError> {
             let call = self.cover_calls.fetch_add(1, Ordering::SeqCst);
-            if self.mode == FailureMode::ChangingCover && call > 0 {
+            if self.mode == FailureMode::IgnoredCoverRevision
+                || self.mode == FailureMode::ChangingCover && call > 0
+            {
                 let identity = CoverIdentity {
                     file_name: "001tibi.png".to_string(),
                     source_sha1: "1111111111111111111111111111111111111111".to_string(),
@@ -402,17 +405,13 @@ mod tests {
                         .unwrap()
                         .with_timezone(&chrono::Utc),
                 };
-                if known_source_sha1 == Some(identity.source_sha1.as_str()) {
-                    Ok(CoverFetchResult::Unchanged(identity))
-                } else {
-                    Ok(CoverFetchResult::Downloaded {
-                        data: CoverData {
-                            bytes: vec![1, 2, 3],
-                            content_type: "image/png".to_string(),
-                        },
-                        identity,
-                    })
-                }
+                Ok(CoverFetchResult::Downloaded {
+                    data: CoverData {
+                        bytes: vec![1, 2, 3],
+                        content_type: "image/png".to_string(),
+                    },
+                    identity,
+                })
             } else {
                 Ok(CoverFetchResult::Missing)
             }
@@ -477,6 +476,15 @@ mod tests {
         assert_contract_rejected(
             FailureMode::ChangingCover,
             "the cover of issue 1 of the main edition is not idempotent",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn rejects_covers_that_ignore_the_known_revision() {
+        assert_contract_rejected(
+            FailureMode::IgnoredCoverRevision,
+            "the cover of issue 1 of the main edition ignores its known source revision",
         )
         .await;
     }

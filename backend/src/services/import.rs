@@ -188,7 +188,11 @@ impl CoverImportResult {
         }
     }
 
-    fn warning_keep(status: &'static str, reason: String, existing: Option<&StoredCover>) -> Self {
+    pub(super) fn warning_keep(
+        status: &'static str,
+        reason: String,
+        existing: Option<&StoredCover>,
+    ) -> Self {
         Self {
             status,
             local_path: existing.and_then(StoredCover::preferred_path),

@@ -933,6 +933,14 @@ mod tests {
             .unwrap(),
             None
         );
+        let ambiguous = serde_json::json!({ "query": { "pages": [
+            { "title": "Datei:GK 066.jpg" }, { "title": "Datei:Gk066.png" }
+        ] } });
+        assert!(matches!(
+            extract_cover_reference(&ambiguous, "GK066"),
+            Err(AdapterError::Parse(message))
+                if message == "GK066 has multiple canonical cover candidates"
+        ));
     }
 
     #[test]

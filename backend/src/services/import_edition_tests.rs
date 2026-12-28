@@ -6,9 +6,9 @@ use std::sync::{Arc, RwLock};
 use async_trait::async_trait;
 use lilly_importer_adapters::adapters::example::ExampleAdapter;
 use lilly_importer_core::{
-    AdapterError, AdapterRegistry, CoverFetchResult, EditionNovel, EditionPlan, EditionSection,
-    IssueData, MAIN_EDITION_KEY, NovelData, ReferenceRecord, SeriesData, SourceDescriptor,
-    WikiAdapter,
+    AdapterError, AdapterRegistry, CoverData, CoverFetchResult, CoverIdentity, EditionNovel,
+    EditionPlan, EditionSection, IssueData, MAIN_EDITION_KEY, NovelData, ReferenceRecord,
+    SeriesData, SourceDescriptor, WikiAdapter,
 };
 use sqlx::MySqlPool;
 use sqlx::mysql::MySqlPoolOptions;
@@ -34,11 +34,12 @@ struct Changes {
     editions: Option<Vec<EditionPlan>>,
     failing_issue: Option<u32>,
     failing_novel: Option<u32>,
-    missing_cover: bool,
-    /// Another image for the cover of the first additional novel.
-    cover_revision: Option<&'static str>,
     covers_forbidden: bool,
+    /// Another answer for the cover of the first additional novel.
+    cover: Option<CoverChange>,
 }
+
+type CoverChange = fn(CoverData, CoverIdentity) -> Result<CoverFetchResult, AdapterError>;
 
 struct ChangingAdapter(Arc<RwLock<Changes>>);
 
@@ -111,20 +112,17 @@ impl WikiAdapter for ChangingAdapter {
         number: u32,
         known_source_sha1: Option<&str>,
     ) -> Result<CoverFetchResult, AdapterError> {
-        let mut cover = ExampleAdapter.fetch_additional_cover(number, None).await?;
-        let changes = self.0.read().unwrap();
-        if changes.missing_cover {
-            return Ok(CoverFetchResult::Missing);
-        }
-        if let CoverFetchResult::Downloaded { identity, .. } = &mut cover {
-            if let Some(sha1) = changes.cover_revision {
-                identity.source_sha1 = sha1.to_string();
+        let change = self.0.read().unwrap().cover;
+        let known_source_sha1 = known_source_sha1.filter(|_| change.is_none());
+        let cover = ExampleAdapter
+            .fetch_additional_cover(number, known_source_sha1)
+            .await?;
+        match (change, cover) {
+            (Some(change), CoverFetchResult::Downloaded { data, identity }) => {
+                change(data, identity)
             }
-            if known_source_sha1 == Some(&identity.source_sha1) {
-                return Ok(CoverFetchResult::Unchanged(identity.clone()));
-            }
+            (_, cover) => Ok(cover),
         }
-        Ok(cover)
     }
 }
 
@@ -753,6 +751,7 @@ async fn issues_without_a_cover_show_the_one_of_the_main_edition() {
 
 #[tokio::test]
 async fn novels_from_elsewhere_show_the_cover_of_their_first_publication() {
+    const REVISION: &str = "e2ea000000000000000000000000000000000008";
     let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
     let Some(fixture) = Fixture::new().await else {
         return;
@@ -796,12 +795,14 @@ async fn novels_from_elsewhere_show_the_cover_of_their_first_publication() {
         ("reused".to_string(), "info".to_string())
     );
 
-    let revision = "e2ea000000000000000000000000000000000008";
-    fixture.changes.write().unwrap().cover_revision = Some(revision);
+    fixture.changes.write().unwrap().cover = Some(|data, mut identity| {
+        identity.source_sha1 = REVISION.to_string();
+        Ok(CoverFetchResult::Downloaded { data, identity })
+    });
     fixture.import().await;
     let (replaced, _) = cover().await;
     let replaced = replaced.unwrap();
-    assert!(replaced.contains(revision), "{replaced}");
+    assert!(replaced.contains(REVISION), "{replaced}");
     assert!(covers.join(file_name(&replaced)).is_file());
     assert!(!covers.join(file_name(&path)).exists());
 
@@ -817,7 +818,7 @@ async fn novels_from_elsewhere_show_the_cover_of_their_first_publication() {
 
     // A missing cover is a warning for its edition and does not concern the main edition.
     *fixture.changes.write().unwrap() = Changes {
-        missing_cover: true,
+        cover: Some(|_, _| Ok(CoverFetchResult::Missing)),
         ..Changes::default()
     };
     let missing = fixture.import().await;
@@ -830,6 +831,59 @@ async fn novels_from_elsewhere_show_the_cover_of_their_first_publication() {
     assert!(review.eligibility.eligible && review.eligibility.requires_acknowledgement);
     let review = fixture.review(missing.id, "3").await;
     assert!(review.eligibility.eligible && !review.eligibility.requires_acknowledgement);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn a_failing_cover_of_a_first_publication_keeps_the_stored_one() {
+    let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let run = async |change: Option<CoverChange>| {
+        fixture.changes.write().unwrap().cover = change;
+        let job = fixture.import().await;
+        assert_ne!(job.status, "failed");
+        let items = find_review_items_by_numbers(&fixture.pool, job.id, "2", &[1])
+            .await
+            .unwrap();
+        // The issue itself is imported in any case.
+        assert_ne!(items[0].outcome, "failed");
+        (items[0].cover_status.clone(), items[0].severity.clone())
+    };
+    let cover = async || {
+        let issue_id = fixture.issue_id("2", "1").await;
+        let issue = issues::find_issue_by_id(&fixture.pool, issue_id).await;
+        issue.unwrap().unwrap().cover_local_path
+    };
+    let warning = |status: &str| (status.to_string(), "warning".to_string());
+    // Nothing is stored yet that could still be up to date.
+    let unchanged: CoverChange = |_, identity| Ok(CoverFetchResult::Unchanged(identity));
+    assert_eq!(run(Some(unchanged)).await, warning("fetch_failed"));
+    assert_eq!(cover().await, None);
+
+    run(None).await;
+    let stored = cover().await;
+    assert!(stored.is_some());
+    let too_long: CoverChange = |data, mut identity| {
+        identity.file_name = "x".repeat(300);
+        identity.source_sha1 = "e2ea000000000000000000000000000000000009".to_string();
+        Ok(CoverFetchResult::Downloaded { data, identity })
+    };
+    let ambiguous: CoverChange = |_, _| Err(AdapterError::Parse("two covers".to_string()));
+    for (change, status) in [(ambiguous, "invalid"), (too_long, "storage_failed")] {
+        assert_eq!(run(Some(change)).await, warning(status));
+        assert_eq!(cover().await, stored, "{status}");
+    }
+    // The image that could not be saved is not left behind.
+    let mut files = std::fs::read_dir(fixture.media_path.join("covers"))
+        .unwrap()
+        .flat_map(|directory| std::fs::read_dir(directory.unwrap().path()).unwrap())
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.contains("novel-"))
+        .collect::<Vec<_>>();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(stored.unwrap().ends_with(&files.remove(0)));
     fixture.finish().await;
 }
 
