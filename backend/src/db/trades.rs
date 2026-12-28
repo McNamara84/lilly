@@ -8,6 +8,7 @@ use crate::db::editions::{
     wish_for_edition,
 };
 use crate::db::novels::{contains_all_novels, is_covered_by_entries};
+use crate::db::search::escape_like;
 use crate::db::trade_matching::lock_reconciliation_users_for_issues;
 use crate::models::trades::{
     BulkWantedResponse, TradeListEntryRow, TradeListQueryParams, WantedCandidateRow,
@@ -72,7 +73,7 @@ pub async fn find_trade_list_entries(
     params: &TradeListQueryParams,
 ) -> Result<Vec<TradeListEntryRow>, sqlx::Error> {
     let series_slug = params.series_slug();
-    let search = params.search();
+    let search = params.search().map(escape_like);
 
     sqlx::query_as::<_, TradeListEntryRow>(concat!(
         "SELECT ce.id AS entry_id, ce.issue_id, i.issue_number, i.issue_number_end, i.title,
@@ -105,9 +106,9 @@ pub async fn find_trade_list_entries(
     .bind(status)
     .bind(series_slug)
     .bind(series_slug)
-    .bind(search)
-    .bind(search)
-    .bind(search)
+    .bind(search.as_deref())
+    .bind(search.as_deref())
+    .bind(search.as_deref())
     .bind(params.per_page())
     .bind(params.offset())
     .fetch_all(pool)
@@ -121,7 +122,7 @@ pub async fn count_trade_list_entries(
     params: &TradeListQueryParams,
 ) -> Result<u32, sqlx::Error> {
     let series_slug = params.series_slug();
-    let search = params.search();
+    let search = params.search().map(escape_like);
     let count = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*)
          FROM collection_entries ce
@@ -142,9 +143,9 @@ pub async fn count_trade_list_entries(
     .bind(status)
     .bind(series_slug)
     .bind(series_slug)
-    .bind(search)
-    .bind(search)
-    .bind(search)
+    .bind(search.as_deref())
+    .bind(search.as_deref())
+    .bind(search.as_deref())
     .fetch_one(pool)
     .await?;
 
@@ -160,7 +161,7 @@ pub async fn find_wanted_candidates(
     params: &TradeListQueryParams,
     edition: Option<&str>,
 ) -> Result<Vec<WantedCandidateRow>, sqlx::Error> {
-    let search = params.search();
+    let search = params.search().map(escape_like);
     let wish = if edition.is_some() {
         wish_for_edition!()
     } else {
@@ -178,9 +179,9 @@ pub async fn find_wanted_candidates(
 
     let query = sqlx::query_as::<_, WantedCandidateRow>(sqlx::AssertSqlSafe(sql)).bind(user_id);
     bind_candidate_filter!(query, user_id, params, edition)
-        .bind(search)
-        .bind(search)
-        .bind(search)
+        .bind(search.as_deref())
+        .bind(search.as_deref())
+        .bind(search.as_deref())
         .bind(params.per_page())
         .bind(params.offset())
         .fetch_all(pool)
@@ -193,13 +194,13 @@ pub async fn count_wanted_candidates(
     params: &TradeListQueryParams,
     edition: Option<&str>,
 ) -> Result<u32, sqlx::Error> {
-    let search = params.search();
+    let search = params.search().map(escape_like);
     let sql = format!("SELECT COUNT(*) {}", candidate_tables_and_filter(edition));
     let query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
     let count = bind_candidate_filter!(query, user_id, params, edition)
-        .bind(search)
-        .bind(search)
-        .bind(search)
+        .bind(search.as_deref())
+        .bind(search.as_deref())
+        .bind(search.as_deref())
         .fetch_one(pool)
         .await?;
 
@@ -501,6 +502,38 @@ mod tests {
                 .await
                 .expect("filtered candidate count must ignore case and accents"),
             1
+        );
+
+        // No title or author of the series contains a percent sign.
+        let wildcard_search = TradeListQueryParams {
+            q: Some("%".into()),
+            ..author_search
+        };
+        assert_eq!(
+            find_trade_list_entries(&pool, first_user_id, "duplicate", &wildcard_search)
+                .await
+                .expect("offers must be searchable by a wildcard character")
+                .len(),
+            0
+        );
+        assert_eq!(
+            count_trade_list_entries(&pool, first_user_id, "duplicate", &wildcard_search)
+                .await
+                .expect("offers matching a wildcard character must count"),
+            0
+        );
+        assert_eq!(
+            find_wanted_candidates(&pool, first_user_id, &wildcard_search, None)
+                .await
+                .expect("wanted candidates must be searchable by a wildcard character")
+                .len(),
+            0
+        );
+        assert_eq!(
+            count_wanted_candidates(&pool, first_user_id, &wildcard_search, None)
+                .await
+                .expect("wanted candidates matching a wildcard character must count"),
+            0
         );
 
         let candidate_params = TradeListQueryParams {

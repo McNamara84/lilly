@@ -23,6 +23,7 @@ mod pwa_fixtures;
 pub mod reading;
 pub mod refresh_tokens;
 pub mod reports;
+pub mod search;
 pub mod series;
 pub mod trade_matching;
 pub mod trade_ratings;
