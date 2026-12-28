@@ -9,12 +9,20 @@
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import SeriesProgressBar from '#lib/components/collection/SeriesProgressBar.svelte';
 	import { fetchMatches, type TradeMatch } from '#lib/api/trades.js';
+	import { getCachedDashboardStats, saveDashboardStats } from '#lib/offline/database.js';
+	import { isNetworkFailure } from '#lib/offline/network.js';
+	import { isCurrentOfflineSession, offlineSessionVersion } from '#lib/offline/session.js';
+	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
+	import type { CachedDashboardStats } from '#lib/offline/types.js';
 
 	const auth = getAuthState();
+	const offline = getOfflineStatus();
 
 	let stats = $state<CollectionStats | null>(null);
 	let statsLoading = $state(true);
-	let statsError = $state(false);
+	let cached = $state.raw<CachedDashboardStats | null>(null);
+	const totals = $derived(stats ?? cached);
+	let statsRequest = 0;
 	let tradeMatches = $state<TradeMatch[]>([]);
 	let readingProgress = $state.raw<SeriesReadingProgress[]>([]);
 	let readingError = $state(false);
@@ -27,10 +35,17 @@
 
 	$effect(() => {
 		if (auth.isAuthenticated) {
-			loadStats();
 			loadTradeMatches();
 			loadReadingProgress();
 		}
+	});
+
+	$effect(() => {
+		// Fetch fresh figures after pending changes have synchronised on reconnect.
+		if (auth.user && !offline.syncing) void loadStats();
+		return () => {
+			statsRequest++;
+		};
 	});
 
 	async function loadTradeMatches() {
@@ -51,13 +66,34 @@
 	}
 
 	async function loadStats() {
+		const userId = auth.user?.id;
+		if (!userId) return;
+		const version = offlineSessionVersion();
+		const request = ++statsRequest;
+		const current = () =>
+			request === statsRequest && auth.user?.id === userId && isCurrentOfflineSession(version);
 		statsLoading = true;
-		statsError = false;
+		stats = null;
+		cached = null;
 		try {
-			stats = await fetchCollectionStats();
-		} catch {
-			statsError = true;
-		} finally {
+			if (offline.online) {
+				const result = await fetchCollectionStats();
+				if (!current()) return;
+				stats = result;
+				void saveDashboardStats(userId, result).catch(() => undefined);
+				statsLoading = false;
+				return;
+			}
+		} catch (error) {
+			if (!current()) return;
+			if (!isNetworkFailure(error)) {
+				statsLoading = false;
+				return;
+			}
+		}
+		const saved = await getCachedDashboardStats(userId).catch(() => null);
+		if (current()) {
+			cached = saved;
 			statsLoading = false;
 		}
 	}
@@ -78,7 +114,7 @@
 				stats?.series_stats?.some((series) => series.series_id === progress.series_id)
 		)
 	);
-	const showEmptyState = $derived(!hasCollection && !statsLoading && !statsError);
+	const showEmptyState = $derived(stats !== null && !hasCollection);
 </script>
 
 <svelte:head>
@@ -104,19 +140,29 @@
 
 		<!-- Stats Cards -->
 
-		<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8" data-testid="stats-row">
-			<StatsCard label="Gesamte Hefte" value={stats?.total_owned ?? 0} icon="📚" />
+		<div
+			class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8"
+			data-testid="stats-row"
+			aria-busy={statsLoading}
+		>
+			<StatsCard label="Gesamte Hefte" value={totals?.total_owned ?? '—'} icon="📚" />
 
 			<StatsCard
 				label="Sammlungsfortschritt"
-				value={stats?.overall_progress_percent === null || stats === null
+				value={totals?.overall_progress_percent == null
 					? '—'
-					: `${stats.overall_progress_percent.toFixed(1)}%`}
+					: `${totals.overall_progress_percent.toFixed(1)}%`}
 				icon="📈"
 			/>
-			<StatsCard label="Tauschbar" value={stats?.total_duplicate ?? 0} icon="🔄" />
-			<StatsCard label="Gesucht" value={stats?.total_wanted ?? 0} icon="🔍" />
+			<StatsCard label="Tauschbar" value={totals?.total_duplicate ?? '—'} icon="🔄" />
+			<StatsCard label="Gesucht" value={totals?.total_wanted ?? '—'} icon="🔍" />
 		</div>
+
+		{#if cached}
+			<p class="-mt-6 mb-8 text-sm" style="color: var(--text-secondary);" role="status">
+				Offline · Stand: {new Date(cached.savedAt).toLocaleString('de-DE')}
+			</p>
+		{/if}
 
 		<!-- Series progress bars -->
 		{#if stats?.series_stats && stats.series_stats.length > 0}
@@ -157,11 +203,18 @@
 		{/if}
 
 		<!-- Empty state or quick links -->
-		{#if statsError && !statsLoading}
-			<div class="glass-elevated p-8 rounded-lg text-center" data-testid="stats-error">
+		{#if !totals && !statsLoading}
+			<div
+				class="glass-elevated p-8 rounded-lg text-center"
+				data-testid="stats-error"
+				role="status"
+			>
 				<p class="text-sm" style="color: var(--text-secondary);">
 					Statistiken konnten nicht geladen werden.
 				</p>
+				<button type="button" class="mt-2 cursor-pointer px-3 py-2 underline" onclick={loadStats}>
+					Erneut versuchen
+				</button>
 			</div>
 		{:else if showEmptyState}
 			<div class="glass-elevated p-8 rounded-lg text-center" data-testid="empty-state">

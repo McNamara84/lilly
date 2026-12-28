@@ -1,4 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import 'fake-indexeddb/auto';
+import { tick } from 'svelte';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+import { refreshConnectivity } from '#lib/offline/status.svelte.js';
+import { resetOfflineDatabaseForTests, clearOfflineUserData } from '#lib/offline/database.js';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import DashboardPage from '../src/routes/+page.svelte';
@@ -58,7 +62,7 @@ describe('Dashboard Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mockPerformLogout.mockResolvedValue(undefined);
-		mockFetchCollectionStats.mockResolvedValue({
+		mockFetchCollectionStats.mockReset().mockResolvedValue({
 			total_owned: 0,
 			total_duplicate: 0,
 			total_wanted: 0,
@@ -105,7 +109,7 @@ describe('Dashboard Page', () => {
 		).toBeTruthy();
 	});
 
-	it('renders stats cards with zero values', () => {
+	it('renders stats cards with zero values', async () => {
 		mockGetAuthState.mockReturnValue({
 			isAuthenticated: true,
 			user: {
@@ -125,6 +129,120 @@ describe('Dashboard Page', () => {
 		expect(screen.getByText(/Sammlungsfortschritt/i)).toBeInTheDocument();
 		expect(screen.getByText(/Tauschbar/i)).toBeInTheDocument();
 		expect(screen.getByText(/Gesucht/i)).toBeInTheDocument();
+		expect(await screen.findAllByText('0')).toHaveLength(3);
+	});
+
+	describe('collection totals', () => {
+		const totals = {
+			total_owned: 42,
+			total_duplicate: 5,
+			total_wanted: 3,
+			overall_progress_percent: 65.5,
+			series_stats: []
+		};
+
+		async function setOnline(value: boolean) {
+			vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value);
+			await refreshConnectivity();
+		}
+
+		beforeEach(async () => {
+			await resetOfflineDatabaseForTests();
+			mockGetAuthState.mockReturnValue({
+				isAuthenticated: true,
+				user: { id: 1, display_name: 'Collector' },
+				isLoading: false
+			});
+			vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response()));
+			await setOnline(true);
+		});
+
+		afterEach(async () => {
+			vi.restoreAllMocks();
+			await refreshConnectivity();
+			vi.unstubAllGlobals();
+		});
+
+		it('distinguishes loading and failure from a real zero and retries in place', async () => {
+			const pending = Promise.withResolvers();
+			mockFetchCollectionStats.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(totals);
+			render(DashboardPage);
+			expect(screen.getAllByText('—')).toHaveLength(4);
+			expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument();
+			pending.reject(new Error('Unavailable'));
+			await screen.findByTestId('stats-error');
+			expect(screen.getAllByText('—')).toHaveLength(4);
+			await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+			expect(await screen.findByText('42')).toBeInTheDocument();
+			expect(screen.queryByTestId('stats-error')).not.toBeInTheDocument();
+		});
+
+		it('shows dated totals after an offline restart and refreshes on reconnect', async () => {
+			mockFetchCollectionStats.mockResolvedValueOnce(totals);
+			const page = render(DashboardPage);
+			await screen.findByText('42');
+			page.unmount();
+
+			await setOnline(false);
+			mockFetchCollectionStats.mockResolvedValueOnce({ ...totals, total_owned: 43 });
+			render(DashboardPage);
+			expect(await screen.findByText(/Stand:/)).toHaveTextContent(/\d{4}/);
+			for (const value of ['42', '65.5%', '5', '3'])
+				expect(screen.getByText(value)).toBeInTheDocument();
+			expect(mockFetchCollectionStats).toHaveBeenCalledTimes(1);
+
+			await setOnline(true);
+			expect(await screen.findByText('43')).toBeInTheDocument();
+			expect(screen.queryByText(/Stand:/)).not.toBeInTheDocument();
+		});
+
+		it('does not replace a newer result with a late response', async () => {
+			const pending = Promise.withResolvers();
+			mockFetchCollectionStats.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(totals);
+			render(DashboardPage);
+			await setOnline(false);
+			await screen.findByTestId('stats-error');
+			await setOnline(true);
+			await screen.findByText('42');
+			pending.resolve({ ...totals, total_owned: 10 });
+			await pending.promise;
+			await tick();
+			expect(screen.getByText('42')).toBeInTheDocument();
+		});
+
+		it('uses the cache for a network failure but not for a rejected API request', async () => {
+			mockFetchCollectionStats
+				.mockResolvedValueOnce(totals)
+				.mockRejectedValueOnce(new TypeError('Offline'))
+				.mockRejectedValueOnce(new Error('Request rejected'));
+			const page = render(DashboardPage);
+			await screen.findByText('42');
+			page.unmount();
+			const disconnected = render(DashboardPage);
+			await screen.findByText(/Stand:/);
+			expect(screen.getByText('42')).toBeInTheDocument();
+			disconnected.unmount();
+			render(DashboardPage);
+			await screen.findByTestId('stats-error');
+			expect(screen.queryByText('42')).not.toBeInTheDocument();
+		});
+
+		it('does not use another account’s totals or keep them after logout', async () => {
+			mockFetchCollectionStats.mockResolvedValueOnce(totals);
+			const page = render(DashboardPage);
+			await screen.findByText('42');
+			page.unmount();
+			mockFetchCollectionStats.mockRejectedValue(new TypeError('Offline'));
+			for (const id of [2, 1]) {
+				if (id === 1) await clearOfflineUserData(1);
+				mockGetAuthState.mockReturnValue({ isAuthenticated: true, user: { id } });
+				const offline = render(DashboardPage);
+				await screen.findByTestId('stats-error');
+				expect(screen.getAllByText('—')).toHaveLength(4);
+				expect(screen.queryByText('42')).not.toBeInTheDocument();
+				offline.unmount();
+			}
+		});
 	});
 
 	it('renders empty state message', async () => {
