@@ -152,7 +152,7 @@
 		if (!detailsOpen) return;
 		await tick();
 		// Moves the bar to the top, where the panel fits between it and the bottom navigation.
-		detailsPanel?.scrollIntoView?.({ block: 'nearest' });
+		detailsPanel?.scrollIntoView({ block: 'nearest' });
 	}
 
 	function closeDetails() {

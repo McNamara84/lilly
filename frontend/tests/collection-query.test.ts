@@ -7,7 +7,7 @@ import {
 } from '../src/lib/utils/collection-query';
 
 describe('collection query utilities', () => {
-	it('parses every supported collection parameter', () => {
+	it('parses every supported parameter and ignores the page of old links', () => {
 		const result = parseCollectionQuery(
 			new URLSearchParams(
 				'series_slug=maddrax&edition=2&status=owned&issue_number=42&condition=Z2&title=dunkle&author=zybell&sort=author&sort_dir=desc&page=3&per_page=25'
@@ -23,9 +23,7 @@ describe('collection query utilities', () => {
 			title: 'dunkle',
 			author: 'zybell',
 			sort: 'author',
-			sort_dir: 'desc',
-			page: 3,
-			per_page: 25
+			sort_dir: 'desc'
 		});
 	});
 
@@ -43,7 +41,7 @@ describe('collection query utilities', () => {
 			)
 		);
 
-		expect(result).toEqual({ per_page: 100 });
+		expect(result).toEqual({});
 	});
 
 	it('trims text values and omits default sorting when serializing', () => {
@@ -52,8 +50,7 @@ describe('collection query utilities', () => {
 			title: ' Zukunft ',
 			author: ' Zybell ',
 			sort: 'issue_number',
-			sort_dir: 'asc',
-			page: 1
+			sort_dir: 'asc'
 		});
 
 		expect(query.toString()).toBe('series_slug=maddrax&title=Zukunft&author=Zybell');

@@ -3,9 +3,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import {
-		fetchCollection,
 		fetchCollectionEntriesByIssue,
 		addToCollection,
 		updateCollectionEntry,
@@ -16,37 +15,36 @@
 	} from '#lib/api/collection.js';
 	import { fetchReadNovelIds, type NovelReadingStatus } from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
+	import { createCollectionList } from '#lib/collection/collection-list.svelte.js';
 	import CollectionFilterBar from '#lib/components/collection/CollectionFilterBar.svelte';
 	import CoverGrid from '#lib/components/collection/CoverGrid.svelte';
 	import IssueDetailSheet from '#lib/components/collection/IssueDetailSheet.svelte';
+	import LoadMore from '#lib/components/collection/LoadMore.svelte';
 	import { fetchIssue, fetchSeries, type Issue, type Series } from '#lib/api/series.js';
 	import { findEdition } from '#lib/collection/editions.js';
-	import {
-		normalizeCollectionQuery,
-		parseCollectionQuery,
-		serializeCollectionQuery
-	} from '#lib/utils/collection-query.js';
+	import { parseCollectionQuery, serializeCollectionQuery } from '#lib/utils/collection-query.js';
 
 	const auth = getAuthState();
 
-	let entries = $state<CollectionEntry[]>([]);
-	let total = $state(0);
-	let loading = $state(true);
-	let error = $state<string | null>(null);
+	const list = createCollectionList();
+	let listStart = $state<HTMLElement>();
+	let grid = $state<CoverGrid>();
 	let sheetError = $state<string | null>(null);
 	let seriesOptions = $state.raw<Series[]>([]);
 	let currentParams = $state<CollectionQueryParams>({});
+	const currentQuery = $derived(serializeCollectionQuery(currentParams).toString());
 	/** Undefined without a chosen edition, null if it is not available. */
 	const selectedEdition = $derived.by(() => {
 		const { series_slug, edition } = currentParams;
 		const series = seriesOptions.find((option) => option.slug === series_slug);
 		return series && edition ? findEdition(series, edition) : undefined;
 	});
-	let collectionRequest: AbortController | null = null;
 	let seriesLoaded = false;
 	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
 
 	// Detail sheet state
+	/** The row of the list that was opened. The sheet can also switch to another copy. */
+	let openedRow: CollectionEntry | null = null;
 	let selectedIssue = $state<Issue | null>(null);
 	let selectedEntry = $state<CollectionEntry | null>(null);
 	let selectedEntries = $state<CollectionEntry[]>([]);
@@ -71,14 +69,12 @@
 			if (canonicalQuery !== currentUrl.searchParams.toString()) {
 				void navigateToCollection(params, true);
 			} else {
-				untrack(() => loadCollection(params));
+				untrack(() => showQuery(params));
 			}
 		}
 	});
 
-	$effect(() => {
-		return () => collectionRequest?.abort();
-	});
+	$effect(() => list.dispose);
 
 	async function loadSeries() {
 		try {
@@ -108,26 +104,23 @@
 		return goto(destination, { replace, reset: false });
 	}
 
-	async function loadCollection(params: CollectionQueryParams) {
-		collectionRequest?.abort();
-		const request = new AbortController();
-		collectionRequest = request;
-		loading = true;
-		error = null;
-		currentParams = normalizeCollectionQuery(params);
-		try {
-			const result = await fetchCollection(currentParams, request.signal);
-			if (collectionRequest !== request) return;
-			entries = result.data;
-			total = result.total;
-		} catch (e) {
-			if (e instanceof DOMException && e.name === 'AbortError') return;
-			if (collectionRequest !== request) return;
-			entries = [];
-			total = 0;
-			error = e instanceof Error ? e.message : 'Fehler beim Laden der Sammlung';
-		} finally {
-			if (collectionRequest === request) loading = false;
+	function showQuery(params: CollectionQueryParams) {
+		const changed = serializeCollectionQuery(params).toString() !== currentQuery;
+		currentParams = params;
+		void list.load(params);
+		// Only scrolls when the start of the list lies above the visible area.
+		if (changed) listStart?.scrollIntoView({ block: 'nearest' });
+	}
+
+	async function loadMore(requested: boolean) {
+		const firstNewItem = list.entries.length;
+		const focused = document.activeElement;
+		await list.loadMore();
+		if (!requested || list.entries.length <= firstNewItem) return;
+		await tick();
+		// The user may have gone on in the meantime. The button itself disappears at the end.
+		if (document.activeElement === focused || document.activeElement === document.body) {
+			grid?.focusItem(firstNewItem);
 		}
 	}
 
@@ -146,6 +139,7 @@
 			selectedSeriesName = entry.series_name;
 			selectedEntries = issueEntries;
 			selectedEntry = entry.id > 0 ? entry : null;
+			openedRow = entry;
 		} catch (e) {
 			sheetError = e instanceof Error ? e.message : 'Heftdetails konnten nicht geladen werden';
 		}
@@ -162,12 +156,13 @@
 		sheetError = null;
 		try {
 			if (selectedEntry && selectedEntry.id > 0) {
-				await updateCollectionEntry(selectedEntry.id, data);
+				list.replaceRow(selectedEntry, await updateCollectionEntry(selectedEntry.id, data));
 			} else if (selectedIssue) {
 				await addToCollection({ issue_id: selectedIssue.id, ...data });
+				if (openedRow?.status === 'missing') list.replaceRow(openedRow, null);
 			}
 			closeSheet();
-			loadCollection(currentParams);
+			void list.refresh();
 		} catch (e) {
 			sheetError = e instanceof Error ? e.message : 'Fehler beim Speichern';
 		}
@@ -178,8 +173,9 @@
 		sheetError = null;
 		try {
 			await deleteCollectionEntry(selectedEntry.id);
+			list.replaceRow(selectedEntry, null);
 			closeSheet();
-			loadCollection(currentParams);
+			void list.refresh();
 		} catch (e) {
 			sheetError = e instanceof Error ? e.message : 'Fehler beim Entfernen';
 		}
@@ -227,23 +223,25 @@
 				<button
 					type="button"
 					class="cursor-pointer underline"
-					onclick={() => navigateToCollection({ ...currentParams, edition: undefined, page: 1 })}
+					onclick={() => navigateToCollection({ ...currentParams, edition: undefined })}
 				>
 					Alle Auflagen anzeigen
 				</button>
 			</p>
-		{:else if error}
+		{:else if list.error}
 			<div
 				class="glass-elevated p-4 rounded-lg mb-4"
 				role="alert"
 				style="border-color: var(--color-error);"
 				data-testid="collection-error"
 			>
-				<p style="color: var(--color-error-foreground);">{error}</p>
+				<p style="color: var(--color-error-foreground);">{list.error}</p>
 			</div>
 		{/if}
 	</div>
 
+	<!-- The filter bar sticks to the header, so it cannot be the target itself. -->
+	<div bind:this={listStart} class="scroll-mt-14"></div>
 	<CollectionFilterBar
 		series_options={seriesOptions}
 		value={currentParams}
@@ -258,12 +256,26 @@
 					: `Einträge der Ausgabe „${selectedEdition.name}“. Einträge für jede oder eine unbekannte Auflage findest du unter „Alle Auflagen“.`}
 			</p>
 		{/if}
-		<CoverGrid items={entries} {loading} read_novel_ids={readNovelIds} onselect={handleSelect} />
+		<CoverGrid
+			bind:this={grid}
+			items={list.entries}
+			loading={list.loading}
+			read_novel_ids={readNovelIds}
+			onselect={handleSelect}
+		/>
 
-		{#if !loading && total > 0}
-			<p class="text-center text-xs mt-4" style="color: var(--text-tertiary);">
-				{entries.length} von {total} Einträgen
-			</p>
+		{#if !list.loading && list.total > 0}
+			<!-- Each query starts with its own automatic loads. -->
+			{#key currentQuery}
+				<LoadMore
+					shown={list.entries.length}
+					total={list.total}
+					has_more={list.hasMore}
+					loading={list.loadingMore}
+					error={list.moreError}
+					onload={loadMore}
+				/>
+			{/key}
 		{/if}
 	</div>
 </div>
