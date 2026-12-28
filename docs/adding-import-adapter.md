@@ -197,7 +197,19 @@ const EDITIONS: [EditionPlan; 1] = [EditionPlan {
 
 Jede weitere Auflage wird im Adminbereich einzeln geprüft und freigegeben. Probleme mit ihr halten die
 Hauptauflage nicht auf. Das Beispielmodul enthält eine zweite Auflage mit Verschiebung, Ersatzroman und
-Doppelband sowie eine dritte mit demselben Ersatzroman.
+Doppelband sowie eine dritte mit demselben Ersatzroman. Eine echte Serie zeigt
+`importer-adapters/src/adapters/john_sinclair/editions.rs`.
+
+#### Regeln belegen
+
+Die Vollständigkeitsprüfung erkennt Lücken und Dubletten, aber keine falsche Zuordnung: Beginnt ein Abschnitt
+beim falschen Roman, passen alle Nummern trotzdem. Deshalb braucht jede Auflage Belege, die nicht aus derselben
+Quelle wie die Regel stammen. Muster ist [john-sinclair-editions.md](john-sinclair-editions.md).
+
+- Auf Fotos oder eigenen Heften Nummer und Titel ablesen: erster und letzter Band, die Bände vor und nach jeder
+  Verschiebung, jede Ausnahme und mindestens fünf vorab zufällig gezogene Bände.
+- Gibt es eine unabhängige Titelliste, jede Nummer damit vergleichen.
+- Widerspricht ein Beleg der Regel, bleibt die Auflage verborgen, bis die Ursache geklärt ist.
 
 ## 3. Deterministische Tests ergänzen
 

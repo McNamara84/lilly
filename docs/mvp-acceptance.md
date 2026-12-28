@@ -8,6 +8,10 @@ Die Nachweise für #44 und #74 sind erbracht. #19 bleibt wegen der unten dokumen
 Quellenbefunde und des noch ausstehenden vollständigen John-Sinclair-Wiederholungsnachweises
 offen. Ein erfolgreicher Teilnachweis wird nicht als vollständige MVP-Abnahme gewertet.
 
+**Nachtrag vom 27. Dezember 2026:** Der vollständige Import von John Sinclair, die Freigabe und der
+Wiederholungsnachweis sind inzwischen erbracht, siehe
+[Lokale Vollimport-Abnahme](mvp-import-acceptance.md#john-sinclair-mit-allen-auflagen-27-dezember-2026).
+
 ## #44 – User-/Admin-Rollen
 
 | Akzeptanzkriterium | Nachweis |
@@ -137,7 +141,8 @@ Heft-IDs und Nutzerdaten stimmen außerdem mit dem ursprünglichen Import aus Jo
 
 Für John Sinclair stehen nach der bestätigten Wiki-Korrektur noch der vollständige
 Import mit dem korrigierten Parser, die Freigabe und der Wiederholungsnachweis aus.
-Bis zu deren erfolgreichem Abschluss bleibt #19 offen.
+Bis zu deren erfolgreichem Abschluss bleibt #19 offen. Am 27. Dezember 2026 wurde dieser Nachweis
+[erbracht](mvp-import-acceptance.md#john-sinclair-mit-allen-auflagen-27-dezember-2026).
 
 ### Vorbereitete Anpassung für Issue #19
 

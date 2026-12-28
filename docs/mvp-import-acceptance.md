@@ -47,6 +47,8 @@ Die interaktive API-Dokumentation steht hier unter `/api/v1/docs/` zur Verfügun
 4. Vor Freigabe mit einem anonymen Browser kontrollieren, dass die Serie nicht im Katalog
    erscheint. Nach erfolgreicher Prüfung aktivieren, begründete Coverwarnungen gegebenenfalls
    ausdrücklich bestätigen und die öffentliche Darstellung prüfen.
+   Weitere Auflagen danach unter `/admin/import/{id}` einzeln prüfen und freigeben. Für John Sinclair
+   sind das vier, die Stichproben stehen in den [Belegen](john-sinclair-editions.md).
 5. Mindestens einen Sammlungsdatensatz pro Serie mit Zustand und Notiz anlegen. Einen
    vollständigen Ausgangssnapshot erzeugen; das Skript fragt Zugangsdaten verdeckt ab:
 
@@ -74,6 +76,9 @@ vergleicht es die sechs fest vorgegebenen Referenzen unabhängig vom Server, pr�
 und erkennt bei Wiederholung zusätzliche Hefte, geänderte IDs, Metadaten/Cover,
 unberechtigt gezählte Aktualisierungen oder veränderte Nutzerdaten
 der jeweils ausgewählten Serien.
+Weitere Auflagen prüft es einzeln: lückenlose Nummern einschließlich Doppelbänden, je Nummer ein Roman, kein
+Roman doppelt, Quelle, fest vorgegebene Bände mit ihren Romanen und beim zweiten Lauf unveränderte Hefte. Eine
+nicht freigegebene Auflage erscheint im Bericht mit `published: false`; von ihr prüft es nur die Importergebnisse.
 Es startet keine Imports und ändert keine fachlichen Daten. Seine Berichte enthalten
 Zähler und SHA-256-Vergleichswerte, keine Zugangsdaten oder Sammlungsnotizen.
 
@@ -92,3 +97,39 @@ Erst wenn diese Nachweise vorliegen, ist der vollständige Live-Import nachgewie
 Die Umgebung kann mit demselben Compose-Projektnamen gestoppt werden. Volumes bleiben
 für Nachprüfungen erhalten. Eine Löschung der Abnahmevolumes ist ein gesonderter Schritt;
 keine globalen Docker-Bereinigungsbefehle verwenden.
+
+## John Sinclair mit allen Auflagen (27. Dezember 2026)
+
+Dieser Lauf weist den vollständigen Import, die Freigabe und den unveränderten Wiederholungslauf von John Sinclair
+nach und erfüllt damit auch die Abnahme von [Issue 177](https://github.com/McNamara84/lilly/issues/177). Er bildet das
+spätere Vorgehen in der Produktion nach: Bestand der bisherigen Version, Update, Import, einzelne Freigaben.
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Erstimport mit `d8a8a12`, also ohne weitere Auflagen (Job 1) | 2.529 Hefte neu, Band 2530 als künftiges Heft übersprungen, keine Fehler |
+| Freigabe und Nutzerdaten in dieser Version | 16 Einträge zweier Konten (vorhanden, doppelt, gesucht), drei Lesestatus, eine Bewertung, ein Kommentar |
+| Update auf den Stand dieser Änderung | Nutzerdaten unverändert |
+| Import mit Auflagen (Job 2) | Hauptauflage: 2.529 Hefte unverändert. Weitere Auflagen: 787, 448, 218 und 140 Hefte neu, ohne Warnungen und verborgen. Nutzerdaten unverändert |
+| Freigabe der 2. Auflage | Nur diese wird sichtbar. Die sechs Wünsche gelten jetzt wie vorgesehen für jede Auflage; alle übrigen Nutzerdaten unverändert |
+| Freigabe der 3., 4. und 5. Auflage | Jeweils nur die freigegebene wird sichtbar, Nutzerdaten unverändert |
+| Wiederholungsimport (Job 3) | Alle 2.529 und 1.593 Hefte unverändert, nichts neu oder aktualisiert, Nutzerdaten unverändert |
+| Prüfskript für Job 2 und 3 | Bestanden mit `repeat_verified: true`: keine Nummernlücken, alle Referenzbände, gleiche Prüfsummen für Hefte, Metadaten und Sammlung |
+
+Die drei Warnungen der Hauptauflage sind bekannt: Im Wiki fehlen die Titelbilder der Bände 571 und 1776, und 22 Hefte
+tragen ein auffällig frühes Erscheinungsdatum. 470 Hefte haben im Wiki kein Datum.
+
+Zusätzlich geprüft:
+
+- Die Titel, die LILLY für die vier Auflagen ausliefert, stimmen bis auf Schreibweisen mit der
+  [unabhängigen Titelliste](john-sinclair-editions.md) überein. Einzige echte Abweichung ist Band 310 der 2. und
+  3. Auflage: Dort wiederholt die Liste den Titel von Band 309.
+- Alle 57 Romane ohne Heft in der Hauptauflage haben Titel, Autor und eine eigene Quelle: 50 aus dem Gespenster-Krimi
+  und die sieben Ersatzromane der 4. und 5. Auflage.
+- Stichproben in der Oberfläche: Doppelband 750/751 mit zwei Romanen, Band 58 der 4. Auflage, Auflagenwahl der
+  Serienseite und Importprüfung.
+
+Abweichungen vom normalen Betrieb: Das Wiki war an diesem Tag langsam und antwortete zeitweise mit HTTP 504. Seine
+Texte wurden deshalb gebündelt abgerufen, lokal gespeichert und dem Importer über einen lokalen Dienst geliefert. 140
+davon wurden mit einzeln abgerufenen Antworten verglichen und waren identisch. In den Testabbildern war die
+Pause zwischen zwei Anfragen von 500 auf 10 ms verkürzt. Der [Vollständigkeitsbericht](import-audits/john-sinclair.md)
+entstand mit der normalen Pause, aber mit denselben gespeicherten Texten.

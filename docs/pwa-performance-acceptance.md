@@ -417,6 +417,51 @@ nach der Statusprüfung bestehen diese vier Fälle ebenso wie die 32 bestehenden
 Prüfungen. Lighthouse und die separate A/B-Updatereihe wurden in dieser Runde
 nicht erneut ausgeführt; ihre zuletzt dokumentierten Messungen bleiben unverändert.
 
+## Größerer Katalog durch weitere Auflagen (27. Dezember 2026)
+
+Mit den vier weiteren Auflagen von John Sinclair ([Issue 177](https://github.com/McNamara84/lilly/issues/177)) wächst
+die Offline-Kopie. Gemessen wurde in der [Abnahmeumgebung](mvp-import-acceptance.md) mit dem vollständigen Katalog vor
+und nach der Freigabe:
+
+| Messung | 2.529 Hefte | 4.122 Hefte |
+| --- | ---: | ---: |
+| Größe der Antwort | 1,85 MB | 4,58 MB |
+| Übertragen (gzip) | 0,23 MB | 0,42 MB |
+| Antwortzeit des Servers, Median / Maximum aus 20 Abrufen | 83 / 99 ms | 305 / 374 ms |
+| Kopie vollständig, Chromium | 0,5 bis 0,9 s | 0,8 bis 0,9 s |
+| Kopie vollständig, Firefox | 1,0 bis 1,6 s | 1,5 bis 2,2 s |
+| Kopie vollständig, WebKit unter Linux | 1,6 s | 2,1 bis 2,4 s |
+| Sammlung nach dem Neuladen sichtbar, alle drei Browser | 0,2 bis 0,4 s | 0,2 bis 0,6 s |
+
+Die Browserzeiten zählen ab dem Öffnen der Sammlung, links aus drei Läufen, rechts aus sechs mit der endgültigen Fassung
+vom 28. Dezember 2026. Die Antwort wächst stärker als die Zahl der Hefte, weil jedes Heft auch die anderen
+Auflagen seiner Romane nennt. Für die Offline-Kopie gibt es keinen Grenzwert; die Werte dienen dem Vergleich. Während
+der Messungen vom 27. Dezember lief auf demselben Rechner die Leistungsabnahme der Sammlungssuche.
+
+Das WebKit von Playwright braucht unter Windows rund 15 ms je Schreibvorgang in IndexedDB, auch in einer leeren Seite
+mit winzigen Datensätzen. Die Kopie dauerte dort schon vor der Freigabe 40 s. Deshalb zählt hier die Messung unter
+Linux, das auch die CI verwendet.
+
+### Anzeige während des Speicherns
+
+LILLY schrieb die Kopie bisher in einem Zug. Traf sie vor der ersten Seite der Sammlung ein, reagierte die Seite so lange
+nicht, und die Sammlung erschien erst danach. Das gab es schon vor der Freigabe, mit dem größeren Katalog dauert es
+länger. Aufgefallen ist es in der [Leistungsabnahme der Sammlungssuche](collection-performance-acceptance.md): Dort
+scheiterte die Browserprüfung in WebKit.
+
+LILLY schreibt jetzt höchstens 250 Datensätze am Stück, weiterhin in einer einzigen Transaktion. Dazwischen kann die Seite
+reagieren. Bricht das Speichern ab, bleibt wie bisher die vorige Kopie erhalten. Gemessen mit dem Testbestand der
+Leistungsabnahme (8.593 Hefte, 10.000 Einträge, 12,4 MB) unter Windows, sechs Läufe je Browser. Die Sammlung wurde
+absichtlich erst angefragt, als die Kopie schon da war:
+
+| Browser | Sammlung sichtbar nach Eintreffen der Kopie, vorher | nachher | Längste Unterbrechung vorher | nachher |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium | 1,1 bis 1,2 s | 0,1 bis 0,6 s | 0,7 s | unter 0,1 s |
+| Firefox | 3,6 bis 3,8 s | 0,2 bis 0,6 s | 1,1 s | 0,1 s |
+| WebKit | 2,8 bis 4,2 s | 1,7 bis 2,1 s | 1,2 s | 0,1 s |
+
+Ein Frontendtest prüft, dass eine große Kopie in Paketen geschrieben wird.
+
 ## Browsergrenzen und spätere Geräteprüfung
 
 Playwright-WebKit kann beim vollständig netzlosen Neuladen einer vom Service Worker

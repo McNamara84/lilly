@@ -1,0 +1,24 @@
+<!-- Deterministic local test fixture; never fetched live. -->
+<gallery>
+JS4E 0058.jpg|0058 Das Drachenpaar|link=JS4E 0058 - Das Drachenpaar
+</gallery>
+{| class="wikitable sortable mw-collapsible mw-collapsed"
+|-
+! Band !! Titel !! Autor !! Erscheinungsdatum !! Ersatz-Band !! Titel !! Autor !! Erscheinungsdatum
+|-
+| 1 || [[JS 0008 - Der Vulkanteufel von Hawaii|Der Vulkanteufel von Hawaii]] || [[Friedrich Tenkrat]] || 25.04.1978 || [[JS4E 0058 - Das Drachenpaar|Das Drachenpaar]] || [[Jason Dark]] || 08.06.1993
+|-
+| 2 || [[JS 0010 - Der endlose Tod|Der endlose Tod]] || [[Friedrich Tenkrat]] || 23.05.1978 || [[JS4E 0060 - Die Skelett-Vampire|Die Skelett-Vampire]] || [[Jason Dark]] || 22.06.1993
+|-
+| 3 || [[JS 0015 -Der siebenarmige Tod|Der siebenarmige Tod]] || [[Friedrich Tenkrat]] || 01.08.1978 || [[JS4E 0065 - Grauen in vier Wänden|Grauen in vier Wänden]] || [[Jason Dark]] || 27.07.1993
+|-
+| 4 || [[JS 0020 - Im Landhaus der Schrecken|Im Landhaus der Schrecken]] || [[Friedrich Tenkrat]] || 10.10.1978 || [[JS4E 0070 - Voodoo-Liebe|Voodoo-Liebe]] || [[Jason Dark]] || 31.08.1993
+|-
+| 5 || [[JS 0022 - Die Hexe von Java|Die Hexe von Java]] || [[Friedrich Tenkrat]] || 07.11.1978 || [[JS4E 0072 - Das Horror-Spielzeug|Das Horror-Spielzeug]] || [[Jason Dark]] || 14.09.1993
+|-
+| 6 || [[JS 0025 - Das Geheimnis des Spiegels|Das Geheimnis des Spiegels]] || [[Friedrich Tenkrat]] || 19.12.1978 || [[JS4E 0075 - Der Satanist|Der Satanist]] || [[Jason Dark]] || 02.11.1993
+|-
+| 7 || [[JS 0028 - Insel der Seelenlosen|Insel der Seelenlosen]] || [[Friedrich Tenkrat]] || 16.01.1979 || [[JS4E 0078 - Das Gas-Gespenst|Das Gas-Gespenst]] || [[Jason Dark]] || 02.11.1993
+|-
+| 8 || [[JS 0030 - Hexentanz|Hexentanz]] || [[Friedrich Tenkrat]] || 30.01.1979 || Kein Ersatz-Roman umgesetzt
+|}

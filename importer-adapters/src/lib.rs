@@ -80,6 +80,7 @@ mod tests {
         Valid,
         InvalidMandatoryFields,
         InvalidJson,
+        MissingPage,
         MediaWikiCoverError,
         TruncatedBody,
         ServerError,
@@ -215,6 +216,30 @@ mod tests {
                 .to_string();
             }
             return serde_json::json!({ "query": { "pages": [] } }).to_string();
+        }
+        if mode == FixtureMode::MissingPage {
+            return serde_json::json!({
+                "error": { "code": "missingtitle", "info": "The page does not exist." }
+            })
+            .to_string();
+        }
+        if request.contains("page=JS-Ersatz-Romane") {
+            return serde_json::json!({ "parse": {
+                "title": "JS-Ersatz-Romane",
+                "wikitext": {
+                    "*": include_str!("../tests/fixtures/john_sinclair/replacement-novels.wiki")
+                }
+            } })
+            .to_string();
+        }
+        // The fifty novels from the series "Gespenster-Krimi" differ in the requested title only.
+        if let Some((_, page)) = request.split_once("page=GK%20") {
+            let page = page.split(['&', ' ']).next().unwrap_or_default();
+            return serde_json::json!({ "parse": {
+                "title": format!("GK {}", urlencoding::decode(page).unwrap()),
+                "wikitext": { "*": include_str!("../tests/fixtures/john_sinclair/gk066.wiki") }
+            } })
+            .to_string();
         }
         if request.contains("page=JS_Romanhefte") {
             let overview = if mode == FixtureMode::InvalidMandatoryFields {
@@ -371,6 +396,61 @@ mod tests {
 
         verify_adapter_contract(&adapter).await.unwrap();
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn john_sinclair_reads_the_novels_of_further_editions() {
+        let (base_url, server) =
+            spawn_fixture_server(FixtureSource::JohnSinclair, FixtureMode::Valid).await;
+        let adapter = JohnSinclairAdapter::new()
+            .unwrap()
+            .with_delay(Duration::ZERO)
+            .with_request_base_url(base_url);
+
+        for (number, title) in [
+            (1, "Die Nacht des Hexers"),
+            (12, "Die teuflischen Schädel"),
+            (18, "Horrorfest am Galgenhügel"),
+            (50, "Die Rache des Kreuzritters"),
+            (58, "Das Drachenpaar"),
+        ] {
+            let novel = adapter.fetch_additional_novel(number).await.unwrap();
+            assert_eq!(novel.title, title);
+            assert_eq!(novel.authors, ["Jason Dark"]);
+        }
+        assert!(matches!(
+            adapter.fetch_additional_novel(51).await,
+            Err(AdapterError::NotFound(_))
+        ));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn john_sinclair_reports_why_a_novel_of_further_editions_is_missing() {
+        for (mode, is_expected) in [
+            (
+                FixtureMode::ServerError,
+                (|error| matches!(error, AdapterError::Network(_))) as fn(&AdapterError) -> bool,
+            ),
+            (
+                FixtureMode::MissingPage,
+                |error| matches!(error, AdapterError::Parse(message) if message.contains("missingtitle")),
+            ),
+            (FixtureMode::InvalidJson, |error| {
+                matches!(error, AdapterError::Parse(_))
+            }),
+        ] {
+            let (base_url, server) = spawn_fixture_server(FixtureSource::JohnSinclair, mode).await;
+            let adapter = JohnSinclairAdapter::new()
+                .unwrap()
+                .with_delay(Duration::ZERO)
+                .with_request_base_url(base_url);
+            for number in [12, 58] {
+                let error = adapter.fetch_additional_novel(number).await.unwrap_err();
+                assert!(is_expected(&error), "{number}: {error}");
+            }
+            server.abort();
+        }
     }
 
     #[tokio::test]

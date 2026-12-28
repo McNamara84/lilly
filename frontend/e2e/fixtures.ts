@@ -45,6 +45,16 @@ async function authenticateWorker(
 	}
 }
 
+function parseBody(text: string, contentType: string): unknown {
+	if (!text) return undefined;
+	if (!contentType.startsWith('application/json')) return text;
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new Error('API returned invalid JSON');
+	}
+}
+
 export const test = base.extend<TestFixtures, WorkerFixtures>({
 	apiContract: [
 		async ({ page }, use) => {
@@ -58,18 +68,16 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 						method: string;
 						status: number;
 						contentType: string;
-						body?: unknown;
-						invalidJson: boolean;
+						text: string;
 					}
 				) => {
 					try {
-						if (result.invalidJson) throw new Error('API returned invalid JSON');
 						validateApiPayload(
 							result.url,
 							result.method,
 							result.status,
 							result.contentType,
-							result.body
+							parseBody(result.text, result.contentType)
 						);
 					} catch (error) {
 						errors.push(String(error));
@@ -91,16 +99,6 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 					// Clone at the fetch boundary: Chromium cannot always retrieve a service-worker
 					// response body later through its debugging protocol, especially after navigation.
 					const text = await response.clone().text();
-					const contentType = response.headers.get('content-type') ?? '';
-					let body: unknown = text || undefined;
-					let invalidJson = false;
-					if (text && contentType.startsWith('application/json')) {
-						try {
-							body = JSON.parse(text);
-						} catch {
-							invalidJson = true;
-						}
-					}
 					const validate = (
 						window as unknown as { __lillyValidateApi: (result: unknown) => Promise<void> }
 					).__lillyValidateApi;
@@ -108,9 +106,10 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 						url: url.href,
 						method: init?.method ?? (input instanceof Request ? input.method : 'GET'),
 						status: response.status,
-						contentType,
-						body,
-						invalidJson
+						contentType: response.headers.get('content-type') ?? '',
+						// Playwright needs seconds to hand over the parsed catalogue of an offline snapshot,
+						// and all other answers would have to wait for it.
+						text
 					});
 					return response;
 				};

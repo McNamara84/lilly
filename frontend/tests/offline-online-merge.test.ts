@@ -5,7 +5,7 @@ import * as database from '#lib/offline/database.js';
 import { queueCollectionUpdate } from '#lib/offline/queue.js';
 import { changeOfflineSession } from '#lib/offline/session.js';
 import type { StoredConflict } from '#lib/offline/types.js';
-import { entry, profile, snapshot } from './fixtures/offline';
+import { entry, issue, profile, snapshot } from './fixtures/offline';
 
 function openOtherTab(): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
@@ -111,6 +111,25 @@ describe('atomic online collection merges', () => {
 			expect(await database.listStoredCollectionEntries(1)).toEqual([entry]);
 		}
 	);
+
+	it('stores a large snapshot in batches, so the page can respond in between', async () => {
+		const issues = Array.from({ length: 1200 }, (_, index) => ({ ...issue, id: 1000 + index }));
+		const put = IDBObjectStore.prototype.put;
+		let inOneGo = 0;
+		let most = 0;
+		vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+			this: IDBObjectStore,
+			value,
+			key
+		) {
+			if (inOneGo === 0) setImmediate(() => (inOneGo = 0));
+			most = Math.max(most, ++inOneGo);
+			return put.call(this, value, key);
+		});
+		await database.replaceOfflineSnapshot({ ...snapshot(1), issues });
+		expect(most).toBeLessThanOrEqual(251);
+		expect(await database.listStoredIssues(1)).toHaveLength(1200);
+	});
 
 	it('still rejects an unexpected snapshot transaction failure', async () => {
 		const getAll = IDBIndex.prototype.getAll;

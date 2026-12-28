@@ -7,10 +7,16 @@ import json
 import re
 import unicodedata
 
-VERSION = 4
+VERSION = 5
 OWN_ENTRIES = 10_000
 FOREIGN_ENTRIES = 100_000
 SERIES = {1: ("Maddrax fixture", "maddrax"), 2: ("John Sinclair fixture", "john-sinclair")}
+# Further editions of series 2 with the numbering of John Sinclair (DI-043): the last number with a
+# single novel. The first fifty issues contain novels that the main edition lacks.
+EDITIONS = {"2": 749, "3": 448, "4": 218, "5": 140}
+SHIFT = 50
+DOUBLE_ISSUES = range(750, 825, 2)  # Second edition only: two novels and two numbers each.
+HIDDEN_ID = 7001
 AUTHORS = ("Anna Müller", "Béla Kühn", "Clara Beispiel", "David Zybell")
 SORTS = ("issue_number", "series", "condition", "title", "author", "added")
 
@@ -42,24 +48,46 @@ def issues():
         authors = [AUTHORS[identifier % len(AUTHORS)]]
         if identifier % 7 == 0:
             authors.append(AUTHORS[(identifier + 1) % len(AUTHORS)])
-        result.append(dict(issue_id=identifier, issue_number=number, title=title,
+        result.append(dict(issue_id=identifier, issue_number=number, number_end=None, title=title,
                            series_id=series_id, series_name=name, series_slug=slug,
-                           authors=authors))
+                           authors=authors, edition="1", novels=[identifier]))
+    return result + further_issues(result[3500:])
+
+
+def further_issues(main):
+    """Reprints of the main edition of series 2, whose issues are in order of their numbers."""
+    additional = [dict(main[0], title=f"Zusatzroman {number:02d}", authors=[AUTHORS[number % len(AUTHORS)]],
+                       novels=[HIDDEN_ID + number]) for number in range(1, SHIFT + 1)]
+    novels = additional + main
+    result = []
+    for edition, last_number in EDITIONS.items():
+        contents = [(number, None, [novels[number - 1]]) for number in range(1, last_number + 1)]
+        if edition == "2":
+            contents += [(number, number + 1, [novels[number - 1], novels[number]]) for number in DOUBLE_ISSUES]
+        for number, number_end, parts in contents:
+            result.append(dict(parts[0], issue_id=HIDDEN_ID + 1 + len(result), issue_number=number,
+                               number_end=number_end, title=" / ".join(part["title"] for part in parts),
+                               authors=sorted({name for part in parts for name in part["authors"]}),
+                               edition=edition, novels=[novel for part in parts for novel in part["novels"]]))
     return result
 
 
 def entries(catalogue):
     result = []
+    second_edition = {issue["novels"][0]: issue for issue in catalogue
+                      if issue["edition"] == "2" and issue["number_end"] is None}
     # Interleave series, leaving 1,000 unrecorded issues in each for missing searches.
     for index in range(5000):
         issue = catalogue[index // 2 + (3500 if index % 2 else 0)]
         copies = 1 if index < 1000 else 2 if index < 4000 else 3
         for copy in range(1, copies + 1):
             identifier = len(result) + 1
+            # The second copy is a reprint where one exists.
+            reprint = second_edition.get(issue["issue_id"]) if copy == 2 else None
             status = ("owned", "duplicate", "wanted")[index % 3]
             condition = None if status == "wanted" and index % 2 else f"Z{index % 5}"
             created = date(2025, 1, 1) + timedelta(days=index % 365)
-            result.append({**issue, "id": identifier, "copy_number": copy,
+            result.append({**(reprint or issue), "id": identifier, "copy_number": 1 if reprint else copy,
                            "edition_specified": True, "condition_grade": condition,
                            "status": status, "notes": "Fixture note " + "x" * (index % 160),
                            "created_at": f"{created.isoformat()}T12:00:00"})
@@ -99,18 +127,25 @@ def scenarios():
                {"series_slug": "maddrax", "status": "missing", "sort": field, "sort_dir": direction})
               for field in ("issue_number", "series", "title", "author")
               for direction in ("asc", "desc")]
+    cases += [("edition-2", {"series_slug": "john-sinclair", "edition": 2}),
+              ("missing-edition-2", {"series_slug": "john-sinclair", "status": "missing", "edition": 2})]
     return [(name, {str(k): str(v) for k, v in params.items()}) for name, params in cases]
 
 
 def expected(catalogue, collection, params):
     missing = params.get("status") == "missing"
+    edition = params.get("edition")
     if missing:
-        owned = {row["issue_id"] for row in collection}
-        rows = [{**issue, "id": 0, "copy_number": None, "edition_specified": False,
+        # A chosen edition needs its own copy, otherwise the novels in any edition are enough.
+        field = "novels" if edition is None else "issue_id"
+        def parts(row):
+            return set(row["novels"]) if field == "novels" else {row["issue_id"]}
+        owned = {part for row in collection for part in parts(row)}
+        rows = [{**issue, "id": 0, "copy_number": None, "edition_specified": edition is not None,
                  "condition_grade": None, "status": "missing", "notes": None, "created_at": None}
-                for issue in catalogue if issue["issue_id"] not in owned]
+                for issue in catalogue if issue["edition"] == (edition or "1") and not parts(issue) <= owned]
     else:
-        rows = collection[:]
+        rows = [row for row in collection if edition in (None, row["edition"])]
     for field in ("series_slug", "status", "condition_grade", "issue_number", "issue_id"):
         param = "condition" if field == "condition_grade" else field
         if param in params:
@@ -199,14 +234,21 @@ def fixture_sql(catalogue, collection):
                               + [(3, "Hidden fixture", "hidden-fixture", 0, 1)])
     # The database creates the main edition of every series, but its ID is not fixed.
     yield "UPDATE editions SET id = series_id + 100;"
-    issues = [(i["issue_id"], i["series_id"], i["issue_number"], i["title"]) for i in catalogue]
-    issues.append((7001, 3, 1, "Hidden issue"))
-    yield from insert_batches("issues", ("id", "series_id", "edition_id", "issue_number", "title", "published_at"),
-                              ((identifier, series, series + 100, number, title, "2025-01-01")
-                               for identifier, series, number, title in issues))
-    yield from insert_batches("novels", ("id", "title"), ((identifier, title) for identifier, _, _, title in issues))
+    yield from insert_batches("editions", ("id", "series_id", "edition_key", "name", "sort_order", "active"),
+                              ((200 + int(key), 2, key, f"{key}. Auflage", int(key), 1) for key in EDITIONS))
+    issues = [*catalogue, dict(issue_id=HIDDEN_ID, series_id=3, issue_number=1, number_end=None,
+                               title="Hidden issue", edition="1", novels=[HIDDEN_ID])]
+    yield from insert_batches("issues", ("id", "series_id", "edition_id", "issue_number", "issue_number_end",
+                                         "title", "published_at"),
+                              ((i["issue_id"], i["series_id"],
+                                i["series_id"] + 100 if i["edition"] == "1" else 200 + int(i["edition"]),
+                                i["issue_number"], i["number_end"], i["title"],
+                                "2025-01-01" if i["edition"] == "1" else None) for i in issues))
+    novels = {i["novels"][0]: i["title"] for i in issues if i["number_end"] is None}
+    yield from insert_batches("novels", ("id", "title"), novels.items())
     yield from insert_batches("issue_novels", ("issue_id", "position", "novel_id"),
-                              ((identifier, 1, identifier) for identifier, *_ in issues))
+                              ((i["issue_id"], position, novel) for i in issues
+                               for position, novel in enumerate(i["novels"], 1)))
     yield from insert_batches("persons", ("id", "name"),
                               list(enumerate(AUTHORS, 1)) + [(5, "Cover Artist Only")])
     people = {name: i for i, name in enumerate(AUTHORS, 1)}

@@ -358,13 +358,14 @@ class ProfileTests(unittest.TestCase):
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                     perf.report_is_complete(report)
 
-    def test_smoke_has_twelve_original_cases_and_keeps_the_failed_author_case(self):
+    def test_smoke_has_thirteen_cases_including_those_that_once_failed(self):
         full = dict(perf.benchmark_profile("full")["scenarios"])
         config = perf.benchmark_profile("smoke")
-        self.assertEqual(len(config["scenarios"]), 12)
-        self.assertEqual(len(dict(config["scenarios"])), 12)
+        self.assertEqual(len(config["scenarios"]), 13)
+        self.assertEqual(len(dict(config["scenarios"])), 13)
         self.assertEqual(config["phases"], ("with-foreign",))
         self.assertEqual(config["concurrency"], (5,))
+        self.assertIn("author-0", dict(config["scenarios"]))
         self.assertIn("sort-author-asc", dict(config["scenarios"]))
         self.assertIn("author-last-page", dict(config["scenarios"]))
         self.assertIn("missing-sort-author-asc", dict(config["scenarios"]))
@@ -382,8 +383,8 @@ class ProfileTests(unittest.TestCase):
     def test_smoke_is_never_accepted_as_a_complete_full_run(self):
         full = profile_report("full")
         smoke = profile_report("smoke")
-        self.assertEqual(len(full["measurements"]), 252)
-        self.assertEqual(len(smoke["measurements"]), 12)
+        self.assertEqual(len(full["measurements"]), 260)
+        self.assertEqual(len(smoke["measurements"]), 13)
         perf.report_is_complete(full)
         perf.report_is_complete(smoke)
         with self.assertRaises(ValueError):
@@ -458,8 +459,8 @@ class ProfileTests(unittest.TestCase):
                 self.assertIn("strictly below 500", report["failure"])
             else:
                 self.assertEqual(report["status"], "passed")
-                self.assertEqual(len(report["measurements"]), 12)
-                self.assertEqual(sum(r["samples"] for r in report["measurements"]), 2400)
+                self.assertEqual(len(report["measurements"]), 13)
+                self.assertEqual(sum(r["samples"] for r in report["measurements"]), 2600)
 
 
 def comparison(release_p95=600.0, ratio=1.0, **changes):

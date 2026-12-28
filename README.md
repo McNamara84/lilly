@@ -105,7 +105,7 @@ All implemented business routes share an OpenAPI 3.1 contract generated from the
 
 ### Series Data and Import
 
-- Initial series: **Maddrax – Die dunkle Zukunft der Erde** and **Geisterjäger John Sinclair**
+- Initial series: **Maddrax – Die dunkle Zukunft der Erde** and **Geisterjäger John Sinclair**, the latter with its second to fifth editions ([evidence](docs/john-sinclair-editions.md))
 - Master data (issue number, title, author, source identity, optional validated publication date) imported from fan wikis ([Maddraxikon](https://de.maddraxikon.com), [Gruselroman-Wiki](https://gruselroman-wiki.de))
 - Complete, idempotent synchronization via the timezone-aware backend scheduler to capture new issues and improved wiki metadata
 - Series metadata (publisher, genre, frequency, status, total) refreshed by each synchronization; an unknown total stays unknown
@@ -292,9 +292,9 @@ Requires Docker Compose and Python 3.12 or later:
 python scripts/collection_performance.py
 ```
 
-Pull requests use a shorter regression profile: 12 fixed critical scenarios with the
+Pull requests use a shorter regression profile: 13 fixed critical scenarios with the
 complete dataset, five concurrent requests, and the same 20 warm-up/200 measured
-responses and strict 500 ms threshold. This profile measures 2,400 responses and
+responses and strict 500 ms threshold. This profile measures 2,600 responses and
 does not establish full acceptance or compare dataset scaling:
 
 ```bash
@@ -463,7 +463,7 @@ IMPORT_SCHEDULED_ADAPTERS=maddrax,john-sinclair
 
 An empty `IMPORT_SCHEDULED_ADAPTERS` selects every built-in adapter. Unknown names are logged and skipped, so a removed adapter never affects the other series.
 
-With these settings, Maddrax and the regular first edition of John Sinclair are fully compared with their authoritative wiki every Saturday at 06:10 local German time. Each source issue is classified as created, updated, unchanged, skipped or failed; existing local covers are not downloaded again, while missing local covers are recovered even when the bibliographic metadata is unchanged. The IANA timezone keeps the local execution time stable across daylight-saving changes. After a restart, the backend reserves at most the latest missed weekly slot; `(adapter, scheduled_for)` is unique, so repeated starts cannot create the same scheduled job twice. Scheduler state and the next run are visible to administrators on the import page.
+With these settings, Maddrax and John Sinclair, including the four further editions derived from its first one, are fully compared with their authoritative wiki every Saturday at 06:10 local German time. Each source issue is classified as created, updated, unchanged, skipped or failed; existing local covers are not downloaded again, while missing local covers are recovered even when the bibliographic metadata is unchanged. The IANA timezone keeps the local execution time stable across daylight-saving changes. After a restart, the backend reserves at most the latest missed weekly slot; `(adapter, scheduled_for)` is unique, so repeated starts cannot create the same scheduled job twice. Scheduler state and the next run are visible to administrators on the import page.
 
 The start request returns a persistent job with HTTP 202 before wiki access begins. Administrators can cancel active jobs; the first cancelling administrator and timestamp are stored atomically with the job. Jobs interrupted by a backend restart remain visible and can be retried as linked, idempotent full scans. The detail page polls MariaDB-backed progress every three seconds and exposes record-level error context.
 

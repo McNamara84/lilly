@@ -1,0 +1,15 @@
+<!-- Deterministic local test fixture; never fetched live. -->
+{| class="wikitable"
+|colspan="2"| <center>'''Gespenster-Krimi, GK 066 - Die teuflischen Schädel'''</center>
+|-
+| Autoren || [[Jason Dark]]
+|-
+| Cover || 
+|-
+| Erscheinungsdatum || 17.12.1974
+|-
+| Teil|| 
+|-
+| Besonderes || Der 13. Band mit [[Geisterjäger John Sinclair]].
+|-
+|}
