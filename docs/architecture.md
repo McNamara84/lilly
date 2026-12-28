@@ -837,7 +837,7 @@ Admin-WebUI als asynchrone Tokio-Background-Tasks.
 Das Kernkonzept ist ein Adapter-Pattern mit Trait-basierter Architektur:
 
 - **Trait `WikiAdapter`:** Definiert `source_descriptor()`, `fetch_series_metadata()`, `fetch_issue_list()`, `fetch_issue_details(number)` und `fetch_cover(number, known_source_sha1)`. Der statische Descriptor identifiziert Quelle und Zielserie bereits vor dem ersten Netzwerkzugriff.
-- **Weitere Auflagen:** `editions()` beschreibt sie als `EditionPlan`, `fetch_additional_novel(number)` liefert Romane, die in der Hauptauflage fehlen. Beide Methoden haben ein Standardverhalten; Adapter mit einer Auflage brauchen sie nicht.
+- **Weitere Auflagen:** `editions()` beschreibt sie als `EditionPlan`, `fetch_additional_novel(number)` liefert Romane, die in der Hauptauflage fehlen. Beide Methoden haben ein Standardverhalten; Adapter mit einer Auflage brauchen sie nicht. John Sinclair nutzt sie für die 2. bis 5. Auflage (DI-043, [Belege](john-sinclair-editions.md)).
 - **Bildfreigaben:** `covers_permitted()` ist standardmäßig `false`; ohne dokumentierte Freigabe lädt der Import keine Cover. `series_media.rs` enthält das Verzeichnis der Serienlogos, die die Serien-API als `logo` ausliefert. Umfang und Pflege stehen in [`docs/media-permissions.md`](media-permissions.md).
 - **`AdapterRegistry`:** Zentrale Registrierung aller verfügbaren Adapter. Doppelte Namen werden abgelehnt, die Ausgabe ist deterministisch sortiert. Das Backend erhält die produktive Registry ausschließlich von `importer-adapters::builtin_registry()` und stellt sie via `AppState` bereit.
 - **`ProgressReporter`-Trait:** Entkoppelt die Fortschrittsmeldung von der Persistenz. Das Backend implementiert dieses Trait mit DB-Writes in die `import_jobs`-Tabelle, die Prüfung auf der Kommandozeile meldet ihren Fortschritt selbst.
@@ -863,7 +863,9 @@ importer-adapters/         # Konkrete Quellen und lokale Fixtures
 │   └── adapters/
 │       ├── example.rs     # Netzwerkfreies Beispielmodul für Tests und als Vorlage
 │       ├── maddrax.rs
-│       └── john_sinclair.rs
+│       ├── john_sinclair.rs
+│       └── john_sinclair/
+│           └── editions.rs  # Auflagen 2 bis 5 mit zusätzlichen Romanen
 └── tests/fixtures/
 ```
 

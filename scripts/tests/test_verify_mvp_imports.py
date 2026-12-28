@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -26,12 +27,13 @@ def fixture():
             issues.append({**issues[0], "id": number, "issue_number": number,
                            "source_record_id": f"Quelle:MX{number}",
                            "published_at": None if number == 2 else "2000-02-08"})
-    items = [{"issue_number": issue["issue_number"], "outcome": "created", "published_at": issue["published_at"]} for issue in issues]
+    items = [{"edition_key": "1", "issue_number": issue["issue_number"], "outcome": "created",
+              "published_at": issue["published_at"]} for issue in issues]
     counts = {"total": len(items), "created": len(items), "updated": 0, "unchanged": 0, "skipped": 0, "failed": 0, "not_processed": 0}
     job = {"adapter_name": "maddrax", "id": 1, "status": "completed", "total_issues": len(items),
            **{f"{key}_issues": count for key, count in counts.items() if key not in ("total", "not_processed")}}
     summary = {"job_id": 1, "blocking_count": 0, "warning_count": 0, "series_active": True,
-               "outcomes": counts, "reference_checks": [{"status": "passed"}]}
+               "outcomes": counts, "reference_checks": [{"status": "passed"}], "editions": []}
     return job, summary, items, issues
 
 
@@ -137,7 +139,99 @@ class AuditTests(unittest.TestCase):
             self.assertNotEqual(verifier.audit(*candidate, date(2026, 10, 31))["metadata_sha256"], baseline)
 
 
+def edition_fixture():
+    """Issues 1 to 10 with one novel each and the double issue 11/12."""
+    issues = [{"id": 1000 + number, "issue_number": number, "issue_number_end": None, "title": f"Novel {number}",
+               "authors": ["Author"], "published_at": None, "source_key": "gruselroman-wiki",
+               "source_record_id": f"JS_Romanhefte#9-{number}",
+               "source_wiki_url": "https://www.gruselroman-wiki.de/index.php?title=JS",
+               "novels": [{"id": number, "title": f"Novel {number}"}]} for number in range(1, 12)]
+    issues[-1].update(issue_number_end=12, novels=[{"id": 11, "title": "Novel 11"}, {"id": 12, "title": "Novel 12"}])
+    items = [{"edition_key": "9", "issue_number": issue["issue_number"], "issue_number_end": issue["issue_number_end"],
+              "outcome": "created"} for issue in issues]
+    review = {"key": "9", "active": True, "blocking_count": 0, "warning_count": 0,
+              "outcomes": {"total": 11, "created": 11, "updated": 0, "unchanged": 0, "skipped": 0, "failed": 0, "not_processed": 0}}
+    return review, items, issues
+
+
+class EditionTests(unittest.TestCase):
+    REFERENCES = {"john-sinclair": {"9": {1: ["Novel 1"], 11: ["Novel 11", "Novel 12"]}}}
+
+    def audit(self, review, items, issues):
+        with patch.object(verifier, "EDITION_REFERENCES", self.REFERENCES):
+            return verifier.audit_edition("john-sinclair", review, items, issues)
+
+    def test_complete_edition_with_a_double_issue(self):
+        report = self.audit(*edition_fixture())
+        self.assertEqual((report["issues"], report["last_number"], report["references_passed"]), (11, 12, [1, 11]))
+
+    def test_an_edition_that_is_not_released_is_only_reviewed(self):
+        review, items, _ = edition_fixture()
+        review["active"] = False
+        report = self.audit(review, items, None)
+        self.assertFalse(report["published"])
+        self.assertNotIn("identity_sha256", report)
+
+    def test_incomplete_or_wrong_editions_are_rejected(self):
+        def shift(review, items, issues):
+            for row in (items[1], issues[1]):
+                row["issue_number"] = 1
+        mutations = [
+            lambda e, r, i: e.update(blocking_count=1),
+            lambda e, r, i: e["outcomes"].update(created=10),
+            lambda e, r, i: r[0].update(outcome="failed"),
+            lambda e, r, i: r.pop(),
+            lambda e, r, i: r[-1].update(issue_number_end=None),
+            lambda e, r, i: r[4].update(issue_number=44),
+            shift,
+            lambda e, r, i: i.pop(),
+            lambda e, r, i: i[-1].update(novels=i[-1]["novels"][:1]),
+            lambda e, r, i: i[-1]["novels"].reverse(),
+            lambda e, r, i: i[1].update(novels=i[2]["novels"]),
+            lambda e, r, i: i[0]["novels"][0].update(title="Other novel"),
+            lambda e, r, i: i[1].update(authors=[]),
+            lambda e, r, i: i[1].update(source_record_id=i[0]["source_record_id"]),
+            lambda e, r, i: i[1].update(source_wiki_url="https://evil.example/"),
+            lambda e, r, i: i[1].update(published_at="2000-01-01"),
+        ]
+        for index, mutate in enumerate(mutations):
+            with self.subTest(index=index):
+                values = edition_fixture()
+                mutate(*values)
+                with self.assertRaises(ValueError):
+                    self.audit(*values)
+
+    def test_repeat_detects_changed_editions(self):
+        first = {"runs": [{**verifier.audit(*fixture(), date(2026, 10, 31)),
+                           "editions": {"9": self.audit(*edition_fixture())}}], "collection_sha256": "unchanged"}
+        second = copy.deepcopy(first)
+        second["runs"][0].update(job_id=2)
+        second["runs"][0]["outcomes"].update(created=0, unchanged=555)
+        second["runs"][0]["editions"]["9"]["outcomes"].update(created=0, unchanged=11)
+        verifier.compare(first, second)
+        for mutation in [
+            lambda run: run.update(editions={}),
+            lambda run: run["editions"]["9"].update(identity_sha256="changed"),
+            lambda run: run["editions"]["9"].update(metadata_sha256="changed"),
+            lambda run: run["editions"]["9"].update(published=False),
+            lambda run: run["editions"]["9"]["outcomes"].update(created=1),
+            lambda run: run["editions"]["9"]["outcomes"].update(updated=1),
+        ]:
+            candidate = copy.deepcopy(second)
+            mutation(candidate["runs"][0])
+            with self.assertRaises(ValueError):
+                verifier.compare(first, candidate)
+
+
 class PaginationTests(unittest.TestCase):
+    def test_a_path_with_a_query_is_extended(self):
+        requests = []
+        def get(path):
+            requests.append(path)
+            return {"page": 1, "total": 1, "data": [1]}
+        verifier.paginate(get, "/issues?edition=2")
+        self.assertEqual(requests, ["/issues?edition=2&page=1&per_page=100"])
+
     def test_all_pages_and_empty_results(self):
         requests = []
         def get(path):
@@ -170,6 +264,37 @@ class PaginationTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
+    def test_command_checks_every_edition_with_its_own_numbers(self):
+        job, summary, items, issues = fixture()
+        released, released_items, released_issues = edition_fixture()
+        hidden = {**copy.deepcopy(released), "key": "8", "active": False}
+        summary["editions"] = [released, hidden]
+        items += released_items + [{**item, "edition_key": "8"} for item in released_items]
+        for issue in released_issues:
+            issue.update(source_key="maddraxikon", source_wiki_url="https://de.maddraxikon.com/index.php?title=Reprints")
+        root, catalog = "/api/v1/admin/import/1", "/api/v1/series/maddrax/issues"
+        responses = {
+            "/api/v1/auth/login": {}, "/api/v1/auth/me": {"role": "admin"}, root: job, root + "/review/summary": summary,
+            root + "/review/items": {"items": items, "page": 1, "total": len(items)},
+            root + "/series-issues": {"data": issues, "page": 1, "total": len(issues)},
+            catalog: {"data": issues, "page": 1, "total": len(issues)},
+            catalog + "?edition=9": {"data": released_issues, "page": 1, "total": len(released_issues)},
+            "/api/v1/me/collection": {"data": [], "page": 1, "total": 0},
+        }
+        with tempfile.TemporaryDirectory(prefix="lilly-verifier-") as directory:
+            output = Path(directory) / "report.json"
+            with patch.object(verifier, "Client") as factory, \
+                 patch.dict(os.environ, {"LILLY_ACCEPTANCE_EMAIL": "test@example.test", "LILLY_ACCEPTANCE_PASSWORD": "private-password"}), \
+                 patch("sys.argv", ["verify", "--jobs", "1", "--output", str(output)]), \
+                 patch("sys.stdout", new_callable=io.StringIO), patch("sys.stderr", new_callable=io.StringIO):
+                # A request for an edition that is not released would fail here.
+                factory.return_value.call.side_effect = lambda path, data=None: responses[re.sub(r"[?&]page=.*", "", path)]
+                self.assertEqual(verifier.main(), 0)
+            run = json.loads(output.read_text(encoding="utf-8"))["runs"][0]
+        self.assertEqual(run["discovered"], 555)
+        self.assertEqual({key: (edition["published"], edition["issues"]) for key, edition in run["editions"].items()},
+                         {"9": (True, 11), "8": (False, 11)})
+
     def test_command_uses_berlin_publication_day_and_keeps_report_timestamp_in_utc(self):
         instants = [
             (datetime(2026, 1, 31, 22, 59, tzinfo=timezone.utc), date(2026, 1, 31)),
@@ -182,7 +307,7 @@ class CommandTests(unittest.TestCase):
                 job, summary, items, issues = fixture()
                 issues[-1]["published_at"] = publication_day.isoformat()
                 items[-1]["published_at"] = publication_day.isoformat()
-                items.append({"issue_number": 556, "outcome": "skipped",
+                items.append({"edition_key": "1", "issue_number": 556, "outcome": "skipped",
                               "published_at": (publication_day + timedelta(days=1)).isoformat()})
                 job.update(total_issues=len(items), skipped_issues=1)
                 summary["outcomes"].update(total=len(items), skipped=1)

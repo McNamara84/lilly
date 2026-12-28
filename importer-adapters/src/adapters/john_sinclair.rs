@@ -1,3 +1,5 @@
+mod editions;
+
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -11,8 +13,8 @@ use crate::cover_image::{CoverReference, cover_reference_from_page, download_cov
 use crate::http::{parse_json, validate_mediawiki_response};
 use crate::series_media::BASTEI_LUEBBE;
 use lilly_importer_core::{
-    AdapterError, CoverFetchResult, IssueData, PublicationLine, SeriesData, SeriesStatus,
-    SourceDescriptor, SourceReference, WikiAdapter,
+    AdapterError, CoverFetchResult, EditionPlan, IssueData, NovelData, PublicationLine, SeriesData,
+    SeriesStatus, SourceDescriptor, SourceReference, WikiAdapter,
 };
 
 const BASE_URL: &str = "https://www.gruselroman-wiki.de";
@@ -40,6 +42,12 @@ struct IssueSummary {
     cover_artists: Vec<String>,
 }
 
+struct WikiPage {
+    /// The current title, which differs from the requested one after a renaming.
+    title: String,
+    wikitext: String,
+}
+
 pub struct JohnSinclairAdapter {
     client: Client,
     request_base_url: String,
@@ -50,7 +58,7 @@ pub struct JohnSinclairAdapter {
 }
 
 impl JohnSinclairAdapter {
-    /// Creates a new adapter for the first edition of the regular John Sinclair series.
+    /// Creates a new adapter for the regular John Sinclair series.
     ///
     /// # Errors
     ///
@@ -115,10 +123,10 @@ impl JohnSinclairAdapter {
         })
     }
 
-    async fn fetch_page_wikitext(&self, page: &str) -> Result<String, AdapterError> {
+    async fn fetch_page(&self, page: &str) -> Result<WikiPage, AdapterError> {
         self.rate_limit().await;
         let url = format!(
-            "{}/api.php?action=parse&page={}&prop=wikitext&format=json",
+            "{}/api.php?action=parse&page={}&prop=wikitext&redirects=1&format=json",
             self.request_base_url,
             urlencoding::encode(page)
         );
@@ -127,10 +135,14 @@ impl JohnSinclairAdapter {
         if let Some(error) = json.get("error") {
             return Err(AdapterError::NotFound(error.to_string()));
         }
-        json["parse"]["wikitext"]["*"]
+        let parsed = &json["parse"];
+        let wikitext = parsed["wikitext"]["*"]
             .as_str()
-            .map(ToString::to_string)
-            .ok_or_else(|| AdapterError::Parse(format!("Missing wikitext for page '{page}'")))
+            .ok_or_else(|| AdapterError::Parse(format!("Missing wikitext for page '{page}'")))?;
+        Ok(WikiPage {
+            title: parsed["title"].as_str().unwrap_or(page).to_string(),
+            wikitext: wikitext.to_string(),
+        })
     }
 
     async fn ensure_index(&self) -> Result<(), AdapterError> {
@@ -177,19 +189,9 @@ impl JohnSinclairAdapter {
                         "Invalid canonical issue number for row {displayed_number}"
                     ))
                 })?;
-            let fallback_title = page_title
-                .find(['-', '–', '—'])
-                .map_or(page_title.as_str(), |separator| {
-                    let separator_length = page_title[separator..]
-                        .chars()
-                        .next()
-                        .map_or(0, char::len_utf8);
-                    &page_title[separator + separator_length..]
-                })
-                .trim();
             let title = captures
                 .get(3)
-                .map_or(fallback_title, |value| value.as_str())
+                .map_or_else(|| title_after_number(&page_title), |value| value.as_str())
                 .trim()
                 .to_string();
             let (part_number, part_total) =
@@ -287,7 +289,7 @@ impl WikiAdapter for JohnSinclairAdapter {
     }
 
     fn version(&self) -> &'static str {
-        "0.3"
+        "0.4"
     }
 
     fn source_descriptor(&self) -> SourceDescriptor {
@@ -304,6 +306,10 @@ impl WikiAdapter for JohnSinclairAdapter {
             requires_dates: false,
             ..PublicationLine::REGULAR
         }
+    }
+
+    fn editions(&self) -> Vec<EditionPlan> {
+        editions::EDITIONS.to_vec()
     }
 
     fn reference_records(&self) -> Vec<lilly_importer_core::ReferenceRecord> {
@@ -348,8 +354,8 @@ impl WikiAdapter for JohnSinclairAdapter {
     }
 
     async fn fetch_issue_list(&self) -> Result<Vec<u32>, AdapterError> {
-        let wikitext = self.fetch_page_wikitext(OVERVIEW_PAGE).await?;
-        let summaries = Self::parse_overview(&wikitext)?;
+        let page = self.fetch_page(OVERVIEW_PAGE).await?;
+        let summaries = Self::parse_overview(&page.wikitext)?;
         let numbers = summaries
             .iter()
             .map(|summary| summary.issue_number)
@@ -370,8 +376,15 @@ impl WikiAdapter for JohnSinclairAdapter {
             .get(&issue_number)
             .cloned()
             .ok_or_else(|| AdapterError::NotFound(format!("Issue {issue_number} not found")))?;
-        let wikitext = self.fetch_page_wikitext(&summary.page_title).await?;
-        map_issue_details(summary, &wikitext)
+        let page = self.fetch_page(&summary.page_title).await?;
+        map_issue_details(summary, &page.wikitext)
+    }
+
+    async fn fetch_additional_novel(&self, number: u32) -> Result<NovelData, AdapterError> {
+        let page = self
+            .fetch_page(editions::additional_novel_page(number)?)
+            .await?;
+        editions::map_additional_novel(number, &page)
     }
 
     async fn fetch_cover(
@@ -437,14 +450,9 @@ fn map_issue_details(summary: IssueSummary, wikitext: &str) -> Result<IssueData,
     } else {
         (summary.part_number, summary.part_total)
     };
-    let notes = fields.get("Besonderes").map_or_default(|value| {
-        strip_wiki_markup(value)
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(ToString::to_string)
-            .collect()
-    });
+    let notes = fields
+        .get("Besonderes")
+        .map_or_default(|value| parse_notes(value));
     let source_record_id = summary.page_title;
 
     Ok(IssueData {
@@ -460,13 +468,34 @@ fn map_issue_details(summary: IssueSummary, wikitext: &str) -> Result<IssueData,
         notes,
         source: SourceReference {
             source_key: SOURCE_DESCRIPTOR.source_key.to_string(),
-            source_url: format!(
-                "{BASE_URL}/index.php?title={}",
-                urlencoding::encode(&source_record_id.replace(' ', "_"))
-            ),
+            source_url: page_url(&source_record_id),
             source_record_id,
         },
     })
+}
+
+fn page_url(page_title: &str) -> String {
+    format!(
+        "{BASE_URL}/index.php?title={}",
+        urlencoding::encode(&page_title.replace(' ', "_"))
+    )
+}
+
+/// The part of a page title such as `JS 0001 - Im Nachtclub der Vampire` that names the novel.
+fn title_after_number(page_title: &str) -> &str {
+    page_title
+        .split_once(['-', '–', '—'])
+        .map_or(page_title, |(_number, title)| title)
+        .trim()
+}
+
+fn parse_notes(value: &str) -> Vec<String> {
+    strip_wiki_markup(value)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(ToString::to_string)
+        .collect()
 }
 
 fn parse_infobox_fields(wikitext: &str) -> HashMap<String, String> {
@@ -893,7 +922,7 @@ mod tests {
         let adapter = JohnSinclairAdapter::new().unwrap();
         assert_eq!(adapter.name(), "john-sinclair");
         assert_eq!(adapter.display_name(), "Geisterjäger John Sinclair");
-        assert_eq!(adapter.version(), "0.3");
+        assert_eq!(adapter.version(), "0.4");
         assert_eq!(adapter.delay, Duration::from_millis(DEFAULT_DELAY_MS));
         let descriptor = adapter.source_descriptor();
         assert_eq!(descriptor.source_key, "gruselroman-wiki");

@@ -28,6 +28,8 @@ const STORES = {
 } as const;
 
 const SNAPSHOT_KEY_PREFIX = 'snapshot:';
+/** Records of a snapshot that are written before the page may respond again. */
+const SNAPSHOT_BATCH = 250;
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 const snapshotTransactions = new Set<IDBTransaction>();
@@ -207,33 +209,40 @@ async function writeOfflineSnapshot(snapshot: OfflineSnapshot, version: string):
 		}
 		// Avoid rewriting the whole catalog on every navigation. In WebKit, hundreds of
 		// redundant writes hold the transaction lock long enough to block interactive reads.
-		const reconcile = <T extends { id: number }>(
+		const reconcile = async <T extends { id: number }>(
 			storeName: string,
 			before: (T & { key: string; user_id: number })[],
 			after: T[]
-		) => {
+		): Promise<void> => {
 			const store = transaction.objectStore(storeName);
 			const previous = new Map(before.map((item) => [item.id, item]));
+			let written = 0;
 			for (const item of after) {
 				const stored = {
 					...item,
 					key: userKey(snapshot.user_id, item.id),
 					user_id: snapshot.user_id
 				};
-				if (JSON.stringify(previous.get(item.id)) !== JSON.stringify(stored)) store.put(stored);
+				if (JSON.stringify(previous.get(item.id)) !== JSON.stringify(stored)) {
+					const request = store.put(stored);
+					written += 1;
+					// Writing thousands of records in one go would freeze the page for up to a second.
+					// Waiting for a request of the transaction keeps the transaction open.
+					if (written % SNAPSHOT_BATCH === 0) await requestResult(request);
+				}
 				previous.delete(item.id);
 			}
 			for (const item of previous.values()) store.delete(item.key);
 		};
 		// Pending entries override the server view; retain their catalog references too.
-		reconcile(STORES.series, localSeries, [
+		await reconcile(STORES.series, localSeries, [
 			...snapshot.series,
 			...localSeries.filter(
 				(item) =>
 					retainedSeriesIds.has(item.id) && !snapshot.series.some((series) => series.id === item.id)
 			)
 		]);
-		reconcile(STORES.issues, localIssues, [
+		await reconcile(STORES.issues, localIssues, [
 			...snapshot.issues,
 			...localIssues.filter(
 				(item) =>
@@ -241,7 +250,7 @@ async function writeOfflineSnapshot(snapshot: OfflineSnapshot, version: string):
 			)
 		]);
 		const pendingIds = new Set(retained.map((entry) => entry.id));
-		reconcile(STORES.collection, localEntries, [
+		await reconcile(STORES.collection, localEntries, [
 			...snapshot.collection_entries.filter((entry) => !pendingIds.has(entry.id)),
 			...retained
 		]);

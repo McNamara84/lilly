@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "audited_at": "2026-12-26T20:34:32.116635200Z",
+  "audited_at": "2026-12-27T20:42:42.825350900Z",
   "source_key": "gruselroman-wiki",
   "source_record_id": "JS_Romanhefte",
   "source_url": "https://www.gruselroman-wiki.de/index.php?title=JS_Romanhefte",
@@ -59,7 +59,7 @@
           "last": 776
         },
         {
-          "first": 800,
+          "first": 802,
           "last": 999
         },
         {
@@ -79,7 +79,7 @@
           "last": 1275
         }
       ],
-      "message": "No publication date: 64, 75, 85, 382, 389, 571, 776, 800–999, 1002–1038, 1042–1043, 1045, 1051–1275"
+      "message": "No publication date: 64, 75, 85, 382, 389, 571, 776, 802–999, 1002–1038, 1042–1043, 1045, 1051–1275"
     },
     {
       "kind": "unsupported_structure",
@@ -91,6 +91,71 @@
         }
       ],
       "message": "Published more than a year before the preceding issue, which may be a restart, a reprint or a wrong date: 22"
+    }
+  ],
+  "editions": [
+    {
+      "key": "2",
+      "name": "2. Auflage",
+      "identification": "grüner Rand, ab Band 500 schwarzer Rand mit Aufdruck „2. Auflage“",
+      "source_url": "https://www.gruselroman-wiki.de/index.php?title=JS_Die_verschiedenen_Auflagen",
+      "issues": 787,
+      "contents": [
+        "Band 1–50: ab zusätzlicher Roman 1",
+        "Band 51–749: ab Heft 1 der Hauptauflage",
+        "Band 750–825: ab Heft 700 der Hauptauflage, 2 Romane je Heft"
+      ],
+      "findings": []
+    },
+    {
+      "key": "3",
+      "name": "3. Auflage",
+      "identification": "blauer Rand",
+      "source_url": "https://www.gruselroman-wiki.de/index.php?title=JS_Die_verschiedenen_Auflagen",
+      "issues": 448,
+      "contents": [
+        "Band 1–50: ab zusätzlicher Roman 1",
+        "Band 51–448: ab Heft 1 der Hauptauflage"
+      ],
+      "findings": []
+    },
+    {
+      "key": "4",
+      "name": "4. Auflage",
+      "identification": "weinroter Rand",
+      "source_url": "https://www.gruselroman-wiki.de/index.php?title=JS_Die_verschiedenen_Auflagen",
+      "issues": 218,
+      "contents": [
+        "Band 1–50: ab zusätzlicher Roman 1",
+        "Band 51–218: ab Heft 1 der Hauptauflage",
+        "Band 58: zusätzlicher Roman 58 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 60: zusätzlicher Roman 60 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 65: zusätzlicher Roman 65 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 70: zusätzlicher Roman 70 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 72: zusätzlicher Roman 72 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 75: zusätzlicher Roman 75 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 78: zusätzlicher Roman 78 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)"
+      ],
+      "findings": []
+    },
+    {
+      "key": "5",
+      "name": "5. Auflage",
+      "identification": "Taschenheft mit Aufdruck „Sammler Edition“",
+      "source_url": "https://www.gruselroman-wiki.de/index.php?title=JS_Die_verschiedenen_Auflagen",
+      "issues": 140,
+      "contents": [
+        "Band 1–50: ab zusätzlicher Roman 1",
+        "Band 51–140: ab Heft 1 der Hauptauflage",
+        "Band 58: zusätzlicher Roman 58 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 60: zusätzlicher Roman 60 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 65: zusätzlicher Roman 65 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 70: zusätzlicher Roman 70 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 72: zusätzlicher Roman 72 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 75: zusätzlicher Roman 75 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)",
+        "Band 78: zusätzlicher Roman 78 (Beleg: https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane)"
+      ],
+      "findings": []
     }
   ]
 }

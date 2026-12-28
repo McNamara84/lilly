@@ -1,0 +1,15 @@
+<!-- Deterministic local test fixture; never fetched live. -->
+{| class="wikitable"
+|colspan="2"| <center>'''Gespenster-Krimi, GK 010 - Mörder aus dem Totenreich'''</center>
+|-
+| Autoren || [[Jason Dark]]
+|-
+| Erscheinungsdatum || 20.11.1973
+|-
+| Teil|| 
+|-
+| Besonderes || 
+* Der 2. Band mit [[Geisterjäger John Sinclair]].
+* Erster Auftritt von [[Bill Conolly]]
+|-
+|}

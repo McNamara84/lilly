@@ -92,9 +92,27 @@ erfolgreiche Vollimport-Abnahme. Die Anleitung steht unter
 | Maddrax | Reguläre Heftserie, Erstauflage | fortlaufend | 1 | [maddrax.md](import-audits/maddrax.md) |
 | John Sinclair | Reguläre Heftserie, Erstauflage | fortlaufend | 1 | [john-sinclair.md](import-audits/john-sinclair.md) |
 
-Taschenbücher und andere Reihen gehören nicht zu diesen Linien und werden nicht importiert. Nachdrucke kann
-ein Adapter als [weitere Auflage](adding-import-adapter.md#weitere-auflagen) beschreiben; bisher tut das
-keiner. Für John Sinclair ist das [geplant](editions-plan.md#schritt-6-auflagen-von-john-sinclair-freigeben).
+Taschenbücher und andere Reihen gehören nicht zu diesen Linien und werden nicht importiert.
+
+### Weitere Auflagen
+
+Der Adapter für John Sinclair beschreibt zusätzlich vier [weitere Auflagen](adding-import-adapter.md#weitere-auflagen):
+
+| Auflage | Bände | Hefte |
+|---|---|---:|
+| 2. | 1–749 und Doppelbände 750/751–824/825 | 787 |
+| 3. | 1–448 | 448 |
+| 4. | 1–218 | 218 |
+| 5. | 1–140 | 140 |
+
+Dafür ruft er 57 Romane ab, die in der 1. Auflage fehlen: 50 aus der Reihe „Gespenster-Krimi“ von deren
+eigenen Wikiseiten und sieben Ersatzromane aus der Übersicht
+[JS-Ersatz-Romane](https://www.gruselroman-wiki.de/index.php?title=JS-Ersatz-Romane), weil das Wiki für sie keine
+Seiten hat. Alle übrigen Romane stammen aus der 1. Auflage. Regeln, Quellen und Stichproben stehen unter
+[Belege: Auflagen von John Sinclair](john-sinclair-editions.md).
+
+### Berichte
+
 Die Berichte geben den Quellenstand zum angegebenen Zeitpunkt wieder. Jeder Import wiederholt die
 Prüfung und speichert ihre Befunde in der Phase `completeness`. Kriterien, Befehl und Zeitpunkte
 stehen im [Handbuch für Adapter](adding-import-adapter.md#5-vollständigkeit-nachweisen).

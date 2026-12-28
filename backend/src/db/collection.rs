@@ -53,7 +53,65 @@ const IS_COVERED_IN_EDITION: &str = concat!(
     " IS NOT NULL)"
 );
 
-/// Bind filter parameters to any sqlx query type.
+/// The issues of all authors whose name matches.
+///
+/// MariaDB does not know how many names a pattern matches. As an `EXISTS` condition, it therefore
+/// read the authors of the whole catalogue and even the entries of other users at times, although
+/// it had estimated that order to be more expensive. The query fixes the order and the keys instead.
+macro_rules! author_matches {
+    () => {
+        "(
+             SELECT STRAIGHT_JOIN DISTINCT ip.issue_id
+             FROM persons p
+             JOIN issue_persons ip FORCE INDEX (person_id)
+                  ON ip.person_id = p.id AND ip.role = 'author'
+             WHERE p.name COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ?, '%')
+         ) author_matches"
+    };
+}
+/// First table of the collection queries, used with `STRAIGHT_JOIN`. Their effort then depends on the
+/// size of the collection. `MariaDB` would start with all issues of the catalogue at times, and a
+/// catalogue grows with every edition.
+const OWN_ENTRIES: &str = "collection_entries ce FORCE INDEX (idx_collection_user_issue_copy)";
+const ENTRIES_BY_AUTHOR: &str = concat!(
+    author_matches!(),
+    " JOIN collection_entries ce FORCE INDEX (idx_collection_user_issue_copy)
+           ON ce.issue_id = author_matches.issue_id"
+);
+const JOIN_ISSUES_BY_AUTHOR: &str = concat!(
+    "JOIN ",
+    author_matches!(),
+    " ON author_matches.issue_id = i.id"
+);
+
+fn author_filter(params: &CollectionQueryParams) -> Option<&str> {
+    params
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|author| !author.is_empty())
+}
+
+fn searched_entries(params: &CollectionQueryParams) -> &'static str {
+    if author_filter(params).is_some() {
+        ENTRIES_BY_AUTHOR
+    } else {
+        OWN_ENTRIES
+    }
+}
+
+/// Bind the author, whose placeholder precedes those of the conditions.
+macro_rules! bind_author {
+    ($query:expr, $params:expr) => {{
+        let query = $query;
+        match author_filter($params) {
+            Some(author) => query.bind(author),
+            None => query,
+        }
+    }};
+}
+
+/// Bind the remaining filter parameters to any sqlx query type.
 macro_rules! bind_filters {
     ($query:expr, $params:expr) => {{
         let mut q = $query;
@@ -88,11 +146,6 @@ macro_rules! bind_filters {
                 q = q.bind(title.trim());
             }
         }
-        if let Some(ref author) = $params.author {
-            if !author.trim().is_empty() {
-                q = q.bind(author.trim());
-            }
-        }
         if let Some(ref search) = $params.q {
             if !search.trim().is_empty() {
                 q = q.bind(search.trim());
@@ -115,11 +168,6 @@ macro_rules! bind_missing_filters {
         if let Some(ref title) = $params.title {
             if !title.trim().is_empty() {
                 q = q.bind(title.trim());
-            }
-        }
-        if let Some(ref author) = $params.author {
-            if !author.trim().is_empty() {
-                q = q.bind(author.trim());
             }
         }
         if let Some(ref search) = $params.q {
@@ -415,7 +463,8 @@ pub async fn find_collection_entries(
         .min(1_000_000);
 
     let sql = build_collection_page_query(params);
-    let query = sqlx::query_as::<_, CollectionEntryRow>(sqlx::AssertSqlSafe(sql)).bind(user_id);
+    let query = sqlx::query_as::<_, CollectionEntryRow>(sqlx::AssertSqlSafe(sql));
+    let query = bind_author!(query, params).bind(user_id);
     let query = if params.sort.as_deref() == Some("author") {
         query.bind(user_id)
     } else {
@@ -432,12 +481,7 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
         .replacen(original_sort_field, "sort_value", 1)
         .replace("s.name", "s.name_rank");
     let result_order = order_clause.replacen(original_sort_field, "page_entries.sort_value", 1);
-    // Anchor author-sorted candidates to the user's covering collection index.
-    let join_order = if params.sort.as_deref() == Some("author") {
-        "STRAIGHT_JOIN "
-    } else {
-        ""
-    };
+    let entries = searched_entries(params);
     // Rank each distinct author of the user's collection once, then give every
     // issue the smallest rank among its authors. Names are compared only while
     // ranking those few people; grouping thousands of issues handles integers.
@@ -489,8 +533,8 @@ fn build_collection_page_query(params: &CollectionQueryParams) -> String {
     format!(
         "SELECT STRAIGHT_JOIN {ENTRY_COLUMNS}
          FROM (
-             SELECT {join_order}ce.id AS entry_id, {sort_field} AS sort_value
-             FROM collection_entries ce
+             SELECT STRAIGHT_JOIN ce.id AS entry_id, {sort_field} AS sort_value
+             FROM {entries}
              JOIN issues i ON ce.issue_id = i.id
              JOIN editions e ON e.id = i.edition_id AND e.active
              JOIN (
@@ -595,15 +639,35 @@ pub async fn count_collection_entries(
     user_id: u32,
     params: &CollectionQueryParams,
 ) -> Result<u32, sqlx::Error> {
+    let sql = build_collection_count_query(params);
+    let query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
+    let query = bind_author!(query, params).bind(user_id);
+    let query = bind_filters!(query, params);
+    let count = query.fetch_one(pool).await?;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Ok(count as u32)
+}
+
+/// Whether a filter concerns the entries themselves and not only their issues.
+fn filters_entries(params: &CollectionQueryParams) -> bool {
+    params.issue_id.is_some()
+        || params.edition.is_some()
+        || params.status.is_some()
+        || params.condition.is_some()
+        || (params.condition_min.is_some() && params.condition_max.is_some())
+}
+
+fn build_collection_count_query(params: &CollectionQueryParams) -> String {
     let (where_clause, _) = build_filter_clauses(params);
 
-    let sql = if where_clause.is_empty() {
+    if author_filter(params).is_none() && !filters_entries(params) {
         // Count copies through one covering user-index range before looking up
         // issue metadata. This avoids thousands of point probes during concurrent
-        // unfiltered/author-sorted requests, while inactive series and editions stay excluded.
+        // requests, while inactive series and editions stay excluded.
         // The index is forced here and for the author ranks: otherwise the sampled table
         // statistics decide whether MariaDB reads the entries of all users instead.
-        "SELECT CAST(COALESCE(SUM(owned.copy_count), 0) AS SIGNED) AS cnt
+        format!(
+            "SELECT CAST(COALESCE(SUM(owned.copy_count), 0) AS SIGNED) AS cnt
          FROM (
              SELECT ce.issue_id, COUNT(*) AS copy_count
              FROM collection_entries ce FORCE INDEX (idx_collection_user_issue_copy)
@@ -613,24 +677,19 @@ pub async fn count_collection_entries(
          JOIN issues i ON i.id = owned.issue_id
          JOIN editions e ON e.id = i.edition_id AND e.active
          JOIN series s ON s.id = i.series_id
-         WHERE s.active = TRUE"
-            .to_owned()
+         WHERE s.active = TRUE {where_clause}"
+        )
     } else {
+        let entries = searched_entries(params);
         format!(
-            "SELECT COUNT(*) as cnt
-             FROM collection_entries ce
+            "SELECT STRAIGHT_JOIN COUNT(*) as cnt
+             FROM {entries}
              JOIN issues i ON ce.issue_id = i.id
              JOIN editions e ON e.id = i.edition_id AND e.active
              JOIN series s ON i.series_id = s.id
              WHERE ce.user_id = ? AND s.active = TRUE {where_clause}"
         )
-    };
-
-    let query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql)).bind(user_id);
-    let query = bind_filters!(query, params);
-    let count = query.fetch_one(pool).await?;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    Ok(count as u32)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -647,8 +706,66 @@ fn missing_issue_conditions(params: &CollectionQueryParams) -> (&'static str, &'
     if params.edition.is_some() {
         ("e.active AND e.edition_key = ?", IS_COVERED_IN_EDITION)
     } else {
-        ("e.is_main", IS_COVERED)
+        // Unlike `is_main`, the marker has a unique index, so one lookup finds the main edition.
+        ("e.main_marker = 1", IS_COVERED)
     }
+}
+
+/// Tables and conditions of the search for gaps; see `bind_missing_issues!` for the values.
+///
+/// Use them with `STRAIGHT_JOIN`. Finding out whether an issue is missing is the expensive part, so
+/// only the issues of the searched edition may get there. `MariaDB` would check those of all editions
+/// at times.
+fn searched_issues(params: &CollectionQueryParams) -> (String, String) {
+    let (is_searched, is_covered) = missing_issue_conditions(params);
+    let join_authors = if author_filter(params).is_some() {
+        JOIN_ISSUES_BY_AUTHOR
+    } else {
+        ""
+    };
+    (
+        format!(
+            "series s
+             JOIN editions e ON e.series_id = s.id AND {is_searched}
+             JOIN issues i ON i.series_id = s.id AND i.edition_id = e.id
+             {join_authors}"
+        ),
+        format!("s.slug = ? AND s.active = TRUE AND NOT {is_covered}"),
+    )
+}
+
+fn build_missing_page_query(params: &CollectionQueryParams) -> String {
+    let (where_clause, order_clause) = build_missing_filter_clauses(params);
+    let (tables, is_missing) = searched_issues(params);
+    format!(
+        "SELECT STRAIGHT_JOIN i.id AS issue_id, {ISSUE_COLUMNS}, {COVER_COLUMNS}
+         FROM {tables}
+         {JOIN_MAIN_COVER}
+         WHERE {is_missing} {where_clause}
+         ORDER BY {order_clause}
+         LIMIT ? OFFSET ?"
+    )
+}
+
+fn build_missing_count_query(params: &CollectionQueryParams) -> String {
+    let (where_clause, _) = build_missing_filter_clauses(params);
+    let (tables, is_missing) = searched_issues(params);
+    format!("SELECT STRAIGHT_JOIN COUNT(*) FROM {tables} WHERE {is_missing} {where_clause}")
+}
+
+/// Bind the values of both searches for gaps, except the page.
+macro_rules! bind_missing_issues {
+    ($query:expr, $user_id:expr, $params:expr) => {{
+        let mut query = $query;
+        if let Some(ref edition) = $params.edition {
+            query = query.bind(edition.as_str());
+        }
+        let query = bind_author!(query, $params)
+            .bind($params.series_slug.as_deref().unwrap_or_default())
+            .bind($user_id)
+            .bind($user_id);
+        bind_missing_filters!(query, $params)
+    }};
 }
 
 pub async fn find_missing_issues(
@@ -662,28 +779,9 @@ pub async fn find_missing_issues(
         .saturating_mul(u64::from(per_page))
         .min(1_000_000);
 
-    let (where_clause, order_clause) = build_missing_filter_clauses(params);
-    let (is_searched, is_covered) = missing_issue_conditions(params);
-    let sql = format!(
-        "SELECT i.id AS issue_id, {ISSUE_COLUMNS}, {COVER_COLUMNS}
-         FROM issues i
-         JOIN editions e ON e.id = i.edition_id AND {is_searched}
-         JOIN series s ON i.series_id = s.id
-         {JOIN_MAIN_COVER}
-         WHERE s.slug = ? AND s.active = TRUE AND NOT {is_covered} {where_clause}
-         ORDER BY {order_clause}
-         LIMIT ? OFFSET ?"
-    );
-
-    let mut query = sqlx::query_as::<_, MissingIssueRow>(sqlx::AssertSqlSafe(sql));
-    if let Some(edition) = params.edition.as_deref() {
-        query = query.bind(edition);
-    }
-    let query = query
-        .bind(params.series_slug.as_deref().unwrap_or_default())
-        .bind(user_id)
-        .bind(user_id);
-    let query = bind_missing_filters!(query, params);
+    let sql = build_missing_page_query(params);
+    let query = sqlx::query_as::<_, MissingIssueRow>(sqlx::AssertSqlSafe(sql));
+    let query = bind_missing_issues!(query, user_id, params);
     let mut rows = query.bind(per_page).bind(offset).fetch_all(pool).await?;
 
     // The query sorts all missing issues, so it would read the novels of every single one.
@@ -700,25 +798,9 @@ pub async fn count_missing_issues(
     user_id: u32,
     params: &CollectionQueryParams,
 ) -> Result<u32, sqlx::Error> {
-    let (where_clause, _) = build_missing_filter_clauses(params);
-    let (is_searched, is_covered) = missing_issue_conditions(params);
-    let sql = format!(
-        "SELECT COUNT(*)
-         FROM issues i
-         JOIN editions e ON e.id = i.edition_id AND {is_searched}
-         JOIN series s ON i.series_id = s.id
-         WHERE s.slug = ? AND s.active = TRUE AND NOT {is_covered} {where_clause}"
-    );
-
-    let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
-    if let Some(edition) = params.edition.as_deref() {
-        query = query.bind(edition);
-    }
-    let query = query
-        .bind(params.series_slug.as_deref().unwrap_or_default())
-        .bind(user_id)
-        .bind(user_id);
-    let query = bind_missing_filters!(query, params);
+    let sql = build_missing_count_query(params);
+    let query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
+    let query = bind_missing_issues!(query, user_id, params);
     let count = query.fetch_one(pool).await?;
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -957,19 +1039,6 @@ fn build_filter_clauses(params: &CollectionQueryParams) -> (String, String) {
         where_parts.push("AND i.title LIKE CONCAT('%', ?, '%')".to_string());
     }
 
-    if params
-        .author
-        .as_ref()
-        .is_some_and(|author| !author.trim().is_empty())
-    {
-        where_parts.push(
-            "AND EXISTS (SELECT 1 FROM issue_persons ip JOIN persons p ON ip.person_id = p.id \
-                         WHERE ip.issue_id = i.id AND ip.role = 'author' \
-                         AND p.name COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ?, '%'))"
-                .to_string(),
-        );
-    }
-
     if params.q.as_ref().is_some_and(|q| !q.trim().is_empty()) {
         where_parts.push(
             "AND (i.title LIKE CONCAT('%', ?, '%') \
@@ -1037,19 +1106,6 @@ fn build_missing_filter_clauses(params: &CollectionQueryParams) -> (String, Stri
         where_parts.push("AND i.title LIKE CONCAT('%', ?, '%')".to_string());
     }
 
-    if params
-        .author
-        .as_ref()
-        .is_some_and(|author| !author.trim().is_empty())
-    {
-        where_parts.push(
-            "AND EXISTS (SELECT 1 FROM issue_persons ip JOIN persons p ON ip.person_id = p.id \
-                         WHERE ip.issue_id = i.id AND ip.role = 'author' \
-                         AND p.name COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ?, '%'))"
-                .to_string(),
-        );
-    }
-
     if params.q.as_ref().is_some_and(|q| !q.trim().is_empty()) {
         where_parts.push(
             "AND (i.title LIKE CONCAT('%', ?, '%') \
@@ -1084,7 +1140,7 @@ fn build_missing_filter_clauses(params: &CollectionQueryParams) -> (String, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::test_fixtures::insert_issue;
+    use crate::db::test_fixtures::{insert_edition, insert_empty_issue, insert_issue};
 
     fn author_window_rows(value: &serde_json::Value, rows: &mut Vec<u64>) {
         match value {
@@ -1107,6 +1163,215 @@ mod tests {
             }
             _ => {}
         }
+    }
+
+    /// Table names and keys of a plan in the order of the joins.
+    fn plan_tables(value: &serde_json::Value, tables: &mut Vec<(String, String)>) {
+        match value {
+            serde_json::Value::Object(object) => {
+                if let Some(name) = object.get("table_name").and_then(|name| name.as_str()) {
+                    let key = object.get("key").and_then(|key| key.as_str());
+                    tables.push((name.into(), key.unwrap_or_default().into()));
+                }
+                for child in object.values() {
+                    plan_tables(child, tables);
+                }
+            }
+            serde_json::Value::Array(children) => {
+                for child in children {
+                    plan_tables(child, tables);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn author_filter_looks_up_the_matching_authors_first() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let pool = MySqlPool::connect(&database_url).await.unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+
+        for sort in [None, Some("title"), Some("author")] {
+            let params = CollectionQueryParams {
+                author: Some("muller".into()),
+                sort: sort.map(Into::into),
+                page: 1,
+                per_page: 50,
+                ..Default::default()
+            };
+            let user_binds = if sort == Some("author") { 2 } else { 1 };
+            for (sql, user_binds, page_binds) in [
+                (build_collection_count_query(&params), 1, 0),
+                (build_collection_page_query(&params), user_binds, 2),
+            ] {
+                let mut query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
+                    "EXPLAIN FORMAT=JSON {sql}"
+                )))
+                .bind("muller");
+                for _ in 0..user_binds {
+                    query = query.bind(1_u32);
+                }
+                for limit in [50_u32, 0].into_iter().take(page_binds) {
+                    query = query.bind(limit);
+                }
+                let plan = query.fetch_one(&pool).await.unwrap();
+                let mut tables = Vec::new();
+                plan_tables(&serde_json::from_str(&plan).unwrap(), &mut tables);
+                assert!(
+                    tables
+                        .windows(4)
+                        .any(|part| part[0].0.starts_with("<derived")
+                            && part[1].0 == "p"
+                            && part[2] == ("ip".into(), "person_id".into())
+                            && part[3] == ("ce".into(), "idx_collection_user_issue_copy".into())),
+                    "sort {sort:?}: {tables:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn collection_queries_start_with_the_own_entries() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let pool = MySqlPool::connect(&database_url).await.unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+
+        let text = |value: &str| Some(value.to_string());
+        for params in [
+            CollectionQueryParams::default(),
+            CollectionQueryParams {
+                series_slug: text("maddrax"),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                status: text("owned"),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                condition: text("Z1"),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                condition_min: text("Z1"),
+                condition_max: text("Z3"),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                title: text("Abenteuer"),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                q: text("Abenteuer"),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                sort: text("title"),
+                ..Default::default()
+            },
+        ] {
+            // The count per issue reads the own entries in a subquery of its own.
+            let count = filters_entries(&params).then(|| build_collection_count_query(&params));
+            for (sql, page_binds) in count
+                .map(|sql| (sql, 0))
+                .into_iter()
+                .chain([(build_collection_page_query(&params), 2)])
+            {
+                let query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
+                    "EXPLAIN FORMAT=JSON {sql}"
+                )));
+                let mut query = bind_filters!(query.bind(1_u32), &params);
+                for limit in [50_u32, 0].into_iter().take(page_binds) {
+                    query = query.bind(limit);
+                }
+                let plan = query.fetch_one(&pool).await.unwrap();
+                let mut tables = Vec::new();
+                plan_tables(&serde_json::from_str(&plan).unwrap(), &mut tables);
+                let first = tables
+                    .iter()
+                    .find(|(name, _)| ["ce", "i", "e", "s"].contains(&name.as_str()));
+                assert_eq!(
+                    first,
+                    Some(&("ce".into(), "idx_collection_user_issue_copy".into())),
+                    "{sql}: {tables:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn search_for_gaps_starts_with_the_searched_edition() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let pool = MySqlPool::connect(&database_url).await.unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+        let slug = format!(
+            "gaps-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let series_id = u32::try_from(
+            sqlx::query("INSERT INTO series (name, slug, active) VALUES ('Gaps', ?, TRUE)")
+                .bind(&slug)
+                .execute(&pool)
+                .await
+                .unwrap()
+                .last_insert_id(),
+        )
+        .unwrap();
+        cleanup.defer("DELETE FROM series WHERE id = ?", &[series_id]);
+        let edition_id = insert_edition(&pool, series_id, "2").await;
+        for number in 1..=3 {
+            insert_issue(&pool, series_id, number, "Gap").await;
+            insert_empty_issue(&pool, series_id, edition_id, number, "Gap")
+                .await
+                .unwrap();
+        }
+
+        for (edition, edition_key) in [(None, "uq_editions_main"), (Some("2"), "uq_editions_key")] {
+            for author in [None, Some("muller")] {
+                let params = CollectionQueryParams {
+                    series_slug: Some(slug.clone()),
+                    edition: edition.map(Into::into),
+                    author: author.map(Into::into),
+                    page: 1,
+                    per_page: 50,
+                    ..Default::default()
+                };
+                for (sql, page_binds) in [
+                    (build_missing_count_query(&params), 0),
+                    (build_missing_page_query(&params), 2),
+                ] {
+                    let query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
+                        "EXPLAIN FORMAT=JSON {sql}"
+                    )));
+                    let mut query = bind_missing_issues!(query, 1_u32, &params);
+                    for limit in [50_u32, 0].into_iter().take(page_binds) {
+                        query = query.bind(limit);
+                    }
+                    let plan = query.fetch_one(&pool).await.unwrap();
+                    let mut tables = Vec::new();
+                    plan_tables(&serde_json::from_str(&plan).unwrap(), &mut tables);
+                    assert_eq!(
+                        (tables[0].0.as_str(), &tables[1], tables[2].0.as_str()),
+                        ("s", &("e".into(), edition_key.into()), "i"),
+                        "edition {edition:?}, author {author:?}: {tables:?}"
+                    );
+                }
+            }
+        }
+        cleanup.finish().await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1232,6 +1497,59 @@ mod tests {
         .await
         .unwrap();
 
+        // Filters of the issues count every copy, but no copies in hidden series.
+        for (params, expected) in [
+            (
+                CollectionQueryParams {
+                    q: Some("target".into()),
+                    ..Default::default()
+                },
+                2,
+            ),
+            (
+                CollectionQueryParams {
+                    q: Some(format!("bela {suffix}")),
+                    ..Default::default()
+                },
+                2,
+            ),
+            (
+                CollectionQueryParams {
+                    title: Some("t".into()),
+                    issue_number: Some(2),
+                    ..Default::default()
+                },
+                3,
+            ),
+            (
+                CollectionQueryParams {
+                    series_slug: Some(format!("paged-Z-{suffix}")),
+                    ..Default::default()
+                },
+                2,
+            ),
+            (
+                CollectionQueryParams {
+                    title: Some("hidden".into()),
+                    ..Default::default()
+                },
+                0,
+            ),
+        ] {
+            let params = CollectionQueryParams {
+                page: 1,
+                per_page: 50,
+                ..params
+            };
+            let count = count_collection_entries(&pool, users[0], &params)
+                .await
+                .unwrap();
+            let rows = find_collection_entries(&pool, users[0], &params)
+                .await
+                .unwrap();
+            assert_eq!((count, rows.len()), (expected, expected as usize));
+        }
+
         let mut params = CollectionQueryParams {
             sort: Some("author".into()),
             page: 1,
@@ -1337,6 +1655,45 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        // Every author has this suffix. An issue with two of them counts once, and a cover artist
+        // is no author.
+        params = CollectionQueryParams {
+            author: Some(format!(" {suffix} ")),
+            page: 1,
+            per_page: 50,
+            ..Default::default()
+        };
+        assert_eq!(
+            count_collection_entries(&pool, users[0], &params)
+                .await
+                .unwrap(),
+            3
+        );
+        let rows = find_collection_entries(&pool, users[0], &params)
+            .await
+            .unwrap();
+        assert_eq!(
+            rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+            vec![entries[2], entries[0], entries[1]]
+        );
+        params.series_slug = Some(format!("paged-A-{suffix}"));
+        for (user, expected) in [(users[0], vec![9]), (users[2], vec![2, 9])] {
+            let missing = find_missing_issues(&pool, user, &params).await.unwrap();
+            let numbers: Vec<_> = missing.iter().map(|row| row.issue_number).collect();
+            assert_eq!(numbers, expected);
+            let count = count_missing_issues(&pool, user, &params).await.unwrap();
+            assert_eq!(count as usize, expected.len());
+        }
+        params.author = Some(format!("Aardvark {suffix}"));
+        for user in [users[0], users[2]] {
+            assert_eq!(
+                count_collection_entries(&pool, user, &params)
+                    .await
+                    .unwrap(),
+                0
+            );
+            assert_eq!(count_missing_issues(&pool, user, &params).await.unwrap(), 0);
+        }
         // Equal collation weights and empty author names must retain the same
         // secondary ordering as the original MIN(name)/COALESCE expression.
         let mut extra_entries = Vec::new();
@@ -1582,7 +1939,8 @@ mod tests {
         assert!(where_clause.contains(HAS_NUMBER));
         assert!(where_clause.contains("ce.condition_grade = ?"));
         assert!(where_clause.contains("i.title LIKE"));
-        assert!(where_clause.contains("ip.role = 'author'"));
+        assert!(build_collection_page_query(&params).contains(ENTRIES_BY_AUTHOR));
+        assert!(build_collection_count_query(&params).contains(ENTRIES_BY_AUTHOR));
         assert!(order_clause.contains("MIN(p.name COLLATE utf8mb4_unicode_ci)"));
         assert!(order_clause.contains("DESC"));
         assert!(order_clause.ends_with("ce.id ASC"));
@@ -1616,7 +1974,14 @@ mod tests {
 
             let (where_clause, order_clause) = build_filter_clauses(&params);
 
-            for sql in [&where_clause, &order_clause] {
+            for sql in [
+                &where_clause,
+                &order_clause,
+                &build_collection_page_query(&params),
+                &build_collection_count_query(&params),
+                &build_missing_page_query(&params),
+                &build_missing_count_query(&params),
+            ] {
                 assert!(!sql.contains(payload), "{payload} leaked into: {sql}");
                 assert!(!sql.contains("DROP TABLE"), "{sql}");
             }
@@ -1653,6 +2018,57 @@ mod tests {
     }
 
     #[test]
+    fn only_filters_of_the_issues_count_the_copies_per_issue() {
+        let text = || Some("Z1".to_string());
+        for params in [
+            CollectionQueryParams::default(),
+            CollectionQueryParams {
+                series_slug: text(),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                issue_number: Some(7),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                title: text(),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                q: text(),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                issue_id: Some(7),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                edition: text(),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                status: text(),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                condition: text(),
+                ..Default::default()
+            },
+            CollectionQueryParams {
+                condition_min: text(),
+                condition_max: text(),
+                ..Default::default()
+            },
+        ] {
+            let (where_clause, _) = build_filter_clauses(&params);
+            // Outside of the subquery, the entries `ce` are unknown.
+            assert_eq!(filters_entries(&params), where_clause.contains("ce."));
+            let counts_per_issue = build_collection_count_query(&params).contains("copy_count");
+            assert_eq!(counts_per_issue, !filters_entries(&params));
+        }
+    }
+
+    #[test]
     fn empty_text_filters_do_not_change_query() {
         let params = CollectionQueryParams {
             title: Some("   ".to_string()),
@@ -1663,6 +2079,10 @@ mod tests {
 
         let (where_clause, _) = build_filter_clauses(&params);
         assert_eq!(where_clause, "");
+        assert!(!build_collection_page_query(&params).contains("author_matches"));
+        assert!(!build_collection_count_query(&params).contains("author_matches"));
+        assert!(!build_missing_page_query(&params).contains("author_matches"));
+        assert!(!build_missing_count_query(&params).contains("author_matches"));
     }
 
     #[test]
@@ -1682,7 +2102,8 @@ mod tests {
         assert!(where_clause.contains("i.id = ?"));
         assert!(where_clause.contains(HAS_NUMBER));
         assert!(where_clause.contains("i.title LIKE"));
-        assert!(where_clause.contains("ip.role = 'author'"));
+        assert!(build_missing_page_query(&params).contains(JOIN_ISSUES_BY_AUTHOR));
+        assert!(build_missing_count_query(&params).contains(JOIN_ISSUES_BY_AUTHOR));
         assert!(!where_clause.contains("condition_grade"));
         assert!(order_clause.starts_with("i.title DESC"));
     }

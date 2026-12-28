@@ -47,7 +47,7 @@ SEARCH_TABLES = ("series", "editions", "issues", "novels", "issue_novels", "pers
 # EX_TEMPFAIL: the runner was too slow to judge the change. This is never a success.
 EXIT_CODES = {"passed": 0, "inconclusive": 75}
 SMOKE_SCENARIOS = (
-    "all", "full-page", "status-owned", "condition-range", "q-0",
+    "all", "full-page", "status-owned", "condition-range", "author-0", "q-0",
     "sort-title-asc", "sort-title-desc", "sort-author-asc", "sort-author-desc",
     "search-sort-author", "author-last-page", "missing-sort-author-asc",
 )
@@ -411,7 +411,7 @@ class Stack:
             "SELECT JSON_ARRAYAGG(argument ORDER BY event_time) FROM mysql.general_log "
             "WHERE command_type IN ('Execute','Query') AND argument LIKE 'SELECT%' "
             "AND (argument LIKE '%FROM collection_entries ce%' "
-            "OR argument LIKE '%LEFT JOIN collection_entries ce%');"))
+            "OR argument LIKE '%JOIN collection_entries ce%');"))
         if not isinstance(queries, list) or len(queries) != 2 * len(scenarios):
             raise ValueError("Could not capture the complete production SQL matrix")
         statements = []
@@ -694,7 +694,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "performance-results" / "collection")
     parser.add_argument("--skip-build", action="store_true", help="Use a revision-labelled image from a clean CI checkout")
     parser.add_argument("--profile", choices=("full", "smoke"), default="full",
-                        help="Full acceptance (default) or 12 five-worker regression scenarios with foreign data")
+                        help="Full acceptance (default) or 13 five-worker regression scenarios with foreign data")
     parser.add_argument("--browser-check", action="store_true", help="Also verify the large collection in all three Playwright browsers")
     parser.add_argument("--release-image", help="Released backend image to compare with on this machine if a scenario "
                         "misses the limit; exit code 75 means the machine is too slow for a verdict")

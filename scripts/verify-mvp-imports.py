@@ -31,6 +31,33 @@ REFERENCES = {
         2303: ("Die Hure Babylon", ["Ian Rolf Hill"], "2022-08-30"),
     },
 }
+# Printed issue numbers and novels of the further editions, evidence: docs/john-sinclair-editions.md.
+EDITION_REFERENCES = {
+    "john-sinclair": {
+        "2": {
+            1: ["Die Nacht des Hexers"],
+            12: ["Die teuflischen Schädel"],
+            58: ["Der Vulkanteufel von Hawaii"],
+            749: ["Das Erwachen der Hexe"],
+            824: ["Baphomets böse Brut", "Lady Luzifer"],
+        },
+        "3": {
+            1: ["Die Nacht des Hexers"],
+            55: ["Der Mörder mit dem Januskopf"],
+            448: ["Die Töchter von Atlantis"],
+        },
+        "4": {
+            1: ["Die Nacht des Hexers"],
+            58: ["Das Drachenpaar"],
+            218: ["Die Teufels-Dschunke"],
+        },
+        "5": {
+            1: ["Die Nacht des Hexers"],
+            58: ["Das Drachenpaar"],
+            140: ["Jagd auf die Dämonenwölfe"],
+        },
+    },
+}
 SOURCES = {
     "maddrax": ("maddraxikon", "de.maddraxikon.com"),
     "john-sinclair": ("gruselroman-wiki", "www.gruselroman-wiki.de"),
@@ -49,7 +76,7 @@ def digest(value):
 def paginate(get, path, key="data"):
     rows, expected, page = [], None, 1
     while True:
-        batch = get(f"{path}?page={page}&per_page=100")
+        batch = get(f"{path}{'&' if '?' in path else '?'}page={page}&per_page=100")
         require(batch["page"] == page, "Pagination returned the wrong page")
         total = batch["total"]
         require(isinstance(total, int) and total >= 0, "Invalid pagination total")
@@ -65,6 +92,65 @@ def paginate(get, path, key="data"):
         page += 1
 
 
+def outcome_counts(items, declared):
+    counts = {key: sum(item["outcome"] == key for item in items) for key in
+              ("created", "updated", "unchanged", "skipped", "failed", "not_processed")}
+    require(sum(counts.values()) == len(items) == declared["total"], "Unknown or missing review outcome")
+    require(counts["failed"] == counts["not_processed"] == 0, "Incomplete issue processing")
+    require(all(declared[key] == count for key, count in counts.items()), "Review counts disagree")
+    return counts
+
+
+def identity_digest(issues):
+    return digest(sorted((row["issue_number"], row["id"], row["source_key"], row["source_record_id"]) for row in issues))
+
+
+def metadata_digest(issues):
+    # Compare source metadata independently of SQL relation ordering and sync timestamps.
+    fields = ("issue_number", "issue_number_end", "title", "published_at", "part_number", "part_total", "cycle",
+              "source_key", "source_record_id", "source_wiki_url", "cover_url", "cover_local_path")
+    relations = ("authors", "cover_artists", "keywords", "notes")
+    return digest(sorted(({**{key: row.get(key) for key in fields},
+                           **{key: sorted(row.get(key, [])) for key in relations},
+                           "novels": [[novel["id"], novel["title"]] for novel in row.get("novels", [])]} for row in issues),
+                         key=lambda row: row["issue_number"]))
+
+
+def audit_edition(slug, review, items, issues):
+    """Check one further edition. `issues` is None as long as administrators have not released it."""
+    require(review["blocking_count"] == 0, "Edition has blocking findings")
+    counts = outcome_counts(items, review["outcomes"])
+    require(counts["skipped"] == 0, "Edition has skipped issues")
+    ranges = sorted((item["issue_number"], item["issue_number_end"] or item["issue_number"]) for item in items)
+    printed = [number for first, last in ranges for number in range(first, last + 1)]
+    require(bool(printed) and printed == list(range(1, len(printed) + 1)), "Edition has missing or repeated issue numbers")
+    report = {"published": review["active"], "issues": len(items), "last_number": printed[-1],
+              "outcomes": counts, "warnings": review["warning_count"]}
+    if issues is None:
+        return report
+    persisted = {issue["issue_number"]: issue for issue in issues}
+    require(sorted((issue["issue_number"], issue["issue_number_end"] or issue["issue_number"]) for issue in issues) == ranges,
+            "Public edition differs from the reviewed edition")
+    source_key, host = SOURCES[slug]
+    require(len({issue["source_record_id"] for issue in issues}) == len(issues), "Duplicate source identities in an edition")
+    for issue in issues:
+        numbers = (issue["issue_number_end"] or issue["issue_number"]) - issue["issue_number"] + 1
+        require(len(issue["novels"]) == numbers and bool(issue["title"].strip()) and bool(issue["authors"]),
+                "Edition issue lacks a novel or mandatory metadata")
+        url = urlparse(issue["source_wiki_url"] or "")
+        require(issue["source_key"] == source_key and url.scheme == "https" and url.hostname == host,
+                "Edition issue has a wrong source")
+        require(issue["published_at"] is None, "Edition issue has a date that no source states")
+    novels = [novel["id"] for issue in issues for novel in issue["novels"]]
+    require(len(set(novels)) == len(novels), "Edition contains a novel twice")
+    references = EDITION_REFERENCES.get(slug, {}).get(review["key"], {})
+    for number, titles in references.items():
+        require(number in persisted and [novel["title"] for novel in persisted[number]["novels"]] == titles,
+                f"Pinned reference mismatch: {slug} edition {review['key']}, issue {number}")
+    return {**report, "references_passed": sorted(references), "identity_sha256": identity_digest(issues),
+            "metadata_sha256": metadata_digest(issues)}
+
+
 def audit(job, summary, items, issues, today):
     slug = job["adapter_name"]
     require(slug in REFERENCES, "Unexpected adapter")
@@ -77,12 +163,8 @@ def audit(job, summary, items, issues, today):
     require(len(set(numbers)) == len(numbers) and all(n > 0 for n in numbers), "Duplicate or invalid source issue numbers")
     number_gaps = sorted(set(range(1, max(numbers) + 1)) - set(numbers)) if numbers else []
     require(not number_gaps, f"Unresolved source-number gaps prevent acceptance: {number_gaps}")
-    counts = {key: sum(item["outcome"] == key for item in items) for key in
-              ("created", "updated", "unchanged", "skipped", "failed", "not_processed")}
-    require(sum(counts.values()) == len(items), "Unknown review outcome")
-    require(counts["failed"] == counts["not_processed"] == 0, "Incomplete issue processing")
+    counts = outcome_counts(items, summary["outcomes"])
     for key, count in counts.items():
-        require(summary["outcomes"][key] == count, "Review counts disagree")
         if key != "not_processed":
             require(job[f"{key}_issues"] == count, "Job counts disagree")
     for item in items:
@@ -111,14 +193,6 @@ def audit(job, summary, items, issues, today):
         require(issue is not None and (issue["title"], issue["authors"], issue["published_at"])
                 == (title, authors, published), f"Pinned reference mismatch: {slug} {number}")
     require(all(check["status"] == "passed" for check in summary["reference_checks"]), "Server reference check failed")
-    identities = sorted((row["issue_number"], row["id"], row["source_key"], row["source_record_id"]) for row in issues)
-    # Compare source metadata independently of SQL relation ordering and sync timestamps.
-    metadata_fields = ("issue_number", "title", "published_at", "part_number", "part_total", "cycle",
-                       "source_key", "source_record_id", "source_wiki_url", "cover_url", "cover_local_path")
-    relations = ("authors", "cover_artists", "keywords", "notes")
-    metadata = sorted(({**{key: row.get(key) for key in metadata_fields},
-                        **{key: sorted(row.get(key, [])) for key in relations}} for row in issues),
-                      key=lambda row: row["issue_number"])
     return {
         "adapter": slug, "job_id": job["id"], "status": job["status"],
         "started_at": job.get("started_at"), "completed_at": job.get("completed_at"),
@@ -127,8 +201,8 @@ def audit(job, summary, items, issues, today):
         "missing_publication_dates": sum(row["published_at"] is None for row in issues),
         "covers_available": sum(bool(row.get("cover_local_path")) for row in issues),
         "references_passed": sorted(REFERENCES[slug]),
-        "identity_sha256": digest(identities),
-        "metadata_sha256": digest(metadata),
+        "identity_sha256": identity_digest(issues),
+        "metadata_sha256": metadata_digest(issues),
         "number_gaps": number_gaps,
     }
 
@@ -144,6 +218,14 @@ def compare(previous, current):
         require(run["metadata_sha256"] == old[adapter]["metadata_sha256"],
                 "Issue metadata changed; inspect source changes and capture a new baseline before acceptance")
         require(run["outcomes"]["updated"] == 0, "Unchanged source metadata was reported as updated")
+        editions, old_editions = run.get("editions", {}), old[adapter].get("editions", {})
+        require(set(editions) == set(old_editions), "Baseline editions differ")
+        for key, edition in editions.items():
+            require(edition["outcomes"]["created"] == edition["outcomes"]["updated"] == 0,
+                    "Repeat import changed an edition")
+            require(all(edition.get(field) == old_editions[key].get(field)
+                        for field in ("published", "issues", "identity_sha256", "metadata_sha256")),
+                    "Edition changed; inspect source changes and capture a new baseline before acceptance")
     require(current["collection_sha256"] == previous["collection_sha256"], "User collection changed")
 
 
@@ -184,8 +266,17 @@ def main():
             summary = client.call(root + "/review/summary")
             items = paginate(client.call, root + "/review/items", "items")
             issues = paginate(client.call, root + "/series-issues")
-            run = audit(job, summary, items, issues, datetime.now(ZoneInfo("Europe/Berlin")).date())
-            public = paginate(client.call, f"/api/v1/series/{job['adapter_name']}/issues")
+            # The review lists the issues of all editions; every edition has its own numbers.
+            further = {edition["key"]: edition for edition in summary["editions"]}
+            main_items = [item for item in items if item["edition_key"] not in further]
+            run = audit(job, summary, main_items, issues, datetime.now(ZoneInfo("Europe/Berlin")).date())
+            catalog = f"/api/v1/series/{job['adapter_name']}/issues"
+            run["editions"] = {
+                key: audit_edition(job["adapter_name"], edition,
+                                   [item for item in items if item["edition_key"] == key],
+                                   paginate(client.call, f"{catalog}?edition={key}") if edition["active"] else None)
+                for key, edition in further.items()}
+            public = paginate(client.call, catalog)
             require({row["id"] for row in public} == {row["id"] for row in issues}, "Public catalog differs from reviewed catalog")
             report["runs"].append(run)
         require(len({run["adapter"] for run in report["runs"]}) == len(report["runs"]), "Use one job per adapter")

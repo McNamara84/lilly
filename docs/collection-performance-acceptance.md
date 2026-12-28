@@ -30,19 +30,22 @@ automatischen Wiederholungen oder verworfenen langsamen Antworten.
 
 ## Referenzdaten und Szenarien
 
-Die deterministische Fixture-Version 4 enthält 7.000 aktive Kataloghefte in zwei
-Serien sowie eine zusätzliche inaktive Serie. Jedes Heft gehört zur Hauptauflage und
-enthält einen Roman. Die Einträge haben eine bekannte Auflage; bis Version 3 trugen sie
-stattdessen eine freie Editionsbezeichnung. 5.000 verschiedene gesammelte Hefte
-ergeben mit einem bis drei Exemplaren genau **10.000 eigene Einträge**. Die Daten
+Die deterministische Fixture-Version 5 enthält 8.593 aktive Kataloghefte in zwei
+Serien sowie eine zusätzliche inaktive Serie. 7.000 Hefte gehören zu den Hauptauflagen.
+Die übrigen 1.593 bilden vier weitere Auflagen der zweiten Serie mit denselben Nummern
+wie bei [John Sinclair](john-sinclair-editions.md), einschließlich der 38 Doppelbände. Alle
+Einträge haben eine bekannte Auflage; Zweitexemplare liegen in der 2. Auflage, wenn der Roman
+dort erschienen ist. Bis Version 4 gab es nur Hauptauflagen, bis Version 3 eine freie
+Editionsbezeichnung. Die eigenen Exemplare
+ergeben genau **10.000 eigene Einträge**. Die Daten
 variieren Besitzstatus, Zustandsnoten einschließlich zulässiger fehlender Noten,
 Titel, Autoren, Mitautoren, Coverzeichner, Umlaute, Akzente, Erfassungsdatum
 und Notizlänge.
 
 Der erste Durchlauf verwendet nur diese Sammlung. Danach werden **100.000 fremde
 Einträge** von 100 Konten mit unterschiedlichen Besitzstatus und Zustandsnoten
-ergänzt. Beide Phasen verwenden dieselben 63 Szenarien und dieselbe Ergebnisreferenz.
-Das ergibt **252 Messreihen mit 50.400 gemessenen Antworten** und zusätzlich 5.040
+ergänzt. Beide Phasen verwenden dieselben 65 Szenarien und dieselbe Ergebnisreferenz.
+Das ergibt **260 Messreihen mit 52.000 gemessenen Antworten** und zusätzlich 5.200
 Aufwärmanfragen. SQL-Diagnostik und Browserprüfungen zählen nicht zu diesen Werten.
 
 | Gruppe | Geprüfte Varianten |
@@ -55,6 +58,7 @@ Aufwärmanfragen. SQL-Diagnostik und Browserprüfungen zählen nicht zu diesen W
 | Kombinationen | Serie/Status/Zustand, Serie/Titel, Serie/Autor, Autor/Zustand, Suche mit Autorensortierung |
 | Pagination | Seiten 2, 100, 200 und 201, letzte Autorenseite, Seitengrößenbegrenzung, Normalisierung von 0, Offset-Begrenzung |
 | Fehlende Hefte | Beide Serien, Titel-/Autorensuche sowie alle zulässigen Sortierungen in beiden Richtungen |
+| Auflagen | Eigene Exemplare der 2. Auflage und fehlende Hefte der 2. Auflage |
 
 Die vollständigen Parameter stehen in `scripts/collection_fixture.py`. Fachliche
 Negativfälle und ungültige Sortierungen werden von den bestehenden Backend-Tests
@@ -340,15 +344,15 @@ python scripts/collection_performance.py
 
 Die kurze PR-Prüfung verwendet denselben vollständigen Datenbestand mit 10.000
 eigenen und 100.000 fremden Einträgen, ausschließlich fünf Worker und weiterhin
-20 Aufwärmanfragen sowie 200 Messwerte je Szenario. Sie misst genau 2.400 Antworten
-in zwölf fest definierten Szenarien:
+20 Aufwärmanfragen sowie 200 Messwerte je Szenario. Sie misst genau 2.600 Antworten
+in 13 fest definierten Szenarien:
 
 ```bash
 python scripts/collection_performance.py --profile smoke
 ```
 
 Enthalten sind Grundansicht, volle Seite, Besitzstatus `owned`, Zustandsbereich,
-breite allgemeine Suche, Titel- und Autorensortierung in beiden Richtungen, breite
+Autorenfilter, breite allgemeine Suche, Titel- und Autorensortierung in beiden Richtungen, breite
 Suche mit Autorensortierung, letzte Autorenseite und Autorensortierung fehlender
 Hefte. Die Namen und Parameter werden aus derselben vollständigen Fixture gewählt.
 Ergebnisreferenz, Nutzerindexprüfung, Ressourcenlimits und **p95 < 500 ms** bleiben
@@ -772,3 +776,136 @@ Suchtabellen passt zu allen 126 Abfragen der 63 Szenarien des vollständigen Pro
 
 Die Rohdaten liegen lokal unter `performance-results/runner-gate-20261226/` und
 `performance-results/runner-speed-20261226/`.
+
+## Sammlungssuche mit weiteren Auflagen vom 27. Dezember 2026
+
+Mit den vier weiteren Auflagen von John Sinclair ([Issue 177](https://github.com/McNamara84/lilly/issues/177))
+wuchs der Testbestand von 7.000 auf 8.593 sichtbare Hefte (Fixture-Version 5). Die Kurzprüfung bestand, drei
+vollständige Läufe dagegen nicht:
+
+| Lauf | Bestandene Messreihen | Fehler |
+| --- | ---: | --- |
+| `26e3d1ef3bd7478fa3510ccf1b72c8b3` | 39 | Autorenfilter (`author-0`), fünf Worker: p95 585 ms |
+| `a4d50c7547694be09a0a6a8a2ae0c143`, mit korrigiertem Autorenfilter | 129 | Fehlende Hefte der 2. Auflage (`missing-edition-2`), fünf Worker: p95 795 ms |
+| `c9570e647b64426589cdef45ffa3bf7f`, zusätzlich mit korrigierten Fehllisten und Zählung | 260 von 260 | Browserprüfung in WebKit; Filter nach Besitzstatus und Zustand nur knapp unter der Grenze (bis 495 ms) |
+
+Die folgenden vier Änderungen an der Suche haben denselben Anlass: MariaDB wählte die Reihenfolge der Tabellen selbst und
+las dabei Teile des Katalogs, die mit der Anfrage nichts zu tun haben. Mit jeder weiteren Auflage wächst dieser Anteil.
+
+### Autorenfilter
+
+MariaDB weiß nicht, auf wie viele Namen ein Suchmuster passt, und suchte die Reihenfolge bei jeder Ausführung neu.
+Unter Last wählte es dabei oft eine, die es selbst als teurer einschätzte:
+
+| Reihenfolge | Geschätzte Kosten | Gelesene Zeilen der Zählabfrage |
+| --- | ---: | ---: |
+| Passende Personen, ihre Hefte, eigene Einträge | 13,2 | 10.200 |
+| Autoren des gesamten Katalogs, erst danach der Name | 29,5 bis 40,3 | bis zu 50.300 |
+
+Eine der schlechten Reihenfolgen las außerdem die Einträge aller Nutzer zu einem Heft. Der Filter steht deshalb nicht
+mehr als `EXISTS` in der Bedingung. Trefferliste und Zählung beginnen jetzt mit den passenden Personen, danach folgen
+deren Hefte und die eigenen Einträge. Reihenfolge und Indizes sind festgelegt.
+
+Die Fassung hat einen Preis: Sie sucht immer alle Hefte der passenden Autoren. Bei einer Sammlung mit zwei
+Einträgen dauert die Abfrage deshalb 3 bis 4 statt 0,5 ms, bei einem Muster, das auf fast alle Autoren passt,
+12 ms. Das ist gegenüber Ausreißern von über 100 ms vertretbar.
+
+### Fehlende Hefte
+
+Ob ein Heft fehlt, ist der teure Teil dieser Abfrage: Sie sucht das Heft und seine Romane in den eigenen Einträgen.
+MariaDB prüfte das für Hefte aller Auflagen und schloss die falschen Auflagen erst danach aus. Für die 787 Hefte der
+2. Auflage waren es 3.294 Prüfungen. Die Abfrage geht jetzt immer von der Serie über die gesuchte Auflage zu deren
+Heften. Ein Autorenfilter schränkt diese Hefte anschließend ein.
+
+### Zählung der breiten Suche
+
+Ohne Bedingung an die eigenen Einträge zählt die Abfrage jetzt zuerst die Exemplare je Heft und prüft danach die
+Hefte. Bisher galt das nur für die Ansicht ohne Filter; die breite Suche las dagegen den ganzen Katalog. Sie blieb
+damit zwar unter der Grenze, aber mit p95 zwischen 489 und 498 ms nur knapp. Filter nach Besitzstatus und Zustand
+zählen weiter die einzelnen Einträge, weil das dort schneller ist (4 statt 10 ms beim Besitzstatus).
+
+### Eigene Einträge zuerst
+
+Bei Filtern nach Besitzstatus und Zustand ging MariaDB von den Heften aus und las zu jedem Heft auch die Einträge
+anderer Nutzer. Mit 100.000 fremden Einträgen lag p95 dadurch zwischen 482 und 495 ms. Jede Suche in den eigenen
+Exemplaren beginnt jetzt mit den eigenen Einträgen und verwendet dafür immer denselben Index. Nur der Autorenfilter
+beginnt weiter mit den Personen.
+
+Auch das hat einen Preis: Sucht jemand nach einem seltenen Titel oder nach einer kleinen Auflage, war der Weg über die
+Hefte kürzer. Diese Abfragen dauern einzeln 10 statt 5 ms. Auch ohne fremde Einträge war der alte Weg beim Besitzstatus
+schneller: p95 stieg dort mit fünf Workern von 103 auf 284 ms (`status-owned`). Dafür hängt die Zeit jetzt nicht mehr
+davon ab, wie viele Einträge andere Nutzer haben.
+
+### Messergebnisse
+
+Alle Werte gelten für fünf Worker, 10.000 eigene Einträge und den neuen Testbestand. Die erste Tabelle zeigt die
+ersten drei Änderungen ohne fremde Einträge. Bei ihren letzten drei Szenarien bearbeiteten zwei Stapel mit alter und
+neuer Fassung abwechselnd je drei Blöcke, bei den übrigen liefen beide Fassungen nacheinander:
+
+| Szenario | p95 vorher | p95 nachher | Datenbank-CPU je Anfrage vorher | nachher |
+| --- | ---: | ---: | ---: | ---: |
+| `author-0` | 401 bis 496 ms | 107 bis 184 ms | 101 bis 123 ms | 47 bis 52 ms |
+| `missing-edition-2` | 795 ms | 197 ms | – | – |
+| `missing-john-sinclair` | 396 ms | 201 ms | – | – |
+| `search-sort-author` | 494 bis 498 ms | 398 bis 401 ms | 75 bis 79 ms | 63 bis 64 ms |
+| `q-0` | 489 bis 493 ms | 389 bis 395 ms | 76 bis 77 ms | 55 bis 58 ms |
+| `title-0` | 303 bis 484 ms | 309 bis 381 ms | 51 bis 71 ms | 50 bis 53 ms |
+
+`sort-author-asc` blieb im selben Vergleich bei rund 305 ms. Eine Störung des Rechners erklärt die Unterschiede damit
+nicht.
+
+Die zweite Tabelle zeigt die vierte Änderung mit 100.000 fremden Einträgen:
+
+| Szenario | p95 vorher | p95 nachher | Datenbank-CPU je Anfrage vorher | nachher |
+| --- | ---: | ---: | ---: | ---: |
+| `status-owned` | 407 ms | 286 ms | 66 ms | 40 ms |
+| `status-duplicate` | 401 ms | 286 ms | 67 ms | 40 ms |
+| `condition-Z1` | 486 ms | 206 ms | 71 ms | 35 ms |
+| `condition-range` | 489 ms | 297 ms | 73 ms | 45 ms |
+| `combined-status` | 305 ms | 203 ms | 51 ms | 35 ms |
+| `all` | 287 ms | 196 ms | 39 ms | 30 ms |
+| `title-0` | 295 ms | 205 ms | 45 ms | 36 ms |
+| `q-0` | 301 ms | 280 ms | 49 ms | 38 ms |
+| `sort-title-asc` | 391 ms | 364 ms | 58 ms | 50 ms |
+| `search-sort-author` | 398 ms | 396 ms | 63 ms | 60 ms |
+| `title-1` (seltener Titel) | 101 ms | 187 ms | 16 ms | 23 ms |
+| `edition-2` (kleine Auflage) | 194 ms | 301 ms | 27 ms | 48 ms |
+
+### Browserprüfung
+
+Im dritten Lauf blieb die Sammlung in WebKit länger als fünf Sekunden leer. Dafür gab es zwei Ursachen, beide
+hängen an der größeren Offline-Kopie:
+
+- Traf die Kopie vor der ersten Seite der Sammlung ein, schrieb LILLY alle Hefte und Einträge in einem Zug. So lange
+  reagierte die Seite nicht. LILLY schreibt jetzt in Paketen zu 250 Datensätzen; die Wirkung steht in der
+  [PWA-Abnahme](pwa-performance-acceptance.md#größerer-katalog-durch-weitere-auflagen-27-dezember-2026).
+- Die Tests prüfen jede Antwort gegen die API-Beschreibung und reichten die Kopie dafür als fertiges Objekt an
+  Playwright weiter. Unter Linux hielt das alle anderen Antworten mehrere Sekunden auf. Jetzt geht der Text
+  der Antwort hinüber und wird erst dort gelesen. Geprüft wird unverändert jede Antwort.
+
+Vorher scheiterte der betroffene Test unter Linux in 10 von 10 Läufen, danach bestand er in Chromium, Firefox und WebKit
+je zehnmal, in WebKit unter Windows ebenfalls zehnmal.
+
+### Abschließender Volllauf
+
+Lauf `8209df4b6dcc4b80beb46cd922d40b5d` vom 28. Dezember 2026 enthält alle Änderungen und hat **bestanden**: alle
+260 Messreihen mit 52.000 Antworten ohne Fehler, alle Abfragepläne und die Browserprüfung mit 10.000 Einträgen in Chromium,
+Firefox und WebKit. Er dauerte 32 Minuten.
+
+| Höchster p95 mit fünf Workern | Vorheriger Lauf `c9570e64…` | Abschließender Lauf |
+| --- | ---: | ---: |
+| Nur eigene Einträge | 406 ms (`sort-title-desc`) | 405 ms (`search-sort-author`) |
+| Mit 100.000 fremden Einträgen | 495 ms (`condition-range`) | 397 ms (`search-sort-author`) |
+
+Über 400 ms liegt nur noch eine Messreihe, vorher waren es zwölf. Mit einem Worker bleibt jede unter 75 ms.
+
+### Folgen für die Prüfung
+
+- Datenbanktests prüfen die festgelegten Reihenfolgen: Autorenfilter ab den Personen, fehlende Hefte ab der Auflage, alle
+  übrigen Suchen ab den eigenen Einträgen.
+- Ein weiterer Test vergleicht Zählung und Trefferliste bei mehreren Exemplaren eines Heftes.
+- Ein Frontendtest prüft, dass die Offline-Kopie in Paketen geschrieben wird.
+- Die Kurzprüfung enthält jetzt auch `author-0`. Bisher wäre dieser Fehler erst nach dem Merge aufgefallen.
+- Die Grenzen für p95 und gelesene Zeilen sind unverändert.
+- Die Suche nach Wünschen auf der Tauschseite ist ähnlich aufgebaut wie die nach fehlenden Heften. Sie blieb mit
+  höchstens 25 ms je Abfrage unverändert.

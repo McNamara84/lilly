@@ -1,5 +1,6 @@
 """Exercise the benchmark oracle independently of MariaDB and production SQL."""
 
+from collections import Counter
 import copy
 import json
 from pathlib import Path
@@ -17,12 +18,46 @@ class FixtureTests(unittest.TestCase):
         cls.collection = fixture.entries(cls.catalogue)
 
     def test_exact_data_sizes_and_copy_distribution(self):
-        self.assertEqual(len(self.catalogue), 7000)
+        self.assertEqual(Counter(i["edition"] for i in self.catalogue),
+                         {"1": 7000, "2": 787, "3": 448, "4": 218, "5": 140})
         self.assertEqual(len(self.collection), 10000)
-        self.assertEqual(len({r["issue_id"] for r in self.collection}), 5000)
+        self.assertEqual(len({r["novels"][0] for r in self.collection}), 5000)
         self.assertEqual({r["series_slug"] for r in self.collection}, {"maddrax", "john-sinclair"})
         self.assertEqual({r["condition_grade"] for r in self.collection}, {None, "Z0", "Z1", "Z2", "Z3", "Z4"})
         self.assertEqual({r["copy_number"] for r in self.collection}, {1, 2, 3})
+        keys = Counter((r["issue_id"], r["copy_number"]) for r in self.collection)
+        self.assertEqual(set(keys.values()), {1})
+
+    def test_further_editions_repeat_the_novels_of_the_main_edition(self):
+        by_number = {(i["series_id"], i["edition"], i["issue_number"]): i for i in self.catalogue}
+        self.assertEqual(len(by_number), len(self.catalogue))
+        main = by_number[2, "1", 1]
+        for edition in ("2", "3", "4", "5"):
+            with self.subTest(edition=edition):
+                self.assertEqual(by_number[2, edition, 50]["novels"], by_number[2, "2", 50]["novels"])
+                self.assertEqual(by_number[2, edition, 51]["novels"], main["novels"])
+                self.assertEqual(by_number[2, edition, 51]["title"], main["title"])
+        double = by_number[2, "2", 750]
+        self.assertEqual(double["number_end"], 751)
+        self.assertEqual(double["novels"], [by_number[2, "1", n]["novels"][0] for n in (700, 701)])
+        self.assertEqual(double["title"], "Abenteuer 0700 / Abenteuer 0701")
+        self.assertNotIn((2, "2", 751), by_number)
+        # The additional novels exist once, whichever editions contain them.
+        self.assertEqual(len({n for i in self.catalogue for n in i["novels"]}), 7050)
+        self.assertNotIn(7001, {i["issue_id"] for i in self.catalogue})
+
+    def test_a_chosen_edition_needs_its_own_copy(self):
+        base = {"series_slug": "john-sinclair", "edition": "2"}
+        copies = fixture.expected(self.catalogue, self.collection, base)
+        missing = fixture.expected(self.catalogue, self.collection, {**base, "status": "missing"})
+        self.assertGreater(copies["total"], 100)
+        self.assertEqual(copies["total"] + missing["total"], 787)
+        self.assertEqual({r["edition_specified"] for r in missing["data"]}, {True})
+        # Without a choice, a copy of any edition fills the gap in the main edition.
+        reprint = next(r for r in self.collection if r["edition"] == "2")
+        only_reprint = fixture.expected(self.catalogue, [reprint],
+                                        {"series_slug": "john-sinclair", "status": "missing"})
+        self.assertEqual(only_reprint["total"], 3499)
 
     def test_result_oracle_has_known_counts_and_stable_ties(self):
         result = fixture.expected(self.catalogue, self.collection, {})
@@ -127,15 +162,18 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(list(fixture.insert_batches("t", ("a",), [], 2)), [])
         self.assertEqual(len(list(fixture.insert_batches("t", ("a",), [(1,), (2,), (3,)], 2))), 2)
 
-    def test_every_issue_has_an_edition_and_one_novel(self):
+    def test_every_issue_has_an_edition_and_its_novels(self):
         own = list(fixture.fixture_sql(self.catalogue, self.collection))
-        # The database creates the editions together with the series.
-        self.assertFalse([s for s in own if s.startswith("INSERT INTO editions")])
-        self.assertLess(own.index("UPDATE editions SET id = series_id + 100;"),
-                        next(i for i, s in enumerate(own) if s.startswith("INSERT INTO issues ")))
-        for table in ("issues", "novels", "issue_novels"):
+        # The database creates the main editions together with the series.
+        update = own.index("UPDATE editions SET id = series_id + 100;")
+        editions = next(i for i, s in enumerate(own) if s.startswith("INSERT INTO editions "))
+        issues = next(i for i, s in enumerate(own) if s.startswith("INSERT INTO issues "))
+        self.assertLess(update, editions)
+        self.assertLess(editions, issues)
+        # One hidden issue with its novel, 38 double issues, 50 additional novels.
+        for table, count in (("editions", 4), ("issues", 8594), ("novels", 7051), ("issue_novels", 8632)):
             with self.subTest(table=table):
-                self.assertEqual(sum(s.count("),(") + 1 for s in own if s.startswith(f"INSERT INTO {table} (")), 7001)
+                self.assertEqual(sum(s.count("),(") + 1 for s in own if s.startswith(f"INSERT INTO {table} (")), count)
 
     def test_sql_seed_is_transactional_and_foreign_count_is_exact(self):
         own = list(fixture.fixture_sql(self.catalogue, self.collection))
