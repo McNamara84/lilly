@@ -20,9 +20,11 @@
 
 	let stats = $state<CollectionStats | null>(null);
 	let statsLoading = $state(true);
+	let statsFailed = $state(false);
 	let cached = $state.raw<CachedDashboardStats | null>(null);
 	const totals = $derived(stats ?? cached);
 	let statsRequest = 0;
+	let statsUserId: number | null = null;
 	let tradeMatches = $state<TradeMatch[]>([]);
 	let readingProgress = $state.raw<SeriesReadingProgress[]>([]);
 	let readingError = $state(false);
@@ -72,30 +74,40 @@
 		const request = ++statsRequest;
 		const current = () =>
 			request === statsRequest && auth.user?.id === userId && isCurrentOfflineSession(version);
+		const show = (
+			result: CollectionStats | null,
+			saved: CachedDashboardStats | null,
+			failed: boolean
+		) => {
+			stats = result;
+			cached = saved;
+			statsFailed = failed;
+			statsLoading = false;
+		};
+		// Every synchronisation loads the figures again. Keep the old ones until the answer
+		// arrives, but never show those of another account.
+		if (statsUserId !== userId) show(null, null, false);
+		statsUserId = userId;
 		statsLoading = true;
-		stats = null;
-		cached = null;
+		let failed = false;
 		try {
 			if (offline.online) {
 				const result = await fetchCollectionStats();
 				if (!current()) return;
-				stats = result;
+				show(result, null, false);
 				void saveDashboardStats(userId, result).catch(() => undefined);
-				statsLoading = false;
 				return;
 			}
 		} catch (error) {
 			if (!current()) return;
 			if (!isNetworkFailure(error)) {
-				statsLoading = false;
+				show(null, null, true);
 				return;
 			}
+			failed = true;
 		}
 		const saved = await getCachedDashboardStats(userId).catch(() => null);
-		if (current()) {
-			cached = saved;
-			statsLoading = false;
-		}
+		if (current()) show(null, saved, failed);
 	}
 
 	async function handleLogout() {
@@ -159,9 +171,17 @@
 		</div>
 
 		{#if cached}
-			<p class="-mt-6 mb-8 text-sm" style="color: var(--text-secondary);" role="status">
-				Offline · Stand: {new Date(cached.savedAt).toLocaleString('de-DE')}
-			</p>
+			<div class="-mt-6 mb-8 text-sm" style="color: var(--text-secondary);">
+				<p role="status">
+					{statsFailed ? 'Server nicht erreichbar' : 'Offline'} · Stand:
+					{new Date(cached.savedAt).toLocaleString('de-DE')}
+				</p>
+				{#if statsFailed}
+					<button type="button" class="cursor-pointer py-2 underline" onclick={loadStats}>
+						Erneut versuchen
+					</button>
+				{/if}
+			</div>
 		{/if}
 
 		<!-- Series progress bars -->
@@ -203,7 +223,7 @@
 		{/if}
 
 		<!-- Empty state or quick links -->
-		{#if !totals && !statsLoading}
+		{#if !totals && (statsFailed || !statsLoading)}
 			<div
 				class="glass-elevated p-8 rounded-lg text-center"
 				data-testid="stats-error"

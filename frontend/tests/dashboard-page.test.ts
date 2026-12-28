@@ -1,8 +1,14 @@
 import 'fake-indexeddb/auto';
 import { tick } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { refreshConnectivity } from '#lib/offline/status.svelte.js';
-import { resetOfflineDatabaseForTests, clearOfflineUserData } from '#lib/offline/database.js';
+import { refreshConnectivity, synchronizeNow } from '#lib/offline/status.svelte.js';
+import {
+	clearOfflineUserData,
+	getCachedDashboardStats,
+	resetOfflineDatabaseForTests
+} from '#lib/offline/database.js';
+import type { CachedDashboardStats } from '#lib/offline/types.js';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import DashboardPage from '../src/routes/+page.svelte';
@@ -11,6 +17,7 @@ import { readingProgress } from './fixtures/reading';
 const mockGetAuthState = vi.fn();
 const mockPerformLogout = vi.fn();
 const mockFetchCollectionStats = vi.fn();
+const mockSyncChanges = vi.fn();
 const mockFetchMatches = vi.fn();
 
 vi.mock('#lib/stores/auth.svelte.js', () => ({
@@ -19,8 +26,18 @@ vi.mock('#lib/stores/auth.svelte.js', () => ({
 }));
 
 vi.mock('#lib/api/collection.js', () => ({
-	fetchCollectionStats: () => mockFetchCollectionStats()
+	fetchCollectionStats: () => mockFetchCollectionStats(),
+	syncPendingCollectionChanges: () => mockSyncChanges()
 }));
+
+// Uses the real database, but lets a test delay a single answer.
+vi.mock('#lib/offline/database.js', async (importOriginal) => {
+	const original = await importOriginal<typeof import('#lib/offline/database.js')>();
+	return {
+		...original,
+		getCachedDashboardStats: vi.fn(original.getCachedDashboardStats)
+	};
+});
 
 vi.mock('#lib/api/trades.js', () => ({
 	fetchMatches: (...args: unknown[]) => mockFetchMatches(...args)
@@ -196,18 +213,38 @@ describe('Dashboard Page', () => {
 			expect(screen.queryByText(/Stand:/)).not.toBeInTheDocument();
 		});
 
-		it('does not replace a newer result with a late response', async () => {
-			const pending = Promise.withResolvers();
-			mockFetchCollectionStats.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(totals);
-			render(DashboardPage);
+		it.each(['answer', 'failure'])(
+			'does not replace a newer result with a late %s',
+			async (late) => {
+				const pending = Promise.withResolvers();
+				mockFetchCollectionStats.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(totals);
+				render(DashboardPage);
+				await setOnline(false);
+				await screen.findByTestId('stats-error');
+				await setOnline(true);
+				await screen.findByText('42');
+				if (late === 'answer') pending.resolve({ ...totals, total_owned: 10 });
+				else pending.reject(new Error('Unavailable'));
+				await pending.promise.catch(() => undefined);
+				await tick();
+				expect(screen.getByText('42')).toBeInTheDocument();
+			}
+		);
+
+		it('does not replace a newer result with saved totals that arrive late', async () => {
+			const pending = Promise.withResolvers<CachedDashboardStats | null>();
+			vi.mocked(getCachedDashboardStats).mockReturnValueOnce(pending.promise);
+			mockFetchCollectionStats.mockResolvedValueOnce(totals);
 			await setOnline(false);
-			await screen.findByTestId('stats-error');
+			render(DashboardPage);
+			await waitFor(() => expect(getCachedDashboardStats).toHaveBeenCalled());
 			await setOnline(true);
 			await screen.findByText('42');
-			pending.resolve({ ...totals, total_owned: 10 });
-			await pending.promise;
-			await tick();
+
+			pending.resolve({ ...totals, total_owned: 10, savedAt: Date.now() });
+			await new Promise((resolve) => setTimeout(resolve));
 			expect(screen.getByText('42')).toBeInTheDocument();
+			expect(screen.queryByText(/Stand:/)).not.toBeInTheDocument();
 		});
 
 		it('uses the cache for a network failure but not for a rejected API request', async () => {
@@ -225,6 +262,91 @@ describe('Dashboard Page', () => {
 			render(DashboardPage);
 			await screen.findByTestId('stats-error');
 			expect(screen.queryByText('42')).not.toBeInTheDocument();
+		});
+
+		it('offers a retry with the saved totals when only the request fails', async () => {
+			mockFetchCollectionStats
+				.mockResolvedValueOnce(totals)
+				.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+				.mockResolvedValueOnce({ ...totals, total_owned: 43 });
+			const page = render(DashboardPage);
+			await screen.findByText('42');
+			page.unmount();
+
+			render(DashboardPage);
+			expect(await screen.findByText(/Stand:/)).not.toHaveTextContent('Offline');
+			expect(screen.getByText('42')).toBeInTheDocument();
+			await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+			expect(await screen.findByText('43')).toBeInTheDocument();
+			expect(screen.queryByText(/Stand:/)).not.toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+		});
+
+		it('offers no retry while the device is offline', async () => {
+			mockFetchCollectionStats.mockResolvedValueOnce(totals);
+			const page = render(DashboardPage);
+			await screen.findByText('42');
+			page.unmount();
+
+			await setOnline(false);
+			render(DashboardPage);
+			expect(await screen.findByText(/Stand:/)).toHaveTextContent('Offline');
+			expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+		});
+
+		it('keeps the figures visible while they are refreshed after a synchronisation', async () => {
+			const pending = Promise.withResolvers();
+			mockFetchCollectionStats.mockResolvedValueOnce(totals).mockReturnValueOnce(pending.promise);
+			mockSyncChanges.mockRejectedValueOnce(new Error('Unavailable'));
+			render(DashboardPage);
+			await screen.findByText('42');
+
+			await synchronizeNow();
+			await waitFor(() => expect(mockFetchCollectionStats).toHaveBeenCalledTimes(2));
+			expect(screen.getByText('42')).toBeInTheDocument();
+			expect(screen.queryByText('—')).not.toBeInTheDocument();
+
+			pending.resolve({ ...totals, total_owned: 43 });
+			expect(await screen.findByText('43')).toBeInTheDocument();
+		});
+
+		it('keeps the error message visible while the figures are requested again', async () => {
+			const pending = Promise.withResolvers();
+			mockFetchCollectionStats
+				.mockRejectedValueOnce(new Error('Unavailable'))
+				.mockReturnValueOnce(pending.promise);
+			mockSyncChanges.mockRejectedValueOnce(new Error('Unavailable'));
+			render(DashboardPage);
+			await screen.findByTestId('stats-error');
+
+			await synchronizeNow();
+			await waitFor(() => expect(mockFetchCollectionStats).toHaveBeenCalledTimes(2));
+			expect(screen.getByTestId('stats-error')).toBeInTheDocument();
+
+			pending.resolve(totals);
+			expect(await screen.findByText('42')).toBeInTheDocument();
+			expect(screen.queryByTestId('stats-error')).not.toBeInTheDocument();
+		});
+
+		it('hides the figures at once when another account signs in', async () => {
+			const session = new SvelteMap([['user', { id: 1, display_name: 'Collector' }]]);
+			mockGetAuthState.mockReturnValue({
+				isAuthenticated: true,
+				isLoading: false,
+				get user() {
+					return session.get('user');
+				}
+			});
+			mockFetchCollectionStats
+				.mockResolvedValueOnce(totals)
+				.mockReturnValueOnce(new Promise(() => undefined));
+			render(DashboardPage);
+			await screen.findByText('42');
+
+			session.set('user', { id: 2, display_name: 'Someone else' });
+			await waitFor(() => expect(mockFetchCollectionStats).toHaveBeenCalledTimes(2));
+			expect(screen.queryByText('42')).not.toBeInTheDocument();
+			expect(screen.getAllByText('—')).toHaveLength(4);
 		});
 
 		it('does not use another account’s totals or keep them after logout', async () => {
