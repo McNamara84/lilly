@@ -40,6 +40,9 @@
 					? 'Doppelt'
 					: 'Gesucht'
 	);
+	const statusMark = $derived(
+		entry.status === 'duplicate' || entry.status === 'wanted' ? statusLabel : null
+	);
 	const edition = $derived(numberedEditionLabel(entry, entry.status));
 	const editionText = $derived(
 		isMissing ? edition : `${edition} · Exemplar ${entry.copy_number ?? '–'}`
@@ -53,7 +56,7 @@
 			`#${issueNumberLabel(entry)}`,
 			read ? 'Gelesen' : null,
 			!isMissing ? entry.condition_grade : null,
-			entry.status === 'duplicate' ? 'Doppelt' : null,
+			statusMark,
 			entry.sync_state === 'pending'
 				? 'Ausstehend'
 				: entry.sync_state === 'conflict'
@@ -90,8 +93,11 @@
 	data-testid="cover-card"
 	data-entry-id={entry.id}
 >
-	<!-- Cover image -->
-	<div class={['aspect-[2/3] rounded-lg overflow-hidden', !isMissing && 'bg-gray-800']}>
+	<!-- The marks are placed inside the cover, so that they never lie on the title below it. -->
+	<div
+		class={['relative aspect-[2/3] rounded-lg overflow-hidden', !isMissing && 'bg-gray-800']}
+		data-testid="cover-marks"
+	>
 		<IssueCover
 			src={entry.cover_local_path}
 			cover_edition={entry.cover_edition}
@@ -104,65 +110,62 @@
 			faded={isMissing}
 			bind:showing_placeholder={coverMissing}
 		/>
+
+		<div class="absolute top-1 left-1 flex flex-col items-start gap-1 text-[10px] font-bold">
+			<span
+				class="px-1.5 py-0.5 rounded"
+				style="background: var(--glass); backdrop-filter: blur(8px); color: var(--text-primary);"
+			>
+				#{issueNumberLabel(entry)}
+			</span>
+			{#if read}
+				<span
+					class="rounded px-1 py-0.5"
+					style="background-color: var(--color-status-read); color: #000;"
+					data-testid="read-badge"
+				>
+					<span aria-hidden="true">✓</span> Gelesen
+				</span>
+			{/if}
+		</div>
+
+		<!-- The bottom edge belongs to the note about a cover from another edition. -->
+		<div class="absolute top-1 right-1 flex flex-col items-end gap-1 text-[10px] font-bold">
+			{#if entry.condition_grade && !isMissing}
+				<span
+					class="px-1.5 py-0.5 rounded"
+					style="background-color: var(--color-condition-{entry.condition_grade.toLowerCase()}); color: #000;"
+				>
+					{entry.condition_grade}
+				</span>
+			{/if}
+			{#if statusMark}
+				<span
+					class="px-1 py-0.5 rounded"
+					style="background-color: var(--color-status-{entry.status}); color: #000;"
+					data-testid="status-mark"
+				>
+					{statusMark}
+				</span>
+			{/if}
+			{#if entry.sync_state === 'pending' || entry.sync_state === 'conflict'}
+				<span
+					class="rounded px-1 py-0.5"
+					style="background: var(--surface-raised); color: var(--text-primary);"
+					data-testid="sync-state"
+				>
+					{entry.sync_state === 'pending' ? 'Ausstehend' : 'Konflikt'}
+				</span>
+			{/if}
+		</div>
+
+		{#if entry.status === 'owned'}
+			<div
+				class="absolute bottom-0 left-0 right-0 h-0.5"
+				style="background: var(--color-status-owned); box-shadow: 0 0 8px var(--color-status-owned);"
+			></div>
+		{/if}
 	</div>
-
-	<!-- Issue number pill (top-left) -->
-	<span
-		class="absolute top-1 left-1 px-1.5 py-0.5 text-[10px] font-bold rounded"
-		style="background: var(--glass); backdrop-filter: blur(8px); color: var(--text-primary);"
-	>
-		#{issueNumberLabel(entry)}
-	</span>
-
-	{#if read}
-		<span
-			class="absolute top-7 left-1 rounded px-1 py-0.5 text-[10px] font-bold"
-			style="background-color: var(--color-status-read); color: #000;"
-			data-testid="read-badge"
-		>
-			<span aria-hidden="true">✓</span> Gelesen
-		</span>
-	{/if}
-
-	<!-- Condition badge (top-right) -->
-	{#if entry.condition_grade && !isMissing}
-		<span
-			class="absolute top-1 right-1 px-1.5 py-0.5 text-[10px] font-bold rounded"
-			style="background-color: var(--color-condition-{entry.condition_grade.toLowerCase()}); color: #000;"
-		>
-			{entry.condition_grade}
-		</span>
-	{/if}
-
-	<!-- Status indicator (bottom) -->
-	{#if entry.status === 'owned'}
-		<div
-			class="absolute bottom-0 left-0 right-0 h-0.5"
-			style="background: var(--color-status-owned); box-shadow: 0 0 8px var(--color-status-owned);"
-		></div>
-	{:else if entry.status === 'duplicate'}
-		<span
-			class="absolute bottom-1 right-1 px-1 py-0.5 text-[8px] font-bold rounded"
-			style="background-color: var(--color-status-duplicate); color: #000;"
-		>
-			Doppelt
-		</span>
-	{:else if entry.status === 'wanted'}
-		<span
-			class="absolute bottom-1 right-1 w-2 h-2 rounded-full animate-pulse"
-			style="background-color: var(--color-status-wanted);"
-		></span>
-	{/if}
-
-	{#if entry.sync_state === 'pending' || entry.sync_state === 'conflict'}
-		<span
-			class="absolute bottom-1 left-1 rounded px-1 py-0.5 text-[8px] font-bold"
-			style="background: var(--surface-raised); color: var(--text-primary);"
-			data-testid="sync-state"
-		>
-			{entry.sync_state === 'pending' ? 'Ausstehend' : 'Konflikt'}
-		</span>
-	{/if}
 
 	<!-- Title below cover -->
 	<p

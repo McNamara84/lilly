@@ -529,12 +529,36 @@ describe('CoverCard', () => {
 		expect(card.classList.contains('w-48')).toBe(true);
 	});
 
-	it('renders wanted status with pulse indicator', () => {
-		render(CoverCard, { props: { entry: makeEntry({ status: 'wanted' }) } });
+	it.each([
+		['owned', null],
+		['duplicate', 'Doppelt'],
+		['wanted', 'Gesucht'],
+		['missing', null]
+	] as const)('keeps every mark of a %s issue on the cover', (status, label) => {
+		render(CoverCard, {
+			props: {
+				entry: makeEntry({ status, sync_state: 'pending', edition: secondSkulls.edition }),
+				read: true
+			}
+		});
 
-		const card = screen.getByTestId('cover-card');
-		const pulse = card.querySelector('.animate-pulse');
-		expect(pulse).not.toBeNull();
+		const cover = screen.getByTestId('cover-marks');
+		expect(cover).toContainElement(screen.getByTestId('sync-state'));
+		expect(cover).toContainElement(screen.getByTestId('read-badge'));
+		expect(cover).not.toContainElement(screen.getByTitle('Dunkle Zukunft'));
+		expect(cover).not.toContainElement(screen.getByTestId('edition-label'));
+		if (label) expect(within(cover).getByTestId('status-mark')).toHaveTextContent(label);
+		else expect(screen.queryByTestId('status-mark')).not.toBeInTheDocument();
+	});
+
+	it('names a wish in the order of the visible marks', () => {
+		render(CoverCard, {
+			props: { entry: makeEntry({ status: 'wanted', condition_grade: null }) }
+		});
+
+		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(
+			'#42 Kein Cover #42 Gesucht Dunkle Zukunft Status: Gesucht Exemplar 1 Maddrax'
+		);
 	});
 
 	it('renders owned status bottom bar', () => {
