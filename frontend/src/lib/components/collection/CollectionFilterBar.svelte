@@ -5,7 +5,8 @@
 	import {
 		CONDITION_GRADES,
 		countActiveCollectionFilters,
-		normalizeCollectionQuery
+		normalizeCollectionQuery,
+		serializeCollectionQuery
 	} from '#lib/utils/collection-query.js';
 
 	type SeriesOption = Pick<Series, 'slug' | 'name' | 'active_editions'>;
@@ -13,7 +14,8 @@
 	interface Props {
 		series_options: SeriesOption[];
 		value?: CollectionQueryParams;
-		onfilterchange: (params: CollectionQueryParams) => void;
+		/** `replace` is only given while the same text is typed on, to keep one history entry. */
+		onfilterchange: (params: CollectionQueryParams, replace?: boolean) => void;
 	}
 
 	let { series_options, value = {}, onfilterchange }: Props = $props();
@@ -28,7 +30,12 @@
 	let titleQuery = $state('');
 	let authorQuery = $state('');
 	let advancedOpen = $state(false);
+	type TextField = 'issue_number' | 'title' | 'author';
 	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+	/** The query that this bar reported or took over last. It comes back as `value`. */
+	let knownQuery: string | null = null;
+	/** The field whose typed text was reported last, without any other change since. */
+	let typedField: TextField | null = null;
 
 	const editions = $derived.by(() => {
 		const series = series_options.find((option) => option.slug === selectedSeries);
@@ -51,27 +58,33 @@
 	const conditionDisabled = $derived(selectedStatus === 'missing');
 
 	$effect(() => {
-		selectedSeries = value.series_slug ?? '';
-		selectedEdition = value.edition ?? '';
-		selectedStatus = value.status ?? '';
-		selectedCondition = value.condition ?? '';
-		selectedSort = value.sort ?? 'issue_number';
-		selectedSortDir = value.sort_dir ?? 'asc';
+		const query = serializeCollectionQuery(value).toString();
+		// The own query lacks what was typed since then, even a trailing space.
+		if (query === knownQuery) return;
+		cancelPendingSearch();
+		knownQuery = query;
+		typedField = null;
+		showSelections(value);
 		issueNumber = value.issue_number ? String(value.issue_number) : '';
 		titleQuery = value.title ?? '';
 		authorQuery = value.author ?? '';
 		if (countActiveCollectionFilters(value) > 0) advancedOpen = true;
 	});
 
-	$effect(() => {
-		return () => {
-			if (debounceTimer) clearTimeout(debounceTimer);
-		};
-	});
+	$effect(() => cancelPendingSearch);
 
-	function debouncedEmitChange() {
+	function cancelPendingSearch() {
 		if (debounceTimer) clearTimeout(debounceTimer);
-		debounceTimer = setTimeout(emitChange, 300);
+		debounceTimer = null;
+	}
+
+	function showSelections(params: CollectionQueryParams) {
+		selectedSeries = params.series_slug ?? '';
+		selectedEdition = params.edition ?? '';
+		selectedStatus = params.status ?? '';
+		selectedCondition = params.condition ?? '';
+		selectedSort = params.sort ?? 'issue_number';
+		selectedSortDir = params.sort_dir ?? 'asc';
 	}
 
 	const STATUS_OPTIONS = [
@@ -91,12 +104,9 @@
 		{ value: 'added', label: 'Hinzugefügt' }
 	];
 
-	function emitChange() {
-		if (selectedStatus === 'missing' && !selectedSeries) selectedStatus = '';
-		if (selectedStatus === 'missing') selectedCondition = '';
-
+	function currentQuery(): CollectionQueryParams {
 		const parsedIssueNumber = Number(issueNumber);
-		const params = normalizeCollectionQuery({
+		return normalizeCollectionQuery({
 			series_slug: selectedSeries || undefined,
 			edition: selectedEdition || undefined,
 			status: selectedStatus || undefined,
@@ -108,24 +118,41 @@
 			title: titleQuery,
 			author: authorQuery,
 			sort: selectedSort,
-			sort_dir: selectedSortDir,
-			page: 1
+			sort_dir: selectedSortDir
 		});
+	}
+
+	function reportSelection() {
+		cancelPendingSearch();
+		const params = currentQuery();
+		knownQuery = serializeCollectionQuery(params).toString();
+		typedField = null;
+		// Some choices exclude each other. The text fields keep what was typed.
+		showSelections(params);
 		onfilterchange(params);
 	}
 
+	function reportTyping(field: TextField) {
+		cancelPendingSearch();
+		debounceTimer = setTimeout(() => {
+			debounceTimer = null;
+			const params = currentQuery();
+			const query = serializeCollectionQuery(params).toString();
+			if (query === knownQuery) return;
+			knownQuery = query;
+			const continued = typedField === field;
+			typedField = field;
+			if (continued) onfilterchange(params, true);
+			else onfilterchange(params);
+		}, 300);
+	}
+
 	function resetAll() {
-		if (debounceTimer) clearTimeout(debounceTimer);
-		selectedSeries = '';
-		selectedEdition = '';
-		selectedStatus = '';
-		selectedCondition = '';
-		selectedSort = 'issue_number';
-		selectedSortDir = 'asc';
+		showSelections({});
 		issueNumber = '';
 		titleQuery = '';
 		authorQuery = '';
-		onfilterchange({});
+		reportSelection();
 	}
 </script>
 
@@ -137,7 +164,7 @@
 			bind:value={selectedSeries}
 			onchange={() => {
 				selectedEdition = '';
-				emitChange();
+				reportSelection();
 			}}
 			class="rounded-lg px-3 py-1.5 text-sm"
 			style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
@@ -153,7 +180,7 @@
 			<select
 				id="filter-edition"
 				bind:value={selectedEdition}
-				onchange={emitChange}
+				onchange={reportSelection}
 				class="rounded-lg px-3 py-1.5 text-sm"
 				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
 				data-testid="edition-filter"
@@ -183,7 +210,7 @@
 					onclick={() => {
 						if (disabled) return;
 						selectedStatus = option.value;
-						emitChange();
+						reportSelection();
 					}}
 					data-testid={`status-filter-${option.value || 'all'}`}
 				>
@@ -196,7 +223,7 @@
 		<select
 			id="filter-sort"
 			bind:value={selectedSort}
-			onchange={emitChange}
+			onchange={reportSelection}
 			class="rounded-lg px-3 py-1.5 text-sm"
 			style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
 		>
@@ -214,7 +241,7 @@
 				: 'Absteigend — klicken für Aufsteigend'}
 			onclick={() => {
 				selectedSortDir = selectedSortDir === 'asc' ? 'desc' : 'asc';
-				emitChange();
+				reportSelection();
 			}}
 			data-testid="sort-dir-toggle"
 		>
@@ -259,7 +286,7 @@
 				min="1"
 				inputmode="numeric"
 				bind:value={issueNumber}
-				oninput={debouncedEmitChange}
+				oninput={() => reportTyping('issue_number')}
 				class="block mt-1 w-full sm:w-28 rounded-lg px-3 py-1.5 text-sm"
 				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
 				data-testid="issue-number-filter"
@@ -270,7 +297,7 @@
 			Zustand
 			<select
 				bind:value={selectedCondition}
-				onchange={emitChange}
+				onchange={reportSelection}
 				disabled={conditionDisabled}
 				class="block mt-1 w-full sm:w-32 rounded-lg px-3 py-1.5 text-sm disabled:opacity-40"
 				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
@@ -288,7 +315,7 @@
 			<input
 				type="search"
 				bind:value={titleQuery}
-				oninput={debouncedEmitChange}
+				oninput={() => reportTyping('title')}
 				class="block mt-1 w-full rounded-lg px-3 py-1.5 text-sm"
 				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
 				data-testid="title-filter"
@@ -300,7 +327,7 @@
 			<input
 				type="search"
 				bind:value={authorQuery}
-				oninput={debouncedEmitChange}
+				oninput={() => reportTyping('author')}
 				class="block mt-1 w-full rounded-lg px-3 py-1.5 text-sm"
 				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
 				data-testid="author-filter"

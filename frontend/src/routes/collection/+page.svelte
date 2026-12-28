@@ -100,12 +100,12 @@
 		readNovelIds = applyReadingStatus(readNovelIds, saved);
 	}
 
-	function navigateToCollection(params: CollectionQueryParams, replaceState = false) {
+	function navigateToCollection(params: CollectionQueryParams, replace = false) {
 		const query = serializeCollectionQuery(params).toString();
 
 		const destination = query ? resolve(`collection?${query}`) : resolve('collection');
 
-		return goto(destination, { replace: replaceState, reset: false });
+		return goto(destination, { replace, reset: false });
 	}
 
 	async function loadCollection(params: CollectionQueryParams) {
@@ -131,8 +131,8 @@
 		}
 	}
 
-	function handleFilterChange(params: CollectionQueryParams) {
-		void navigateToCollection(params);
+	function handleFilterChange(params: CollectionQueryParams, replace?: boolean) {
+		void navigateToCollection(params, replace);
 	}
 
 	async function handleSelect(entry: CollectionEntry) {

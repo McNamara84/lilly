@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import CollectionFilterBar from '../src/lib/components/collection/CollectionFilterBar.svelte';
@@ -6,7 +6,7 @@ import type { CollectionQueryParams } from '#lib/api/collection.js';
 import { sinclair } from './fixtures/editions';
 
 describe('CollectionFilterBar', () => {
-	let onfilterchange: (params: CollectionQueryParams) => void;
+	let onfilterchange: (params: CollectionQueryParams, replace?: boolean) => void;
 
 	const seriesOptions = [
 		{ slug: 'maddrax', name: 'Maddrax' },
@@ -192,11 +192,129 @@ describe('CollectionFilterBar', () => {
 			expect(title).toHaveValue('Latest search');
 			await vi.advanceTimersByTimeAsync(1);
 			expect(onChange).toHaveBeenCalledTimes(2);
-			expect(onChange).toHaveBeenLastCalledWith({ title: 'Latest search' });
+			expect(onChange).toHaveBeenLastCalledWith({ title: 'Latest search' }, true);
 			pendingRequest.resolve();
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	describe('typed text', () => {
+		const type = (field: HTMLElement, value: string) =>
+			fireEvent.input(field, { target: { value } });
+		const renderBar = (value: CollectionQueryParams = {}) =>
+			render(CollectionFilterBar, {
+				props: { series_options: seriesOptions, value, onfilterchange }
+			});
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it.each(['title', 'author'])('keeps what is typed in the %s filter', async (name) => {
+			const { rerender } = renderBar();
+			const field = screen.getByTestId(`${name}-filter`);
+
+			await type(field, 'Der ');
+			await vi.advanceTimersByTimeAsync(300);
+			expect(onfilterchange).toHaveBeenLastCalledWith({ [name]: 'Der' });
+			await type(field, 'Der F'); // The address of the first search arrives only now.
+			await rerender({ value: { [name]: 'Der' } });
+			expect(field).toHaveValue('Der F');
+
+			await type(field, 'Der Flug ');
+			await vi.advanceTimersByTimeAsync(300);
+			expect(onfilterchange).toHaveBeenLastCalledWith({ [name]: 'Der Flug' }, true);
+			await rerender({ value: { [name]: 'Der Flug' } });
+			expect(field).toHaveValue('Der Flug ');
+		});
+
+		it('follows the history and starts a new entry afterwards', async () => {
+			const { rerender } = renderBar();
+			const field = screen.getByTestId('title-filter');
+			await type(field, 'Berlin');
+			await vi.advanceTimersByTimeAsync(300);
+			await rerender({ value: { title: 'Berlin' } });
+
+			await rerender({ value: {} });
+			expect(field).toHaveValue('');
+			await rerender({ value: { title: 'Berlin' } });
+			expect(field).toHaveValue('Berlin');
+
+			await type(field, 'Berliner');
+			await vi.advanceTimersByTimeAsync(300);
+			expect(onfilterchange).toHaveBeenLastCalledWith({ title: 'Berliner' });
+		});
+
+		it('drops a pending search when the address changes', async () => {
+			const { rerender } = renderBar();
+			const field = screen.getByTestId('title-filter');
+
+			await type(field, 'Berlin');
+			await rerender({ value: { author: 'Zybell' } });
+			await vi.advanceTimersByTimeAsync(300);
+
+			expect(onfilterchange).not.toHaveBeenCalled();
+			expect(field).toHaveValue('');
+			expect(screen.getByTestId('author-filter')).toHaveValue('Zybell');
+		});
+
+		it('does not search again for a trailing space', async () => {
+			renderBar({ title: 'Der' });
+
+			await type(screen.getByTestId('title-filter'), 'Der ');
+			await vi.advanceTimersByTimeAsync(300);
+
+			expect(onfilterchange).not.toHaveBeenCalled();
+		});
+
+		it('starts a new history entry in another field', async () => {
+			renderBar();
+
+			await type(screen.getByTestId('title-filter'), 'Berlin');
+			await vi.advanceTimersByTimeAsync(300);
+			await type(screen.getByTestId('author-filter'), 'Zybell');
+			await vi.advanceTimersByTimeAsync(300);
+
+			expect(vi.mocked(onfilterchange).mock.calls).toEqual([
+				[{ title: 'Berlin' }],
+				[{ title: 'Berlin', author: 'Zybell' }]
+			]);
+		});
+
+		it('reports typed text once together with a selection', async () => {
+			renderBar();
+
+			await type(screen.getByTestId('title-filter'), 'Berlin ');
+			await fireEvent.change(screen.getByLabelText('Sortierung'), { target: { value: 'title' } });
+			await vi.advanceTimersByTimeAsync(300);
+			expect(vi.mocked(onfilterchange).mock.calls).toEqual([[{ title: 'Berlin', sort: 'title' }]]);
+			expect(screen.getByTestId('title-filter')).toHaveValue('Berlin ');
+
+			await type(screen.getByTestId('title-filter'), 'Berliner');
+			await vi.advanceTimersByTimeAsync(300);
+			expect(onfilterchange).toHaveBeenLastCalledWith({ title: 'Berliner', sort: 'title' });
+		});
+	});
+
+	it('shows the order that applies to missing issues', async () => {
+		render(CollectionFilterBar, {
+			props: {
+				series_options: seriesOptions,
+				value: { series_slug: 'maddrax', sort: 'added' },
+				onfilterchange
+			}
+		});
+
+		await fireEvent.click(screen.getByTestId('status-filter-missing'));
+
+		// Missing issues have no date, so the query falls back to the issue number.
+		expect(onfilterchange).toHaveBeenLastCalledWith({ series_slug: 'maddrax', status: 'missing' });
+		expect(screen.getByLabelText('Sortierung')).toHaveValue('issue_number');
 	});
 
 	it('combines issue number, condition, title and author filters', async () => {

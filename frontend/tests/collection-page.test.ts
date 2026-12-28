@@ -455,6 +455,27 @@ describe('Collection Page', () => {
 		});
 	});
 
+	it('keeps one history entry while the same text is typed', async () => {
+		const { goto } = await import('$app/navigation');
+		mockGetAuthState.mockReturnValue(authedState());
+		vi.useFakeTimers();
+		try {
+			render(CollectionPage);
+			const title = screen.getByTestId('title-filter');
+			await fireEvent.input(title, { target: { value: 'Ber' } });
+			await vi.advanceTimersByTimeAsync(300);
+			await fireEvent.input(title, { target: { value: 'Berlin' } });
+			await vi.advanceTimersByTimeAsync(300);
+		} finally {
+			vi.useRealTimers();
+		}
+
+		expect(vi.mocked(goto).mock.calls).toEqual([
+			['/collection?title=Ber', { replace: false, reset: false }],
+			['/collection?title=Berlin', { replace: true, reset: false }]
+		]);
+	});
+
 	it.each(['success', 'failure'])(
 		'keeps the latest results after a superseded %s',
 		async (outcome) => {
