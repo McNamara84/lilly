@@ -282,7 +282,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Registrieren (`/register`):** Gleicher Aufbau wie die Anmeldung: Formular, „Anmelden“, dann die eingerichteten weiteren Anmeldearten. Wer schon angemeldet ist, sieht beide Seiten nicht, sondern gelangt direkt weiter.
 
-**Fehler in diesen Formularen:** Felder zeigen Fehler erst nach dem Absenden, auch auf `/forgot-password`, `/reset-password` und `/recover-account`. Der Fokus springt zum ersten fehlerhaften Feld. Danach aktualisieren sich die Meldungen beim Tippen. Eine Meldung beim Verlassen eines Felds verschöbe den Knopf, der gerade gedrückt wird, und der Klick ginge verloren.
+**Fehler in diesen Formularen:** Felder zeigen Fehler erst nach dem Absenden, auch auf `/forgot-password` und `/reset-password`. Der Fokus springt zum ersten fehlerhaften Feld. Danach aktualisieren sich die Meldungen beim Tippen. Eine Meldung beim Verlassen eines Felds verschöbe den Knopf, der gerade gedrückt wird, und der Klick ginge verloren.
 
 **Anmeldung und Sicherheit (`/account/security`):** Vom Profil aus erreichbar. Liste der eigenen Passkeys mit Name, Erstellung und letzter Nutzung, dazu Umbenennen, Entfernen mit Bestätigungsdialog, Hinzufügen und „Andere Sitzungen beenden“. Liegt die Anmeldung länger als zehn Minuten zurück, bestätigt die Person sie direkt auf der Seite. Abbrüche am Gerät erscheinen als neutraler Hinweis, nicht als Fehler. Darunter steht der zweite Faktor: einrichten mit QR-Code oder Text, Wiederherstellungscodes einmal anzeigen, kopieren und speichern, ersetzen und abschalten.
 

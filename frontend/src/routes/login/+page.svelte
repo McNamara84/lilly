@@ -81,9 +81,10 @@
 		if (auth.isLoading || !auth.isAuthenticated || signingIn) return;
 		// The address changes on the way out, which must not start another navigation.
 		untrack(() => {
-			// These ended every session. This tab has not noticed yet.
-			const sessionEnded = ['reset', 'recovered'].some((key) => page.url.searchParams.has(key));
-			if (!sessionEnded) void leave();
+			// The first two ended every session, which this tab has not noticed yet. The last one explains
+			// why Google or GitHub did not confirm a member again.
+			const stay = ['reset', 'recovered', 'oauth_error'];
+			if (!stay.some((key) => page.url.searchParams.has(key))) void leave();
 		});
 	});
 

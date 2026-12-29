@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { acceptOfflineSessionEnd, changeOfflineSession } from '#lib/offline/session.js';
 import {
 	rememberOAuthReturn,
 	requireSignIn,
@@ -14,6 +15,7 @@ vi.mock('$app/paths', () => ({ resolve: (path: string) => `/${path}` }));
 beforeEach(() => {
 	vi.clearAllMocks();
 	sessionStorage.clear();
+	localStorage.clear();
 	window.history.replaceState({}, '', '/');
 });
 
@@ -73,6 +75,48 @@ describe('requireSignIn', () => {
 		window.history.replaceState({}, '', '/login?return_to=%2Ftrades');
 		requireSignIn();
 		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
+	describe('keeps the pages of a member from the next person', () => {
+		const PLAIN = [['/login', { replace: true }]];
+		const WITH_TARGET = [['/login?return_to=%2Fmessages%2F7', { replace: true }]];
+
+		beforeEach(() => window.history.replaceState({}, '', '/messages/7'));
+		afterEach(() => vi.unstubAllGlobals());
+
+		it('after signing out in this tab', () => {
+			changeOfflineSession(5, false);
+			changeOfflineSession(5, true);
+			requireSignIn();
+			expect(mocks.goto.mock.calls).toEqual(PLAIN);
+		});
+
+		it('after signing out in another tab', () => {
+			changeOfflineSession(5, false);
+			const version = localStorage.getItem('lilly-offline-session')!;
+			acceptOfflineSessionEnd(5, version, 'blocked:5:other-tab');
+			requireSignIn();
+			expect(mocks.goto.mock.calls).toEqual(PLAIN);
+		});
+
+		it('but not after the session has merely expired', () => {
+			changeOfflineSession(5, true);
+			changeOfflineSession(6, false);
+			requireSignIn();
+			expect(mocks.goto.mock.calls).toEqual(WITH_TARGET);
+		});
+
+		it.each([
+			['navigate', WITH_TARGET],
+			['back_forward', PLAIN],
+			['reload', PLAIN]
+		])('when the browser loads the page after the sign-out (%s)', async (type, expected) => {
+			changeOfflineSession(5, true);
+			vi.stubGlobal('performance', { getEntriesByType: () => [{ type }] });
+			vi.resetModules();
+			(await import('#lib/utils/sign-in-return.js')).requireSignIn();
+			expect(mocks.goto.mock.calls).toEqual(expected);
+		});
 	});
 });
 

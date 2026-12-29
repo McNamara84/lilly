@@ -165,6 +165,8 @@ describe('Register Page', () => {
 		await vi.waitFor(() => expect(consent).not.toBeChecked());
 		expect(screen.getByText('Version test-v2')).toBeInTheDocument();
 		expect(screen.getByRole('alert')).toHaveTextContent('Policy changed');
+		// The button is far below the message, so the focus brings the consent into view.
+		await vi.waitFor(() => expect(consent).toHaveFocus());
 	});
 
 	it('navigates to the provider authorization URL after a successful OAuth start', async () => {

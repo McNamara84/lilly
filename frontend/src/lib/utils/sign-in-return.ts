@@ -1,5 +1,6 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
+import { offlineSessionVersion } from '#lib/offline/session.js';
 
 const STORAGE_KEY = 'lilly-sign-in-return';
 /** Only resolves paths and never appears in a result. */
@@ -29,14 +30,32 @@ export function withReturnPath(page: 'login' | 'register', target: string | null
 		: `${resolve(page)}?return_to=${encodeURIComponent(path)}`;
 }
 
-/** Leave a protected page for the sign-in, which leads back to the current address. */
+const versionAtStart = offlineSessionVersion();
+
+/**
+ * Whether the open page still belongs to a member who signed out, in this tab or in another one.
+ * Opening an address after the sign-out is a new request, going back or reloading is not.
+ */
+function belongsToSignedOutMember(): boolean {
+	const version = offlineSessionVersion();
+	if (!version.startsWith('blocked:')) return false;
+	const [load] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+	return version !== versionAtStart || load?.type !== 'navigate';
+}
+
+/**
+ * Leave a protected page for the sign-in, which leads back to the current address. After a sign-out
+ * it does not, because the next person must not get the page of the previous one.
+ */
 export function requireSignIn(): void {
 	// `page.url` would make the calling effect run again as soon as the sign-in opens.
 	const { pathname, search } = window.location;
 	if (pathname === resolve('login')) return;
 	// Going back from the sign-in must not lead to the protected page and from there to the sign-in.
 	// eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route
-	void goto(withReturnPath('login', pathname + search), { replace: true });
+	void goto(withReturnPath('login', belongsToSignedOutMember() ? null : pathname + search), {
+		replace: true
+	});
 }
 
 /** Google and GitHub lose the query, so this tab remembers the target. `null` forgets an older one. */

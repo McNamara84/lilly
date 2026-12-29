@@ -264,6 +264,7 @@
 			errorMessage =
 				cause instanceof Error ? cause.message : 'OAuth konnte nicht gestartet werden.';
 			oauthLoading = null;
+			await focusFirstInvalid(form);
 		}
 	}
 

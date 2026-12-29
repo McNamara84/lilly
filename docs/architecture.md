@@ -698,7 +698,9 @@ Die Authentifizierung basiert auf einem JWT-Paar:
   Passkey oder dem Umweg über `/register`. `safeReturnPath` in `frontend/src/lib/utils/sign-in-return.ts`
   erlaubt nur Pfade innerhalb von LILLY, außer `/login`, `/register`, `/api` und `/media`; alles andere führt
   zur Startseite. Google und GitHub kehren immer zu `/` oder `/oauth/link` zurück. Deshalb merkt sich der
-  Tab das Ziel so lange im `sessionStorage` und prüft es beim Lesen erneut. „Abmelden“ setzt kein Ziel.
+  Tab das Ziel so lange im `sessionStorage` und prüft es beim Lesen erneut. Nach dem Abmelden gibt es kein
+  Ziel, auch nicht in anderen Tabs oder über „Zurück“: Die Seite gehörte dem vorigen Mitglied. Wer danach
+  eine Adresse neu öffnet, kehrt wieder dorthin zurück.
 - **OAuth2 Flow:** Authorization Code Flow mit PKCE S256, zufälligem State und zusätzlicher
   HttpOnly-Browserbindung für Google und GitHub. Vorgänge sind zehn Minuten gültig und einmalig.
   Nur verifizierte Provider-E-Mails und stabile Subjects werden akzeptiert; Zugriffstoken bleiben

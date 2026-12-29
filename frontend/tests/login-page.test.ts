@@ -445,6 +445,16 @@ describe('Login Page', () => {
 			expect(screen.getByTestId('login-success')).toBeInTheDocument();
 			expect(goto).not.toHaveBeenCalled();
 		});
+
+		it('not before a member has read why Google did not confirm them', async () => {
+			const { goto } = await import('$app/navigation');
+			pageState.url = new URL('http://localhost/login?oauth_error=OAUTH_STATE_INVALID');
+			session.set('isAuthenticated', true);
+			render(LoginPage);
+			await screen.findByTestId('release-notes');
+			expect(screen.getByTestId('oauth-error')).toBeInTheDocument();
+			expect(goto).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('with a second factor', () => {

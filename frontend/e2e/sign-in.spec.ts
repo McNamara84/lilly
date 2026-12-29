@@ -24,12 +24,12 @@ async function withAllMethods(page: Page, until: Promise<void> = Promise.resolve
 		const refuse = () => Promise.reject(new DOMException('', 'NotAllowedError'));
 		define(navigator, 'credentials', { create: refuse, get: refuse });
 	});
+	// Read once: a page that is left at once must not end a request of this handler.
+	const options = await (await page.request.get('/api/v1/auth/options')).json();
+	const json = { ...options, passkeys: true, oauth: { google: true, github: true } };
 	await page.route(OPTIONS, async (route) => {
-		const response = await route.fetch();
-		const json = { ...(await response.json()), passkeys: true };
-		json.oauth = { google: true, github: true };
 		await until;
-		await route.fulfill({ response, json });
+		await route.fulfill({ json });
 	});
 }
 
@@ -230,7 +230,7 @@ test.describe('After signing in', () => {
 	}
 
 	test('the requested page opens with its parameters', async ({ page }, testInfo) => {
-		await page.goto('/changelog');
+		await page.goto('/explore');
 		await page.goto(ADD_PAGE);
 		await expect(page).toHaveURL(`/login?return_to=${encodeURIComponent(ADD_PAGE)}`);
 		await signIn(page, testInfo);
@@ -239,7 +239,7 @@ test.describe('After signing in', () => {
 
 		// Neither the sign-in nor the page that asked for it stays in the history.
 		await page.goBack();
-		await expect(page).toHaveURL('/changelog');
+		await expect(page).toHaveURL('/explore');
 	});
 
 	test('the detour to the registration keeps the requested page', async ({ page }) => {
@@ -270,9 +270,7 @@ test.describe('After signing in', () => {
 		await expect(page.getByTestId('main-navigation')).toBeVisible();
 	});
 
-	test('members do not see the forms, and signing out leaves no target', async ({
-		page
-	}, testInfo) => {
+	test('members do not see the forms', async ({ page }, testInfo) => {
 		await page.goto('/login');
 		await signIn(page, testInfo);
 		await expect(page).toHaveURL('/');
@@ -281,14 +279,40 @@ test.describe('After signing in', () => {
 			await expect(page).toHaveURL('/');
 			await expect(page.getByTestId('main-navigation')).toBeVisible();
 		}
+	});
 
-		await page.goto('/collection');
+	test('the next person does not get a page of the member who signed out', async ({
+		page,
+		context
+	}, testInfo) => {
+		await page.goto('/login');
+		await signIn(page, testInfo);
+		await expect(page).toHaveURL('/');
+		// One page the browser loads itself, and two the app opens.
+		await page.goto('/profile');
+		await page.getByTestId('messages-link').click();
+		await expect(page).toHaveURL('/messages');
+		await page.getByTestId('collection-link').click();
+		await expect(page).toHaveURL('/collection');
+		const other = await context.newPage();
+		await other.goto('/trades');
+		await expect(other.getByTestId('main-navigation')).toBeVisible();
+
 		await page.getByTestId('header-logout-button').click();
+		await expect(page.getByTestId(EMAIL)).toBeEnabled();
 		await expect(page).toHaveURL('/login');
+		await expect(other.getByTestId(EMAIL)).toBeEnabled();
+		await expect(other).toHaveURL('/login');
+
+		// Back at `/messages`, then the reloaded sign-in, then back at `/profile`.
+		await page.goBack();
+		await expect(page.getByTestId(EMAIL)).toBeEnabled();
+		await expect(page).toHaveURL('/login');
+		await page.reload();
 		await expect(page.getByTestId(EMAIL)).toBeEnabled();
 		await page.goBack();
-		await expect(page.getByTestId('main-navigation')).toBeHidden();
-		expect(page.url()).not.toContain('return_to');
+		await expect(page.getByTestId(EMAIL)).toBeEnabled();
+		await expect(page).toHaveURL('/login');
 	});
 });
 
