@@ -6,6 +6,7 @@ import ProfilePage from '../src/routes/profile/+page.svelte';
 import { activateWaitingServiceWorker, initializePwaLifecycle } from '#lib/offline/pwa.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
 import { noRatings } from './fixtures/ratings';
+import { photoFile, stubImageDecoder } from './fixtures/image';
 import { PasskeyCancelled, PasskeyError } from '#lib/passkeys/errors.js';
 
 const passkeys = vi.hoisted(() => ({ supported: vi.fn(() => true), confirm: vi.fn() }));
@@ -673,6 +674,35 @@ describe('Profile Page', () => {
 		await waitFor(() => expect(mockDeleteAvatar).toHaveBeenCalledOnce());
 		expect(screen.queryByTestId('delete-avatar')).not.toBeInTheDocument();
 		expect(screen.getByTestId('profile-success')).toHaveTextContent('Avatar entfernt.');
+	});
+
+	it.each([
+		['profile-avatar-input', null],
+		['profile-avatar-camera-input', 'user']
+	])('shrinks a large photo from %s', async (testId, capture) => {
+		const { decode, bitmap } = stubImageDecoder(4080, 3072);
+		const decoding = Promise.withResolvers<typeof bitmap>();
+		decode.mockReturnValueOnce(decoding.promise);
+		render(ProfilePage);
+		const input = await screen.findByTestId(testId);
+		expect(input.getAttribute('capture')).toBe(capture);
+
+		await userEvent.upload(input, photoFile('IMG_1.jpg', 'image/jpeg', 7));
+		expect(screen.getByText('IMG_1.jpg wird vorbereitet …')).toBeInTheDocument();
+		expect(screen.getByTestId('profile-avatar-input')).toBeDisabled();
+		expect(screen.getByTestId('profile-avatar-camera-input')).toBeDisabled();
+
+		decoding.resolve(bitmap);
+		expect(await screen.findByTestId('profile-success')).toHaveTextContent('Avatar gespeichert.');
+		const [uploaded] = mockUploadAvatar.mock.lastCall!;
+		expect(uploaded.size).toBeLessThan(5 * 1024 * 1024);
+	});
+
+	it('offers the camera for the avatar on touch devices', async () => {
+		render(ProfilePage);
+		const camera = await screen.findByLabelText('Foto aufnehmen');
+		expect(camera).toBe(screen.getByTestId('profile-avatar-camera-input'));
+		expect(camera.closest('.hidden')).toHaveClass('pointer-coarse:contents');
 	});
 
 	it('rejects unsupported or oversized avatars before upload', async () => {

@@ -10,6 +10,7 @@
 		type PhotoPolicy
 	} from '#lib/api/media.js';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import { preparePhoto } from '#lib/media/prepare-photo.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 
 	interface Props {
@@ -25,7 +26,8 @@
 	/** False after a failure, because then photos may exist that are not shown. */
 	let complete = $state(false);
 	let uploading = $state(false);
-	let progress = $state(0);
+	/** Null while the photo is prepared. */
+	let progress = $state<number | null>(null);
 	let currentFileName = $state('');
 	let pendingPreviewUrl = $state<string | null>(null);
 	let message = $state<string | null>(null);
@@ -33,6 +35,7 @@
 	let selectedPhoto = $state<CollectionPhoto | null>(null);
 	let photoToDelete = $state<CollectionPhoto | null>(null);
 	let fileInput = $state<HTMLInputElement>();
+	let cameraInput = $state<HTMLInputElement>();
 	let dropzone = $state<HTMLButtonElement>();
 	let photoDialog = $state<HTMLDialogElement>();
 	let uploadController: AbortController | null = null;
@@ -40,6 +43,7 @@
 	const offline = getOfflineStatus();
 
 	const remainingSlots = $derived(Math.max(0, policy.max_photos - photos.length));
+	const canUpload = $derived(offline.online && !uploading && remainingSlots > 0);
 	const acceptedTypes = $derived(policy.allowed_media_types.join(','));
 	const maxSizeLabel = $derived(formatBytes(policy.max_upload_bytes));
 
@@ -55,7 +59,7 @@
 		photoToDelete = null;
 		pendingPreviewUrl = null;
 		uploading = false;
-		progress = 0;
+		progress = null;
 		currentFileName = '';
 		loading = true;
 		message = null;
@@ -89,86 +93,108 @@
 		untrack(() => onphotoschange?.(count));
 	});
 
-	function openFilePicker() {
-		if (offline.online && !uploading && remainingSlots > 0) fileInput?.click();
-	}
-
-	async function handleFileSelection(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
-		await uploadFiles(input.files);
+	async function handleFileSelection(event: Event & { currentTarget: HTMLInputElement }) {
+		const input = event.currentTarget;
+		const files = Array.from(input.files ?? []);
+		// Lets the same file be chosen again.
 		input.value = '';
+		await uploadFiles(files);
 	}
 
 	async function handleDrop(event: DragEvent) {
 		event.preventDefault();
-		if (!offline.online || uploading || remainingSlots === 0) return;
-		await uploadFiles(event.dataTransfer?.files ?? null);
+		await uploadFiles(Array.from(event.dataTransfer?.files ?? []));
 	}
 
 	function allowDrop(event: DragEvent) {
-		if (offline.online && !uploading && remainingSlots > 0) event.preventDefault();
+		if (canUpload) event.preventDefault();
 	}
 
-	async function uploadFiles(files: FileList | null) {
-		if (!offline.online || !files?.length || uploading) return;
-		const uploadEntryId = entryId;
+	async function uploadFiles(files: File[]) {
+		if (!canUpload || files.length === 0) return;
+		const targetEntryId = entryId;
+		const freeSlots = remainingSlots;
+		const errors: string[] = [];
+		let uploadedCount = 0;
 		message = null;
-		const candidates = Array.from(files).slice(0, remainingSlots);
-		if (files.length > remainingSlots) {
-			showMessage(`Es sind nur noch ${remainingSlots} Foto-Slots frei.`, 'error');
-		}
-		for (const file of candidates) {
-			if (entryId !== uploadEntryId) break;
-			const validationError = validateFile(file);
-			if (validationError) {
-				showMessage(validationError, 'error');
-				continue;
-			}
-			uploading = true;
-			progress = 0;
-			currentFileName = file.name;
-			const previewUrl = URL.createObjectURL(file);
-			pendingPreviewUrl = previewUrl;
-			const controller = new AbortController();
-			uploadController = controller;
+		uploading = true;
+		const controller = new AbortController();
+		uploadController = controller;
+		// One after the other, because a phone could run out of memory.
+		for (const file of files.slice(0, freeSlots)) {
 			try {
-				const photo = await uploadCollectionPhoto(
-					uploadEntryId,
-					file,
-					(value) => {
-						if (entryId === uploadEntryId) progress = value;
-					},
-					controller.signal
-				);
-				if (entryId === uploadEntryId) {
-					photos = sortPhotos([...photos, photo]);
-					showMessage(`„${file.name}“ wurde hochgeladen.`, 'status');
-				}
+				const photo = await uploadFile(targetEntryId, file, controller.signal);
+				if (controller.signal.aborted) return;
+				photos = sortPhotos([...photos, photo]);
+				uploadedCount++;
 			} catch (error) {
-				if (entryId === uploadEntryId) {
-					showMessage(errorMessage(error, 'Foto konnte nicht hochgeladen werden.'), 'error');
-				}
-			} finally {
-				URL.revokeObjectURL(previewUrl);
-				if (uploadController === controller) uploadController = null;
-				if (entryId === uploadEntryId) {
-					if (pendingPreviewUrl === previewUrl) pendingPreviewUrl = null;
-					uploading = false;
-					progress = 0;
-					currentFileName = '';
-				}
+				// The effect above has already reset everything.
+				if (controller.signal.aborted) return;
+				const text = errorMessage(error, 'Foto konnte nicht hochgeladen werden.');
+				const named = files.length === 1 || text.includes(`„${file.name}“`);
+				errors.push(named ? text : `„${file.name}“: ${text}`);
 			}
+		}
+		uploadController = null;
+		uploading = false;
+		currentFileName = '';
+		const skipped = files.length - uploadedCount - errors.length;
+		if (files.length === 1 && uploadedCount === 1) {
+			showMessage(`„${files[0].name}“ wurde hochgeladen.`, 'status');
+		} else {
+			showMessage(
+				[
+					uploadedCount > 0 && `${photoCountLabel(uploadedCount)} hochgeladen.`,
+					...errors,
+					skipped > 0 &&
+						`${photoCountLabel(skipped)} nicht übernommen, weil nur ${slotLabel(freeSlots)} frei ${freeSlots === 1 ? 'war' : 'waren'}.`
+				]
+					.filter(Boolean)
+					.join(' '),
+				uploadedCount < files.length ? 'error' : 'status'
+			);
 		}
 	}
 
-	function validateFile(file: File): string | null {
+	async function uploadFile(
+		targetEntryId: number,
+		file: File,
+		signal: AbortSignal
+	): Promise<CollectionPhoto> {
+		currentFileName = file.name;
+		progress = null;
+		const prepared = await preparePhoto(file, policy);
+		signal.throwIfAborted();
+		validateFile(prepared, file.name);
+		progress = 0;
+		const previewUrl = URL.createObjectURL(prepared);
+		pendingPreviewUrl = previewUrl;
+		try {
+			return await uploadCollectionPhoto(
+				targetEntryId,
+				prepared,
+				(value) => {
+					if (!signal.aborted) progress = value;
+				},
+				signal
+			);
+		} finally {
+			URL.revokeObjectURL(previewUrl);
+			if (pendingPreviewUrl === previewUrl) pendingPreviewUrl = null;
+		}
+	}
+
+	const slotLabel = (count: number) => `${count} ${count === 1 ? 'Platz' : 'Plätze'}`;
+	const photoCountLabel = (count: number) =>
+		count === 1 ? '1 Foto wurde' : `${count} Fotos wurden`;
+
+	function validateFile(file: File, name: string) {
 		if (!policy.allowed_media_types.includes(file.type)) {
-			return `„${file.name}“ ist kein unterstütztes JPEG-, PNG- oder WebP-Bild.`;
+			throw new Error(`„${name}“ ist kein unterstütztes JPEG-, PNG- oder WebP-Bild.`);
 		}
 		if (file.size > policy.max_upload_bytes) {
-			return `„${file.name}“ ist größer als ${maxSizeLabel}.`;
+			throw new Error(`„${name}“ ist größer als ${maxSizeLabel}.`);
 		}
-		return null;
 	}
 
 	async function removePhoto() {
@@ -300,26 +326,52 @@
 			type="file"
 			class="sr-only"
 			accept={acceptedTypes}
-			capture="environment"
 			multiple
 			onchange={handleFileSelection}
-			disabled={!offline.online || uploading || remainingSlots === 0}
-			aria-label="Fotos aufnehmen oder auswählen"
+			disabled={!canUpload}
+			aria-label="Fotos auswählen"
 			data-testid="photo-file-input"
 		/>
+
+		<!-- Other devices would open the same file dialog twice. -->
+		<div class="hidden pointer-coarse:block">
+			<input
+				bind:this={cameraInput}
+				type="file"
+				class="sr-only"
+				accept={acceptedTypes}
+				capture="environment"
+				onchange={handleFileSelection}
+				disabled={!canUpload}
+				aria-label="Foto aufnehmen"
+				data-testid="photo-camera-input"
+			/>
+			<button
+				type="button"
+				class="mb-2 w-full rounded-lg p-3 text-sm font-semibold disabled:opacity-50"
+				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+				disabled={!canUpload}
+				onclick={() => cameraInput?.click()}
+				data-testid="photo-camera-button"
+			>
+				Foto aufnehmen
+			</button>
+		</div>
 
 		<button
 			bind:this={dropzone}
 			type="button"
 			class="w-full rounded-lg border-2 border-dashed p-4 text-center transition-colors"
 			style="border-color: var(--glass-border); background: var(--glass); color: var(--text-secondary);"
-			disabled={!offline.online || uploading || remainingSlots === 0}
-			onclick={openFilePicker}
+			disabled={!canUpload}
+			onclick={() => fileInput?.click()}
 			ondragover={allowDrop}
 			ondrop={handleDrop}
 			data-testid="photo-dropzone"
 		>
-			{#if uploading}
+			{#if uploading && progress === null}
+				<span class="text-sm font-medium">{currentFileName} wird vorbereitet …</span>
+			{:else if uploading}
 				<span class="block text-sm font-medium">{currentFileName}: {progress}%</span>
 				<span
 					class="mt-2 block h-2 overflow-hidden rounded-full"
@@ -337,12 +389,11 @@
 			{:else if !offline.online}
 				<span class="text-sm font-medium">Foto-Upload benötigt eine Internetverbindung</span>
 			{:else if remainingSlots === 0}
-				<span class="text-sm font-medium">Alle vier Foto-Slots sind belegt</span>
+				<span class="text-sm font-medium">Alle vier Plätze sind belegt</span>
 			{:else}
-				<span class="block text-sm font-medium">Foto aufnehmen oder auswählen</span>
+				<span class="block text-sm font-medium">Fotos auswählen</span>
 				<span class="mt-1 block text-xs">
-					JPEG, PNG oder WebP bis {maxSizeLabel} · noch {remainingSlots}
-					{remainingSlots === 1 ? 'Slot' : 'Slots'}
+					JPEG, PNG oder WebP · große Fotos werden verkleinert · noch {slotLabel(remainingSlots)}
 				</span>
 			{/if}
 		</button>

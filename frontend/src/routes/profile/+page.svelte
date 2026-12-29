@@ -27,6 +27,7 @@
 	import { initials } from '#lib/community/initials.js';
 	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
+	import { preparePhoto } from '#lib/media/prepare-photo.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
 	import { deactivateAccountLocally, getAuthState, setUser } from '#lib/stores/auth.svelte.js';
@@ -55,6 +56,8 @@
 	let saving = $state(false);
 	let profileSaving = $state(false);
 	let avatarSaving = $state(false);
+	/** The name of the file that is still being prepared. */
+	let preparingAvatar = $state<string | null>(null);
 	let avatarVersion = $state(0);
 	let error = $state<string | null>(null);
 	let success = $state<string | null>(null);
@@ -180,8 +183,8 @@
 		}
 	}
 
-	async function selectAvatar(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
+	async function selectAvatar(event: Event & { currentTarget: HTMLInputElement }) {
+		const input = event.currentTarget;
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file) return;
@@ -191,18 +194,22 @@
 			error = 'Bitte wähle ein JPEG-, PNG- oder WebP-Bild.';
 			return;
 		}
-		if (file.size > photoPolicy.max_upload_bytes) {
-			error = `Das Bild darf höchstens ${formatBytes(photoPolicy.max_upload_bytes)} groß sein.`;
-			return;
-		}
 		avatarSaving = true;
+		preparingAvatar = file.name;
 		try {
-			profile = await uploadAvatar(file);
+			const prepared = await preparePhoto(file, photoPolicy);
+			if (prepared.size > photoPolicy.max_upload_bytes) {
+				error = `Das Bild darf höchstens ${formatBytes(photoPolicy.max_upload_bytes)} groß sein.`;
+				return;
+			}
+			preparingAvatar = null;
+			profile = await uploadAvatar(prepared);
 			avatarVersion = Date.now();
 			success = 'Avatar gespeichert.';
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : 'Avatar konnte nicht gespeichert werden.';
 		} finally {
+			preparingAvatar = null;
 			avatarSaving = false;
 		}
 	}
@@ -386,8 +393,10 @@
 					<div class="space-y-2">
 						<p class="font-semibold" data-testid="profile-display-name">{profile.display_name}</p>
 						<RatingSummary summary={profile.rating_summary} />
-						<p class="text-sm" style="color: var(--text-tertiary);">
-							JPEG, PNG oder WebP bis {formatBytes(photoPolicy.max_upload_bytes)}
+						<p class="text-sm break-words" style="color: var(--text-tertiary);">
+							{preparingAvatar
+								? `${preparingAvatar} wird vorbereitet …`
+								: 'JPEG, PNG oder WebP · große Fotos werden verkleinert'}
 						</p>
 						<div class="flex flex-wrap gap-2">
 							<label
@@ -405,12 +414,31 @@
 								id="profile-avatar-input"
 								type="file"
 								accept={photoPolicy.allowed_media_types.join(',')}
-								capture="user"
 								class="sr-only"
 								disabled={avatarSaving}
 								onchange={selectAvatar}
 								data-testid="profile-avatar-input"
 							/>
+							<!-- Other devices would open the same file dialog twice. -->
+							<div class="hidden pointer-coarse:contents">
+								<label
+									for="profile-avatar-camera-input"
+									class="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold"
+									style="background: var(--surface-raised);"
+								>
+									Foto aufnehmen
+								</label>
+								<input
+									id="profile-avatar-camera-input"
+									type="file"
+									accept={photoPolicy.allowed_media_types.join(',')}
+									capture="user"
+									class="sr-only"
+									disabled={avatarSaving}
+									onchange={selectAvatar}
+									data-testid="profile-avatar-camera-input"
+								/>
+							</div>
 							{#if profile.avatar_url}
 								<button
 									type="button"
