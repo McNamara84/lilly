@@ -723,6 +723,21 @@ describe('Issue Detail Page', () => {
 			);
 		});
 
+		it('tells that a change waits for the connection', async () => {
+			const waiting = 'Auf diesem Gerät gespeichert.';
+			await open(null);
+			mockAddToCollection.mockResolvedValue({ ...sampleEntry, sync_state: 'pending' });
+			mockUpdateCollectionEntry
+				.mockResolvedValueOnce({ ...sampleEntry, sync_state: 'pending' })
+				.mockResolvedValueOnce(sampleEntry);
+			await click('Zur Sammlung hinzufügen');
+			expect(await message()).toHaveTextContent(waiting);
+			await click('Speichern');
+			await waitFor(async () => expect(await message()).toHaveTextContent(waiting));
+			await click('Speichern');
+			await waitFor(async () => expect(await message()).toHaveTextContent(/^\s*Gespeichert\.$/));
+		});
+
 		it('confirms the removal', async () => {
 			await open();
 			mockDeleteCollectionEntry.mockResolvedValue(undefined);

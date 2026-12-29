@@ -207,7 +207,7 @@
 			if (issue !== shown) return;
 			entries = [...entries, created];
 			selectEntry(created);
-			entryMessage = { kind: 'success', text: 'Zur Sammlung hinzugefügt.' };
+			entryMessage = saved(created, 'Zur Sammlung hinzugefügt.');
 		} catch (e) {
 			if (issue === shown)
 				entryMessage = {
@@ -217,6 +217,17 @@
 		} finally {
 			saving = false;
 		}
+	}
+
+	/** Without a connection, the change waits on the device. */
+	function saved(result: CollectionEntry, text: string): ActionResult {
+		return {
+			kind: 'success',
+			text:
+				result.sync_state === 'pending'
+					? 'Auf diesem Gerät gespeichert. LILLY überträgt die Änderung, sobald du wieder verbunden bist.'
+					: text
+		};
 	}
 
 	async function storeChanges() {
@@ -231,7 +242,7 @@
 		if (issue !== shown) return;
 		entries = entries.map((candidate) => (candidate.id === updated.id ? updated : candidate));
 		selectEntry(updated);
-		entryMessage = { kind: 'success', text: 'Gespeichert.' };
+		entryMessage = saved(updated, 'Gespeichert.');
 	}
 
 	async function handleUpdate() {
