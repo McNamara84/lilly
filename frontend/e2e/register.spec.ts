@@ -24,12 +24,14 @@ test.describe('Register Page', () => {
 		await page.getByLabel(/e-mail/i).click();
 		await page.getByLabel(/^passwort$/i).click();
 		await page.getByLabel(/passwort bestätigen/i).click();
+		await expect(page.getByText(/ist erforderlich/i)).toHaveCount(0);
 		await page.getByRole('button', { name: /^registrieren$/i }).click();
 
 		await expect(page.getByText(/Anzeigename ist erforderlich/i)).toBeVisible();
 		await expect(page.getByText(/E-Mail-Adresse ist erforderlich/i)).toBeVisible();
 		await expect(page.getByText(/Passwort ist erforderlich/i)).toBeVisible();
 		await expect(page.getByText(/Passwortbestätigung ist erforderlich/i)).toBeVisible();
+		await expect(page.getByLabel(/anzeigename/i)).toBeFocused();
 	});
 
 	test('shows password strength indicator', async ({ page }) => {
@@ -41,14 +43,16 @@ test.describe('Register Page', () => {
 		await page.getByLabel(/^passwort$/i).fill('Password123!');
 		const confirmInput = page.getByLabel(/passwort bestätigen/i);
 		await confirmInput.fill('DifferentPassword');
-		await confirmInput.blur();
+		await confirmInput.press('Enter');
 
 		await expect(page.getByText(/Passwörter stimmen nicht überein/i)).toBeVisible();
+		await confirmInput.fill('Password123!');
+		await expect(page.getByText(/Passwörter stimmen nicht überein/i)).toBeHidden();
 	});
 
-	test('OAuth buttons are disabled', async ({ page }) => {
-		await expect(page.getByRole('button', { name: /google/i })).toBeDisabled();
-		await expect(page.getByRole('button', { name: /github/i })).toBeDisabled();
+	test('offers only the configured sign-in methods', async ({ page }) => {
+		await expect(page.getByTestId('passkey-register')).toBeVisible();
+		await expect(page.getByRole('button', { name: /google|github/i })).toHaveCount(0);
 	});
 
 	test('has link to login page', async ({ page }) => {

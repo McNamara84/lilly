@@ -726,6 +726,33 @@
       "used_by": ["/explore", "/explore/statistics", "/series", "/series/[slug]"]
     },
 
+    "SignInMethods": {
+      "description": "Divider 'oder weiter mit' and the configured alternatives to the password: passkey, Google and GitHub. Renders nothing until the options are known or if no method is configured. Always the last part of its card, so that nothing moves when it appears.",
+      "file": "src/lib/components/auth/SignInMethods.svelte",
+      "used_by": ["/login", "/register"],
+      "props": {
+        "options": {
+          "type": "AuthOptionsResponse | null",
+          "required": true,
+          "description": "Answer of GET /api/v1/auth/options"
+        },
+        "action": { "type": "'login' | 'register'", "required": true },
+        "disabled": { "type": "boolean", "required": true },
+        "busy": {
+          "type": "'passkey' | 'google' | 'github' | null",
+          "required": true,
+          "description": "The method in progress; all others are blocked meanwhile"
+        },
+        "onpasskey": { "type": "() => void", "required": true },
+        "onoauth": { "type": "(provider) => void", "required": true },
+        "passkeyNote": {
+          "type": "string",
+          "required": false,
+          "description": "Sentence above the passkey button"
+        }
+      }
+    },
+
     "ThemeToggle": {
       "description": "Animated toggle button for switching between light, dark, and system theme. Shows sun/moon/monitor icon.",
       "file": "src/lib/components/ui/ThemeToggle.svelte",

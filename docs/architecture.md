@@ -582,7 +582,7 @@ Alle Admin-Endpunkte erfordern einen authentifizierten Nutzer mit der Rolle `adm
 | **GET**  | `/api/v1/admin/import/history`             | Admin | Import-Historie aller Jobs                                                                      |
 | **GET**  | `/api/v1/admin/account-erasure-jobs`       | Admin | Nur technische Stati offener oder fehlgeschlagener Kontolöschjobs                               |
 | **DELETE** | `/api/v1/admin/novel-comments/{id}`      | Admin | Fremden Kommentar endgültig entfernen                                                           |
-| **GET**  | `/api/v1/admin/warnings`                   | Admin | Nicht zugestelltes Feedback und Serien mit unvollständiger Quelle                               |
+| **GET**  | `/api/v1/admin/warnings`                   | Admin | Fehlende Einstellungen, nicht zugestelltes Feedback und Serien mit unvollständiger Quelle       |
 | **POST** | `/api/v1/admin/feedback-deliveries/{id}/retry` | Admin | Fehlgeschlagene Feedback-Mail erneut einreihen                                              |
 | **GET**  | `/api/v1/admin/reports`                        | Admin | Offene Meldungen zu Kommentaren und Tauschbewertungen                                       |
 | **POST** | `/api/v1/admin/reports/{id}/remove-content`    | Admin | Gemeldeten Inhalt entfernen und Meldungen schließen                                         |
@@ -693,6 +693,12 @@ Die Authentifizierung basiert auf einem JWT-Paar:
 - **Erneuerung in der Oberfläche:** Alle API-Anfragen laufen über `apiFetch` in `frontend/src/lib/api/session.ts`. Meldet der Server `SESSION_REQUIRED`, erneuert die App die Sitzung einmal für alle wartenden Anfragen und wiederholt sie. Eine Web-Locks-Sperre lässt Erneuerung und Abmeldung über alle Tabs hinweg nacheinander laufen. Lehnt der Server die Erneuerung ab, gilt der Nutzer als abgemeldet. Nach einer Abmeldung oder einem Kontowechsel wird nichts wiederholt.
 - **Sofortiger Session-Widerruf:** Access-Tokens enthalten `session_version` und `auth_time`. Jede authentifizierte Anfrage gleicht Version und aktiven Kontostatus mit MariaDB ab; eine Löschanforderung sperrt dadurch auch bereits ausgestellte Tokens sofort. Eine neue Sitzung entsteht nur, wenn die Version seit der Prüfung der Anmeldung unverändert ist.
 - **Rollenwechsel:** Bereits ausgestellte Access Tokens behalten ihre Rolle bis zum Ablauf. Ein Refresh liest die aktuelle Rolle aus MariaDB und stellt danach einen Token mit der neuen Rolle aus.
+- **Rückkehr nach der Anmeldung:** Geschützte Seiten leiten Besucher zu `/login?return_to=…` um und nennen
+  darin ihren Pfad samt Parametern. Danach öffnet LILLY diese Seite, auch nach dem zweiten Faktor, einem
+  Passkey oder dem Umweg über `/register`. `safeReturnPath` in `frontend/src/lib/utils/sign-in-return.ts`
+  erlaubt nur Pfade innerhalb von LILLY, außer `/login`, `/register`, `/api` und `/media`; alles andere führt
+  zur Startseite. Google und GitHub kehren immer zu `/` oder `/oauth/link` zurück. Deshalb merkt sich der
+  Tab das Ziel so lange im `sessionStorage` und prüft es beim Lesen erneut. „Abmelden“ setzt kein Ziel.
 - **OAuth2 Flow:** Authorization Code Flow mit PKCE S256, zufälligem State und zusätzlicher
   HttpOnly-Browserbindung für Google und GitHub. Vorgänge sind zehn Minuten gültig und einmalig.
   Nur verifizierte Provider-E-Mails und stabile Subjects werden akzeptiert; Zugriffstoken bleiben

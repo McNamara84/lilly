@@ -272,7 +272,8 @@ WEBAUTHN_ALLOWED_ORIGINS=https://lilly.maddrax-fanclub.de
 ```
 
 Without them the backend starts normally, logs `Passkeys are disabled`, and hides the passkey
-buttons. The other sign-in methods keep working.
+buttons. The other sign-in methods keep working. Administrators see the missing settings under
+`/admin/warnings`.
 
 - **RP ID:** the domain without scheme, port or path. It must equal the public host or be one of its
   parent domains. Do not use an IP address. Everyone sees `WEBAUTHN_RP_NAME` in the browser prompt.
@@ -436,7 +437,7 @@ IMPRINT_ADDITIONAL=<register entry>|<VAT ID>
 IMPRINT_LAST_UPDATED=2026-09-20
 ```
 
-Name, address and email are required; until all three are set the page tells visitors that no imprint has been configured. **The operator is responsible for reviewing and completing the legal content (imprint and privacy policy) for the actual installation.** The texts shipped with LILLY are a starting point, not legal advice.
+Name, address and email are required. Until all three are set, visitors read that there is no imprint yet, and administrators see the names of the variables under `/admin/warnings`. **The operator is responsible for reviewing and completing the legal content (imprint and privacy policy) for the actual installation.** The texts shipped with LILLY are a starting point, not legal advice.
 
 Create `/opt/lilly/shared/.deployment.env`:
 
@@ -851,11 +852,13 @@ curl --include http://127.0.0.1:8091/api/v1/health
 | `/api/v1/health` returns 503 with `"database":true` | Media volume or deletion ledger is not writable | Check free disk space, mounts, and file ownership `999:999` |
 | Browser reports an invalid certificate or 404 from Traefik | DNS or the public host name is wrong | Check [DNS and HTTPS](#dns-and-https) and `LILLY_PUBLIC_HOST` |
 | Changes in the browser fail with `CROSS_ORIGIN_REQUEST_REJECTED` | `APP_BASE_URL` differs from the address in the browser | Set the exact public origin and deploy again |
-| Passkey buttons are missing | `WEBAUTHN_RP_ID` and `WEBAUTHN_ALLOWED_ORIGINS` are not set | Follow [Passkeys](#passkeys) and deploy again |
 | Backend stops with `WEBAUTHN_… must …` | Relying-party values contradict each other or `APP_BASE_URL` | Correct the named variable; do not change a working RP ID |
 | Backend logs `Passkey response rejected` | The `reason` names the category, for example a wrong origin or an expired ceremony | A single entry is usually a cancelled or late attempt; for every attempt check the public address and the origins |
 | Backend logs `Passkey signature counter did not increase` | A copied credential or a faulty device | Ask the person to remove this passkey, add a new one and end other sessions |
 | Codes from the authenticator app are always rejected | The clock of the server or the phone is wrong, or `JWT_SECRET` changed (`Second factor is unusable`) | Correct the time, or restore the previous value; see [Second factor](#second-factor) |
+| `/admin/warnings` shows „Das Impressum fehlt“ | `IMPRINT_OPERATOR_NAME`, `IMPRINT_ADDRESS` or `IMPRINT_EMAIL` is not set | Follow [Legal notice and privacy policy](#legal-notice-and-privacy-policy) and deploy again |
+| Passkey buttons are missing, `/admin/warnings` shows „Passkeys sind abgeschaltet“ | `WEBAUTHN_RP_ID` and `WEBAUTHN_ALLOWED_ORIGINS` are not set | Follow [Passkeys](#passkeys) and deploy again |
+| `/admin/warnings` shows „`PRIVACY_POLICY_VERSION` hat keine Wirkung“ | The production file still contains this line from an earlier release | Remove the line and deploy again |
 | `/admin/warnings` shows feedback that was not delivered | The mail server rejected the mail or is not configured | Correct the `SMTP_*` values, deploy, then send the mail again on that page |
 | `/admin/warnings` shows an incomplete source | The wiki has a gap or changed its structure, or the import failed | Open the linked import, then see the [adapter guide](adding-import-adapter.md#5-vollständigkeit-nachweisen); existing data stays |
 | Users receive no mail | SMTP access is wrong | Check the `SMTP_*` values; port 465 needs `tls`, port 587 needs `starttls` |

@@ -258,7 +258,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 /admin/import             Import starten + Import-Historie (admin)
 /admin/import/[id]        Import-Detail: Fortschritt + Prüfansicht (admin)
 /admin/trades             Tausche mit nur einer Bestätigung (admin)
-/admin/warnings           Hinweise: Feedback-Zustellung + unvollständige Serien (admin)
+/admin/warnings           Hinweise: Einrichtung, unvollständige Serien + Feedback-Zustellung (admin)
 /login                    Anmeldung
 /register                 Registrierung
 /privacy                  Datenschutzerklärung
@@ -278,7 +278,11 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Nachrichten (`/messages`):** Responsive Inbox aller tauschbezogenen Threads. Ein Eintrag öffnet `/messages/[id]`; derselbe Thread bleibt zusätzlich in `/trades/[id]` erreichbar. Neue Nachrichten werden während eines geöffneten Threads regelmäßig nachgeladen.
 
-**Anmelden (`/login`):** Zentrierte Glassmorphism-Karte auf animiertem Gradient-Mesh-Hintergrund. E-Mail/Passwort-Formular, „Mit Passkey anmelden“ und OAuth-Buttons (Google, GitHub). Unterstützte Browser bieten Passkeys zusätzlich als Autofill im E-Mail-Feld an, ohne ungefragt ein Fenster zu öffnen. Darunter folgt dasselbe Modul „Neuigkeiten“ wie auf dem Dashboard. Bei Konten mit zweitem Faktor ersetzt nach dem richtigen Passwort ein Feld für den Code das Formular; ein Link wechselt zum Wiederherstellungscode, ein weiterer zurück zum Passwort.
+**Anmelden (`/login`):** Zentrierte Glassmorphism-Karte auf animiertem Gradient-Mesh-Hintergrund. Zuerst das E-Mail/Passwort-Formular, darunter „Passwort vergessen?“ und „Registrieren“, zuletzt die weiteren Anmeldearten: „Mit Passkey anmelden“ mit „Passkey verloren?“ sowie Google und GitHub. Es erscheinen nur eingerichtete Anmeldearten. Weil sie erst nach dem Laden bekannt sind, stehen sie ganz unten und verschieben nichts. Unterstützte Browser bieten Passkeys zusätzlich als Autofill im E-Mail-Feld an, ohne ungefragt ein Fenster zu öffnen. Darunter folgt dasselbe Modul „Neuigkeiten“ wie auf dem Dashboard. Bei Konten mit zweitem Faktor ersetzt nach dem richtigen Passwort ein Feld für den Code das Formular; ein Link wechselt zum Wiederherstellungscode, ein weiterer zurück zum Passwort.
+
+**Registrieren (`/register`):** Gleicher Aufbau wie die Anmeldung: Formular, „Anmelden“, dann die eingerichteten weiteren Anmeldearten. Wer schon angemeldet ist, sieht beide Seiten nicht, sondern gelangt direkt weiter.
+
+**Fehler in diesen Formularen:** Felder zeigen Fehler erst nach dem Absenden, auch auf `/forgot-password`, `/reset-password` und `/recover-account`. Der Fokus springt zum ersten fehlerhaften Feld. Danach aktualisieren sich die Meldungen beim Tippen. Eine Meldung beim Verlassen eines Felds verschöbe den Knopf, der gerade gedrückt wird, und der Klick ginge verloren.
 
 **Anmeldung und Sicherheit (`/account/security`):** Vom Profil aus erreichbar. Liste der eigenen Passkeys mit Name, Erstellung und letzter Nutzung, dazu Umbenennen, Entfernen mit Bestätigungsdialog, Hinzufügen und „Andere Sitzungen beenden“. Liegt die Anmeldung länger als zehn Minuten zurück, bestätigt die Person sie direkt auf der Seite. Abbrüche am Gerät erscheinen als neutraler Hinweis, nicht als Fehler. Darunter steht der zweite Faktor: einrichten mit QR-Code oder Text, Wiederherstellungscodes einmal anzeigen, kopieren und speichern, ersetzen und abschalten.
 
@@ -314,7 +318,7 @@ Der Admin-Bereich ist unter `/admin/` als eigener Routenpräfix vom Nutzer-Berei
 
 **Tausche (`/admin/trades`):** Tausche mit nur einer Bestätigung, die ältesten zuerst: wer bestätigt hat, auf wen gewartet wird, Zahl der Hefte und Zeitpunkte. „Tausch beenden“ fragt nach und nennt die Folgen für beide Seiten. Nachrichten sind nicht einsehbar.
 
-**Hinweise (`/admin/warnings`):** Feedback-E-Mails, die nicht zugestellt wurden, mit Fehlerart und „Erneut senden“, dazu freigegebene Serien mit fehlgeschlagener oder unvollständiger Prüfung und Link zum Import. Die Admin-Navigation zeigt die Zahl der offenen Hinweise.
+**Hinweise (`/admin/warnings`):** Zuerst „Einrichtung“: fehlendes Impressum, abgeschaltete Passkeys und wirkungslose Einstellungen, jeweils mit den Namen der Variablen. Danach freigegebene Serien mit fehlgeschlagener oder unvollständiger Prüfung und Link zum Import, zuletzt Feedback-E-Mails, die nicht zugestellt wurden, mit Fehlerart und „Erneut senden“. Die Admin-Navigation zeigt die Zahl der offenen Hinweise.
 
 ---
 

@@ -37,8 +37,8 @@ async function registerWithPassword(request: APIRequestContext, email: string, p
 	expect(response.status()).toBe(201);
 }
 
-async function enterPassword(page: Page, email: string, password: string) {
-	await page.goto('/login');
+async function enterPassword(page: Page, email: string, password: string, address = '/login') {
+	await page.goto(address);
 	await page.getByTestId('email-input').fill(email);
 	await page.getByTestId('password-input').fill(password);
 	await page.getByTestId('submit-button').click();
@@ -79,8 +79,9 @@ test('an authenticator app protects the password sign-in until it is switched of
 		await waitForMail(mailpit, email, 'Zwei-Faktor-Anmeldung für dein LILLY-Konto eingerichtet');
 
 		// The password alone creates no session, not even after a reload.
+		const requested = '/collection/add?series=maddrax';
 		await page.context().clearCookies();
-		await enterPassword(page, email, password);
+		await enterPassword(page, email, password, requested);
 		await expect(page.getByTestId('two-factor-code')).toBeFocused();
 		await expectAccessible(page);
 		expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
@@ -90,7 +91,7 @@ test('an authenticator app protects the password sign-in until it is switched of
 		// The code of this period was used for the setup, so the app is asked for the next one.
 		await page.getByTestId('two-factor-code').fill(totp(secret, 1));
 		await page.getByTestId('two-factor-login-submit').click();
-		await expect(page).toHaveURL('/');
+		await expect(page).toHaveURL(requested);
 
 		await page.goto('/account/security');
 		await page.getByTestId('two-factor-disable').click();

@@ -148,7 +148,9 @@ kann. Unbekannte Felder werden hier abgelehnt.
 
 `GET /admin/warnings` liefert fehlgeschlagene Zustellungen ohne Inhalt der Nachricht und
 veröffentlichte Serien, deren letzter Import scheiterte oder eine unvollständige Quelle fand. Bei Serien mit
-mehreren aktiven Auflagen steht die betroffene unter `edition_name`.
+mehreren aktiven Auflagen steht die betroffene unter `edition_name`. `setup` nennt
+Einstellungen, die der Betreiber ergänzen oder entfernen sollte: `imprint_missing` (Pflichtangaben im
+Impressum), `passkeys_disabled` und `privacy_version_ignored` (wirkungslose `PRIVACY_POLICY_VERSION`).
 `POST /admin/feedback-deliveries/{id}/retry` reiht eine Zustellung erneut ein. Ist der Text bereits
 gelöscht, antwortet die Operation mit `FEEDBACK_NOT_RETRYABLE`.
 
