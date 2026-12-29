@@ -191,6 +191,25 @@ describe('collection list', () => {
 		expect(list.loadingMore).toBe(false);
 	});
 
+	// An aborted request rejects, which is no error for the user.
+	it.each(['loadMore', 'refresh'] as const)(
+		'ignores the failure of an aborted %s',
+		async (action) => {
+			await list.load({});
+			const late = holdNextRequest();
+			const superseded = list[action]();
+
+			stock = ids(501, 502);
+			await list.load({ title: 'New' });
+			late.fail(new DOMException('Aborted', 'AbortError'));
+			await superseded;
+
+			expect(shownIds()).toEqual([501, 502]);
+			expect(list.error).toBeNull();
+			expect(list.moreError).toBeNull();
+		}
+	);
+
 	it('ignores the failure of a superseded request', async () => {
 		const late = holdNextRequest();
 		const superseded = list.load({ title: 'Old' });

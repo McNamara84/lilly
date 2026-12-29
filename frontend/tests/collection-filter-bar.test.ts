@@ -137,6 +137,9 @@ describe('CollectionFilterBar', () => {
 
 		expect(toggle).toHaveTextContent('↓');
 		expect(onfilterchange).toHaveBeenCalledWith(expect.objectContaining({ sort_dir: 'desc' }));
+
+		await user.click(toggle);
+		expect(toggle).toHaveTextContent('↑');
 	});
 
 	it('renders separate metadata filters', () => {
@@ -323,6 +326,22 @@ describe('CollectionFilterBar', () => {
 		expect(toggle).toHaveFocus();
 		await rerender({ value: { title: 'Eis', status: 'wanted' } });
 		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	});
+
+	it('closes the detailed filters with the button that opened them', async () => {
+		const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+		render(CollectionFilterBar, { props: { series_options: seriesOptions, onfilterchange } });
+		const user = userEvent.setup();
+		const toggle = screen.getByTestId('advanced-filter-toggle');
+
+		await user.click(toggle);
+		expect(scroll).toHaveBeenCalledOnce();
+		await user.click(toggle);
+
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		// The page only moves to show the open filters.
+		expect(scroll).toHaveBeenCalledOnce();
+		scroll.mockRestore();
 	});
 
 	it('closes the detailed filters with Escape and keeps the typed text', async () => {

@@ -509,6 +509,33 @@ describe('Collection Add Page', () => {
 		);
 	});
 
+	it('ignores the aborted request of a series that was left in the meantime', async () => {
+		const aborted = Promise.withResolvers<unknown>();
+		mockFetchAllCollectionEntries.mockReturnValueOnce(aborted.promise);
+		setTestURL('/collection/add?series=maddrax');
+		render(AddPage);
+		await waitFor(() => expect(mockFetchAllCollectionEntries).toHaveBeenCalledOnce());
+
+		setTestURL('/collection/add?series=perry-rhodan');
+		await waitFor(() => expect(screen.getAllByTestId('series-status-cell')).toHaveLength(2));
+		aborted.reject(new DOMException('Aborted', 'AbortError'));
+		await settle();
+
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.getAllByTestId('series-status-cell')).toHaveLength(2);
+	});
+
+	it('loads no entries after a synchronisation without a chosen series', async () => {
+		render(AddPage);
+		await screen.findAllByTestId('series-card');
+
+		testOfflineStatus.collectionRevision++;
+		await settle();
+
+		expect(mockFetchAllCollectionEntries).not.toHaveBeenCalled();
+		expect(screen.getAllByTestId('series-card')).not.toHaveLength(0);
+	});
+
 	it('loads the grid again when a synchronisation ends before it is complete', async () => {
 		const outdated = Promise.withResolvers<unknown>();
 		mockFetchAllCollectionEntries.mockReturnValueOnce(outdated.promise);
