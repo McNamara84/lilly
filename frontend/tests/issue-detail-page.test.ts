@@ -723,19 +723,61 @@ describe('Issue Detail Page', () => {
 			);
 		});
 
-		it('tells that a change waits for the connection', async () => {
-			const waiting = 'Auf diesem Gerät gespeichert.';
+		it('does not offer a copy again that waits on the device', async () => {
+			const waiting =
+				'Auf diesem Gerät gespeichert. LILLY überträgt die Änderung automatisch, sobald es geht.';
+			const waitingEntry = { ...sampleEntry, id: -7, sync_state: 'pending' as const };
 			await open(null);
-			mockAddToCollection.mockResolvedValue({ ...sampleEntry, sync_state: 'pending' });
+			mockAddToCollection.mockResolvedValue(waitingEntry);
 			mockUpdateCollectionEntry
-				.mockResolvedValueOnce({ ...sampleEntry, sync_state: 'pending' })
+				.mockResolvedValueOnce(waitingEntry)
 				.mockResolvedValueOnce(sampleEntry);
 			await click('Zur Sammlung hinzufügen');
 			expect(await message()).toHaveTextContent(waiting);
+			expect(
+				screen.queryByRole('button', { name: 'Zur Sammlung hinzufügen' })
+			).not.toBeInTheDocument();
+			// The server does not know the copy yet.
+			expect(screen.queryByRole('button', { name: 'Entfernen' })).not.toBeInTheDocument();
+			expect(screen.queryByTestId('photo-count')).not.toBeInTheDocument();
+			expect(screen.getByText(/sobald dieses Exemplar übertragen ist/)).toBeInTheDocument();
 			await click('Speichern');
 			await waitFor(async () => expect(await message()).toHaveTextContent(waiting));
 			await click('Speichern');
 			await waitFor(async () => expect(await message()).toHaveTextContent(/^\s*Gespeichert\.$/));
+		});
+
+		it('keeps the typed note when the copy was changed elsewhere', async () => {
+			await open({ ...sampleEntry, notes: '' });
+			mockUpdateCollectionEntry.mockRejectedValueOnce(
+				new ApiError(409, { code: 'collection_revision_conflict' })
+			);
+			await userEvent.type(screen.getByLabelText('Notizen'), 'Regal 3');
+			await click('Speichern');
+			expect(await message()).toHaveTextContent(
+				'Dieses Exemplar wurde inzwischen an anderer Stelle geändert. Wähle unten rechts bei „Konflikt(e)“, welcher Stand gelten soll.'
+			);
+			expect(screen.getByLabelText('Notizen')).toHaveValue('Regal 3');
+		});
+
+		it.each([
+			['Entfernen', async () => {}],
+			[
+				'Speichern',
+				() => userEvent.click(screen.getByRole('radio', { name: 'Gesucht' })) as Promise<void>
+			]
+		])('forgets the last result when „%s“ asks a question', async (button, prepare) => {
+			mockFetchCollectionPhotos.mockResolvedValue([{ id: 1 }]);
+			await open();
+			await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('1/'));
+			mockUpdateCollectionEntry.mockResolvedValue(sampleEntry);
+			await click('Speichern');
+			expect(await message()).toHaveTextContent('Gespeichert.');
+
+			await prepare();
+			await click(button);
+			expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+			expect(screen.queryByTestId('entry-message')).not.toBeInTheDocument();
 		});
 
 		it('confirms the removal', async () => {

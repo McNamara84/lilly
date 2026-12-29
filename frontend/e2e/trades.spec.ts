@@ -247,9 +247,16 @@ test.describe('Trade lists', () => {
 				.click();
 			const removal = page.getByRole('alertdialog', { name: 'Eintrag entfernen?' });
 			await removal.getByTestId('confirm-button').click();
-			await expect(removal.getByTestId('confirm-error')).toHaveText(
-				'Dieses Exemplar gehört zu einem angenommenen Tausch. Schließe den Tausch zuerst ab oder brich ihn ab.'
-			);
+			const refusal =
+				'Dieses Exemplar gehört zu einem angenommenen Tausch. Schließe den Tausch zuerst ab oder brich ihn ab.';
+			await expect(removal.getByTestId('confirm-error')).toHaveText(refusal);
+			await page.keyboard.press('Escape');
+
+			// A refused change must not look like a saved one, and the typed note stays.
+			await page.getByLabel('Notizen').fill('Mit Aufkleber');
+			await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+			await expect(page.getByTestId('entry-message')).toHaveText(refusal);
+			await expect(page.getByLabel('Notizen')).toHaveValue('Mit Aufkleber');
 			await page.goto(tradePath);
 
 			const firstCompletionResponse = page.waitForResponse(

@@ -73,7 +73,7 @@ export const messagesByCode: Readonly<Record<string, string>> = {
 	entry_reserved_by_trade:
 		'Dieses Exemplar gehört zu einem angenommenen Tausch. Schließe den Tausch zuerst ab oder brich ihn ab.',
 	collection_revision_conflict:
-		'Dieser Eintrag wurde inzwischen an anderer Stelle geändert. Bitte lade die Seite neu.',
+		'Dieses Exemplar wurde inzwischen an anderer Stelle geändert. Wähle unten rechts bei „Konflikt(e)“, welcher Stand gelten soll.',
 	collection_capacity_exceeded: 'Von diesem Heft lassen sich keine weiteren Exemplare anlegen.',
 	copy_already_exists:
 		'Dieses Exemplar gibt es in deiner Sammlung schon. Bitte lade die Seite neu.',

@@ -198,7 +198,8 @@
 										class:text-(--color-error-foreground)={job.status === 'failed' ||
 											job.status === 'interrupted'}
 										class:text-(--link)={job.status === 'running'}
-										class:text-gray-700={job.status === 'pending' || job.status === 'cancelled'}
+										class:text-(--text-secondary)={job.status === 'pending' ||
+											job.status === 'cancelled'}
 									>
 										{job.status}
 									</span>

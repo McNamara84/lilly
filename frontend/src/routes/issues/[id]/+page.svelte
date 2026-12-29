@@ -21,6 +21,7 @@
 		type CollectionEntry,
 		type PersistedCollectionStatus
 	} from '#lib/api/collection.js';
+	import { confirmedEntryId } from '#lib/offline/collection.js';
 	import type { ConditionGrade } from '#lib/collection/conditions.js';
 	import {
 		MAX_COLLECTION_NOTE_LENGTH,
@@ -95,7 +96,9 @@
 			.filter((other) => other.issue_id !== issue?.id)
 			.map((other) => ({ ...other, titles: sharedTitles(other) }))
 	);
-	const isInCollection = $derived(entry !== null && entry.id > 0);
+	const isInCollection = $derived(entry !== null);
+	/** A new copy has a negative ID as long as it waits on the device. */
+	const isOnServer = $derived(entry !== null && entry.id > 0);
 	const needsCondition = $derived(status !== 'wanted' || entry?.condition_grade != null);
 	const noteLength = $derived(countCollectionNoteCharacters(notes));
 	const editions = $derived(issue ? editionOptions(issue, entry) : []);
@@ -219,19 +222,19 @@
 		}
 	}
 
-	/** Without a connection, the change waits on the device. */
+	/** Without an answer of the server, the change waits on the device. */
 	function saved(result: CollectionEntry, text: string): ActionResult {
 		return {
 			kind: 'success',
 			text:
 				result.sync_state === 'pending'
-					? 'Auf diesem Gerät gespeichert. LILLY überträgt die Änderung, sobald du wieder verbunden bist.'
+					? 'Auf diesem Gerät gespeichert. LILLY überträgt die Änderung automatisch, sobald es geht.'
 					: text
 		};
 	}
 
 	async function storeChanges() {
-		if (!issue || !entry || entry.id <= 0) return;
+		if (!issue || !entry) return;
 		const shown = issue;
 		const updated = await updateCollectionEntry(entry.id, {
 			...changedEntryEdition(issue, entry, edition),
@@ -240,19 +243,21 @@
 			notes
 		});
 		if (issue !== shown) return;
-		entries = entries.map((candidate) => (candidate.id === updated.id ? updated : candidate));
+		entries = entries.map((candidate) =>
+			confirmedEntryId(candidate.id) === updated.id ? updated : candidate
+		);
 		selectEntry(updated);
 		entryMessage = saved(updated, 'Gespeichert.');
 	}
 
 	async function handleUpdate() {
+		entryMessage = null;
 		if (entry && losesPhotos(entry, status, photoCount)) {
 			question = { kind: 'photos', entry };
 			return;
 		}
 		const shown = issue;
 		saving = true;
-		entryMessage = null;
 		try {
 			await storeChanges();
 		} catch (e) {
@@ -586,17 +591,20 @@
 							>
 								{saving ? 'Speichern...' : 'Speichern'}
 							</button>
-							<button
-								type="button"
-								class="rounded-lg px-4 py-2.5 text-sm cursor-pointer"
-								style="background: var(--glass); border: 1px solid var(--color-error-foreground); color: var(--color-error-foreground);"
-								disabled={saving}
-								onclick={() => {
-									if (entry) question = { kind: 'remove', entry };
-								}}
-							>
-								Entfernen
-							</button>
+							{#if isOnServer}
+								<button
+									type="button"
+									class="rounded-lg px-4 py-2.5 text-sm cursor-pointer"
+									style="background: var(--glass); border: 1px solid var(--color-error-foreground); color: var(--color-error-foreground);"
+									disabled={saving}
+									onclick={() => {
+										entryMessage = null;
+										if (entry) question = { kind: 'remove', entry };
+									}}
+								>
+									Entfernen
+								</button>
+							{/if}
 						{:else}
 							<button
 								type="button"
@@ -611,9 +619,14 @@
 					</div>
 					<ActionMessage result={entryMessage} testid="entry-message" />
 
-					{#if isInCollection && entry && entry.status !== 'wanted' && status !== 'wanted'}
+					{#if isInCollection && !isOnServer}
+						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
+							Eigene Fotos und das Entfernen sind möglich, sobald dieses Exemplar übertragen ist.
+							Lade die Seite danach neu.
+						</p>
+					{:else if entry && entry.status !== 'wanted' && status !== 'wanted'}
 						<PhotoUploader entryId={entry.id} onphotoschange={(count) => (photoCount = count)} />
-					{:else if isInCollection && (entry?.status === 'wanted' || status === 'wanted')}
+					{:else if entry}
 						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
 							Eigene Fotos sind für vorhandene oder doppelte Exemplare verfügbar.
 						</p>

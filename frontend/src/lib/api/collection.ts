@@ -1,10 +1,11 @@
 import { apiFetch } from '#lib/api/session.js';
-import { apiErrorFrom, apiErrorFromBody, UserError } from '#lib/errors/index.js';
+import { ApiError, apiErrorFrom, apiErrorFromBody, UserError } from '#lib/errors/index.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 import {
 	deleteStoredCollectionEntry,
 	getCachedProfile,
 	mergeOnlineCollectionEntries,
+	listConflicts,
 	listStoredCollectionEntries,
 	mergeCollectionEntries,
 	replaceOfflineSnapshot
@@ -300,6 +301,20 @@ async function saveOnlineInstead(
 /** Sync results have a code only, and an old one may lack even that. */
 const STATUS_OF_REJECTION: Record<string, number> = { not_found: 404, forbidden: 403 };
 
+function refusalError({ status, code }: { status: string; code: string | null }): ApiError {
+	return apiErrorFromBody(status === 'conflict' ? 409 : (STATUS_OF_REJECTION[code ?? ''] ?? 400), {
+		code
+	});
+}
+
+/** The queue keeps the change in these cases and sends it again without being asked. */
+function willBeRepeated(error: unknown): boolean {
+	return (
+		isNetworkFailure(error) ||
+		(error instanceof ApiError && (error.status >= 500 || error.status === 429))
+	);
+}
+
 /** Returns the server's result, or the stored entry if the change has to wait. */
 async function sendQueuedChange(
 	version: string,
@@ -311,15 +326,26 @@ async function sendQueuedChange(
 	answeredChanges.add(mutationId);
 	let confirmed: CollectionEntry | null | undefined;
 	try {
-		const response = await synchronizeCollection(userId, sendCollectionSync);
+		let response: CollectionSyncResponse | null;
+		try {
+			response = await synchronizeCollection(userId, sendCollectionSync);
+		} catch (error) {
+			if (willBeRepeated(error)) return currentSessionResult(version, entry);
+			throw error;
+		}
 		const result = response?.results.find((candidate) => candidate.mutation_id === mutationId);
-		if (result?.status === 'rejected')
-			throw apiErrorFromBody(STATUS_OF_REJECTION[result.code ?? ''] ?? 400, result);
+		if (result?.status === 'rejected' || result?.status === 'conflict') throw refusalError(result);
+		if (!result) {
+			// If an earlier change of the entry was refused, this one was put aside with it.
+			const refused = (await listConflicts(userId)).find(
+				({ mutation }) =>
+					(mutation.operation === 'create' ? mutation.temp_entry_id : mutation.entry_id) ===
+					entry.id
+			);
+			if (refused) throw refusalError(refused);
+		}
 		confirmed = result?.entry;
 		return currentSessionResult(version, confirmed ?? entry);
-	} catch (error) {
-		if (isNetworkFailure(error)) return currentSessionResult(version, entry);
-		throw error;
 	} finally {
 		if (!confirmed) answeredChanges.delete(mutationId);
 	}

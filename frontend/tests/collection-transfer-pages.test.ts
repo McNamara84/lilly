@@ -581,8 +581,10 @@ describe('collection import and export page', () => {
 			try {
 				await fireEvent.click(confirm);
 				await vi.advanceTimersByTimeAsync(1_500);
-				expect(screen.getByTestId('job-message')).toBeInTheDocument();
+				const message = screen.getByTestId('job-message');
 				expect(scrolled).not.toHaveBeenCalled();
+				// Screen readers may keep back what is announced in a busy area.
+				expect(message.closest('[aria-busy="true"]')).toBeNull();
 			} finally {
 				vi.useRealTimers();
 			}

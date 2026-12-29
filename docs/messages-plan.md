@@ -654,7 +654,7 @@ Bitte beim Lesen auf den Ton achten. Codes mit * sind neu.
 | Code | Text |
 |---|---|
 | `entry_reserved_by_trade` | Dieses Exemplar gehört zu einem angenommenen Tausch. Schließe den Tausch zuerst ab oder brich ihn ab. |
-| `collection_revision_conflict` | Dieser Eintrag wurde inzwischen an anderer Stelle geändert. Bitte lade die Seite neu. |
+| `collection_revision_conflict` | Dieses Exemplar wurde inzwischen an anderer Stelle geändert. Wähle unten rechts bei „Konflikt(e)“, welcher Stand gelten soll. |
 | `collection_capacity_exceeded` | Von diesem Heft lassen sich keine weiteren Exemplare anlegen. |
 | `copy_already_exists` * | Dieses Exemplar gibt es in deiner Sammlung schon. Bitte lade die Seite neu. |
 | `edition_without_common_novel` | Diese Auflage enthält keinen Roman dieses Heftes. Bitte wähle eine andere. |

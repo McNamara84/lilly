@@ -130,7 +130,7 @@ test.describe('Messages about a lost connection on a small phone', () => {
 			await save.click();
 			await expectSeen(
 				page.getByTestId('entry-message'),
-				'Auf diesem Gerät gespeichert. LILLY überträgt die Änderung, sobald du wieder verbunden bist.'
+				'Auf diesem Gerät gespeichert. LILLY überträgt die Änderung automatisch, sobald es geht.'
 			);
 			await expect(notes).toHaveValue('Aufkleber auf der Rückseite');
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(issue.title);

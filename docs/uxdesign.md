@@ -371,7 +371,7 @@ SvelteKit Page Transitions mit Crossfade: ausgehende Seite fadet aus (200ms), ei
 | Seite oder Inhalt fehlt oder lädt nicht | `PageNotice` anstelle des Inhalts |
 | Weitere Seite einer Liste lädt nicht | Hinweis unter der Liste, die Einträge bleiben sichtbar |
 
-Eingaben bleiben bei jedem Fehler erhalten. Merkt sich LILLY eine Änderung ohne Verbindung nur auf dem Gerät, sagt die Meldung das.
+Eingaben bleiben bei jedem Fehler erhalten. Bleibt eine Änderung zunächst auf dem Gerät, weil die Verbindung fehlt oder der Server gerade nicht antwortet, sagt die Meldung das. Lehnt der Server eine Änderung ab, ist das immer ein Fehler, und die Eingaben bleiben stehen.
 
 Der Ort gilt für alle neuen Seiten. Wunschliste, Tauschangebote und Adminseiten zeigen ihre Meldungen noch am Seitenanfang.
 

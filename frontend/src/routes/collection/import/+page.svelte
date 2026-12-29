@@ -42,6 +42,8 @@
 	let restored = false;
 	const offlineUnavailable = $derived(auth.isOfflineSession || !offline.online);
 	const unavailable = $derived(auth.isLoading || !auth.isAuthenticated || offlineUnavailable);
+	/** Its messages must stay outside `aria-busy`, so that screen readers announce them at once. */
+	const isRunning = $derived(job?.status === 'queued' || job?.status === 'running');
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) requireSignIn();
@@ -324,13 +326,12 @@
 			bind:this={resultSection}
 			class="glass-elevated space-y-4 rounded-xl p-6"
 			aria-labelledby="import-result-heading"
-			aria-busy={job.status === 'running' || job.status === 'queued'}
 			data-testid="import-result"
 		>
 			<h2 id="import-result-heading" class="text-lg font-semibold">
 				{transferStatusLabels[job.status]}
 			</h2>
-			<p role="status" aria-live="polite" data-testid="import-counts">
+			<p role="status" aria-live="polite" aria-busy={isRunning} data-testid="import-counts">
 				{job.total_rows} Datensätze: {job.counts.new} neu, {job.counts.created} hinzugefügt, {job
 					.counts.unchanged} übersprungen, {job.counts.conflict} Konflikte, {job.counts.invalid} ungültig,
 				{job.counts.failed} fehlgeschlagen.
@@ -367,7 +368,13 @@
 			</button>
 			<ActionMessage result={jobMessage} testid="job-message" />
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll wide results.) -->
-			<div class="overflow-x-auto" role="region" aria-label="Import-Ergebnistabelle" tabindex="0">
+			<div
+				class="overflow-x-auto"
+				role="region"
+				aria-label="Import-Ergebnistabelle"
+				aria-busy={isRunning}
+				tabindex="0"
+			>
 				<table class="w-full text-left text-sm">
 					<caption class="sr-only">Ergebnis je Datensatz</caption><thead>
 						<tr>

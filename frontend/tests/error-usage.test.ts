@@ -37,6 +37,11 @@ describe('colours', () => {
 		}
 	);
 
+	// The grey, red or green of Tailwind fits only one of the two themes.
+	it.each(pages)('%s has no text in a fixed shade', (file) => {
+		expect(readFileSync(file, 'utf8')).not.toMatch(/\btext-[a-z]+-\d{2,3}\b/);
+	});
+
 	it.each(pages)('%s uses only variables that exist', (file) => {
 		const code = readFileSync(file, 'utf8');
 		const own = definedIn(code);
