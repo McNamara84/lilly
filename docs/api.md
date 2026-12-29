@@ -115,6 +115,20 @@ ein Heft, das ihn enthält. `POST /admin/reports/{id}/remove-content`
 und `/dismiss` entscheiden über alle offenen Meldungen zum selben Inhalt. `text` und `note` sind reiner
 Text.
 
+## Hefte und ihre Nachbarn
+
+`GET /issues/{id}` nennt unter `previous` und `next` das vorherige und das nächste Heft derselben Auflage mit
+`id`, `issue_number` und `issue_number_end`. Am Anfang und am Ende einer Auflage ist der Wert `null`.
+Nummern ohne Heft werden übersprungen.
+
+## Tausche mit nur einer Bestätigung
+
+`POST /me/trades/{trade_id}/cancel` antwortet mit `409 trade_receipt_confirmed`, sobald eine Seite den Erhalt
+bestätigt hat. `GET /admin/trades` listet solche Tausche, die älteste Bestätigung zuerst und höchstens 100;
+`total` zählt alle. `POST /admin/trades/{id}/cancel` bricht einen davon ab oder antwortet mit `409
+trade_not_one_sided`. Regeln und Folgen stehen unter
+[Wenn die zweite Bestätigung ausbleibt](trading.md#wenn-die-zweite-bestätigung-ausbleibt).
+
 ## Feedback und Hinweise für Admins
 
 `POST /feedback` nimmt eine Nachricht an die Admins entgegen, mit und ohne Anmeldung. Pflicht sind

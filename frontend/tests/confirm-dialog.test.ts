@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
 import ConfirmDialog from '../src/lib/components/ui/ConfirmDialog.svelte';
-import { pressEscape } from './fixtures/dialog';
+import { forceClosed, pressEscape } from './fixtures/dialog';
 
 const onconfirm = vi.fn();
 const onclose = vi.fn();
@@ -40,6 +40,20 @@ describe('confirmation dialog', () => {
 		expect(screen.getByTestId('confirm-button')).toBeDisabled();
 		expect(screen.getByTestId('cancel-button')).toBeDisabled();
 		await pressEscape(screen.getByTestId('confirm-dialog'));
+		expect(onclose).not.toHaveBeenCalled();
+
+		pending.resolve();
+		await waitFor(() => expect(onclose).toHaveBeenCalledOnce());
+	});
+
+	it('reopens when the browser closes it during the action', async () => {
+		const pending = Promise.withResolvers<void>();
+		onconfirm.mockReturnValue(pending.promise);
+		render(ConfirmDialog, { props });
+		await userEvent.click(screen.getByTestId('confirm-button'));
+
+		await forceClosed(screen.getByTestId('confirm-dialog'));
+		expect(screen.getByTestId<HTMLDialogElement>('confirm-dialog').open).toBe(true);
 		expect(onclose).not.toHaveBeenCalled();
 
 		pending.resolve();

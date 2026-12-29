@@ -1,9 +1,6 @@
+import { confirmQuestion } from './collection-helpers';
 import { expect, test } from './fixtures';
-
-const PNG = Buffer.from(
-	'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVQI12P0WefPwMDAxMDAwMDAAAAPkwFN/OEGTAAAAABJRU5ErkJggg==',
-	'base64'
-);
+import { PNG } from './photo-helpers';
 
 test.describe('Personal issue photos', () => {
 	test('upload, quota, persistence, deletion and collection privacy work end to end', async ({
@@ -40,7 +37,10 @@ test.describe('Personal issue photos', () => {
 		await expect(page.getByTestId('photo-uploader')).toBeVisible();
 		await expect(page.getByTestId('photo-count')).toHaveText('0/4');
 		const input = page.getByTestId('photo-file-input');
-		await expect(input).toHaveAttribute('capture', 'environment');
+		await expect(input).not.toHaveAttribute('capture');
+		// Only touch devices offer the camera.
+		const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+		await expect(page.getByTestId('photo-camera-button')).toBeVisible({ visible: touch });
 
 		for (let index = 1; index <= 4; index += 1) {
 			await input.setInputFiles({
@@ -51,7 +51,7 @@ test.describe('Personal issue photos', () => {
 			await expect(page.getByTestId('photo-count')).toHaveText(`${index}/4`);
 		}
 		await expect(page.getByTestId('photo-dropzone')).toBeDisabled();
-		await expect(page.getByText('Alle vier Foto-Slots sind belegt')).toBeVisible();
+		await expect(page.getByText('Alle vier Plätze sind belegt')).toBeVisible();
 
 		const fifth = await page.request.post(`/api/v1/me/collection/${entryId}/photos`, {
 			multipart: {
@@ -87,8 +87,8 @@ test.describe('Personal issue photos', () => {
 		expect(makePrivate.ok()).toBe(true);
 		expect((await anonymousRequest.get(photos[0].content_url)).status()).toBe(404);
 
-		page.once('dialog', (dialog) => dialog.accept());
 		await page.getByTestId(`delete-photo-${photos[0].id}`).click();
+		await confirmQuestion(page, 'Foto löschen?');
 		await expect(page.getByTestId('photo-count')).toHaveText('3/4');
 		await expect(page.getByTestId('photo-dropzone')).toBeEnabled();
 
@@ -100,6 +100,62 @@ test.describe('Personal issue photos', () => {
 				`/api/v1/me/collection/${entryId}/photos/${photo.id}`
 			);
 			expect(response.status()).toBe(204);
+		}
+	});
+
+	test('a photo beyond the limits is shrunk in the browser', async ({ page }) => {
+		const collection = (await (
+			await page.request.get('/api/v1/me/collection?per_page=100')
+		).json()) as { data: Array<{ id: number; issue_id: number; issue_number: number }> };
+		const entry = collection.data.find((candidate) => candidate.issue_number === 1)!;
+		const photosPath = `/api/v1/me/collection/${entry.id}/photos`;
+		const reset = await page.request.patch(`/api/v1/me/collection/${entry.id}`, {
+			data: { status: 'owned' }
+		});
+		expect(reset.ok()).toBe(true);
+		await page.goto(`/issues/${entry.issue_id}`);
+		await expect(page.getByTestId('photo-count')).toHaveText('0/4');
+
+		try {
+			// The browser creates the file itself, because handing over megabytes takes long.
+			const size = await page.getByTestId('photo-file-input').evaluate(async (element) => {
+				const tile = document.createElement('canvas');
+				tile.width = tile.height = 500;
+				const noise = tile.getContext('2d')!.createImageData(500, 500);
+				for (let index = 0; index < noise.data.length; index++) {
+					noise.data[index] = index % 4 === 3 ? 255 : Math.random() * 256;
+				}
+				tile.getContext('2d')!.putImageData(noise, 0, 0);
+				const canvas = document.createElement('canvas');
+				canvas.width = 5000;
+				canvas.height = 4000;
+				const context = canvas.getContext('2d')!;
+				context.fillStyle = context.createPattern(tile, 'repeat')!;
+				context.fillRect(0, 0, 5000, 4000);
+				const blob = await new Promise<Blob>((resolve) =>
+					canvas.toBlob((result) => resolve(result!), 'image/jpeg', 0.8)
+				);
+				const files = new DataTransfer();
+				files.items.add(new File([blob], 'gross.jpg', { type: 'image/jpeg' }));
+				const input = element as HTMLInputElement;
+				input.files = files.files;
+				input.dispatchEvent(new Event('change', { bubbles: true }));
+				return blob.size;
+			});
+			expect(size).toBeGreaterThan(5 * 1024 * 1024);
+
+			await expect(page.getByTestId('photo-message')).toHaveText('„gross.jpg“ wurde hochgeladen.', {
+				timeout: 20_000
+			});
+			await expect(page.getByTestId('photo-count')).toHaveText('1/4');
+			const stored = await (await page.request.get(photosPath)).json();
+			expect(stored).toEqual([expect.objectContaining({ width: 2048, height: 1638 })]);
+		} finally {
+			for (const { id } of (await (await page.request.get(photosPath)).json()) as Array<{
+				id: number;
+			}>) {
+				await page.request.delete(`${photosPath}/${id}`);
+			}
 		}
 	});
 });

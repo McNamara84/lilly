@@ -146,9 +146,13 @@
 }
 
 /* ===== Issue Details ===== */
-/* The page behind stays in place. The gutter keeps its width when the scrollbar disappears. */
+/* The page behind stays in place. */
 :root:has(dialog.sheet[open]) {
 	overflow: hidden;
+}
+
+/* Only for pages with a scrollbar, the others would get a gap. */
+:root.keeps-scrollbar-gutter {
 	scrollbar-gutter: stable;
 }
 

@@ -1,3 +1,4 @@
+import { confirmQuestion } from './collection-helpers';
 import { expect, unauthenticatedTest as test } from './fixtures';
 import { waitForOfflineData, queueOfflineChanges } from './pwa-helpers';
 
@@ -148,6 +149,7 @@ test('protects same-tab edits and failed profile saves until persistence succeed
 	expect(dialogs[0]).toContain('Ungespeicherte Eingaben');
 	await expect(page.getByTestId('issue-detail-sheet')).toBeVisible();
 	await page.keyboard.press('Escape');
+	await confirmQuestion(page, 'Änderungen verwerfen?');
 	await page.getByTestId('profile-link').click();
 	const name = page.getByTestId('profile-display-name-input');
 	await name.fill('x');

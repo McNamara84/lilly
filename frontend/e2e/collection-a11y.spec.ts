@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
-import { openFilters } from './collection-helpers';
+import type { Page } from '@playwright/test';
+import { clickBesideSheet, deleteOpenCopy, openFilters } from './collection-helpers';
 import { expect, test } from './fixtures';
+import { PNG } from './photo-helpers';
 
 // ---------------------------------------------------------------------------
 // Collection page accessibility
@@ -197,7 +199,7 @@ test.describe('Add to Collection Page Accessibility', () => {
 		} finally {
 			await firstCell.click();
 			if (originalStatus === 'missing') {
-				await page.getByTestId('delete-button').click();
+				await deleteOpenCopy(page);
 			} else {
 				await page.getByTestId(`status-${originalStatus}`).click();
 				await page.getByTestId('save-button').click();
@@ -212,79 +214,230 @@ test.describe('Add to Collection Page Accessibility', () => {
 // Detail sheet accessibility
 // ---------------------------------------------------------------------------
 
-test.describe('Detail Sheet Accessibility', () => {
-	test.beforeEach(async ({ page }) => {
-		await page.goto('/collection');
+interface Entry {
+	id: number;
+	issue_id: number;
+	title: string;
+	status: string;
+	condition_grade: string | null;
+	notes: string | null;
+}
+
+/** Other tests of the same worker leave this entry as they found it. */
+async function firstEntry(page: Page): Promise<Entry> {
+	const response = await page.request.get('/api/v1/me/collection?per_page=1');
+	expect(response.ok()).toBe(true);
+	return ((await response.json()) as { data: Entry[] }).data[0];
+}
+
+async function openSheet(page: Page) {
+	await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden({ timeout: 10000 });
+	const card = page.getByTestId('cover-card').first();
+	await card.click();
+	const sheet = page.getByTestId('issue-detail-sheet');
+	await expect(sheet).toBeVisible({ timeout: 5000 });
+	return { card, sheet };
+}
+
+for (const viewport of [
+	{ width: 1280, height: 900 },
+	{ width: 375, height: 812 }
+]) {
+	test.describe(`Detail Sheet Accessibility at ${viewport.width} px`, () => {
+		test.use({ viewport });
+
+		test('is a modal dialog named after the issue', async ({ page }) => {
+			await page.goto('/collection');
+			const { sheet } = await openSheet(page);
+
+			expect(await sheet.evaluate((element) => element.matches(':modal'))).toBe(true);
+			const title = await sheet.getByRole('heading', { level: 2 }).textContent();
+			await expect(page.getByRole('dialog', { name: title!.trim() })).toBeVisible();
+			await expect(sheet.getByRole('radiogroup')).toHaveCount(2);
+			await expect(
+				sheet.getByRole('radiogroup', { name: 'Status' }).getByRole('radio')
+			).toHaveCount(3);
+		});
+
+		test('keeps the focus inside and returns it to the cell', async ({ page }) => {
+			await page.goto('/collection/add?series=maddrax');
+			const cell = page.getByTestId('series-status-cell').nth(3);
+			await cell.focus();
+			await page.keyboard.press('Enter');
+			const sheet = page.getByTestId('issue-detail-sheet');
+			await expect(sheet).toBeVisible();
+
+			for (let step = 1; step <= 30; step++) {
+				await page.keyboard.press('Tab');
+				// The body stands for the browser's own controls.
+				const inside = await page.evaluate(
+					() =>
+						document.activeElement === document.body ||
+						document.activeElement!.closest('dialog') !== null
+				);
+				expect(inside, `focus after ${step} steps`).toBe(true);
+			}
+
+			await page.keyboard.press('Escape');
+			await expect(sheet).toBeHidden();
+			await expect(cell).toBeFocused();
+		});
+
+		test('changes status and condition with the arrow keys', async ({ page }) => {
+			const original = await firstEntry(page);
+			try {
+				await page.request.patch(`/api/v1/me/collection/${original.id}`, {
+					data: { status: 'owned', condition_grade: 'Z2' }
+				});
+				await page.goto('/collection');
+				const { card, sheet } = await openSheet(page);
+				await sheet.getByTestId('status-owned').focus();
+				await page.keyboard.press('ArrowRight');
+				await expect(sheet.getByTestId('status-duplicate')).toBeFocused();
+				await expect(sheet.getByTestId('status-duplicate')).toBeChecked();
+				await sheet.getByTestId('condition-chip-Z2').focus();
+				await page.keyboard.press('ArrowRight');
+				await expect(sheet.getByTestId('condition-chip-Z3')).toBeFocused();
+				await expect(sheet.getByTestId('condition-chip-Z3')).toBeChecked();
+
+				await sheet.getByTestId('save-button').focus();
+				await page.keyboard.press('Enter');
+				await expect(sheet).toBeHidden();
+				await expect(card).toContainText('Z3');
+				await expect
+					.poll(async () => {
+						const { status, condition_grade } = await firstEntry(page);
+						return { status, condition_grade };
+					})
+					.toEqual({ status: 'duplicate', condition_grade: 'Z3' });
+			} finally {
+				const { status, condition_grade } = original;
+				const restored = await page.request.patch(`/api/v1/me/collection/${original.id}`, {
+					data: { status, condition_grade }
+				});
+				expect(restored.ok()).toBe(true);
+			}
+		});
+
+		test('keeps the page behind in place', async ({ page }) => {
+			await page.goto('/collection/add?series=maddrax');
+			await expect(page.getByTestId('series-status-cell').first()).toBeVisible();
+			const layout = () =>
+				page.evaluate(() => ({
+					scroll: window.scrollY,
+					width: document.querySelector('main')!.getBoundingClientRect().width
+				}));
+			const before = await layout();
+			await page.getByTestId('series-status-cell').first().click();
+			await expect(page.getByTestId('issue-detail-sheet')).toBeVisible();
+
+			await page.mouse.move(10, 10);
+			await page.mouse.wheel(0, 600);
+			// Scrolling is not finished when the call returns.
+			await page.waitForTimeout(300);
+			expect(await layout()).toEqual(before);
+		});
+
+		test('Escape and a click beside it close an unchanged sheet at once', async ({ page }) => {
+			await page.goto('/collection');
+			const { card, sheet } = await openSheet(page);
+			await page.keyboard.press('Escape');
+			await expect(sheet).toBeHidden({ timeout: 3000 });
+			await expect(card).toBeFocused();
+
+			await openSheet(page);
+			await clickBesideSheet(page);
+			await expect(sheet).toBeHidden();
+		});
+
+		test('the back button closes it and asks before it loses a note', async ({ page }) => {
+			await page.goto('/');
+			await page.goto('/collection');
+			const { sheet } = await openSheet(page);
+			const address = page.url();
+			await page.goBack();
+			await expect(sheet).toBeHidden();
+			expect(page.url()).toBe(address);
+
+			await openSheet(page);
+			const note = page.getByTestId('notes-textarea');
+			await note.fill('Noch nicht gespeichert');
+			await page.goBack();
+			const question = page.getByRole('alertdialog', { name: 'Änderungen verwerfen?' });
+			await expect(question).toBeVisible();
+			await question.getByRole('button', { name: 'Weiter bearbeiten' }).click();
+			await expect(question).toBeHidden();
+			await expect(note).toHaveValue('Noch nicht gespeichert');
+
+			// Browsers close a dialog on repeated presses without asking the page.
+			for (let press = 1; press <= 5; press++) await page.keyboard.press('Escape');
+			await expect(sheet).toBeVisible();
+			await expect(note).toHaveValue('Noch nicht gespeichert');
+
+			// Whether the last press opened the question depends on the browser. It must be usable then.
+			await expect(async () => {
+				if (await question.isVisible()) {
+					await question
+						.getByRole('button', { name: 'Weiter bearbeiten' })
+						.click({ timeout: 1000 });
+				}
+				await expect(question).toBeHidden({ timeout: 1000 });
+			}).toPass();
+			await page.goBack();
+			await question.getByRole('button', { name: 'Verwerfen' }).click();
+			await expect(sheet).toBeHidden();
+			expect(page.url()).toBe(address);
+		});
+
+		for (const colorScheme of ['light', 'dark'] as const) {
+			test(`has no accessibility violations in the ${colorScheme} theme`, async ({ page }) => {
+				await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+				const original = await firstEntry(page);
+				const photos = `/api/v1/me/collection/${original.id}/photos`;
+				let photoId: number | undefined;
+				const violations = async () => (await new AxeBuilder({ page }).analyze()).violations;
+				try {
+					await page.request.patch(`/api/v1/me/collection/${original.id}`, {
+						data: { status: 'owned', condition_grade: 'Z2' }
+					});
+					const uploaded = await page.request.post(photos, {
+						multipart: { photo: { name: 'photo.png', mimeType: 'image/png', buffer: PNG } }
+					});
+					expect(uploaded.ok()).toBe(true);
+					photoId = ((await uploaded.json()) as { id: number }).id;
+
+					await page.goto('/collection');
+					await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+					const { sheet } = await openSheet(page);
+					const thumbnail = sheet.getByRole('button', { name: 'Foto 1 vergrößern' });
+					await expect(thumbnail).toBeVisible();
+					expect(await violations(), 'detail sheet').toEqual([]);
+
+					// WebKit does not focus buttons on a click, so only a key press can return the focus.
+					await thumbnail.press('Enter');
+					await expect(page.getByTestId('photo-dialog')).toBeVisible();
+					expect(await violations(), 'photo viewer').toEqual([]);
+					await page.keyboard.press('Escape');
+					await expect(page.getByTestId('photo-dialog')).toBeHidden();
+					await expect(sheet).toBeVisible();
+					await expect(thumbnail).toBeFocused();
+
+					await page.getByTestId('delete-button').press('Enter');
+					await expect(page.getByTestId('confirm-dialog')).toBeVisible();
+					await expect(page.getByTestId('cancel-button')).toBeFocused();
+					expect(await violations(), 'question').toEqual([]);
+					await page.keyboard.press('Escape');
+					await expect(page.getByTestId('confirm-dialog')).toBeHidden();
+					await expect(page.getByTestId('delete-button')).toBeFocused();
+				} finally {
+					if (photoId !== undefined) await page.request.delete(`${photos}/${photoId}`);
+					const { status, condition_grade } = original;
+					const restored = await page.request.patch(`/api/v1/me/collection/${original.id}`, {
+						data: { status, condition_grade }
+					});
+					expect(restored.ok()).toBe(true);
+				}
+			});
+		}
 	});
-
-	test('detail sheet uses dialog role with aria-modal', async ({ page }) => {
-		await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden({ timeout: 10000 });
-
-		const firstCard = page.getByTestId('cover-card').first();
-		await expect(firstCard).toBeVisible();
-
-		await firstCard.click();
-		const sheet = page.getByTestId('issue-detail-sheet');
-		await expect(sheet).toBeVisible({ timeout: 5000 });
-
-		await expect(sheet).toHaveAttribute('role', 'dialog');
-		await expect(sheet).toHaveAttribute('aria-modal', 'true');
-	});
-
-	test('detail sheet has descriptive aria-label', async ({ page }) => {
-		await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden({ timeout: 10000 });
-
-		const firstCard = page.getByTestId('cover-card').first();
-		await expect(firstCard).toBeVisible();
-
-		await firstCard.click();
-		const sheet = page.getByTestId('issue-detail-sheet');
-		await expect(sheet).toBeVisible({ timeout: 5000 });
-
-		const label = await sheet.getAttribute('aria-label');
-		expect(label).toMatch(/Heftdetails:/);
-	});
-
-	test('detail sheet status buttons use radiogroup pattern', async ({ page }) => {
-		await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden({ timeout: 10000 });
-
-		const firstCard = page.getByTestId('cover-card').first();
-		await expect(firstCard).toBeVisible();
-
-		await firstCard.click();
-		await expect(page.getByTestId('issue-detail-sheet')).toBeVisible({ timeout: 5000 });
-
-		const radiogroup = page.getByTestId('issue-detail-sheet').getByRole('radiogroup');
-		await expect(radiogroup).toBeVisible();
-
-		const radios = radiogroup.getByRole('radio');
-		expect(await radios.count()).toBe(3);
-	});
-
-	test('Escape key closes detail sheet', async ({ page }) => {
-		await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden({ timeout: 10000 });
-
-		const firstCard = page.getByTestId('cover-card').first();
-		await expect(firstCard).toBeVisible();
-
-		await firstCard.click();
-		await expect(page.getByTestId('issue-detail-sheet')).toBeVisible({ timeout: 5000 });
-
-		await page.keyboard.press('Escape');
-		await expect(page.getByTestId('issue-detail-sheet')).toBeHidden({ timeout: 3000 });
-	});
-
-	test('backdrop is presentational (not a button)', async ({ page }) => {
-		await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden({ timeout: 10000 });
-
-		const firstCard = page.getByTestId('cover-card').first();
-		await expect(firstCard).toBeVisible();
-
-		await firstCard.click();
-		const backdrop = page.getByTestId('detail-sheet-backdrop');
-		await expect(backdrop).toBeVisible({ timeout: 5000 });
-
-		const role = await backdrop.getAttribute('role');
-		expect(role).toBe('none');
-	});
-});
+}

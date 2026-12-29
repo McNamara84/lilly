@@ -356,6 +356,25 @@
         "mobile": "Bottom sheet, slides up from bottom, max 85vh, draggable handle",
         "desktop": "Side panel, slides in from right, 420px width"
       },
+      "props": {
+        "onsave": {
+          "type": "(form: CollectionEntryForm) => Promise<void>",
+          "required": true,
+          "description": "Rejects if nothing was stored; the sheet then shows the error and stays open"
+        },
+        "ondelete": {
+          "type": "() => Promise<void>",
+          "required": false,
+          "description": "Called after the question; rejects like onsave"
+        },
+        "onclose": { "type": "() => void", "required": true }
+      },
+      "behavior": {
+        "dialog": "Native modal dialog: focus and scrolling stay inside, the close button stays in view",
+        "closing": "Escape, the back button, a click beside it and choosing another copy ask 'Änderungen verwerfen?' only if something is unsaved",
+        "pending": "Locked for at least 300 ms while saving or deleting, so that a double click has no second effect",
+        "questions": "Deleting always asks and names what is lost. Switching to 'wanted' asks if it deletes photos"
+      },
       "sections": [
         {
           "name": "header",
@@ -363,7 +382,8 @@
             "Large cover image (swipeable if user has photos)",
             "Issue number + title",
             "Author + publication date",
-            "Cycle/arc name"
+            "Cycle/arc name",
+            "Link 'Bewertungen und Kommentare' to the issue page"
           ]
         },
         {
@@ -398,7 +418,7 @@
     },
 
     "ConditionChips": {
-      "description": "Horizontal chip group for selecting Heftroman condition grade Z0–Z4. Single-select.",
+      "description": "Horizontal chip group for selecting Heftroman condition grade Z0–Z4. Single-select. One tab stop; arrow keys, Home and End change the grade.",
       "file": "src/lib/components/collection/ConditionChips.svelte",
       "props": {
         "value": { "type": "'Z0'|'Z1'|'Z2'|'Z3'|'Z4'|null", "required": true },
@@ -523,7 +543,7 @@
       },
       "layout": {
         "top": "Partner avatar + display name + location (if public)",
-        "middle": "Two columns: 'Du bietest' (your duplicates they want) | 'Du erhältst' (their duplicates you want). Each shows mini CoverCards.",
+        "middle": "Two columns: 'Du bietest' (your duplicates they want) | 'Du erhältst' (their duplicates you want). Each shows mini CoverCards with a link 'Details' to the issue page beside the checkbox.",
         "bottom": "Match score indicator + 'Tausch vorschlagen' CTA button"
       },
       "visual": {
@@ -655,21 +675,55 @@
     },
 
     "PhotoUploader": {
-      "description": "Photo upload component for documenting Heftroman condition. Supports camera capture (mobile) and file selection.",
+      "description": "Photo upload component for documenting Heftroman condition. Offers the camera on touch devices and existing photos everywhere.",
       "file": "src/lib/components/media/PhotoUploader.svelte",
       "props": {
-        "entry_id": { "type": "number", "required": true },
-        "existing_photos": { "type": "Array<CollectionPhoto>", "default": [] },
-        "max_photos": { "type": "number", "default": 4 }
+        "entryId": { "type": "number", "required": true },
+        "onphotoschange": {
+          "type": "(count: number | null) => void",
+          "required": false,
+          "description": "Reports the number of photos, null while it is unknown"
+        }
       },
       "features": [
         "Drag-and-drop zone with dashed border",
-        "Camera-compatible file input using capture=environment on supported mobile browsers",
+        "Button 'Foto aufnehmen' with capture=environment, only for pointer: coarse",
+        "File input without capture for one or more existing photos",
+        "Photos with more pixels or bytes than allowed are shrunk in the browser first",
+        "One message for all photos of a selection, naming every photo that is missing",
         "Photo preview grid using four stable slots",
         "Delete button with confirmation",
         "Upload progress indicator per photo",
         "Server-authoritative validation and normalisation (max 2048px, 85% JPEG quality)"
       ]
+    },
+
+    "ConfirmDialog": {
+      "description": "Question before a final action, as a modal alertdialog above the page or above the detail sheet.",
+      "file": "src/lib/components/ui/ConfirmDialog.svelte",
+      "props": {
+        "heading": { "type": "string", "required": true },
+        "confirm_label": { "type": "string", "required": true },
+        "cancel_label": { "type": "string", "default": "Abbrechen" },
+        "onconfirm": {
+          "type": "() => void | Promise<void>",
+          "required": true,
+          "description": "Rejects if the action failed; the question then shows the error and stays open"
+        },
+        "onclose": { "type": "() => void", "required": true },
+        "children": {
+          "type": "Snippet",
+          "required": true,
+          "description": "Names what will be lost"
+        }
+      },
+      "behavior": "Starts on the button that changes nothing. Escape cancels, except while the action runs."
+    },
+
+    "ExploreNavigation": {
+      "description": "Links 'Sammlungen', 'Serien' and 'Statistik' above the public pages. aria-current marks the current one; 'Serien' stays marked on the pages of a series.",
+      "file": "src/lib/components/navigation/ExploreNavigation.svelte",
+      "used_by": ["/explore", "/explore/statistics", "/series", "/series/[slug]"]
     },
 
     "ThemeToggle": {

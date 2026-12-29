@@ -37,6 +37,7 @@
 		error = '';
 		try {
 			await onconfirm();
+			pending = false;
 			// Only closing it here lets the browser return the focus.
 			dialog?.close();
 		} catch (cause) {
@@ -48,6 +49,12 @@
 			await tick();
 			confirmButton?.focus();
 		}
+	}
+
+	function handleClosed(event: Event & { currentTarget: HTMLDialogElement }) {
+		// Browsers ignore the page when Escape is pressed again and again.
+		if (pending) event.currentTarget.showModal();
+		else onclose();
 	}
 </script>
 
@@ -62,7 +69,7 @@
 	oncancel={(event) => {
 		if (pending) event.preventDefault();
 	}}
-	{onclose}
+	onclose={handleClosed}
 	data-testid="confirm-dialog"
 >
 	<h2 id="{id}-heading" class="text-lg font-bold">{heading}</h2>

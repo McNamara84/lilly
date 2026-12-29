@@ -6,8 +6,13 @@ import type { Issue } from '#lib/api/series.js';
 import type { CollectionEntry, CollectionEntryForm } from '#lib/api/collection.js';
 import { DEFAULT_PHOTO_POLICY } from '#lib/api/media.js';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
-import { clickBeside, pressEscape } from './fixtures/dialog';
-import { pressBack, setTestURL, testPage } from '../test-support/navigation.svelte.js';
+import { clickBeside, forceClosed, pressEscape } from './fixtures/dialog';
+import {
+	pressBack,
+	renderedAddress,
+	setTestURL,
+	testPage
+} from '../test-support/navigation.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
 import { firstSkulls, secondSkulls, sinclairEntry, thirdSkulls } from './fixtures/editions';
 import { entry as onlyEditionEntry, issue as onlyEditionIssue } from './fixtures/offline';
@@ -337,13 +342,15 @@ describe('IssueDetailSheet', () => {
 			expect(screen.getByTestId('notes-textarea')).toHaveValue('New note');
 		});
 
-		// Chrome does this when Escape is pressed again and again.
 		it('keeps them when the browser closes the dialog on its own', async () => {
 			await openSheet();
 			await changeNotes();
-			sheet().close();
+			const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+			await forceClosed(sheet());
 			await waitFor(() => expect(question()).toBeInTheDocument());
 			expect(sheet().open).toBe(true);
+			// The last one lies on top, and only that one can be used.
+			expect(showModal.mock.contexts).toEqual([sheet(), question()]);
 			expect(screen.getByTestId('notes-textarea')).toHaveValue('New note');
 			expect(onclose).not.toHaveBeenCalled();
 		});
@@ -1070,6 +1077,26 @@ describe('IssueDetailSheet', () => {
 		expect(screen.queryByText(/Zyklus/)).not.toBeInTheDocument();
 	});
 
+	describe('page behind', () => {
+		const root = document.documentElement;
+		const open = () =>
+			render(IssueDetailSheet, {
+				props: { issue: sampleIssue, collection_entry: sampleEntry, onclose, onsave }
+			});
+
+		it.each([
+			['keeps the width of its scrollbar', window.innerWidth - 15, true],
+			['gets no gap if it does not scroll', window.innerWidth, false]
+		])('%s', async (_, clientWidth, reserved) => {
+			vi.spyOn(root, 'clientWidth', 'get').mockReturnValue(clientWidth);
+			const { unmount } = open();
+			await screen.findByTestId('issue-detail-sheet');
+			expect(root.classList.contains('keeps-scrollbar-gutter')).toBe(reserved);
+			unmount();
+			expect(root).not.toHaveClass('keeps-scrollbar-gutter');
+		});
+	});
+
 	describe('link to the issue page', () => {
 		const link = () => screen.getByTestId('issue-page-link');
 		const open = (overrides = {}) =>
@@ -1083,7 +1110,7 @@ describe('IssueDetailSheet', () => {
 				}
 			});
 
-		it('replaces the history entry of the sheet', async () => {
+		it('leaves no history entry of the sheet behind', async () => {
 			setTestURL('/collection');
 			open();
 			await waitFor(() => expect(testPage.state.layer).toBeDefined());
@@ -1091,10 +1118,10 @@ describe('IssueDetailSheet', () => {
 			expect(link()).toHaveAttribute('href', '/issues/42');
 
 			await userEvent.click(link());
-			await waitFor(() => expect(testPage.url.pathname).toBe('/issues/42'));
+			await waitFor(() => expect(renderedAddress()).toMatch(/\/issues\/42$/));
 			expect(onclose).not.toHaveBeenCalled();
 			await pressBack();
-			expect(testPage.url.pathname).toBe('/collection');
+			expect(renderedAddress()).toMatch(/\/collection$/);
 			expect(testPage.state.layer).toBeUndefined();
 		});
 

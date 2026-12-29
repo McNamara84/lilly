@@ -30,6 +30,12 @@ export async function pressEscape(dialog: HTMLElement): Promise<void> {
 	if (allowed) (dialog as HTMLDialogElement).close();
 }
 
+/** Closes a dialog like Chrome when Escape is pressed again and again: the page cannot prevent it. */
+export async function forceClosed(dialog: HTMLElement): Promise<void> {
+	await fireEvent(dialog, new Event('cancel', { cancelable: false }));
+	(dialog as HTMLDialogElement).close();
+}
+
 /** Presses and releases next to a dialog. The browser reports the dialog itself for its backdrop. */
 export async function clickBeside(dialog: HTMLElement): Promise<void> {
 	await fireEvent.pointerDown(dialog);

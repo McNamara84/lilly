@@ -530,7 +530,7 @@ Der implementierte Vertrag wird aus denselben Handler-Registrierungen wie der Ax
 | **GET**             | `/api/v1/me/trades/{trade_id}`                    | Ja           | Tausch-Snapshot einschließlich Thread-ID                                                |
 | **POST**            | `/api/v1/me/trades/{trade_id}/accept`             | Ja           | Vorschlag als Empfänger annehmen                                                        |
 | **POST**            | `/api/v1/me/trades/{trade_id}/complete`           | Ja           | Erhalt bestätigen; zweite Bestätigung überträgt die Sammlung atomar                     |
-| **POST**            | `/api/v1/me/trades/{trade_id}/cancel`             | Ja           | Offenen Tausch als Teilnehmer abbrechen                                                 |
+| **POST**            | `/api/v1/me/trades/{trade_id}/cancel`             | Ja           | Offenen Tausch als Teilnehmer abbrechen, solange niemand den Erhalt bestätigt hat       |
 | **PUT/DELETE**      | `/api/v1/me/trades/{trade_id}/rating`             | Ja           | Eigene Bewertung des Tauschpartners speichern oder zurückziehen                         |
 | **POST**            | `/api/v1/me/trades/{trade_id}/rating/reports`     | Ja           | Erhaltene Bewertung melden                                                              |
 | **GET**             | `/api/v1/me/messages`                             | Ja           | Thread-Inbox mit Vorschau und Ungelesen-Zähler                                          |
@@ -587,6 +587,8 @@ Alle Admin-Endpunkte erfordern einen authentifizierten Nutzer mit der Rolle `adm
 | **GET**  | `/api/v1/admin/reports`                        | Admin | Offene Meldungen zu Kommentaren und Tauschbewertungen                                       |
 | **POST** | `/api/v1/admin/reports/{id}/remove-content`    | Admin | Gemeldeten Inhalt entfernen und Meldungen schließen                                         |
 | **POST** | `/api/v1/admin/reports/{id}/dismiss`           | Admin | Meldungen zum Inhalt zurückweisen                                                           |
+| **GET**  | `/api/v1/admin/trades`                         | Admin | Tausche mit nur einer Bestätigung, ohne Nachrichten                                         |
+| **POST** | `/api/v1/admin/trades/{id}/cancel`             | Admin | Tausch mit nur einer Bestätigung abbrechen                                                  |
 
 Veröffentlichungsereignisse bleiben als append-only Historie erhalten: Serien mit vorhandenen Auditereignissen können nicht gelöscht werden. Wird ein Benutzerkonto gelöscht, wird lediglich der Akteursbezug des Ereignisses entfernt; die historische Freigabeentscheidung selbst bleibt bestehen.
 
@@ -624,6 +626,11 @@ Die Statistik trennt physische Exemplare von logischen Ausgaben:
 - Die eigene Statistik ist immer authentifiziert abrufbar. Die Profilstatistik ist öffentlich nur
   verfügbar, wenn `profile_public` und `collection_public` gesetzt sind. Der direkte öffentliche
   Sammlungslink folgt weiterhin ausschließlich `collection_public`.
+
+Der Browser verkleinert große Fotos vor dem Hochladen (`lib/media/prepare-photo.ts`): Hat ein Bild mehr
+als `max_edge` Pixel Kantenlänge oder mehr als `max_upload_bytes`, wird daraus ein JPEG mit höchstens
+`max_edge` Pixeln und Qualität 0,9. Beide Grenzen liefert `/api/v1/media/photo-policy`. Kann der Browser
+eine Datei nicht lesen, sendet er sie unverändert. Der Server prüft und normalisiert in jedem Fall selbst.
 
 Avatar-Uploads verwenden dieselbe inhaltsbasierte JPEG-/PNG-/WebP-Prüfung und Normalisierung wie
 Sammlungsfotos. API-Antworten enthalten nur die kontrollierte URL
@@ -675,7 +682,7 @@ Wunschliste und Tauschliste lassen sich unabhängig voneinander über `/shared/{
 - Öffentlich sind Serie, Nummer, Titel, Cover und Anzahl gleicher Einträge. Auflage und Zustand erscheinen nur nach ausdrücklicher Wahl. Die Wunschliste zeigt nie einen Zustand, weil er wie eine Anforderung wirken würde.
 - Der Anzeigename mit Profillink erscheint nur bei öffentlichem Profil. Notizen, Fotos, E-Mail-Adresse, Exemplarnummern und interne Eintrags-IDs sind nie enthalten.
 
-Ein angenommener Tausch wird erst nach Bestätigung beider Teilnehmer abgeschlossen. Die zweite Bestätigung validiert die reservierten Sammlungseinträge gegen die unveränderlichen Item-Snapshots und überträgt beide Richtungen innerhalb derselben Transaktion. Empfangene Exemplare werden `owned`; persönliche Absendernotizen und -fotos wechseln nicht den Besitzer. Abgeschlossene und abgebrochene Tausche sind über `scope=closed` weiterhin mit ihrem Nachrichten-Thread abrufbar.
+Ein angenommener Tausch wird erst nach Bestätigung beider Teilnehmer abgeschlossen. Nach der ersten Bestätigung können die Teilnehmer ihn nicht mehr abbrechen, sondern nur noch Admins; Einzelheiten stehen unter [Wenn die zweite Bestätigung ausbleibt](trading.md#wenn-die-zweite-bestätigung-ausbleibt). Die zweite Bestätigung validiert die reservierten Sammlungseinträge gegen die unveränderlichen Item-Snapshots und überträgt beide Richtungen innerhalb derselben Transaktion. Empfangene Exemplare werden `owned`; persönliche Absendernotizen und -fotos wechseln nicht den Besitzer. Abgeschlossene und abgebrochene Tausche sind über `scope=closed` weiterhin mit ihrem Nachrichten-Thread abrufbar.
 
 ### 5.4 Authentifizierung
 

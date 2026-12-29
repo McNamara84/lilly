@@ -142,7 +142,7 @@
 	}
 
 	/** Runs the action at once, or after the user agreed to lose the changes. */
-	function guard(action: () => void) {
+	function guard(action: () => void | Promise<void>) {
 		if (unsavedChanges) ask('discard', action);
 		else action();
 	}
@@ -200,8 +200,12 @@
 		event.preventDefault();
 		if (pending || !issue) return;
 		const { id } = issue;
-		// Takes the place of the sheet in the history, so that one step back leads to the page behind.
-		guard(() => void goto(resolve(`issues/${id}`), { replace: true }));
+		guard(async () => {
+			// Then one step back leads to the page behind. Replacing the entry of the sheet instead makes
+			// SvelteKit keep the issue on the screen, because it takes both entries for the same page.
+			await layer.leave();
+			await goto(resolve(`issues/${id}`));
+		});
 	}
 
 	function handleBack() {
@@ -219,9 +223,19 @@
 	function handleCancel(event: Event) {
 		// Cancelling the photo selection sends an event of the same name from inside the sheet.
 		if (event.target !== event.currentTarget) return;
+		// The browser closes the sheet anyway. A question asked now would lie below the reopened sheet.
+		if (!event.cancelable) return;
 		// The sheet disappears when its page takes the issue away.
 		event.preventDefault();
 		requestClose();
+	}
+
+	function open(dialog: HTMLDialogElement) {
+		// The page behind no longer scrolls, but must not grow into the place of its scrollbar.
+		const root = document.documentElement;
+		root.classList.toggle('keeps-scrollbar-gutter', window.innerWidth > root.clientWidth);
+		dialog.showModal();
+		return () => root.classList.remove('keeps-scrollbar-gutter');
 	}
 
 	/** The backdrop belongs to the dialog, everything inside it to other elements. */
@@ -243,7 +257,7 @@
 
 {#if isOpen && issue}
 	<dialog
-		{@attach (element) => element.showModal()}
+		{@attach open}
 		use:trackUnsavedChanges={() => unsavedChanges}
 		class="sheet fixed inset-x-0 top-auto bottom-0 max-h-[85dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-2xl border border-(--glass-border) text-(--text-primary) backdrop:bg-black/50 md:inset-y-0 md:right-0 md:left-auto md:h-full md:max-h-none md:w-[420px] md:rounded-t-none md:rounded-l-2xl"
 		style="background: var(--surface-raised);"

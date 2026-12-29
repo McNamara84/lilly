@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, APIResponse, Page } from '@playwright/test';
+import { confirmQuestion } from './collection-helpers';
 import { expect, test } from './fixtures';
+import { cancelOpenTrade } from './trade-helpers';
 
 type TradeFixtureItem = {
 	entry_id: number;
@@ -158,6 +160,7 @@ test.describe('Trade lists', () => {
 
 	test('match, proposal, acceptance and bidirectional messages form one complete flow', async ({
 		page,
+		browser,
 		playwright
 	}, testInfo) => {
 		let tradeId: number | undefined;
@@ -239,7 +242,9 @@ test.describe('Trade lists', () => {
 					response.request().method() === 'POST' &&
 					new URL(response.url()).pathname === `/api/v1/me/trades/${tradeId}/complete`
 			);
+			await expect(page.getByTestId('cancel-trade-button')).toBeVisible();
 			await page.getByRole('button', { name: 'Tausch als erhalten bestätigen' }).click();
+			await confirmQuestion(page, 'Erhalt bestätigen?');
 			const firstCompletion = await firstCompletionResponse;
 			expect(firstCompletion.ok(), await firstCompletion.text()).toBe(true);
 			const awaitingPartner = (await firstCompletion.json()) as {
@@ -251,6 +256,42 @@ test.describe('Trade lists', () => {
 			expect(awaitingPartner.my_completion_confirmed_at).not.toBeNull();
 			expect(awaitingPartner.partner_completion_confirmed_at).toBeNull();
 			await expect(page.getByTestId('completion-waiting')).toBeVisible();
+
+			// From now on neither side can take the copies back.
+			await expect(page.getByTestId('trade-locked-hint')).toBeVisible();
+			await expect(page.getByTestId('cancel-trade-button')).toHaveCount(0);
+			const partnerContext = await browser.newContext({
+				storageState: await partner.storageState()
+			});
+			try {
+				const partnerPage = await partnerContext.newPage();
+				await partnerPage.goto(`/trades/${tradeId}`);
+				await expect(partnerPage.getByTestId('complete-trade-button')).toBeVisible();
+				await expect(partnerPage.getByTestId('trade-locked-hint')).toBeVisible();
+				await expect(partnerPage.getByTestId('cancel-trade-button')).toHaveCount(0);
+			} finally {
+				await partnerContext.close();
+			}
+			const refused = await partner.post(`/api/v1/me/trades/${tradeId}/cancel`);
+			expect(refused.status()).toBe(409);
+			expect(((await refused.json()) as { code: string }).code).toBe('trade_receipt_confirmed');
+
+			// The worker account is also an administrator.
+			await page.goto('/admin');
+			await page.getByTestId('admin-nav-trades').click();
+			const oneSided = page.getByRole('article', { name: `Tausch Nr. ${tradeId}`, exact: true });
+			await expect(oneSided).toContainText('Es fehlt die Bestätigung von');
+			await expect(oneSided).not.toContainText('Perfekt, danke!');
+			expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+			// WebKit does not focus buttons on a click, so only a key press can return the focus.
+			await oneSided.getByTestId('end-trade-button').press('Enter');
+			await expect(
+				page.getByRole('alertdialog', { name: `Tausch Nr. ${tradeId} beenden?` })
+			).toBeVisible();
+			expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+			await page.getByTestId('cancel-button').click();
+			await expect(oneSided.getByTestId('end-trade-button')).toBeFocused();
+			await page.goto(`/trades/${tradeId}`);
 
 			const secondCompletion = await partner.post(`/api/v1/me/trades/${tradeId}/complete`);
 			completed = secondCompletion.ok();
@@ -383,9 +424,7 @@ test.describe('Trade lists', () => {
 						.soft(failedRestoration, 'Both completed-trade fixtures must be restored')
 						.toBeUndefined();
 				} else if (tradeId !== undefined) {
-					const cancelled = await page.request.post(`/api/v1/me/trades/${tradeId}/cancel`);
-					// Report cleanup failures without replacing the original test error.
-					await expect.soft(cancelled).toBeOK();
+					await cancelOpenTrade(page.request, tradeId);
 				}
 			} finally {
 				await partner?.dispose();

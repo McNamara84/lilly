@@ -1,8 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, Page } from '@playwright/test';
 import type { CollectionEntry } from '../src/lib/api/collection';
-import { openFilters } from './collection-helpers';
+import { confirmQuestion, expectSheetClosed, openFilters } from './collection-helpers';
 import { expect, test } from './fixtures';
+import { cancelOpenTrade } from './trade-helpers';
 
 async function startFixtureImport(page: Page) {
 	await page.goto('/admin/import');
@@ -215,6 +216,7 @@ test.describe('Admin Import Flow', () => {
 				.getByTestId('edition-row')
 				.filter({ has: page.getByRole('button', { name: /E2E Fixture Series, 2\. Auflage/ }) });
 			await row.getByRole('button').click();
+			await confirmQuestion(page, /deaktivieren\?$/);
 			await expect(row).toHaveCount(0);
 			expect((await page.request.get(`/api/v1/issues/${reprint}`)).status()).toBe(404);
 			expect((await page.request.get(`/api/v1/issues/${mainIssue.id}`)).ok()).toBe(true);
@@ -309,6 +311,7 @@ test.describe('Admin Import Flow', () => {
 					await page.getByTestId('status-duplicate').click();
 					await page.getByTestId('save-button').click();
 					await expect(cell(page, '2')).toHaveAttribute('data-status', 'duplicate');
+					await expectSheetClosed(page);
 				});
 
 				await test.step('keep the edition after a reload and going back', async () => {
@@ -393,6 +396,7 @@ test.describe('Admin Import Flow', () => {
 					await expect(await partner.post(`/api/v1/me/trades/${openTrade}/accept`)).toBeOK();
 					await page.reload();
 					await page.getByRole('button', { name: 'Tausch als erhalten bestätigen' }).click();
+					await confirmQuestion(page, 'Erhalt bestätigen?');
 					await expect(page.getByTestId('completion-waiting')).toBeVisible();
 					await expect(await partner.post(`/api/v1/me/trades/${openTrade}/complete`)).toBeOK();
 					openTrade = null;
@@ -415,7 +419,7 @@ test.describe('Admin Import Flow', () => {
 				});
 			} finally {
 				if (openTrade !== null) {
-					await page.request.post(`/api/v1/me/trades/${openTrade}/cancel`);
+					await cancelOpenTrade(page.request, openTrade);
 				}
 				await clearCollection(page.request);
 				await clearCollection(partner);

@@ -160,10 +160,10 @@ Preserve database and original media volumes. Keep the additive migration and it
 key trigger; do not apply a destructive down migration. Verify health and persistent
 data before resuming public access.
 
-The privacy-text revision is `2026-12-31`. New environments use this default.
-Existing production files must update `PRIVACY_POLICY_VERSION=2026-12-31` when
+The privacy-text revision is `2027-01-01`. New environments use this default.
+Existing production files must update `PRIVACY_POLICY_VERSION=2027-01-01` when
 adopting the revised text; historical consent records retain the original version.
-The current revision adds reports about comments and trade ratings.
+The current revision adds what administrators see of trades with one confirmation.
 See [collection transfer](collection-transfer-format.md) and
 [personal export](personal-data-export.md) for data and access rules.
 
@@ -386,6 +386,13 @@ reports, so look there regularly. See the [process](community.md#meldungen-und-m
   Open reports wait for a decision.
 - **Rollback:** the migration adds two tables and one notification kind. As with every migration, an
   older release does not start afterwards (`Failed to run migrations`). Prefer a corrected newer release.
+
+### Trades with one confirmation
+
+After one member has confirmed the receipt, neither side can cancel the trade any more. If the other side
+never answers, the copies of both stay reserved until an administrator cancels the trade under
+`/admin/trades`. LILLY sends no mail about such trades; members ask for help with the feedback form. See
+the [rules](trading.md#wenn-die-zweite-bestätigung-ausbleibt).
 
 ### Editions of a series
 

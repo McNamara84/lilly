@@ -115,7 +115,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | TA-002 | Nutzer können eine „Suche“-Liste führen mit Heften, die sie suchen (automatisch ableitbar aus der Fehl-Liste).                                                                     | MUSS | TA   |
 | TA-003 | Das System bietet semi-automatisches Matching: Wenn Nutzer A ein Heft anbietet, das Nutzer B sucht (und umgekehrt), werden beide über einen potenziellen Tausch benachrichtigt.    | MUSS | TA   |
 | TA-004 | Tauschpartner können sich über ein internes Nachrichtensystem kontaktieren, um Details (Versand, Zustand etc.) zu klären.                                                          | MUSS | TA   |
-| TA-005 | Ein Tausch kann von beiden Seiten als „Abgeschlossen“ markiert werden. Abgeschlossene Tausche aktualisieren automatisch die jeweiligen Sammlungen.                                 | SOLL | TA   |
+| TA-005 | Ein Tausch kann von beiden Seiten als „Abgeschlossen“ markiert werden. Abgeschlossene Tausche aktualisieren automatisch die jeweiligen Sammlungen. Sobald eine Seite den Erhalt bestätigt hat, können nur noch Admins den Tausch abbrechen. | SOLL | TA   |
 | TA-006 | LILLY ist ausdrücklich eine Tausch-Plattform. Es gibt keine Kauf-/Verkaufsfunktion, keine Preisangaben und kein Zahlungssystem. Der finanzielle Aspekt wird bewusst ausgeklammert. | MUSS | TA   |
 | TA-007 | Nutzer können ein optionales Bewertungssystem für Tauschpartner nutzen (z. B. Zuverlässigkeit, Zustandsangaben korrekt).                                                           | KANN | TA   |
 | TA-008 | Mitglieder können eine erhaltene Tauschbewertung melden. Admins entfernen sie oder weisen die Meldung zurück; das bewertete Mitglied erfährt das Ergebnis.                         | SOLL | TA   |
@@ -142,7 +142,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | ID     | Beschreibung                                                                                                                                                          | Prio | Kat. |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---- |
 | FO-001 | Zu jedem Heft in der Sammlung kann das importierte Referenz-Cover einer freigegebenen Serie angezeigt werden.                                                         | MUSS | FO   |
-| FO-002 | Nutzer können eigene Fotos zu ihren Heften hochladen (z. B. Zustandsdokumentation, Rückseite, Besonderheiten). Upload per Kamera (mobil) oder Dateiauswahl (Desktop). | MUSS | FO   |
+| FO-002 | Nutzer können eigene Fotos zu ihren Heften hochladen (z. B. Zustandsdokumentation, Rückseite, Besonderheiten). Upload per Kamera oder aus vorhandenen Fotos. | MUSS | FO   |
 | FO-003 | Hochgeladene Fotos werden serverseitig gespeichert und sind an das jeweilige Heft in der Nutzer-Sammlung gebunden.                                                    | MUSS | FO   |
 | FO-004 | Fotos werden automatisch komprimiert und in einheitlicher Größe gespeichert, um Speicherplatz zu sparen.                                                              | SOLL | FO   |
 | FO-005 | Pro Heft können mindestens 4 eigene Fotos hochgeladen werden.                                                                                                         | SOLL | FO   |

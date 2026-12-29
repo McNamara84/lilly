@@ -102,7 +102,9 @@ test('collection reloads offline and a merged create/edit syncs exactly once', a
 		await missingCell.click();
 		await page.getByTestId('status-owned').click();
 		await page.getByTestId('notes-textarea').fill(`${marker} angelegt`);
-		await page.getByTestId('save-button').click();
+		// A double click must neither store a second copy nor open the issue behind the button.
+		await page.getByTestId('save-button').dblclick();
+		await expect(page.getByTestId('issue-detail-sheet')).toBeHidden();
 		await expect(page.getByTestId('toast')).toContainText('hinzugefügt');
 
 		// Edit the still-local entry. This must merge into its create mutation.
