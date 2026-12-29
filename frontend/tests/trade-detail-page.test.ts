@@ -154,8 +154,10 @@ describe('Trade detail page', () => {
 		const user = userEvent.setup();
 
 		await user.click(await screen.findByRole('button', { name: 'Tausch als erhalten bestätigen' }));
+		await user.click(screen.getByTestId('confirm-button'));
 
 		await waitFor(() => expect(mocks.completeTrade).toHaveBeenCalledWith(8));
+		expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument();
 		expect(screen.getByTestId('completion-waiting')).toHaveTextContent(
 			'Warten auf die Bestätigung der anderen Seite.'
 		);
@@ -181,6 +183,7 @@ describe('Trade detail page', () => {
 		const user = userEvent.setup();
 
 		await user.click(await screen.findByRole('button', { name: 'Tausch als erhalten bestätigen' }));
+		await user.click(screen.getByTestId('confirm-button'));
 
 		expect(await screen.findByText('Abgeschlossen')).toBeInTheDocument();
 		expect(mocks.completeTrade).toHaveBeenCalledWith(8);
@@ -200,8 +203,9 @@ describe('Trade detail page', () => {
 		await typedUser.click(
 			await screen.findByRole('button', { name: 'Tausch als erhalten bestätigen' })
 		);
+		await typedUser.click(screen.getByTestId('confirm-button'));
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Sammlung wurde verändert')
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent('Sammlung wurde verändert')
 		);
 		typed.unmount();
 
@@ -211,9 +215,10 @@ describe('Trade detail page', () => {
 		await fallbackUser.click(
 			await screen.findByRole('button', { name: 'Tausch als erhalten bestätigen' })
 		);
+		await fallbackUser.click(screen.getByTestId('confirm-button'));
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Tauschabschluss konnte nicht bestätigt werden.'
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
+				'Das hat gerade nicht funktioniert.'
 			)
 		);
 		fallback.unmount();
@@ -240,10 +245,14 @@ describe('Trade detail page', () => {
 		await waitFor(() =>
 			expect(screen.getByRole('button', { name: 'Tausch abbrechen' })).toBeInTheDocument()
 		);
-		await user.click(screen.getByRole('button', { name: 'Tausch abbrechen' }));
+		await user.click(screen.getByTestId('cancel-trade-button'));
+		await user.click(screen.getByTestId('confirm-button'));
 
 		await waitFor(() => expect(mocks.cancelTrade).toHaveBeenCalledWith(8));
 		expect(screen.getByText('Abgebrochen')).toBeInTheDocument();
+		expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument();
+		// The button that opened the question is gone.
+		await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
 		expect(screen.getByTestId('message-thread')).toBeInTheDocument();
 		view.unmount();
 	});
@@ -325,9 +334,12 @@ describe('Trade detail page', () => {
 		mocks.cancelTrade.mockRejectedValueOnce('offline');
 		const cancelFailure = render(TradeDetailPage);
 		const cancelUser = userEvent.setup();
-		await cancelUser.click(await screen.findByRole('button', { name: 'Tausch abbrechen' }));
+		await cancelUser.click(await screen.findByTestId('cancel-trade-button'));
+		await cancelUser.click(screen.getByTestId('confirm-button'));
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Tausch konnte nicht abgebrochen werden.')
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
+				'Das hat gerade nicht funktioniert.'
+			)
 		);
 		cancelFailure.unmount();
 	});
@@ -336,9 +348,12 @@ describe('Trade detail page', () => {
 		mocks.cancelTrade.mockRejectedValueOnce(new Error('Abbruch gesperrt'));
 		const view = render(TradeDetailPage);
 		const user = userEvent.setup();
-		await user.click(await screen.findByRole('button', { name: 'Tausch abbrechen' }));
+		await user.click(await screen.findByTestId('cancel-trade-button'));
+		await user.click(screen.getByTestId('confirm-button'));
 
-		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Abbruch gesperrt'));
+		await waitFor(() =>
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent('Abbruch gesperrt')
+		);
 		view.unmount();
 	});
 
@@ -356,6 +371,184 @@ describe('Trade detail page', () => {
 		expect(screen.queryByRole('button', { name: 'Tausch annehmen' })).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Tausch abbrechen' })).not.toBeInTheDocument();
 		completed.unmount();
+	});
+});
+
+describe('Questions before a trade changes for good', () => {
+	const confirmedByMira = {
+		...acceptedTrade,
+		partner_completion_confirmed_at: '2026-08-11T08:00:00Z'
+	};
+	const failure = (code: string) => Object.assign(new Error('English server text'), { code });
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockPage.set({ params: { id: '8' } });
+		mocks.getAuthState.mockReturnValue(authState());
+		mocks.fetchMessages.mockResolvedValue({ data: [], next_before_id: null });
+		mocks.markThreadRead.mockResolvedValue(undefined);
+	});
+
+	async function open(trade: object, testid: string) {
+		mocks.fetchTrade.mockReset();
+		mocks.fetchTrade.mockResolvedValueOnce(trade);
+		render(TradeDetailPage);
+		const user = userEvent.setup();
+		await user.click(await screen.findByTestId(testid));
+		return user;
+	}
+
+	it.each([
+		[
+			'the first confirmation',
+			acceptedTrade,
+			'complete-trade-button',
+			'Erhalt bestätigen?',
+			'Das lässt sich nicht zurücknehmen. Danach kann keine Seite den Tausch mehr abbrechen. Die Sammlungen ändern sich, sobald auch Mira bestätigt hat.',
+			['Abbrechen', 'Erhalt bestätigen']
+		],
+		[
+			'the second confirmation',
+			confirmedByMira,
+			'complete-trade-button',
+			'Erhalt bestätigen?',
+			'Das lässt sich nicht zurücknehmen. Mira hat schon bestätigt, deshalb ändern sich jetzt beide Sammlungen. Deine abgegebenen Exemplare werden samt Notizen und Fotos entfernt.',
+			['Abbrechen', 'Erhalt bestätigen']
+		],
+		[
+			'cancelling a proposal',
+			proposedTrade,
+			'cancel-trade-button',
+			'Tausch abbrechen?',
+			'Der Tausch endet für euch beide, und ihr könnt euch dazu nicht mehr schreiben. Eure Sammlungen bleiben unverändert.',
+			['Tausch behalten', 'Tausch abbrechen']
+		],
+		[
+			'cancelling an accepted trade',
+			acceptedTrade,
+			'cancel-trade-button',
+			'Tausch abbrechen?',
+			'Der Tausch endet für euch beide, und ihr könnt euch dazu nicht mehr schreiben. Eure Sammlungen bleiben unverändert. Falls schon Hefte unterwegs sind, sprecht euch vorher ab.',
+			['Tausch behalten', 'Tausch abbrechen']
+		]
+	])(
+		'explains %s and does nothing without a yes',
+		async (_, trade, testid, heading, text, labels) => {
+			const user = await open(trade, testid);
+
+			const dialog = screen.getByRole('alertdialog', { name: heading });
+			expect(dialog).toHaveAccessibleDescription(text);
+			expect(
+				within(dialog)
+					.getAllByRole('button')
+					.map((button) => button.textContent?.trim())
+			).toEqual(labels);
+
+			await user.click(screen.getByTestId('cancel-button'));
+			await waitFor(() => expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument());
+			expect(mocks.cancelTrade).not.toHaveBeenCalled();
+			expect(mocks.completeTrade).not.toHaveBeenCalled();
+		}
+	);
+
+	it.each([
+		['the member', { ...acceptedTrade, my_completion_confirmed_at: '2026-08-11T08:00:00Z' }],
+		['the partner', confirmedByMira]
+	])('offers no cancellation after %s confirmed the receipt', async (_, trade) => {
+		mocks.fetchTrade.mockResolvedValue({ ...trade, id: 17 });
+		render(TradeDetailPage);
+
+		expect(await screen.findByTestId('trade-locked-hint')).toHaveTextContent(
+			'Der Erhalt ist schon bestätigt, deshalb lässt sich der Tausch nicht mehr abbrechen. Kommt ihr nicht weiter, schreib über „Feedback“ an die Administration und nenne Tausch Nr. 17.'
+		);
+		expect(screen.queryByTestId('cancel-trade-button')).not.toBeInTheDocument();
+	});
+
+	it('shows no such hint for other trades', async () => {
+		mocks.fetchTrade.mockResolvedValue({ ...confirmedByMira, status: 'completed' });
+		render(TradeDetailPage);
+
+		await screen.findByText('Abgeschlossen');
+		expect(screen.queryByTestId('trade-locked-hint')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('trade-ended-by-admin')).not.toBeInTheDocument();
+	});
+
+	it('explains what a trade ended by an administrator leaves to do', async () => {
+		mocks.fetchTrade.mockResolvedValue({
+			...confirmedByMira,
+			status: 'cancelled',
+			cancellation_reason: 'cancelled_by_admin'
+		});
+		render(TradeDetailPage);
+
+		expect(await screen.findByTestId('trade-ended-by-admin')).toHaveTextContent(
+			'Die Administration hat diesen Tausch beendet. Eure Sammlungen wurden nicht angepasst. Trage erhaltene und abgegebene Hefte bitte selbst ein.'
+		);
+	});
+
+	it('reloads the trade when the partner confirmed first', async () => {
+		const user = await open(acceptedTrade, 'cancel-trade-button');
+		mocks.cancelTrade.mockRejectedValueOnce(failure('trade_receipt_confirmed'));
+		mocks.fetchTrade.mockResolvedValueOnce(confirmedByMira);
+		await user.click(screen.getByTestId('confirm-button'));
+
+		await waitFor(() =>
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Mira hat den Erhalt gerade bestätigt. Der Tausch lässt sich nicht mehr abbrechen.'
+			)
+		);
+		expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument();
+		expect(screen.getByTestId('trade-locked-hint')).toBeInTheDocument();
+		expect(screen.queryByTestId('cancel-trade-button')).not.toBeInTheDocument();
+	});
+
+	it.each([
+		['confirming', acceptedTrade, 'complete-trade-button', mocks.completeTrade],
+		['cancelling', acceptedTrade, 'cancel-trade-button', mocks.cancelTrade]
+	])('reloads a trade that changed before %s', async (_, trade, testid, action) => {
+		const user = await open(trade, testid);
+		action.mockRejectedValueOnce(failure('invalid_trade_transition'));
+		mocks.fetchTrade.mockResolvedValueOnce({ ...trade, status: 'cancelled' });
+		await user.click(screen.getByTestId('confirm-button'));
+
+		await waitFor(() =>
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Tausch hat sich inzwischen geändert.'
+			)
+		);
+		expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument();
+		expect(screen.getByText('Abgebrochen')).toBeInTheDocument();
+	});
+
+	it('reloads a proposal that was withdrawn before it was accepted', async () => {
+		mocks.fetchTrade.mockReset();
+		mocks.fetchTrade
+			.mockResolvedValueOnce(proposedTrade)
+			.mockResolvedValueOnce({ ...proposedTrade, status: 'cancelled' });
+		mocks.acceptTrade.mockRejectedValueOnce(failure('invalid_trade_transition'));
+		render(TradeDetailPage);
+		await userEvent.click(await screen.findByRole('button', { name: 'Tausch annehmen' }));
+
+		await waitFor(() =>
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Tausch hat sich inzwischen geändert.'
+			)
+		);
+		expect(screen.getByText('Abgebrochen')).toBeInTheDocument();
+	});
+
+	it('names the change even if the trade cannot be reloaded', async () => {
+		const user = await open(acceptedTrade, 'cancel-trade-button');
+		mocks.cancelTrade.mockRejectedValueOnce(failure('invalid_trade_transition'));
+		mocks.fetchTrade.mockRejectedValueOnce(new Error('offline'));
+		await user.click(screen.getByTestId('confirm-button'));
+
+		await waitFor(() =>
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Tausch hat sich inzwischen geändert.'
+			)
+		);
+		expect(screen.getByText('Tausch mit Mira')).toBeInTheDocument();
 	});
 });
 
