@@ -842,6 +842,36 @@ anbietet, und stellt sie per E-Mail zu.
 - **Aufbewahrung:** Text und Antwortangaben werden nach der letzten erfolgreichen Zustellung gelöscht,
   spätestens nach 14 Tagen. Die Zustellvermerke folgen nach 30 Tagen.
 
+### 5.6 Vom Fehler zur Meldung
+
+Die API spricht Englisch mit Entwicklern, die Oberfläche Deutsch mit Mitgliedern. Verbunden sind beide
+nur durch einen stabilen Code:
+
+1. **Backend:** Jede Fehlerantwort enthält `code` und einen englischen Text `error`. Die Liste aller
+   Codes steht in `backend/src/error_codes.rs`. Fehler ohne eigenen Code tragen den allgemeinen Code
+   ihres Status, etwa `not_found`.
+2. **API-Client:** Die Module in `frontend/src/lib/api/` machen aus einer Fehlerantwort einen `ApiError`
+   mit Status, Code, abgelehnten Feldern und Wartezeit. Den englischen Text verwerfen sie.
+3. **Meldung:** `errorMessage(cause, satz)` aus `lib/errors/` liefert den deutschen Text. Kennt
+   `messages.ts` den Code, gilt dessen Text. Sonst nennt die Seite, was nicht ging, und der Status oder
+   eine fehlende Verbindung bestimmt den nächsten Schritt. Texte aus dem Frontend selbst sind
+   `UserError` und erscheinen unverändert.
+4. **Anzeige:** `ActionMessage` am Knopf oder `PageNotice` anstelle des Inhalts, siehe
+   [UI/UX-Konzept](uxdesign.md#74-meldungen).
+
+Drei Wächter halten den Weg geschlossen:
+
+- **Vertrag:** `openapi.json` zählt alle Codes am Schema `ApiError` auf. Ein Code, der nicht auf der
+  Liste steht, bricht in Tests und Entwicklung ab. `scripts/openapi.py --check` bemerkt, wenn der
+  Vertrag nicht mehr zur Liste passt.
+- **Übersetzung:** `tests/errors.test.ts` vergleicht die Aufzählung mit `messages.ts`. Ein neuer Code
+  ohne deutschen Text lässt den Test scheitern, außer er wiederholt nur den Status.
+- **Komponenten:** `tests/error-usage.test.ts` verbietet, dass Seiten und Komponenten den rohen Text
+  eines Fehlers anzeigen.
+
+Eine neue Fehlerursache braucht also einen Eintrag in `error_codes.rs`, den neu erzeugten Vertrag und
+einen Text in `messages.ts`.
+
 ---
 
 ## 6. Datenimport-Architektur
@@ -1089,6 +1119,7 @@ lilly/
 │   │   │   ├── components/   # Wiederverwendbare UI-Komponenten
 │   │   │   ├── stores/       # Gemeinsamer Zustand (z. B. Auth)
 │   │   │   ├── offline/      # IndexedDB, Mutationswarteschlange, Synchronisation
+│   │   │   ├── errors/       # Fehlerklassen und deutsche Texte je Code
 │   │   │   └── api/          # API-Client (fetch-Wrapper)
 │   │   └── service-worker.ts
 │   ├── static/               # Statische Assets, PWA-Manifest

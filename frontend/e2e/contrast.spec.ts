@@ -12,7 +12,8 @@ const MEMBER_PAGES = [
 	'/messages',
 	'/profile',
 	'/series/maddrax',
-	'/admin/import'
+	'/admin/import',
+	'/issues/999999'
 ];
 
 /** The measurement needs the finished page. */

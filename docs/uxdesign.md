@@ -61,7 +61,10 @@ Das Farbsystem ist in `design-tokens.json` unter `color` vollständig spezifizie
 Die Cyan-Palette (50–950) bildet die Markenidentität. Der Basiswert `#06b6d4` (500) wird für Akzente, aktive Zustände und CTAs verwendet. Auf dunklem Hintergrund erzeugt Cyan einen unverwechselbaren, technisch-modernen Look, der sich klar von den warmen, bunten Heftroman-Covern abhebt und diese dadurch visuell hervorhebt.
 
 **Akzentfarbe: Sky Blue (brand.accent)**
-Sky Blue wird sparsam für sekundäre Highlights und Links eingesetzt und ergänzt die Primärfarbe harmonisch.
+Sky Blue wird sparsam für sekundäre Highlights eingesetzt und ergänzt die Primärfarbe harmonisch.
+
+**Farben mit Bedeutung (Links, Meldungen, Felder)**
+Die Markenfarbe und die Signalfarben sind Flächenfarben. Als Text sind sie auf hellem Grund zu blass. Links, Fehler, Erfolge und Rahmen haben deshalb eigene Variablen mit einem Wert je Theme (siehe 10.4). Links sind immer unterstrichen. Auf Cyan steht schwarze Schrift. Feste Farbwerte sind in Komponenten nicht erlaubt; Ausnahmen wie Logos und QR-Codes nennt `tests/error-usage.test.ts`.
 
 **Zustandsfarben (condition.Z0–Z4)**
 Eine intuitive Grün-zu-Rot-Skala kodiert den Heftzustand von druckfrisch (Grün) bis stark beschädigt (Rot). Diese Farben werden als Badges auf Cover-Karten und als Chips im Zustandswähler verwendet.
@@ -226,6 +229,14 @@ Zeile aus Links über Heftlisten, zum Beispiel „1. Auflage“, „2. Auflage�
 
 Listen mit Heftnummern nennen immer die Auflage, weil „Band 58“ mehrdeutig ist. Steht die Auflage eines Eintrags nicht fest, sagt der Zusatz, wozu die Nummer gehört: „Jede Auflage (Nr. der 1. Auflage)“.
 
+### 5.8 ActionMessage
+
+Ergebnis einer Aktion direkt unter ihrem Knopf: Häkchen und grüner Text für Erfolg, Warndreieck und roter Text für Fehler. Es bleibt stehen, bis die nächste Aktion beginnt, und erscheint auch bei gleichem Text neu, damit Screenreader es wieder vorlesen. Liegt die Stelle außerhalb des Fensters, rollt die Seite gerade so weit, dass Kopfleiste und untere Navigation nichts verdecken. Wann eine Meldung hier und wann als Toast erscheint, steht in 7.4.
+
+### 5.9 PageNotice
+
+Karte anstelle des Seiteninhalts mit Überschrift, einem erklärenden Satz und bei Ladefehlern dem Knopf „Erneut versuchen“, der nur die Daten neu lädt. Die Fehlerseite und alle Detailseiten verwenden sie.
+
 ---
 
 ## 6. Screens und Seitenstruktur
@@ -300,6 +311,10 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Wünsche hinzufügen (`/trades/wanted/add`):** Serie wählen, Kandidaten suchen und gesammelt ankreuzen. Bei mehreren Auflagen beginnt der `EditionSwitch` mit „Jede Auflage“. Eine gewählte Auflage zeigt deren fehlende Hefte und legt Wünsche nur für sie an.
 
+**Fehlerseite (alle unbekannten Adressen):** „Seite nicht gefunden“ mit den Links „Zur Startseite“ und „Entdecken“, dazu Kopfleiste und Navigation wie gewohnt. Bei anderen Fehlern steht dort „Da ist etwas schiefgegangen“ mit „Seite neu laden“. Kann nicht einmal der Rahmen der Seite geladen werden, erscheint die einfache Seite `error.html`.
+
+**Fehlende Inhalte:** Hefte, Serien, Tausche, Unterhaltungen, Profile, Sammlungen und geteilte Listen erklären mit einer `PageNotice`, dass es sie nicht gibt oder dass sie nicht freigegeben sind. Beides hat denselben Text, damit niemand herausfindet, was existiert. Der Seitentitel nennt den Hinweis ebenfalls.
+
 **Feedback (alle Seiten):** Ein beschrifteter Auslöser „Feedback“ ist ohne Scrollen sichtbar und bleibt optisch zurückhaltend: unterhalb von 1280 px als kleine Schaltfläche im Kopfbereich, darüber als senkrechter Reiter am rechten Rand. Er verdeckt weder Navigation noch Inhalte. Der modale Dialog enthält Textfeld, optionale Kategorie und freiwillige Rückfrage, dazu den Hinweis auf die Datenschutzerklärung. Versand, Erfolg und Fehler erscheinen im Dialog; ein Entwurf bleibt nach Abbruch oder Fehler erhalten, und die Seite dahinter behält ihre Eingaben. Fokus, `Escape`, dunkles und helles Farbschema sowie reduzierte Bewegung werden unterstützt.
 
 ### 6.3 Admin-Screens
@@ -342,6 +357,24 @@ SvelteKit Page Transitions mit Crossfade: ausgehende Seite fadet aus (200ms), ei
 - **Pull to Refresh:** Auf Mobil, Cyan-farbiger Spinner im TopBar-Bereich
 - **Nachladen:** Der Knopf unter dem Grid zeigt „Lädt …“. Die geladenen Einträge bleiben sichtbar
 
+### 7.4 Meldungen
+
+**Aufbau:** Eine Fehlermeldung nennt zuerst, was nicht ging, und dann den nächsten Schritt: „Der Tausch konnte nicht geladen werden. LILLY ist gerade nicht erreichbar. Bitte prüfe deine Internetverbindung.“ Kennt LILLY die Ursache genauer, steht nur dieser eigene Text da. Meldungen sind deutsch und duzen; englische Texte der API erscheinen nie.
+
+**Ort:**
+
+| Ergebnis | Darstellung |
+| -------- | ----------- |
+| Aktion mit einem Knopf auf der Seite | `ActionMessage` direkt unter dem Knopf |
+| Aktion, die ihr Fenster schließt, etwa in `/collection/add` | Toast |
+| Fehler in einer Rückfrage | In der Rückfrage, die offen bleibt |
+| Seite oder Inhalt fehlt oder lädt nicht | `PageNotice` anstelle des Inhalts |
+| Weitere Seite einer Liste lädt nicht | Hinweis unter der Liste, die Einträge bleiben sichtbar |
+
+Eingaben bleiben bei jedem Fehler erhalten. Merkt sich LILLY eine Änderung ohne Verbindung nur auf dem Gerät, sagt die Meldung das.
+
+Der Ort gilt für alle neuen Seiten. Wunschliste, Tauschangebote und Adminseiten zeigen ihre Meldungen noch am Seitenanfang.
+
 ---
 
 ## 8. Responsive Strategie
@@ -369,7 +402,7 @@ Auf dem Telefon und in niedrigen Fenstern zeigt die FilterBar zwei Zeilen: Serie
 
 - **WCAG 2.1 Level AA** als Mindestziel
 - **Farbkontrast:** Alle Text-auf-Glass-Kombinationen erfüllen ein Kontrastverhältnis von mindestens 4.5:1. Glassmorphism-Hintergründe müssen ausreichend opak sein.
-- **Fokus-Management:** Sichtbarer Fokusring (2px brand.primary, offset 2px) auf allen interaktiven Elementen. Focus-Trap in Modalen/Sheets über das native `<dialog>`. Nach dem Schließen steht der Fokus wieder auf dem Auslöser oder, wenn es ihn nicht mehr gibt, auf dem nächsten sinnvollen Element.
+- **Fokus-Management:** Sichtbarer Fokusring (2px in der Linkfarbe, offset 2px) auf allen interaktiven Elementen. Focus-Trap in Modalen/Sheets über das native `<dialog>`. Nach dem Schließen steht der Fokus wieder auf dem Auslöser oder, wenn es ihn nicht mehr gibt, auf dem nächsten sinnvollen Element.
 - **Rückfragen:** Vor endgültigen Aktionen fragt der `ConfirmDialog` mit `role="alertdialog"`. Überschrift und Knopf nennen die Aktion, der Text die Folge. Der Fokus beginnt auf dem Knopf, der nichts verändert.
 - **Zurück-Taste:** Sie schließt das Detailfenster, statt die Seite zu verlassen.
 - **Semantisches HTML:** Korrekte Heading-Hierarchie, ARIA-Labels für Icon-Buttons, role="navigation" für Nav-Bereiche.
@@ -434,6 +467,9 @@ Glassmorphism-Farben werden als CSS Custom Properties definiert, die sich je nac
   --surface-raised: #12121a;
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
+  --link: #22d3ee;
+  --color-error-foreground: #f87171;
+  --color-success-foreground: #34d399;
 }
 
 /* Light Mode */
@@ -445,8 +481,13 @@ Glassmorphism-Farben werden als CSS Custom Properties definiert, die sich je nac
   --surface-raised: #ffffff;
   --text-primary: #0f172a;
   --text-secondary: #475569;
+  --link: #0e7490;
+  --color-error-foreground: #b91c1c;
+  --color-success-foreground: #047857;
 }
 ```
+
+Fertige Klassen in `app.css` verwenden diese Variablen: `.link`, `.input` für Felder, `.track` für Fortschrittsbalken sowie `.notice-error` und `.notice-success` für Kästen mit Meldungen.
 
 ---
 

@@ -556,8 +556,14 @@
       "description": "Chat-like message thread between two users, optionally linked to a trade. Bubble layout.",
       "file": "src/lib/components/messages/MessageThread.svelte",
       "props": {
-        "threadId": { "type": "number", "required": true }
+        "threadId": { "type": "number", "required": true },
+        "onmissing": {
+          "type": "() => void",
+          "required": false,
+          "description": "Called when the first request says that the thread does not exist or belongs to others"
+        }
       },
+      "behavior": "The input appears once the history has loaded. A later failure keeps the history and the typed text.",
       "layout": {
         "messages": "Scrollable list, own messages right-aligned (brand primary), partner messages left-aligned (glass card), preserving plain-text line breaks",
         "input": "Text area with a 4,000-character limit, character count and send button"
@@ -718,6 +724,38 @@
         }
       },
       "behavior": "Starts on the button that changes nothing. Escape cancels, except while the action runs."
+    },
+
+    "ActionMessage": {
+      "description": "Result of an action directly below its button, with an icon for success or failure. Stays until the next action starts.",
+      "file": "src/lib/components/ui/ActionMessage.svelte",
+      "props": {
+        "result": {
+          "type": "{ kind: 'success' | 'error'; text: string; automatic?: boolean } | null",
+          "required": true,
+          "description": "Null while the action runs. 'automatic' keeps the page from scrolling to a result that nobody waits for here."
+        },
+        "testid": { "type": "string", "required": true }
+      },
+      "behavior": "Scrolls into view as far as necessary, never behind the top bar or the bottom navigation.",
+      "accessibility": "Success in a role='status' region that always exists, errors as role='alert'. Each result is a new element, so a repeated text is announced again."
+    },
+
+    "PageNotice": {
+      "description": "Takes the place of a page that has nothing to show: unknown address, missing or private content, failed loading.",
+      "file": "src/lib/components/ui/PageNotice.svelte",
+      "props": {
+        "heading": { "type": "string", "required": true, "description": "The only h1 of the page" },
+        "text": { "type": "string", "required": true },
+        "onretry": {
+          "type": "() => void",
+          "required": false,
+          "description": "Offers 'Erneut versuchen', which only loads the data again. Left out if another attempt cannot help."
+        },
+        "testid": { "type": "string", "required": true }
+      },
+      "style": "glassmorphism.card_elevated, centered, max-width 672px",
+      "accessibility": "A failure is announced as role='alert'; missing content is named by heading and page title."
     },
 
     "ExploreNavigation": {
