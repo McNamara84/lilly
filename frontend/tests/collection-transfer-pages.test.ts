@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import CollectionImport from '../src/routes/collection/import/+page.svelte';
@@ -677,7 +678,7 @@ describe('personal data export page', () => {
 		expect(screen.getByTestId('request-personal-export')).not.toBeDisabled();
 	});
 	it.each([
-		[new Error('Passwort ist falsch'), 'Passwort ist falsch'],
+		[new UserError('Passwort ist falsch'), 'Passwort ist falsch'],
 		[null, 'Die Bestätigung ist fehlgeschlagen.']
 	])(
 		'clears the password and allows another attempt after a failure of %s',

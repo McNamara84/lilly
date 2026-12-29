@@ -33,8 +33,8 @@
 	import { deactivateAccountLocally, getAuthState, setUser } from '#lib/stores/auth.svelte.js';
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { confirmWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
-	import { twoFactorErrorMessage } from '#lib/two-factor/errors.js';
+	import { errorMessage, UserError } from '#lib/errors/index.js';
+	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 	import { takeReauthReturn } from '#lib/utils/reauth-return.js';
 	import { requireSignIn } from '#lib/utils/sign-in-return.js';
@@ -302,7 +302,7 @@
 			deletionError =
 				cause instanceof PasskeyCancelled
 					? 'Die Bestätigung wurde abgebrochen. Du kannst es erneut versuchen.'
-					: passkeyErrorMessage(cause);
+					: errorMessage(cause, 'Die Bestätigung ist fehlgeschlagen.');
 		} finally {
 			passkeyReauthLoading = false;
 		}
@@ -317,7 +317,7 @@
 			if (!deletionScheduled) {
 				if (!deletionOptions.recent_authentication) {
 					if (!deletionOptions.password) {
-						throw new Error(
+						throw new UserError(
 							'Bitte bestätige deine Anmeldung zuerst mit einem Passkey oder einem verknüpften Anbieter.'
 						);
 					}
@@ -338,7 +338,7 @@
 				deletionError =
 					'Bitte bestätige deine Anmeldung erneut und versuche es danach noch einmal.';
 			} else {
-				deletionError = twoFactorErrorMessage(cause, 'Das Konto konnte nicht deaktiviert werden.');
+				deletionError = errorMessage(cause, 'Das Konto konnte nicht deaktiviert werden.');
 			}
 			deleting = false;
 		}

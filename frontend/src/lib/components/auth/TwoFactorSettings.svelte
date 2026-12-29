@@ -10,7 +10,7 @@
 		type TwoFactorStatus
 	} from '#lib/api/two-factor.js';
 	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
-	import { twoFactorErrorMessage } from '#lib/two-factor/errors.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	type Change = 'replace' | 'renew' | 'disable';
@@ -92,7 +92,7 @@
 			const failure = (cause as { code?: string } | null)?.code;
 			if (failure === 'RECENT_AUTH_REQUIRED') onreauthenticate();
 			if (failure === 'TWO_FACTOR_SETUP_INVALID') setup = null;
-			error = twoFactorErrorMessage(cause);
+			error = errorMessage(cause, 'Das hat nicht geklappt.');
 			code = '';
 		} finally {
 			busy = false;

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import {
 	fetchMessages,
 	fetchMessageThreads,
@@ -10,10 +11,7 @@ const mockFetch = vi.fn();
 globalThis.fetch = mockFetch;
 
 function response(data: unknown, status = 200) {
-	return {
-		ok: status >= 200 && status < 300,
-		json: vi.fn().mockResolvedValue(data)
-	};
+	return Response.json(data, { status });
 }
 
 describe('Messages API', () => {
@@ -64,19 +62,19 @@ describe('Messages API', () => {
 		});
 	});
 
-	it('uses server and fallback errors', async () => {
+	it('reports the status, also of unreadable answers', async () => {
 		mockFetch.mockResolvedValueOnce(response({ error: 'Kein Zugriff' }, 403));
-		await expect(fetchMessages(9)).rejects.toThrow('Kein Zugriff');
+		await expect(fetchMessages(9)).rejects.toMatchObject({ status: 403 });
 
 		mockFetch.mockResolvedValueOnce(response({ error: 403 }, 403));
-		await expect(fetchMessageThreads()).rejects.toThrow('Ein Fehler ist aufgetreten.');
+		await expect(fetchMessageThreads()).rejects.toBeInstanceOf(ApiError);
 		expect(mockFetch).toHaveBeenLastCalledWith('/api/v1/me/messages', {
 			credentials: 'same-origin',
 			signal: undefined
 		});
 
 		mockFetch.mockResolvedValueOnce({ ok: false, json: vi.fn().mockRejectedValue('invalid') });
-		await expect(markThreadRead(9, 1)).rejects.toThrow('Ein Fehler ist aufgetreten.');
+		await expect(markThreadRead(9, 1)).rejects.toBeInstanceOf(ApiError);
 	});
 
 	it('omits undefined query parameters and creates a client message id by default', async () => {

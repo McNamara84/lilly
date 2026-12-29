@@ -81,7 +81,9 @@ describe('PWA lifecycle', () => {
 		ready.reject('registration unavailable');
 		await activation;
 		expect(module.getPwaState().updateAvailable).toBe(false);
-		expect(module.getPwaState().updateError).toBe('Die Aktualisierung ist fehlgeschlagen.');
+		expect(module.getPwaState().updateError).toBe(
+			'Die Aktualisierung ist fehlgeschlagen. Bitte versuche es erneut.'
+		);
 	});
 
 	it('ignores updatefound if the installing worker already disappeared', async () => {

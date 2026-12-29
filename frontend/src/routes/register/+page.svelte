@@ -16,7 +16,8 @@
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { registerWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { errorMessage } from '#lib/errors/index.js';
+	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 	import {
@@ -37,7 +38,7 @@
 	let password = $state('');
 	let passwordConfirmation = $state('');
 	let privacyConsent = $state(false);
-	let errorMessage = $state(oauthErrorMessage(page.url.searchParams.get('oauth_error')));
+	let failure = $state(oauthErrorMessage(page.url.searchParams.get('oauth_error')));
 	let isLoading = $state(false);
 	let oauthLoading = $state<OAuthProvider | null>(null);
 	let passkeyLoading = $state(false);
@@ -167,7 +168,7 @@
 		if (!isFormValid) return focusFirstInvalid(form);
 
 		isLoading = true;
-		errorMessage = '';
+		failure = '';
 		passkeyNotice = '';
 		serverFieldErrors = {};
 
@@ -188,7 +189,7 @@
 				await loadAuthOptions();
 			}
 			serverFieldErrors = apiError.fields ?? {};
-			errorMessage = apiError.fields
+			failure = apiError.fields
 				? 'Bitte überprüfe die markierten Felder.'
 				: err instanceof Error
 					? err.message
@@ -206,7 +207,7 @@
 		passwordChecked = false;
 		passwordConfirmationChecked = false;
 		consentChecked = true;
-		errorMessage = '';
+		failure = '';
 		passkeyNotice = '';
 		serverFieldErrors = {};
 	}
@@ -214,7 +215,7 @@
 	async function handlePasskey() {
 		checkOnly(true);
 		if (!isPersonValid || !privacyConsent) {
-			errorMessage = 'Bitte überprüfe die markierten Felder.';
+			failure = 'Bitte überprüfe die markierten Felder.';
 			return focusFirstInvalid(form);
 		}
 		passkeyLoading = true;
@@ -238,7 +239,7 @@
 				await loadAuthOptions();
 			}
 			serverFieldErrors = error.fields ?? {};
-			errorMessage = passkeyErrorMessage(cause);
+			failure = errorMessage(cause, 'Die Registrierung hat nicht geklappt.');
 			await focusFirstInvalid(form);
 		} finally {
 			passkeyLoading = false;
@@ -261,8 +262,7 @@
 				privacyConsent = false;
 				await loadAuthOptions();
 			}
-			errorMessage =
-				cause instanceof Error ? cause.message : 'OAuth konnte nicht gestartet werden.';
+			failure = cause instanceof Error ? cause.message : 'OAuth konnte nicht gestartet werden.';
 			oauthLoading = null;
 			await focusFirstInvalid(form);
 		}
@@ -315,14 +315,14 @@
 			novalidate
 			data-testid="register-form"
 		>
-			{#if errorMessage}
+			{#if failure}
 				<div
 					class="rounded-lg px-4 py-3 text-sm"
 					style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444;"
 					role="alert"
 					data-testid="register-error"
 				>
-					{errorMessage}
+					{failure}
 				</div>
 			{/if}
 

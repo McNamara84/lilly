@@ -102,7 +102,6 @@ describe('profile API', () => {
 		);
 
 		await expect(deleteAvatar()).rejects.toMatchObject({
-			message: 'Avatar konnte nicht entfernt werden',
 			status: 500
 		});
 	});
@@ -178,7 +177,6 @@ describe('profile API', () => {
 		);
 
 		await expect(updateProfile({ display_name: 'X', location: null })).rejects.toMatchObject({
-			message: 'Validation failed',
 			status: 400,
 			fields: { display_name: 'Display name must be 2–100 characters' }
 		});
@@ -190,31 +188,6 @@ describe('profile API', () => {
 		const error = await fetchPublicProfile(7).catch((cause: unknown) => cause);
 
 		expect(error).toBeInstanceOf(Error);
-		expect(error).toMatchObject({ message: 'Resource not found', status: 404 });
+		expect(error).toMatchObject({ status: 404 });
 	});
-
-	it('uses a generic message if an error response has no usable JSON body', async () => {
-		mockFetch.mockResolvedValue({
-			ok: false,
-			status: 500,
-			json: () => Promise.reject(new Error('invalid json'))
-		});
-
-		await expect(fetchOwnProfile()).rejects.toMatchObject({
-			message: 'An unexpected error occurred',
-			status: 500
-		});
-	});
-
-	it.each([{ error: '' }, { error: 42 }, {}])(
-		'uses a generic message for an unusable error payload %#',
-		async (body) => {
-			mockFetch.mockResolvedValue(jsonResponse(body, 400));
-
-			await expect(fetchOwnProfile()).rejects.toMatchObject({
-				message: 'An unexpected error occurred',
-				status: 400
-			});
-		}
-	);
 });

@@ -1,3 +1,4 @@
+import { UserError } from '#lib/errors/index.js';
 import { fetchMe, logout as apiLogout } from '#lib/api/auth.js';
 import type { MeResponse } from '#lib/api/auth.js';
 import { onSessionEnded } from '#lib/api/session.js';
@@ -202,7 +203,7 @@ export async function deactivateAccountLocally(): Promise<void> {
 		channel.close();
 	}
 	if (offlineCleanupFailed) {
-		throw new Error(
+		throw new UserError(
 			'Lokale Kontodaten konnten nicht vollständig gelöscht werden. Bitte versuche es erneut.'
 		);
 	}
@@ -253,7 +254,7 @@ export async function performLogout(): Promise<boolean> {
 			const message =
 				'Du bist abgemeldet. Lokale Kontodaten konnten nicht vollständig gelöscht werden. Bitte lösche die Websitedaten dieses Browsers.';
 			if (isCurrentOfflineSession(version)) logoutError = message;
-			throw new Error(message);
+			throw new UserError(message);
 		}
 	}
 	if (remoteError) {

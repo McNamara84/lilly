@@ -143,11 +143,14 @@ describe('collection API offline integration', () => {
 				]
 			});
 		});
-		await expect(addToCollection({ issue_id: 20 })).rejects.toThrow('Änderung abgelehnt');
+		await expect(addToCollection({ issue_id: 20 })).rejects.toMatchObject({
+			status: 400,
+			code: 'invalid'
+		});
 
 		await replaceOfflineSnapshot(snapshot(1));
 		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Sync ungültig' }, 400));
-		await expect(addToCollection({ issue_id: 20 })).rejects.toThrow('Sync ungültig');
+		await expect(addToCollection({ issue_id: 20 })).rejects.toMatchObject({ status: 400 });
 	});
 
 	// The server can know an issue that was released after the catalogue had been stored.
@@ -334,9 +337,10 @@ describe('collection API offline integration', () => {
 				]
 			});
 		});
-		await expect(updateCollectionEntry(entry.id, { notes: 'invalid' })).rejects.toThrow(
-			'Änderung abgelehnt'
-		);
+		await expect(updateCollectionEntry(entry.id, { notes: 'invalid' })).rejects.toMatchObject({
+			status: 400,
+			code: 'invalid'
+		});
 	});
 
 	it('downloads and atomically refreshes the offline snapshot', async () => {

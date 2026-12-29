@@ -29,9 +29,9 @@ describe('community API', () => {
 		);
 	});
 
-	it('reports server messages and falls back for unreadable answers', async () => {
+	it('reports the status, also of unreadable answers', async () => {
 		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Too many requests' }, 429));
-		await expect(fetchCommunityStatistics()).rejects.toThrow('Too many requests');
+		await expect(fetchCommunityStatistics()).rejects.toMatchObject({ status: 429 });
 		expect(mockFetch).toHaveBeenCalledWith('/api/v1/community/statistics');
 
 		mockFetch.mockResolvedValueOnce({
@@ -39,7 +39,7 @@ describe('community API', () => {
 			status: 502,
 			json: () => Promise.reject(new SyntaxError('no JSON'))
 		});
-		await expect(fetchCommunityStatistics()).rejects.toThrow('Ein Fehler ist aufgetreten.');
+		await expect(fetchCommunityStatistics()).rejects.toMatchObject({ status: 502 });
 	});
 });
 

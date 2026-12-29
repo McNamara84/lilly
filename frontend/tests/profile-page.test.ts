@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { userEvent } from '@testing-library/user-event';
@@ -319,7 +320,9 @@ describe('Profile Page', () => {
 			confirmation_phrase: 'KONTO LÖSCHEN',
 			grace_days: 7
 		});
-		mockRequestAccountDeletion.mockRejectedValueOnce(new Error('Bitte später erneut versuchen.'));
+		mockRequestAccountDeletion.mockRejectedValueOnce(
+			new UserError('Bitte später erneut versuchen.')
+		);
 		render(ProfilePage);
 		const user = userEvent.setup();
 
@@ -513,7 +516,7 @@ describe('Profile Page', () => {
 	it('retries local cleanup without scheduling deletion a second time', async () => {
 		mockDeactivateAccountLocally
 			.mockRejectedValueOnce(
-				new Error(
+				new UserError(
 					'Lokale Kontodaten konnten nicht vollständig gelöscht werden. Bitte versuche es erneut.'
 				)
 			)

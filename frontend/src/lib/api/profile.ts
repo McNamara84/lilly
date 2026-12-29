@@ -1,4 +1,5 @@
 import { apiFetch } from '#lib/api/session.js';
+import { apiErrorFrom } from '#lib/errors/index.js';
 import type { CollectionStats, PersistedCollectionStatus } from '#lib/api/collection.js';
 import type { EditionSummary } from '#lib/api/series.js';
 import type { RatingSummary } from '#lib/api/trades.js';
@@ -61,25 +62,7 @@ export interface PaginatedPublicCollection {
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
-	if (!response.ok) {
-		const errorBody = await response
-			.json()
-			.catch(() => ({ error: 'An unexpected error occurred' }));
-		const error = new Error(
-			typeof errorBody?.error === 'string' && errorBody.error
-				? errorBody.error
-				: 'An unexpected error occurred'
-		);
-		(error as Error & { status?: number }).status = response.status;
-		if (
-			errorBody?.fields !== null &&
-			typeof errorBody?.fields === 'object' &&
-			!Array.isArray(errorBody.fields)
-		) {
-			(error as Error & { fields?: Record<string, string> }).fields = errorBody.fields;
-		}
-		throw error;
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 

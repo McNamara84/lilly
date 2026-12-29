@@ -1,4 +1,5 @@
 import { apiFetch } from '#lib/api/session.js';
+import { apiErrorFrom } from '#lib/errors/index.js';
 import type { EditionSummary } from '#lib/api/series.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 
@@ -50,10 +51,7 @@ export interface SharedList {
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
-	if (!response.ok) {
-		const body = await response.json().catch(() => null);
-		throw new Error(typeof body?.error === 'string' ? body.error : 'Ein Fehler ist aufgetreten.');
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 

@@ -74,15 +74,15 @@ describe('novel review API', () => {
 		expect(sentRequest()).toEqual(['DELETE', '/api/v1/admin/novel-comments/9', undefined]);
 	});
 
-	it('reports server messages and falls back for unreadable answers', async () => {
+	it('reports the status, also of unreadable answers', async () => {
 		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Novel 42 not found' }, 404));
-		await expect(fetchNovelRating(42, false)).rejects.toThrow('Novel 42 not found');
+		await expect(fetchNovelRating(42, false)).rejects.toMatchObject({ status: 404 });
 		mockFetch.mockResolvedValueOnce({
 			ok: false,
 			status: 502,
 			json: () => Promise.reject(new SyntaxError('no JSON'))
 		});
-		await expect(deleteNovelComment(9)).rejects.toThrow('Ein Fehler ist aufgetreten.');
+		await expect(deleteNovelComment(9)).rejects.toMatchObject({ status: 502 });
 	});
 });
 

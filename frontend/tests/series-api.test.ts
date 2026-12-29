@@ -38,7 +38,7 @@ describe('Series API', () => {
 		it('throws on server error', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Server error' }, 500));
 
-			await expect(fetchSeries()).rejects.toThrow('Server error');
+			await expect(fetchSeries()).rejects.toMatchObject({ status: 500 });
 		});
 
 		it('handles empty series list', async () => {
@@ -99,7 +99,7 @@ describe('Series API', () => {
 		it('throws on not found', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Not found' }, 404));
 
-			await expect(fetchSeriesIssues('nonexistent')).rejects.toThrow('Not found');
+			await expect(fetchSeriesIssues('nonexistent')).rejects.toMatchObject({ status: 404 });
 		});
 	});
 
@@ -173,25 +173,7 @@ describe('Series API', () => {
 		it('throws on not found', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Issue 999 not found' }, 404));
 
-			await expect(fetchIssue(999)).rejects.toThrow('Issue 999 not found');
-		});
-	});
-
-	describe('error handling', () => {
-		it('handles non-JSON error response', async () => {
-			mockFetch.mockResolvedValue({
-				ok: false,
-				status: 500,
-				json: () => Promise.reject(new Error('not json'))
-			});
-
-			await expect(fetchSeries()).rejects.toThrow('An unexpected error occurred');
-		});
-
-		it('handles error response without error field', async () => {
-			mockFetch.mockResolvedValue(jsonResponse({ message: 'something' }, 400));
-
-			await expect(fetchSeries()).rejects.toThrow('An unexpected error occurred');
+			await expect(fetchIssue(999)).rejects.toMatchObject({ status: 404 });
 		});
 	});
 });

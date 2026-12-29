@@ -71,14 +71,18 @@ describe('expired session', () => {
 
 	it('does not repeat a request that the server rejects again', async () => {
 		fetchMock.mockImplementation(async (path) => (path === REFRESH ? answer(200) : expired()));
-		await expect(fetchNotifications()).rejects.toThrow('Missing authentication');
+		await expect(fetchNotifications()).rejects.toMatchObject({ code: 'SESSION_REQUIRED' });
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 
 	it('is told apart from a wrong password', async () => {
-		fetchMock.mockImplementation(async () => answer(401, { error: 'Invalid credentials' }));
-		await expect(login({ email: 'a@example.test', password: 'wrong' })).rejects.toThrow('Invalid');
-		await expect(reauthenticateWithPassword('wrong')).rejects.toThrow('Invalid credentials');
+		fetchMock.mockImplementation(async () => answer(401, { code: 'LOGIN_FAILED' }));
+		await expect(login({ email: 'a@example.test', password: 'wrong' })).rejects.toThrow(
+			'E-Mail-Adresse oder Passwort stimmt nicht.'
+		);
+		await expect(reauthenticateWithPassword('wrong')).rejects.toMatchObject({
+			code: 'LOGIN_FAILED'
+		});
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
@@ -92,14 +96,14 @@ describe('expired session', () => {
 describe('renewal that does not succeed', () => {
 	it.each([401, 403])('ends the session when the server refuses with %i', async (status) => {
 		serve(() => answer(status));
-		await expect(fetchNotifications()).rejects.toThrow('Missing authentication');
+		await expect(fetchNotifications()).rejects.toMatchObject({ code: 'SESSION_REQUIRED' });
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 		expect(ended).toHaveBeenCalledOnce();
 	});
 
 	it.each([429, 503])('keeps the session when the server fails with %i', async (status) => {
 		serve(() => answer(status));
-		await expect(fetchNotifications()).rejects.toThrow('Missing authentication');
+		await expect(fetchNotifications()).rejects.toMatchObject({ code: 'SESSION_REQUIRED' });
 		expect(ended).not.toHaveBeenCalled();
 
 		serve(() => answer(200));
@@ -122,7 +126,7 @@ describe('renewal and other sessions', () => {
 			change();
 			return answer(200);
 		});
-		await expect(markNotificationRead(3)).rejects.toThrow('Missing authentication');
+		await expect(markNotificationRead(3)).rejects.toMatchObject({ code: 'SESSION_REQUIRED' });
 		expect(requests('/api/v1/me/notifications/3/read')).toHaveLength(1);
 	});
 
@@ -131,7 +135,7 @@ describe('renewal and other sessions', () => {
 			changeOfflineSession(7, false);
 			return answer(401);
 		});
-		await expect(fetchNotifications()).rejects.toThrow('Missing authentication');
+		await expect(fetchNotifications()).rejects.toMatchObject({ code: 'SESSION_REQUIRED' });
 		expect(ended).not.toHaveBeenCalled();
 	});
 

@@ -148,7 +148,7 @@ describe('Collection API', () => {
 		it('throws on server error', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Unauthorized' }, 401));
 
-			await expect(fetchCollection()).rejects.toThrow('Unauthorized');
+			await expect(fetchCollection()).rejects.toMatchObject({ status: 401 });
 		});
 
 		it('handles empty collection', async () => {
@@ -202,7 +202,7 @@ describe('Collection API', () => {
 
 			await expect(
 				addToCollection({ issue_id: 42, condition_grade: 'invalid' as never })
-			).rejects.toThrow('Invalid condition_grade');
+			).rejects.toMatchObject({ status: 422 });
 		});
 
 		it('allows a wanted entry without a condition grade', async () => {
@@ -264,9 +264,9 @@ describe('Collection API', () => {
 		it('throws on not found', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Entry not found' }, 404));
 
-			await expect(updateCollectionEntry(999, { status: 'owned' })).rejects.toThrow(
-				'Entry not found'
-			);
+			await expect(updateCollectionEntry(999, { status: 'owned' })).rejects.toMatchObject({
+				status: 404
+			});
 		});
 	});
 
@@ -285,17 +285,7 @@ describe('Collection API', () => {
 		it('throws on not found', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Entry not found' }, 404));
 
-			await expect(deleteCollectionEntry(999)).rejects.toThrow('Entry not found');
-		});
-
-		it('throws generic message on non-JSON error', async () => {
-			mockFetch.mockResolvedValue({
-				ok: false,
-				status: 500,
-				json: () => Promise.reject(new Error('not json'))
-			});
-
-			await expect(deleteCollectionEntry(1)).rejects.toThrow('An unexpected error occurred');
+			await expect(deleteCollectionEntry(999)).rejects.toMatchObject({ status: 404 });
 		});
 	});
 
@@ -334,7 +324,7 @@ describe('Collection API', () => {
 		it('throws on server error', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Internal error' }, 500));
 
-			await expect(fetchCollectionStats()).rejects.toThrow('Internal error');
+			await expect(fetchCollectionStats()).rejects.toMatchObject({ status: 500 });
 		});
 
 		it('supports unknown collection totals', async () => {
@@ -390,7 +380,7 @@ describe('Collection API', () => {
 		it('throws on server error', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Unauthorized' }, 401));
 
-			await expect(fetchCollectionEntryByIssue(42)).rejects.toThrow('Unauthorized');
+			await expect(fetchCollectionEntryByIssue(42)).rejects.toMatchObject({ status: 401 });
 		});
 	});
 
@@ -482,24 +472,6 @@ describe('Collection API', () => {
 			const result = await fetchAllCollectionEntries('empty-series');
 
 			expect(result).toHaveLength(0);
-		});
-	});
-
-	describe('error handling', () => {
-		it('handles non-JSON error response', async () => {
-			mockFetch.mockResolvedValue({
-				ok: false,
-				status: 500,
-				json: () => Promise.reject(new Error('not json'))
-			});
-
-			await expect(fetchCollection()).rejects.toThrow('An unexpected error occurred');
-		});
-
-		it('handles error response without error field', async () => {
-			mockFetch.mockResolvedValue(jsonResponse({ message: 'something' }, 400));
-
-			await expect(fetchCollection()).rejects.toThrow('An unexpected error occurred');
 		});
 	});
 });

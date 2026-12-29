@@ -11,7 +11,8 @@
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { recoverWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { errorMessage } from '#lib/errors/index.js';
+	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { checkPasswordStrength, MIN_SCORE } from '#lib/utils/password-strength.js';
 
 	const offline = getOfflineStatus();
@@ -25,7 +26,7 @@
 	let passwordConfirmation = $state('');
 	let touched = $state(false);
 	let action = $state<'passkey' | 'password' | null>(null);
-	let errorMessage = $state('');
+	let failure = $state('');
 	let notice = $state('');
 	let serverFieldErrors = $state<Record<string, string>>({});
 
@@ -61,7 +62,7 @@
 
 	async function recover(kind: 'passkey' | 'password', request: () => Promise<unknown>) {
 		action = kind;
-		errorMessage = '';
+		failure = '';
 		notice = '';
 		serverFieldErrors = {};
 		try {
@@ -75,7 +76,7 @@
 				notice = 'Der Vorgang wurde abgebrochen. An deinem Konto hat sich nichts geändert.';
 			} else {
 				serverFieldErrors = (cause as { fields?: Record<string, string> } | null)?.fields ?? {};
-				errorMessage = passkeyErrorMessage(cause);
+				failure = errorMessage(cause, 'Der Zugang konnte nicht wiederhergestellt werden.');
 			}
 		} finally {
 			action = null;
@@ -140,14 +141,14 @@
 					Danach meldest du dich auf allen Geräten neu an.
 				</p>
 				<div aria-live="polite">
-					{#if errorMessage}
+					{#if failure}
 						<div
 							role="alert"
 							class="rounded-lg px-4 py-3 text-sm mb-4"
 							style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #dc2626;"
 							data-testid="recover-error"
 						>
-							{errorMessage}
+							{failure}
 						</div>
 					{:else if notice}
 						<p

@@ -19,7 +19,8 @@
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { offerPasskeyAutofill, signInWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { errorMessage } from '#lib/errors/index.js';
+	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 	import {
 		rememberOAuthReturn,
@@ -40,7 +41,7 @@
 
 	let email = $state('');
 	let password = $state('');
-	let errorMessage = $state('');
+	let failure = $state('');
 	let isLoading = $state(false);
 	/** Fields show their errors only after the form was sent. */
 	let emailChecked = $state(false);
@@ -169,7 +170,7 @@
 		} catch (err) {
 			const error = err as Error & { code?: string };
 			if (error.code === 'EMAIL_NOT_VERIFIED') showUnverifiedEmail();
-			else errorMessage = error.message || 'Ein unerwarteter Fehler ist aufgetreten';
+			else failure = error.message || 'Ein unerwarteter Fehler ist aufgetreten';
 		} finally {
 			isLoading = false;
 		}
@@ -177,20 +178,20 @@
 
 	async function restartSignIn(message: string) {
 		codeRequired = false;
-		errorMessage = message;
+		failure = message;
 		await tick();
 		document.getElementById('password')?.focus();
 		if (authOptions?.passkeys) void offerPasskeys();
 	}
 
 	function clearMessages() {
-		errorMessage = '';
+		failure = '';
 		passkeyNotice = '';
 		showResendVerification = false;
 	}
 
 	function showUnverifiedEmail() {
-		errorMessage = 'Deine E-Mail-Adresse wurde noch nicht bestätigt.';
+		failure = 'Deine E-Mail-Adresse wurde noch nicht bestätigt.';
 		showResendVerification = true;
 	}
 
@@ -212,7 +213,7 @@
 				'Die Anmeldung mit Passkey wurde abgebrochen. Du kannst es erneut versuchen oder dich anders anmelden.';
 		else if ((cause as { code?: string } | null)?.code === 'EMAIL_NOT_VERIFIED')
 			showUnverifiedEmail();
-		else errorMessage = passkeyErrorMessage(cause);
+		else failure = errorMessage(cause, 'Die Anmeldung hat nicht geklappt.');
 	}
 
 	async function handlePasskey() {
@@ -251,8 +252,7 @@
 			rememberOAuthReturn(target);
 			window.location.assign(authorizationUrl);
 		} catch (cause) {
-			errorMessage =
-				cause instanceof Error ? cause.message : 'OAuth konnte nicht gestartet werden.';
+			failure = cause instanceof Error ? cause.message : 'OAuth konnte nicht gestartet werden.';
 			oauthLoading = null;
 		}
 	}
@@ -357,14 +357,14 @@
 					</div>
 				{/if}
 
-				{#if errorMessage}
+				{#if failure}
 					<div
 						class="rounded-lg px-4 py-3 text-sm"
 						style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444;"
 						role="alert"
 						data-testid="login-error"
 					>
-						{errorMessage}
+						{failure}
 						{#if showResendVerification}
 							<div class="mt-2">
 								{#if resendSent}

@@ -19,7 +19,8 @@
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { addPasskey } from '#lib/passkeys/ceremonies.js';
-	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { errorMessage } from '#lib/errors/index.js';
+	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 	import { requireSignIn } from '#lib/utils/sign-in-return.js';
@@ -84,7 +85,7 @@
 			reauthentication = options;
 			enabled = authOptions.passkeys;
 		} catch (cause) {
-			if (!disposed) error = passkeyErrorMessage(cause);
+			if (!disposed) error = errorMessage(cause, 'Das hat nicht geklappt.');
 		} finally {
 			if (!disposed) loading = false;
 		}
@@ -107,7 +108,7 @@
 				return;
 			}
 			if ((cause as { code?: string } | null)?.code === 'RECENT_AUTH_REQUIRED') askForSignIn();
-			error = passkeyErrorMessage(cause);
+			error = errorMessage(cause, 'Das hat nicht geklappt.');
 		} finally {
 			if (!disposed) busy = false;
 		}

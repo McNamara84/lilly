@@ -1,4 +1,5 @@
 import { apiFetch, isSessionRequired, withSession } from '#lib/api/session.js';
+import { apiErrorFrom, apiErrorFromBody, UserError } from '#lib/errors/index.js';
 
 const API_BASE = '/api/v1';
 
@@ -27,16 +28,9 @@ export const DEFAULT_PHOTO_POLICY: PhotoPolicy = {
 	max_edge: 2048
 };
 
-async function errorMessage(response: Response): Promise<string> {
-	const body = await response.json().catch(() => null);
-	return typeof body?.error === 'string' && body.error
-		? body.error
-		: `Foto-Anfrage fehlgeschlagen (${response.status})`;
-}
-
 export async function fetchPhotoPolicy(signal?: AbortSignal): Promise<PhotoPolicy> {
 	const response = await apiFetch(`${API_BASE}/media/photo-policy`, { signal });
-	if (!response.ok) throw new Error(await errorMessage(response));
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 
@@ -48,7 +42,7 @@ export async function fetchCollectionPhotos(
 		credentials: 'same-origin',
 		signal
 	});
-	if (!response.ok) throw new Error(await errorMessage(response));
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 
@@ -66,11 +60,7 @@ export async function uploadCollectionPhoto(
 		onProgress(100);
 		return response as CollectionPhoto;
 	}
-	throw new Error(
-		typeof response?.error === 'string' && response.error
-			? response.error
-			: `Foto-Upload fehlgeschlagen (${status})`
-	);
+	throw apiErrorFromBody(status, response);
 }
 
 /** Resolves with every answer of the server. `fetch` cannot report the progress of an upload. */
@@ -101,7 +91,7 @@ function sendPhoto(
 		});
 		request.addEventListener('error', () => {
 			signal?.removeEventListener('abort', abort);
-			reject(new Error('Die Verbindung beim Foto-Upload ist abgebrochen.'));
+			reject(new UserError('Die Verbindung beim Foto-Upload ist abgebrochen.'));
 		});
 		request.addEventListener('abort', () => {
 			signal?.removeEventListener('abort', abort);
@@ -124,5 +114,5 @@ export async function deleteCollectionPhoto(
 		credentials: 'same-origin',
 		signal
 	});
-	if (!response.ok) throw new Error(await errorMessage(response));
+	if (!response.ok) throw await apiErrorFrom(response);
 }

@@ -115,19 +115,19 @@ describe('Trades API', () => {
 
 	it('surfaces JSON and non-JSON API errors', async () => {
 		mockFetch.mockResolvedValueOnce(Response.json({ error: 'Unauthorized' }, { status: 401 }));
-		await expect(fetchTradeOffers()).rejects.toThrow('Unauthorized');
+		await expect(fetchTradeOffers()).rejects.toMatchObject({ status: 401 });
 
 		mockFetch.mockResolvedValueOnce({
 			ok: false,
 			status: 500,
 			json: () => Promise.reject(new Error('not json'))
 		});
-		await expect(deleteWantedEntry(12)).rejects.toThrow('An unexpected error occurred');
+		await expect(deleteWantedEntry(12)).rejects.toMatchObject({ status: 500 });
 	});
 
 	it('uses a generic error when the response has no error message', async () => {
 		mockFetch.mockResolvedValue(jsonResponse({ message: 'broken' }, 400));
-		await expect(fetchWantedEntries()).rejects.toThrow('An unexpected error occurred');
+		await expect(fetchWantedEntries()).rejects.toMatchObject({ status: 400 });
 	});
 
 	it('fetches match and trade resources with pagination and abort signals', async () => {
@@ -201,17 +201,16 @@ describe('Trades API', () => {
 
 	it('surfaces proposal and cancellation failures', async () => {
 		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Ungültige Auswahl' }, 422));
-		await expect(createTradeProposal(3, [], [])).rejects.toThrow('Ungültige Auswahl');
+		await expect(createTradeProposal(3, [], [])).rejects.toMatchObject({ status: 422 });
 
 		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Bereits angenommen' }, 409));
-		await expect(cancelTrade(9)).rejects.toThrow('Bereits angenommen');
+		await expect(cancelTrade(9)).rejects.toMatchObject({ status: 409 });
 
 		mockFetch.mockResolvedValueOnce(
 			jsonResponse({ error: 'Sammlung wurde verändert', code: 'trade_items_changed' }, 409)
 		);
 		const completionError = await completeTrade(9).catch((error) => error);
 		expect(completionError).toMatchObject({
-			message: 'Sammlung wurde verändert',
 			status: 409,
 			code: 'trade_items_changed'
 		});
@@ -242,6 +241,9 @@ describe('Trades API', () => {
 			status: 409,
 			code: 'trade_not_completed'
 		});
-		await expect(withdrawTradeRating(8)).rejects.toThrow('Only completed trades');
+		await expect(withdrawTradeRating(8)).rejects.toMatchObject({
+			status: 409,
+			code: 'trade_not_completed'
+		});
 	});
 });

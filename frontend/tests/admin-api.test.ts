@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import {
 	fetchAllSeries,
 	activateSeries,
@@ -15,7 +16,6 @@ import {
 	fetchImportReviewSummary,
 	activateImport,
 	activateImportEdition,
-	AdminApiError,
 	fetchImportHistory,
 	fetchImportSchedule,
 	fetchOneSidedTrades,
@@ -50,7 +50,7 @@ describe('Admin API', () => {
 		it('throws on error response', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Unauthorized' }, 401));
 
-			await expect(fetchAllSeries()).rejects.toThrow('Unauthorized');
+			await expect(fetchAllSeries()).rejects.toMatchObject({ status: 401 });
 		});
 	});
 
@@ -148,7 +148,7 @@ describe('Admin API', () => {
 		it('throws on failed import start', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Unknown adapter' }, 400));
 
-			await expect(startImport('unknown')).rejects.toThrow('Unknown adapter');
+			await expect(startImport('unknown')).rejects.toMatchObject({ status: 400 });
 		});
 	});
 
@@ -168,7 +168,7 @@ describe('Admin API', () => {
 		it('throws on not found', async () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Not found' }, 404));
 
-			await expect(fetchImportJob(999)).rejects.toThrow('Not found');
+			await expect(fetchImportJob(999)).rejects.toMatchObject({ status: 404 });
 		});
 	});
 
@@ -324,11 +324,10 @@ describe('Admin API', () => {
 			);
 
 			const error = await activateImport(5, false).catch((caught) => caught);
-			expect(error).toBeInstanceOf(AdminApiError);
+			expect(error).toBeInstanceOf(ApiError);
 			expect(error).toMatchObject({
 				status: 409,
-				code: 'warning_acknowledgement_required',
-				message: 'Warnings must be acknowledged'
+				code: 'warning_acknowledgement_required'
 			});
 		});
 	});
@@ -393,29 +392,6 @@ describe('Admin API', () => {
 				status: 409,
 				code: 'trade_not_one_sided'
 			});
-		});
-	});
-
-	describe('error handling', () => {
-		it('uses the fallback message and a null code for an empty API error', async () => {
-			mockFetch.mockResolvedValue(jsonResponse({ error: '', code: 123 }, 400));
-
-			const error = await fetchAllSeries().catch((caught) => caught);
-			expect(error).toMatchObject({
-				status: 400,
-				code: null,
-				message: 'An unexpected error occurred'
-			});
-		});
-
-		it('handles non-JSON error responses', async () => {
-			mockFetch.mockResolvedValue({
-				ok: false,
-				status: 500,
-				json: () => Promise.reject(new Error('not json'))
-			});
-
-			await expect(fetchAllSeries()).rejects.toThrow('An unexpected error occurred');
 		});
 	});
 });

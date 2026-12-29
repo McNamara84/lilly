@@ -1,4 +1,5 @@
 import { apiFetch } from '#lib/api/session.js';
+import { apiErrorFrom, apiErrorFromBody, UserError } from '#lib/errors/index.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 import {
 	deleteStoredCollectionEntry,
@@ -152,30 +153,8 @@ export interface CollectionQueryParams {
 // Helpers
 // ---------------------------------------------------------------------------
 
-export class CollectionApiError extends Error {
-	constructor(
-		message: string,
-		public readonly status: number,
-		public readonly code?: string
-	) {
-		super(message);
-		this.name = 'CollectionApiError';
-	}
-}
-
 async function handleResponse<T>(response: Response): Promise<T> {
-	if (!response.ok) {
-		const errorBody = await response
-			.json()
-			.catch(() => ({ error: 'An unexpected error occurred' }));
-		throw new CollectionApiError(
-			typeof errorBody?.error === 'string' && errorBody.error
-				? errorBody.error
-				: 'An unexpected error occurred',
-			response.status,
-			typeof errorBody?.code === 'string' ? errorBody.code : undefined
-		);
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 
@@ -196,7 +175,8 @@ function buildQueryString(params: CollectionQueryParams): string {
 // ---------------------------------------------------------------------------
 
 function currentSessionResult<T>(version: string, result: T): T {
-	if (!isCurrentOfflineSession(version)) throw new Error('Die Sitzung wurde inzwischen beendet.');
+	if (!isCurrentOfflineSession(version))
+		throw new UserError('Die Sitzung wurde inzwischen beendet.');
 	return result;
 }
 
@@ -212,7 +192,8 @@ export async function fetchCollection(
 		const response = await apiFetch(`${API_BASE}/me/collection${qs}`, init);
 		const result = await handleResponse<PaginatedCollection>(response);
 		signal?.throwIfAborted();
-		if (!isCurrentOfflineSession(version)) throw new Error('Die Sitzung wurde inzwischen beendet.');
+		if (!isCurrentOfflineSession(version))
+			throw new UserError('Die Sitzung wurde inzwischen beendet.');
 		const confirmed = /^active:([1-9]\d*):/.exec(version);
 		const userId = confirmed ? Number(confirmed[1]) : 0;
 		if (userId > 0 && Number.isSafeInteger(userId)) {
@@ -224,7 +205,7 @@ export async function fetchCollection(
 			).catch(() => null);
 			signal?.throwIfAborted();
 			if (!isCurrentOfflineSession(version))
-				throw new Error('Die Sitzung wurde inzwischen beendet.');
+				throw new UserError('Die Sitzung wurde inzwischen beendet.');
 			if (hasLocalChanges !== null) {
 				return currentSessionResult(
 					version,
@@ -234,7 +215,8 @@ export async function fetchCollection(
 		}
 		const profile = await getCachedProfile().catch(() => null);
 		signal?.throwIfAborted();
-		if (!isCurrentOfflineSession(version)) throw new Error('Die Sitzung wurde inzwischen beendet.');
+		if (!isCurrentOfflineSession(version))
+			throw new UserError('Die Sitzung wurde inzwischen beendet.');
 		if (profile) {
 			await mergeCollectionEntries(
 				profile.id,
@@ -248,7 +230,7 @@ export async function fetchCollection(
 	} catch (error) {
 		signal?.throwIfAborted();
 		if (!isCurrentOfflineSession(version))
-			throw new Error('Die Sitzung wurde inzwischen beendet.', { cause: error });
+			throw new UserError('Die Sitzung wurde inzwischen beendet.', { cause: error });
 		if (!isNetworkFailure(error)) throw error;
 		const profile = await getCachedProfile().catch(() => null);
 		if (!profile) throw error;
@@ -284,7 +266,7 @@ export async function fetchAllCollectionEntries(
 
 function assertCollectionWriteSession(version: string): void {
 	if (version.startsWith('blocked:') || !isCurrentOfflineSession(version))
-		throw new Error('Die Sitzung wurde inzwischen beendet.');
+		throw new UserError('Die Sitzung wurde inzwischen beendet.');
 }
 
 async function addToCollectionOnline(body: AddCollectionEntryRequest): Promise<CollectionEntry> {
@@ -315,6 +297,9 @@ async function saveOnlineInstead(
 	}
 }
 
+/** Sync results have a code only, and an old one may lack even that. */
+const STATUS_OF_REJECTION: Record<string, number> = { not_found: 404, forbidden: 403 };
+
 /** Returns the server's result, or the stored entry if the change has to wait. */
 async function sendQueuedChange(
 	version: string,
@@ -328,7 +313,8 @@ async function sendQueuedChange(
 	try {
 		const response = await synchronizeCollection(userId, sendCollectionSync);
 		const result = response?.results.find((candidate) => candidate.mutation_id === mutationId);
-		if (result?.status === 'rejected') throw new Error(result.error ?? 'Änderung abgelehnt');
+		if (result?.status === 'rejected')
+			throw apiErrorFromBody(STATUS_OF_REJECTION[result.code ?? ''] ?? 400, result);
 		confirmed = result?.entry;
 		return currentSessionResult(version, confirmed ?? entry);
 	} catch (error) {
@@ -384,7 +370,8 @@ export async function updateCollectionEntry(
 	const stored = entries.find((entry) => entry.id === id);
 	if (!stored) {
 		const online = await updateCollectionEntryOnline(id, body);
-		if (!isCurrentOfflineSession(version)) throw new Error('Die Sitzung wurde inzwischen beendet.');
+		if (!isCurrentOfflineSession(version))
+			throw new UserError('Die Sitzung wurde inzwischen beendet.');
 		void mergeCollectionEntries(profile.id, [online]).catch(() => undefined);
 		return online;
 	}
@@ -407,16 +394,7 @@ export async function deleteCollectionEntry(id: number): Promise<void> {
 		method: 'DELETE',
 		credentials: 'same-origin'
 	});
-	if (!response.ok) {
-		const errorBody = await response
-			.json()
-			.catch(() => ({ error: 'An unexpected error occurred' }));
-		throw new Error(
-			typeof errorBody?.error === 'string' && errorBody.error
-				? errorBody.error
-				: 'An unexpected error occurred'
-		);
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	// Lists come from the local store as long as another change is waiting.
 	const profile = await getCachedProfile().catch(() => null);
 	if (profile) await deleteStoredCollectionEntry(profile.id, id).catch(() => undefined);
@@ -469,7 +447,8 @@ export async function sendCollectionSync(
 		signal: AbortSignal.timeout(30_000)
 	});
 	const result = await handleResponse<CollectionSyncResponse>(response);
-	if (!isCurrentOfflineSession(version)) throw new Error('Die Sitzung wurde inzwischen beendet.');
+	if (!isCurrentOfflineSession(version))
+		throw new UserError('Die Sitzung wurde inzwischen beendet.');
 	return result;
 }
 

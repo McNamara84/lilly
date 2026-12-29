@@ -1,4 +1,7 @@
 import { apiFetch } from '#lib/api/session.js';
+import { apiErrorFrom, UserError } from '#lib/errors/index.js';
+import { messageForCode, messagesByCode } from '#lib/errors/messages.js';
+import { pleaseWait } from '#lib/utils/waiting-time.js';
 import { fetchMe } from './auth';
 import { refreshOfflineSnapshot, syncPendingCollectionChanges } from './collection';
 import { listConflicts, listMutations } from '#lib/offline/database.js';
@@ -48,7 +51,7 @@ export interface ReauthenticationOptions {
 	two_factor: boolean;
 }
 
-export class TransferError extends Error {
+export class TransferError extends UserError {
 	constructor(
 		message: string,
 		public code?: string,
@@ -59,28 +62,12 @@ export class TransferError extends Error {
 }
 
 const BASE = '/api/v1/me';
-const errors: Record<string, string> = {
-	RECENT_AUTH_REQUIRED: 'Bitte bestätige deine Anmeldung erneut.',
-	invalid_document: 'Die Datei entspricht nicht dem LILLY-JSON-Format.',
-	invalid_utf8: 'Die Datei muss als UTF-8 gespeichert sein.',
-	invalid_csv_header: 'Die CSV-Spalten entsprechen nicht der LILLY-Vorlage.',
-	invalid_csv_structure: 'Die CSV-Datei enthält fehlerhafte Anführungszeichen oder Datensätze.',
-	unsupported_format_version:
-		'Diese Datei hat eine ältere oder unbekannte Formatversion. Bitte exportiere deine Sammlung neu oder nutze die aktuelle Vorlage.',
-	unsupported_text_encoding: 'Die Textkodierung der CSV-Datei wird nicht unterstützt.',
-	preview_expired: 'Die Vorschau ist abgelaufen. Bitte lade die Datei erneut hoch.',
-	transfer_active: 'Ein Auftrag läuft bereits. Bitte warte auf dessen Ergebnis.',
-	transfer_limit: 'Das tägliche Limit für Datenübertragungen wurde erreicht.',
-	export_invalidated:
-		'Kontodaten wurden inzwischen gelöscht oder geändert. Bitte fordere einen neuen Export an.',
-	export_unavailable: 'Dieser Export ist nicht mehr verfügbar. Bitte fordere ihn erneut an.'
-};
 
 async function handle(response: Response): Promise<Response> {
 	if (!response.ok) {
-		const body = (await response.json().catch(() => ({}))) as { code?: string };
+		const details = await apiErrorFrom(response);
 		const message =
-			(body.code && errors[body.code]) ||
+			messageForCode(details.code) ||
 			(
 				{
 					401: 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.',
@@ -88,11 +75,11 @@ async function handle(response: Response): Promise<Response> {
 					404: 'Dieser Auftrag oder diese Datei ist nicht verfügbar.',
 					409: 'Der Auftrag ist nicht mehr verfügbar. Bitte aktualisiere die Ansicht.',
 					413: 'Die Datei überschreitet die erlaubte Größe oder Anzahl von Datensätzen.',
-					429: 'Zu viele Anfragen. Bitte versuche es später erneut.'
+					429: `Zu viele Anfragen. ${pleaseWait(details.retry_after_seconds)}`
 				} as Record<number, string>
 			)[response.status] ||
 			'Die Datenübertragung ist fehlgeschlagen. Bitte versuche es erneut.';
-		throw new TransferError(message, body.code, response.status);
+		throw new TransferError(message, details.code, response.status);
 	}
 	return response;
 }
@@ -193,10 +180,10 @@ export async function downloadPersonalExport(id: string): Promise<void> {
 	const version = offlineSessionVersion();
 	const options = await fetchReauthenticationOptions();
 	if (!options.recent_authentication)
-		throw new TransferError(errors.RECENT_AUTH_REQUIRED, 'RECENT_AUTH_REQUIRED', 403);
+		throw new TransferError(messagesByCode.RECENT_AUTH_REQUIRED, 'RECENT_AUTH_REQUIRED', 403);
 	const job = await fetchPersonalExport(id);
 	if (job.status !== 'ready' || Date.parse(job.expires_at) <= Date.now())
-		throw new TransferError(errors.export_unavailable, 'export_unavailable', 409);
+		throw new TransferError(messagesByCode.export_unavailable, 'export_unavailable', 409);
 	if (!isCurrentOfflineSession(version))
 		throw new TransferError('Die Sitzung wurde inzwischen beendet.');
 	// Native download streams large archives without buffering them in JS memory.

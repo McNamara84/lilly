@@ -1,4 +1,7 @@
 import { apiFetch } from '#lib/api/session.js';
+import { UserError } from '#lib/errors/index.js';
+import { messageForCode } from '#lib/errors/messages.js';
+import { pleaseWait } from '#lib/utils/waiting-time.js';
 import type { Trade } from '#lib/api/trades.js';
 
 const API_BASE = '/api/v1';
@@ -57,13 +60,14 @@ export interface OpenReports {
 	entries: ReportedEntry[];
 }
 
-export class ReportError extends Error {
+export class ReportError extends UserError {
+	override name = 'ReportError';
+
 	constructor(
 		message: string,
 		public readonly code: string | null = null
 	) {
 		super(message);
-		this.name = 'ReportError';
 	}
 }
 
@@ -90,23 +94,15 @@ async function send(path: string, method = 'GET', body?: unknown): Promise<Respo
 }
 
 function messageFor(status: number, code: string | null, retryAfter?: number): string {
-	switch (code) {
-		case 'already_reported':
-			return 'Du hast das schon gemeldet. Deine Meldung wird noch geprüft.';
-		case 'report_closed':
-			return 'Diese Meldung ist schon abgeschlossen.';
-		case 'reported_content_gone':
-			return 'Der gemeldete Inhalt wurde inzwischen gelöscht.';
-	}
+	const own = messageForCode(code);
+	if (own) return own;
 	switch (status) {
 		case 401:
 			return 'Deine Anmeldung ist abgelaufen. Bitte melde dich erneut an.';
 		case 404:
 			return 'Diesen Inhalt gibt es nicht mehr.';
-		case 429: {
-			const minutes = Math.ceil((retryAfter ?? 60) / 60);
-			return `Du hast schon viele Meldungen gesendet. Bitte warte ${minutes === 1 ? 'eine Minute' : `${minutes} Minuten`}.`;
-		}
+		case 429:
+			return `Du hast schon viele Meldungen gesendet. ${pleaseWait(retryAfter)}`;
 		default:
 			return 'Das hat gerade nicht funktioniert. Bitte versuche es später erneut.';
 	}

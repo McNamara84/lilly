@@ -1,4 +1,5 @@
 import { apiFetch, ensureSession } from '#lib/api/session.js';
+import { apiErrorFrom } from '#lib/errors/index.js';
 
 const API_BASE = '/api/v1';
 
@@ -41,10 +42,7 @@ async function send(path: string, method = 'GET', body?: unknown): Promise<Respo
 			? {}
 			: { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 	});
-	if (!response.ok) {
-		const error = await response.json().catch(() => null);
-		throw new Error(typeof error?.error === 'string' ? error.error : 'Ein Fehler ist aufgetreten.');
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response;
 }
 
