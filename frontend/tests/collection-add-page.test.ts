@@ -70,7 +70,10 @@ vi.mock('$app/state', async () => {
 	return { page: testPage };
 });
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn((path: string) => setTestURL(path)) }));
+vi.mock('$app/navigation', async () => {
+	const { testGoto } = await import('../test-support/navigation.svelte.js');
+	return { goto: vi.fn(testGoto) };
+});
 
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)

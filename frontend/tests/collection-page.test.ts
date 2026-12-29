@@ -7,7 +7,7 @@ import { clickBeside } from './fixtures/dialog';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
 import { secondSkulls, sinclair, sinclairEntry } from './fixtures/editions';
 import { novelsOf, readingStatus } from './fixtures/reading';
-import { setTestURL } from '../test-support/navigation.svelte.js';
+import { pressBack, setTestURL, testPage } from '../test-support/navigation.svelte.js';
 import { testOfflineStatus } from '../test-support/offline-status.svelte.js';
 
 vi.mock('$app/state', async () => {
@@ -57,9 +57,10 @@ const mockReading = vi.hoisted(() => ({
 
 vi.mock('#lib/api/reading.js', () => mockReading);
 
-vi.mock('$app/navigation', () => ({
-	goto: vi.fn()
-}));
+vi.mock('$app/navigation', async () => {
+	const { testGoto } = await import('../test-support/navigation.svelte.js');
+	return { goto: vi.fn(testGoto) };
+});
 
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
@@ -452,6 +453,22 @@ describe('Collection Page', () => {
 		});
 	});
 
+	it('keeps the loaded entries when going back closes the details', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(3) });
+		mockFetchIssue.mockResolvedValue({ ...sampleIssue, id: 2 });
+		render(CollectionPage);
+		await fireEvent.click((await screen.findAllByTestId('cover-card'))[1]);
+		await screen.findByTestId('issue-detail-sheet');
+		await waitFor(() => expect(testPage.state.layer).toBeTruthy());
+		const requests = mockFetchCollection.mock.calls.length;
+
+		await pressBack();
+		await waitFor(() => expect(screen.queryByTestId('issue-detail-sheet')).not.toBeInTheDocument());
+		expect(mockFetchCollection).toHaveBeenCalledTimes(requests);
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')[1]).toHaveFocus());
+	});
+
 	describe('focus after the details are closed', () => {
 		const cards = () => screen.getAllByTestId('cover-card');
 
@@ -536,10 +553,8 @@ describe('Collection Page', () => {
 		);
 		expect(screen.getByTestId('cover-card')).toBeInTheDocument();
 
-		mockFetchIssue.mockResolvedValue(sampleIssue);
-		await fireEvent.click(screen.getByTestId('cover-card'));
-		await screen.findByTestId('issue-detail-sheet');
-		expect(screen.queryByTestId('collection-error')).not.toBeInTheDocument();
+		setTestURL('/collection?status=owned');
+		await waitFor(() => expect(screen.queryByTestId('collection-error')).not.toBeInTheDocument());
 	});
 
 	it('closes the details with a click beside them', async () => {

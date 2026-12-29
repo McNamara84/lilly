@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/svelte';
+import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueDetailSheet from '../src/lib/components/collection/IssueDetailSheet.svelte';
 import type { Issue } from '#lib/api/series.js';
 import type { CollectionEntry, CollectionEntryForm } from '#lib/api/collection.js';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
 import { clickBeside, pressEscape } from './fixtures/dialog';
+import { pressBack, setTestURL, testPage } from '../test-support/navigation.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
 import { firstSkulls, secondSkulls, sinclairEntry, thirdSkulls } from './fixtures/editions';
 import { entry as onlyEditionEntry, issue as onlyEditionIssue } from './fixtures/offline';
@@ -45,6 +46,16 @@ const sampleEntry: CollectionEntry = {
 	created_at: '2026-03-22T10:00:00Z',
 	updated_at: '2026-03-22T10:00:00Z'
 };
+
+vi.mock('$app/state', async () => {
+	const { testPage } = await import('../test-support/navigation.svelte.js');
+	return { page: testPage };
+});
+
+vi.mock('$app/navigation', async () => {
+	const { testGoto } = await import('../test-support/navigation.svelte.js');
+	return { goto: testGoto };
+});
 
 describe('IssueDetailSheet', () => {
 	afterEach(() => {
@@ -222,6 +233,122 @@ describe('IssueDetailSheet', () => {
 			// The browser reports the common ancestor of both positions.
 			await fireEvent.click(sheet());
 			expect(onclose).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('unsaved changes', () => {
+		const sheet = () => screen.getByTestId<HTMLDialogElement>('issue-detail-sheet');
+		const question = () => screen.queryByRole('alertdialog', { name: 'Änderungen verwerfen?' });
+		const secondCopy = { ...sampleEntry, id: 2, copy_number: 2 };
+		let onselectentry: (entry: CollectionEntry) => void;
+		let onaddcopy: () => void;
+
+		/** Waits for the entry in the history, which "back" would otherwise miss. */
+		async function openSheet() {
+			setTestURL('/collection');
+			onselectentry = vi.fn();
+			onaddcopy = vi.fn();
+			onclose = vi.fn(() => void view.rerender({ issue: null }));
+			const view = render(IssueDetailSheet, {
+				props: {
+					issue: sampleIssue,
+					collection_entry: sampleEntry,
+					collection_entries: [sampleEntry, secondCopy],
+					onclose,
+					onselectentry,
+					onaddcopy,
+					onsave
+				}
+			});
+			await waitFor(() => expect(testPage.state.layer).toBeTruthy());
+		}
+
+		const changeNotes = () =>
+			fireEvent.input(screen.getByTestId('notes-textarea'), { target: { value: 'New note' } });
+		const isClosed = () => expect(onclose).toHaveBeenCalledOnce();
+
+		const actions: [string, () => Promise<unknown>, () => void][] = [
+			[
+				'the close button',
+				() => userEvent.click(screen.getByTestId('sheet-close-button')),
+				isClosed
+			],
+			['Escape', () => pressEscape(sheet()), isClosed],
+			['a click beside the details', () => clickBeside(sheet()), isClosed],
+			['going back', () => pressBack(), isClosed],
+			[
+				'another copy',
+				() => userEvent.click(screen.getAllByTestId('edition-entry-option')[1]),
+				() => expect(onselectentry).toHaveBeenCalledExactlyOnceWith(secondCopy)
+			],
+			[
+				'an additional copy',
+				() => userEvent.click(screen.getByTestId('add-copy-button')),
+				() => expect(onaddcopy).toHaveBeenCalledOnce()
+			]
+		];
+
+		it.each(actions)('asks before %s discards them', async (_name, act, isDone) => {
+			await openSheet();
+			await changeNotes();
+			await act();
+			await waitFor(() => expect(question()).toBeInTheDocument());
+			expect(question()).toHaveAccessibleDescription(
+				'Deine Änderungen an diesem Heft sind noch nicht gespeichert.'
+			);
+			await userEvent.click(screen.getByRole('button', { name: 'Weiter bearbeiten' }));
+			await waitFor(() => expect(question()).not.toBeInTheDocument());
+			expect(sheet().open).toBe(true);
+			expect(screen.getByTestId('notes-textarea')).toHaveValue('New note');
+			for (const callback of [onclose, onselectentry, onaddcopy]) {
+				expect(callback).not.toHaveBeenCalled();
+			}
+			await waitFor(() => expect(testPage.state.layer).toBeTruthy());
+
+			// The second time, too.
+			await act();
+			await waitFor(() => expect(question()).toBeInTheDocument());
+			await userEvent.click(screen.getByRole('button', { name: 'Verwerfen' }));
+			isDone();
+			await waitFor(() => expect(question()).not.toBeInTheDocument());
+		});
+
+		it.each(actions)('does not ask without changes: %s', async (_name, act, isDone) => {
+			await openSheet();
+			await act();
+			await waitFor(isDone);
+			expect(question()).not.toBeInTheDocument();
+		});
+
+		it('does not ask when the chosen copy is chosen again', async () => {
+			await openSheet();
+			await changeNotes();
+			await userEvent.click(screen.getAllByTestId('edition-entry-option')[0]);
+			expect(question()).not.toBeInTheDocument();
+			expect(screen.getByTestId('notes-textarea')).toHaveValue('New note');
+		});
+
+		// Chrome does this when Escape is pressed again and again.
+		it('keeps them when the browser closes the dialog on its own', async () => {
+			await openSheet();
+			await changeNotes();
+			sheet().close();
+			await waitFor(() => expect(question()).toBeInTheDocument());
+			expect(sheet().open).toBe(true);
+			expect(screen.getByTestId('notes-textarea')).toHaveValue('New note');
+			expect(onclose).not.toHaveBeenCalled();
+		});
+
+		it('closes completely when the browser closes the dialog without changes', async () => {
+			await openSheet();
+			sheet().close();
+			await waitFor(isClosed);
+		});
+
+		it('leaves no entry in the history', async () => {
+			await openSheet();
+			await userEvent.click(screen.getByTestId('sheet-close-button'));
+			await waitFor(() => expect(testPage.state.layer).toBeUndefined());
 		});
 	});
 

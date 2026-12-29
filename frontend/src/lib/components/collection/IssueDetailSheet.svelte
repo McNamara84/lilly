@@ -26,7 +26,9 @@
 	import IssueCover from './IssueCover.svelte';
 	import ReadingStatus from './ReadingStatus.svelte';
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
+	import { createHistoryLayer } from '#lib/utils/history-layer.svelte.js';
 	import { radioGroupKeys } from '#lib/utils/radio-group.js';
 
 	interface Props {
@@ -68,6 +70,10 @@
 	let chosenEdition = $state<EditionChoice | null>(null);
 	const ENTRY_STATUSES = ['owned', 'duplicate', 'wanted'] as const;
 	let pressedBeside = false;
+	/** Waits for the answer whether the changes may be lost. */
+	let discardingAction = $state.raw<(() => void) | null>(null);
+	let discardConfirmed = false;
+	const layer = createHistoryLayer(handleBack);
 
 	// Sync state when props change
 	$effect(() => {
@@ -99,6 +105,29 @@
 			edition !== initialEdition
 	);
 
+	$effect(() => {
+		if (!isOpen) return;
+		void layer.enter();
+		return () => {
+			discardingAction = null;
+			void layer.leave();
+		};
+	});
+
+	/** Runs the action at once, or after the user agreed to lose the changes. */
+	function guard(action: () => void) {
+		if (!unsavedChanges) return action();
+		discardConfirmed = false;
+		discardingAction = action;
+	}
+
+	// The action waits until the question is gone, so that it can move the focus.
+	function handleAnswer() {
+		const action = discardingAction;
+		discardingAction = null;
+		if (discardConfirmed) action?.();
+	}
+
 	function handleSave() {
 		if (!issue) return;
 		onsave({
@@ -113,7 +142,19 @@
 
 	/** Every way to close the sheet ends here. */
 	function requestClose() {
-		onclose();
+		guard(onclose);
+	}
+
+	function handleBack() {
+		// The entry is already gone, but the sheet stays open for the question.
+		if (unsavedChanges) void layer.enter();
+		requestClose();
+	}
+
+	function handleClosed(event: Event & { currentTarget: HTMLDialogElement }) {
+		// Browsers ignore the page when Escape is pressed again and again.
+		if (unsavedChanges) event.currentTarget.showModal();
+		requestClose();
 	}
 
 	function handleCancel(event: Event) {
@@ -149,7 +190,7 @@
 		style="background: var(--surface-raised);"
 		aria-labelledby="sheet-title"
 		oncancel={handleCancel}
-		{onclose}
+		onclose={handleClosed}
 		onpointerdown={(event) => (pressedBeside = isBeside(event))}
 		onclick={handleClick}
 		data-testid="issue-detail-sheet"
@@ -239,7 +280,9 @@
 									<button
 										type="button"
 										aria-pressed={collection_entry?.id === entry.id}
-										onclick={() => onselectentry?.(entry)}
+										onclick={() => {
+											if (collection_entry?.id !== entry.id) guard(() => onselectentry?.(entry));
+										}}
 										class="cursor-pointer rounded-lg px-3 py-2 text-left text-xs"
 										style={collection_entry?.id === entry.id
 											? 'background: var(--color-brand-500); color: #000;'
@@ -259,7 +302,9 @@
 								{#if onaddcopy}
 									<button
 										type="button"
-										onclick={onaddcopy}
+										onclick={() => {
+											if (collection_entry) guard(onaddcopy);
+										}}
 										class="cursor-pointer rounded-lg px-3 py-2 text-xs"
 										style="border: 1px dashed var(--glass-border); color: var(--text-secondary);"
 										data-testid="add-copy-button"
@@ -416,4 +461,18 @@
 			</div>
 		</div>
 	</dialog>
+
+	{#if discardingAction}
+		<ConfirmDialog
+			heading="Änderungen verwerfen?"
+			confirm_label="Verwerfen"
+			cancel_label="Weiter bearbeiten"
+			onconfirm={() => {
+				discardConfirmed = true;
+			}}
+			onclose={handleAnswer}
+		>
+			<p>Deine Änderungen an diesem Heft sind noch nicht gespeichert.</p>
+		</ConfirmDialog>
+	{/if}
 {/if}

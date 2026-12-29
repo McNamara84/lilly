@@ -46,6 +46,8 @@
 		const series = seriesOptions.find((option) => option.slug === series_slug);
 		return series && edition ? findEdition(series, edition) : undefined;
 	});
+	/** Closing the details brings a new URL object, but the same content must not load again. */
+	const search = $derived(page.url.search);
 	let seriesLoaded = false;
 	let shownRevision = offline.collectionRevision;
 	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
@@ -72,10 +74,10 @@
 				loadSeries();
 				loadReadNovels();
 			}
-			const currentUrl = page.url ?? new URL('http://localhost/collection');
-			const params = parseCollectionQuery(currentUrl.searchParams);
+			const searchParams = new URLSearchParams(search);
+			const params = parseCollectionQuery(searchParams);
 			const canonicalQuery = serializeCollectionQuery(params).toString();
-			if (canonicalQuery !== currentUrl.searchParams.toString()) {
+			if (canonicalQuery !== searchParams.toString()) {
 				void navigateToCollection(params, true);
 			} else {
 				untrack(() => showQuery(params));
@@ -123,6 +125,7 @@
 	function showQuery(params: CollectionQueryParams) {
 		const changed = serializeCollectionQuery(params).toString() !== currentQuery;
 		currentParams = params;
+		openError = null;
 		void list.load(params);
 		// Only scrolls when the start of the list lies above the visible area.
 		if (changed) listStart?.scrollIntoView({ block: 'nearest' });
