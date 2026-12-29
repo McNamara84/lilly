@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 import { expectReadable } from './contrast';
 import { expect, test } from './fixtures';
+import { waitForStoredCatalogue } from './pwa-helpers';
 
 /** The whole message is on screen, and neither the header nor the navigation lies on top of it. */
 async function expectSeen(message: Locator, text: string | RegExp) {
@@ -142,6 +143,44 @@ test.describe('Messages about a lost connection on a small phone', () => {
 			expect(await savedNote()).toBe('Aufkleber auf der Rückseite');
 		} finally {
 			await page.request.delete(`/api/v1/me/collection/${id}`);
+		}
+	});
+
+	test('a new copy waits for the server without being offered again', async ({ page }) => {
+		const issue = await firstIssue(page);
+		const note = 'Nur einmal hinzugefügt';
+		const added = async () => {
+			const answer = await page.request.get(
+				`/api/v1/me/collection?issue_id=${issue.id}&per_page=100`
+			);
+			const entries: { id: number; notes: string | null }[] = (await answer.json()).data;
+			return entries.filter((entry) => entry.notes === note);
+		};
+		try {
+			await page.goto(`/issues/${issue.id}`);
+			await waitForStoredCatalogue(page);
+			const panel = page.getByTestId('issue-detail-collection-panel');
+			await expect(panel.getByLabel('Notizen')).toBeVisible();
+			const another = panel.getByRole('button', { name: '+ Weiteres Exemplar' });
+			if (await another.count()) await another.click();
+			await panel.getByLabel('Notizen').fill(note);
+
+			await page.route('**/api/v1/me/collection/sync', (route) =>
+				route.fulfill({ status: 500, json: { error: 'Test', code: 'internal_error' } })
+			);
+			const add = panel.getByRole('button', { name: 'Zur Sammlung hinzufügen' });
+			await add.click();
+			await expectSeen(
+				page.getByTestId('entry-message'),
+				'Auf diesem Gerät gespeichert. LILLY überträgt die Änderung automatisch, sobald es geht.'
+			);
+			await expect(add).toHaveCount(0);
+			expect(await added()).toHaveLength(0);
+
+			await page.unroute('**/api/v1/me/collection/sync');
+			await expect.poll(async () => (await added()).length, { timeout: 15_000 }).toBe(1);
+		} finally {
+			for (const { id } of await added()) await page.request.delete(`/api/v1/me/collection/${id}`);
 		}
 	});
 });
