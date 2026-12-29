@@ -6,6 +6,7 @@
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import CollectionNote from '#lib/components/collection/CollectionNote.svelte';
 	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 
 	const PER_PAGE = 60;
 
@@ -50,7 +51,7 @@
 			if (request !== latestRequest) return;
 			entries = [];
 			if ((cause as Error & { status?: number }).status === 404) notFound = true;
-			else error = cause instanceof Error ? cause.message : 'Sammlung konnte nicht geladen werden.';
+			else error = errorMessage(cause, 'Die Sammlung konnte nicht geladen werden.');
 		} finally {
 			if (request === latestRequest) loading = false;
 		}

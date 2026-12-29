@@ -74,11 +74,13 @@ describe('confirmation dialog', () => {
 	});
 
 	it('stays open and explains a failure', async () => {
-		onconfirm.mockRejectedValue(new Error('Kein Netz'));
+		onconfirm.mockRejectedValue(new TypeError('Failed to fetch'));
 		render(ConfirmDialog, { props });
 		await userEvent.click(screen.getByTestId('confirm-button'));
 
-		expect(await screen.findByRole('alert')).toHaveTextContent('Kein Netz');
+		expect(await screen.findByRole('alert')).toHaveTextContent(
+			'Das hat nicht geklappt. LILLY ist gerade nicht erreichbar.'
+		);
 		expect(screen.getByTestId('confirm-button')).toBeEnabled();
 		expect(screen.getByTestId('confirm-button')).toHaveFocus();
 		expect(onclose).not.toHaveBeenCalled();

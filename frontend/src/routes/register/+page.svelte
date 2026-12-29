@@ -16,7 +16,7 @@
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { registerWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { errorMessage } from '#lib/errors/index.js';
+	import { errorMessage, rejectedFields, UserError } from '#lib/errors/index.js';
 	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
@@ -99,7 +99,7 @@
 	async function requirePolicyVersion(): Promise<string> {
 		if (!authOptions) await loadAuthOptions();
 		if (!authOptions)
-			throw new Error(
+			throw new UserError(
 				'Registrierungsoptionen konnten nicht geladen werden. Bitte versuche es erneut.'
 			);
 		return authOptions.privacy_policy.version;
@@ -183,17 +183,14 @@
 			});
 			await openSignIn();
 		} catch (err) {
-			const apiError = err as Error & { code?: string; fields?: Record<string, string> };
-			if (apiError.code === 'PRIVACY_POLICY_CHANGED') {
+			if ((err as { code?: string } | null)?.code === 'PRIVACY_POLICY_CHANGED') {
 				privacyConsent = false;
 				await loadAuthOptions();
 			}
-			serverFieldErrors = apiError.fields ?? {};
-			failure = apiError.fields
+			serverFieldErrors = rejectedFields(err);
+			failure = Object.keys(serverFieldErrors).length
 				? 'Bitte überprüfe die markierten Felder.'
-				: err instanceof Error
-					? err.message
-					: 'Ein unerwarteter Fehler ist aufgetreten';
+				: errorMessage(err, 'Die Registrierung hat nicht geklappt.');
 			await focusFirstInvalid(form);
 		} finally {
 			isLoading = false;
@@ -233,12 +230,11 @@
 					'Die Registrierung mit Passkey wurde abgebrochen. Es wurde kein Konto angelegt.';
 				return;
 			}
-			const error = cause as Error & { code?: string; fields?: Record<string, string> };
-			if (error.code === 'PRIVACY_POLICY_CHANGED') {
+			if ((cause as { code?: string } | null)?.code === 'PRIVACY_POLICY_CHANGED') {
 				privacyConsent = false;
 				await loadAuthOptions();
 			}
-			serverFieldErrors = error.fields ?? {};
+			serverFieldErrors = rejectedFields(cause);
 			failure = errorMessage(cause, 'Die Registrierung hat nicht geklappt.');
 			await focusFirstInvalid(form);
 		} finally {
@@ -258,11 +254,14 @@
 			rememberOAuthReturn(target);
 			window.location.assign(authorizationUrl);
 		} catch (cause) {
-			if ((cause as Error & { code?: string }).code === 'PRIVACY_POLICY_CHANGED') {
+			if ((cause as { code?: string } | null)?.code === 'PRIVACY_POLICY_CHANGED') {
 				privacyConsent = false;
 				await loadAuthOptions();
 			}
-			failure = cause instanceof Error ? cause.message : 'OAuth konnte nicht gestartet werden.';
+			failure = errorMessage(
+				cause,
+				'Die Anmeldung über den Anbieter konnte nicht gestartet werden.'
+			);
 			oauthLoading = null;
 			await focusFirstInvalid(form);
 		}

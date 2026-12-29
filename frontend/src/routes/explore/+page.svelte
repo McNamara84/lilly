@@ -17,6 +17,7 @@
 	import MemberAvatar from '#lib/components/community/MemberAvatar.svelte';
 	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 
 	const PER_PAGE = 24;
 
@@ -54,7 +55,7 @@
 		} catch (cause) {
 			if (request !== latestRequest) return;
 			collectors = null;
-			error = cause instanceof Error ? cause.message : 'Sammlungen konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Sammlungen konnten nicht geladen werden.');
 		} finally {
 			if (request === latestRequest) loading = false;
 		}

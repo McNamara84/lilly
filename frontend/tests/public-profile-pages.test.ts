@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import PublicProfilePage from '../src/routes/users/[id]/+page.svelte';
@@ -210,7 +211,7 @@ describe('Public Profile Page', () => {
 	});
 
 	it('reports unexpected collection-statistics failures instead of calling them private', async () => {
-		mocks.fetchPublicCollectionStats.mockRejectedValue(new Error('Statistikfehler'));
+		mocks.fetchPublicCollectionStats.mockRejectedValue(new UserError('Statistikfehler'));
 
 		render(PublicProfilePage);
 
@@ -225,7 +226,7 @@ describe('Public Profile Page', () => {
 
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Sammlungsstatistik konnte nicht geladen werden.'
+				'Die Sammlungsstatistik konnte nicht geladen werden.'
 			)
 		);
 	});
@@ -260,7 +261,7 @@ describe('Public Profile Page', () => {
 	});
 
 	it('reports unexpected public-profile failures', async () => {
-		mocks.fetchPublicProfile.mockRejectedValue(new Error('Netzwerkfehler'));
+		mocks.fetchPublicProfile.mockRejectedValue(new UserError('Netzwerkfehler'));
 
 		render(PublicProfilePage);
 
@@ -273,7 +274,7 @@ describe('Public Profile Page', () => {
 		render(PublicProfilePage);
 
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Profil konnte nicht geladen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent('Das Profil konnte nicht geladen werden.')
 		);
 	});
 });
@@ -491,7 +492,7 @@ describe('Public Collection Page', () => {
 		invalidView.unmount();
 
 		mocks.page.params.id = '7';
-		mocks.fetchPublicCollection.mockRejectedValueOnce(new Error('Netzwerkfehler'));
+		mocks.fetchPublicCollection.mockRejectedValueOnce(new UserError('Netzwerkfehler'));
 		render(PublicCollectionPage);
 		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Netzwerkfehler'));
 	});
@@ -502,7 +503,9 @@ describe('Public Collection Page', () => {
 		render(PublicCollectionPage);
 
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Sammlung konnte nicht geladen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Die Sammlung konnte nicht geladen werden.'
+			)
 		);
 	});
 });

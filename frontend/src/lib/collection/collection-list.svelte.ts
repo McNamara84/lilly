@@ -3,6 +3,7 @@ import {
 	type CollectionEntry,
 	type CollectionQueryParams
 } from '#lib/api/collection.js';
+import { errorMessage } from '#lib/errors/index.js';
 
 /** The most entries that the server returns at once. */
 export const COLLECTION_PAGE_SIZE = 100;
@@ -90,7 +91,7 @@ export function createCollectionList(): CollectionList {
 	}
 
 	function messageOf(reason: unknown): string {
-		return reason instanceof Error ? reason.message : 'Fehler beim Laden der Sammlung';
+		return errorMessage(reason, 'Die Sammlung konnte nicht geladen werden.');
 	}
 
 	async function loadFirstPage(signal: AbortSignal) {

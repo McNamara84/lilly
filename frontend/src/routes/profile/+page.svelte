@@ -33,7 +33,7 @@
 	import { deactivateAccountLocally, getAuthState, setUser } from '#lib/stores/auth.svelte.js';
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { confirmWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { errorMessage, UserError } from '#lib/errors/index.js';
+	import { errorMessage, rejectedFields, UserError } from '#lib/errors/index.js';
 	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 	import { takeReauthReturn } from '#lib/utils/reauth-return.js';
@@ -108,24 +108,23 @@
 			location = profile.location ?? '';
 		} else {
 			const cause = profileResult.reason;
-			error = cause instanceof Error ? cause.message : 'Profil konnte nicht geladen werden.';
+			error = errorMessage(cause, 'Das Profil konnte nicht geladen werden.');
 		}
 		if (consentsResult.status === 'fulfilled') {
 			privacyConsents = consentsResult.value;
 		} else {
 			const cause = consentsResult.reason;
-			privacyConsentsError =
-				cause instanceof Error
-					? cause.message
-					: 'Datenschutz-Einwilligungen konnten nicht geladen werden.';
+			privacyConsentsError = errorMessage(
+				cause,
+				'Die Datenschutz-Einwilligungen konnten nicht geladen werden.'
+			);
 		}
 		if (policyResult.status === 'fulfilled') photoPolicy = policyResult.value;
 		if (deletionResult.status === 'fulfilled') {
 			deletionOptions = deletionResult.value;
 		} else {
 			const cause = deletionResult.reason;
-			deletionOptionsError =
-				cause instanceof Error ? cause.message : 'Löschoptionen konnten nicht geladen werden.';
+			deletionOptionsError = errorMessage(cause, 'Die Löschoptionen konnten nicht geladen werden.');
 		}
 		loading = false;
 	}
@@ -136,8 +135,7 @@
 		try {
 			deletionOptions = await fetchAccountDeletionOptions();
 		} catch (cause) {
-			deletionOptionsError =
-				cause instanceof Error ? cause.message : 'Löschoptionen konnten nicht geladen werden.';
+			deletionOptionsError = errorMessage(cause, 'Die Löschoptionen konnten nicht geladen werden.');
 		} finally {
 			deletionOptionsLoading = false;
 		}
@@ -174,11 +172,8 @@
 			if (auth.user) setUser({ ...auth.user, display_name: updated.display_name });
 			success = 'Profildaten gespeichert.';
 		} catch (cause) {
-			if (cause instanceof Error && 'fields' in cause) {
-				fieldErrors = (cause as Error & { fields?: Record<string, string> }).fields ?? {};
-			}
-			error =
-				cause instanceof Error ? cause.message : 'Profildaten konnten nicht gespeichert werden.';
+			fieldErrors = rejectedFields(cause);
+			error = errorMessage(cause, 'Die Profildaten konnten nicht gespeichert werden.');
 		} finally {
 			profileSaving = false;
 		}
@@ -208,7 +203,7 @@
 			avatarVersion = Date.now();
 			success = 'Avatar gespeichert.';
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Avatar konnte nicht gespeichert werden.';
+			error = errorMessage(cause, 'Der Avatar konnte nicht gespeichert werden.');
 		} finally {
 			preparingAvatar = null;
 			avatarSaving = false;
@@ -224,7 +219,7 @@
 			if (profile) profile = { ...profile, avatar_url: null };
 			success = 'Avatar entfernt.';
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Avatar konnte nicht entfernt werden.';
+			error = errorMessage(cause, 'Der Avatar konnte nicht entfernt werden.');
 		} finally {
 			avatarSaving = false;
 		}
@@ -266,8 +261,7 @@
 			}
 			success = 'Sichtbarkeit gespeichert.';
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Sichtbarkeit konnte nicht gespeichert werden.';
+			error = errorMessage(cause, 'Die Sichtbarkeit konnte nicht gespeichert werden.');
 		} finally {
 			saving = false;
 		}
@@ -286,8 +280,7 @@
 		try {
 			window.location.assign(await startOAuth(provider, 'reauth'));
 		} catch (cause) {
-			deletionError =
-				cause instanceof Error ? cause.message : 'Anmeldung konnte nicht gestartet werden.';
+			deletionError = errorMessage(cause, 'Die Anmeldung konnte nicht gestartet werden.');
 			oauthReauthLoading = null;
 		}
 	}

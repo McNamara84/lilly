@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import OAuthLinkPage from '../src/routes/oauth/link/+page.svelte';
@@ -104,7 +105,7 @@ describe('OAuth link page', () => {
 		authState.isAuthenticated = true;
 		const { confirmOAuthLink } = await import('#lib/api/auth.js');
 		const { goto } = await import('$app/navigation');
-		vi.mocked(confirmOAuthLink).mockRejectedValue(new Error('Passendes Konto erforderlich'));
+		vi.mocked(confirmOAuthLink).mockRejectedValue(new UserError('Passendes Konto erforderlich'));
 		render(OAuthLinkPage);
 
 		await userEvent.setup().click(await screen.findByTestId('oauth-link-confirm'));
@@ -122,7 +123,9 @@ describe('OAuth link page', () => {
 
 		await userEvent.setup().click(await screen.findByTestId('oauth-link-confirm'));
 
-		expect(await screen.findByRole('alert')).toHaveTextContent('Verknüpfung ist fehlgeschlagen.');
+		expect(await screen.findByRole('alert')).toHaveTextContent(
+			'Die Verknüpfung ist fehlgeschlagen.'
+		);
 	});
 
 	it('refuses confirmation when the pending response has no one-time token', async () => {
@@ -172,8 +175,8 @@ describe('OAuth link page', () => {
 	});
 
 	it.each([
-		[new Error('Abbruch fehlgeschlagen'), 'Abbruch fehlgeschlagen'],
-		['untyped failure', 'Verknüpfung konnte nicht abgebrochen werden.']
+		[new UserError('Abbruch fehlgeschlagen'), 'Abbruch fehlgeschlagen'],
+		['untyped failure', 'Die Verknüpfung konnte nicht abgebrochen werden.']
 	])('reports a cancellation failure without navigating', async (failure, message) => {
 		const { cancelOAuthLink } = await import('#lib/api/auth.js');
 		const { goto } = await import('$app/navigation');
@@ -197,7 +200,7 @@ describe('OAuth link page', () => {
 
 	it('reports a pending-link loading failure', async () => {
 		const { fetchPendingOAuthLink } = await import('#lib/api/auth.js');
-		vi.mocked(fetchPendingOAuthLink).mockRejectedValue(new Error('Netzwerkfehler'));
+		vi.mocked(fetchPendingOAuthLink).mockRejectedValue(new UserError('Netzwerkfehler'));
 
 		render(OAuthLinkPage);
 
@@ -211,7 +214,7 @@ describe('OAuth link page', () => {
 		render(OAuthLinkPage);
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(
-			'Verknüpfung konnte nicht geladen werden.'
+			'Die Verknüpfung konnte nicht geladen werden.'
 		);
 	});
 });

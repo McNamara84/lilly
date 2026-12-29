@@ -120,18 +120,17 @@ describe('account recovery page', () => {
 	it('marks fields the server rejects and lets the user correct them', async () => {
 		mocks.password.mockRejectedValue(
 			new PasskeyError('Bitte überprüfe die markierten Felder.', undefined, 400, {
-				password: 'Zu leicht zu erraten',
-				password_confirmation: 'Passt nicht'
+				password: 'Password is too weak',
+				password_confirmation: 'Passwords do not match'
 			})
 		);
 		render(RecoverPage);
 		await enterPassword(strongPassword);
-		expect(await screen.findByText('Zu leicht zu erraten')).toBeInTheDocument();
+		expect(await screen.findAllByText('Bitte prüfe diese Angabe.')).toHaveLength(2);
 		expect(screen.getByLabelText('Neues Passwort')).toHaveAttribute('aria-invalid', 'true');
 		await userEvent.type(screen.getByLabelText('Neues Passwort'), '!');
 		await userEvent.type(screen.getByLabelText('Passwort bestätigen'), '!');
-		expect(screen.queryByText('Zu leicht zu erraten')).not.toBeInTheDocument();
-		expect(screen.queryByText('Passt nicht')).not.toBeInTheDocument();
+		expect(screen.queryByText('Bitte prüfe diese Angabe.')).not.toBeInTheDocument();
 	});
 
 	it('leaves the password when passkeys are not available', async () => {

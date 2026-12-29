@@ -19,7 +19,7 @@
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { offerPasskeyAutofill, signInWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { errorMessage } from '#lib/errors/index.js';
+	import { ApiError, errorMessage } from '#lib/errors/index.js';
 	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 	import {
@@ -168,9 +168,8 @@
 				codeRequired = true;
 			} else await completeSignIn(result);
 		} catch (err) {
-			const error = err as Error & { code?: string };
-			if (error.code === 'EMAIL_NOT_VERIFIED') showUnverifiedEmail();
-			else failure = error.message || 'Ein unerwarteter Fehler ist aufgetreten';
+			if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') showUnverifiedEmail();
+			else failure = errorMessage(err, 'Die Anmeldung hat nicht geklappt.');
 		} finally {
 			isLoading = false;
 		}
@@ -252,7 +251,10 @@
 			rememberOAuthReturn(target);
 			window.location.assign(authorizationUrl);
 		} catch (cause) {
-			failure = cause instanceof Error ? cause.message : 'OAuth konnte nicht gestartet werden.';
+			failure = errorMessage(
+				cause,
+				'Die Anmeldung über den Anbieter konnte nicht gestartet werden.'
+			);
 			oauthLoading = null;
 		}
 	}

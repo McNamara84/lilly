@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import ListSharePanel from '../src/lib/components/trade/ListSharePanel.svelte';
@@ -140,8 +141,8 @@ describe('list share panel', () => {
 	});
 
 	it.each([
-		[new Error('Nicht verfügbar'), 'Nicht verfügbar'],
-		['offline', 'Freigabe konnte nicht geladen werden.']
+		[new UserError('Nicht verfügbar'), 'Nicht verfügbar'],
+		['offline', 'Die Freigabe konnte nicht geladen werden.']
 	])('reports loading failures', async (cause, expected) => {
 		mocks.fetchListShares.mockRejectedValue(cause);
 		render(ListSharePanel, { list: 'wanted' });
@@ -151,8 +152,8 @@ describe('list share panel', () => {
 	});
 
 	it.each([
-		[new Error('Zu viele Anfragen'), 'Zu viele Anfragen'],
-		['offline', 'Freigabe konnte nicht gespeichert werden.']
+		[new UserError('Zu viele Anfragen'), 'Zu viele Anfragen'],
+		['offline', 'Die Freigabe konnte nicht gespeichert werden.']
 	])('keeps the unsaved choice when saving fails', async (cause, expected) => {
 		mocks.updateListShare.mockRejectedValue(cause);
 		const user = await openPanel('trade');

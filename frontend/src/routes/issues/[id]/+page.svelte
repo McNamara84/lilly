@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
 		fetchIssue,
@@ -185,7 +186,7 @@
 				}
 			}
 		} catch (e) {
-			if (load === latestLoad) error = e instanceof Error ? e.message : 'Heft nicht gefunden';
+			if (load === latestLoad) error = errorMessage(e, 'Das Heft konnte nicht geladen werden.');
 		} finally {
 			if (load === latestLoad) loading = false;
 		}
@@ -206,7 +207,7 @@
 			entries = [...entries, created];
 			selectEntry(created);
 		} catch (e) {
-			if (issue === shown) error = e instanceof Error ? e.message : 'Fehler beim Hinzufügen';
+			if (issue === shown) error = errorMessage(e, 'Das Heft konnte nicht hinzugefügt werden.');
 		} finally {
 			saving = false;
 		}
@@ -236,7 +237,8 @@
 		try {
 			await storeChanges();
 		} catch (e) {
-			if (issue === shown) error = e instanceof Error ? e.message : 'Fehler beim Speichern';
+			if (issue === shown)
+				error = errorMessage(e, 'Die Änderungen konnten nicht gespeichert werden.');
 		} finally {
 			saving = false;
 		}

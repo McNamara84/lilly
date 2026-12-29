@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import ReauthenticationForm from '#lib/components/auth/ReauthenticationForm.svelte';
@@ -65,10 +66,7 @@
 				timer = setTimeout(() => void reload(requestedPage), 1_500);
 		} catch (cause) {
 			if (!disposed && version === loadVersion)
-				error =
-					cause instanceof Error
-						? cause.message
-						: 'Die Exportaufträge konnten nicht geladen werden.';
+				error = errorMessage(cause, 'Die Exportaufträge konnten nicht geladen werden.');
 		} finally {
 			if (!disposed && version === loadVersion) loading = false;
 		}
@@ -92,8 +90,7 @@
 			if (!disposed) {
 				if (cause instanceof TransferError && cause.code === 'RECENT_AUTH_REQUIRED' && options)
 					options = { ...options, recent_authentication: false };
-				error =
-					cause instanceof Error ? cause.message : 'Der Export konnte nicht angefordert werden.';
+				error = errorMessage(cause, 'Der Export konnte nicht angefordert werden.');
 			}
 		} finally {
 			if (!disposed) busy = false;
@@ -108,8 +105,7 @@
 			if (!disposed) {
 				if (cause instanceof TransferError && cause.code === 'RECENT_AUTH_REQUIRED' && options)
 					options = { ...options, recent_authentication: false };
-				error =
-					cause instanceof Error ? cause.message : 'Der Download konnte nicht gestartet werden.';
+				error = errorMessage(cause, 'Der Download konnte nicht gestartet werden.');
 			}
 		} finally {
 			if (!disposed) busy = false;

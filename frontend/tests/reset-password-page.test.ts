@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import ResetPasswordPage from '../src/routes/reset-password/+page.svelte';
@@ -109,7 +110,7 @@ describe('Reset Password Page', () => {
 		await user.type(screen.getByLabelText(/Passwort bestätigen/i), strongPassword);
 
 		vi.mocked(confirmPasswordReset).mockRejectedValueOnce(
-			Object.assign(new Error('invalid'), { code: 'PASSWORD_RESET_TOKEN_INVALID' })
+			new ApiError(400, { code: 'PASSWORD_RESET_TOKEN_INVALID' })
 		);
 		await user.click(screen.getByRole('button', { name: /Passwort ändern/i }));
 		expect(await screen.findByRole('alert')).toHaveTextContent(/ungültig, abgelaufen/i);
@@ -120,10 +121,10 @@ describe('Reset Password Page', () => {
 		await user.paste(strongPassword);
 		await user.type(screen.getByLabelText(/Passwort bestätigen/i), strongPassword);
 		vi.mocked(confirmPasswordReset).mockRejectedValueOnce(
-			Object.assign(new Error('fields'), { fields: { password: 'Server password error' } })
+			new ApiError(400, { fields: { password: 'Server password error' } })
 		);
 		await user.click(screen.getByRole('button', { name: /Passwort ändern/i }));
-		expect(await screen.findByText('Server password error')).toBeInTheDocument();
+		expect(await screen.findByText('Bitte prüfe diese Angabe.')).toBeInTheDocument();
 		expect(screen.getByLabelText('Neues Passwort')).toHaveFocus();
 
 		view.unmount();
@@ -132,7 +133,7 @@ describe('Reset Password Page', () => {
 		await user.paste(strongPassword);
 		await user.type(screen.getByLabelText(/Passwort bestätigen/i), strongPassword);
 		vi.mocked(confirmPasswordReset).mockRejectedValueOnce(
-			Object.assign(new Error('limited'), { retry_after_seconds: 33 })
+			new ApiError(429, { retry_after_seconds: 33 })
 		);
 		await user.click(screen.getByRole('button', { name: /Passwort ändern/i }));
 		expect(await screen.findByRole('alert')).toHaveTextContent(/33 Sekunden/i);

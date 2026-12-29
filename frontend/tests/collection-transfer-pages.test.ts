@@ -145,7 +145,7 @@ describe('collection import and export page', () => {
 		expect(mocks.preview).not.toHaveBeenCalled();
 	});
 	it.each([
-		[new Error('Auftrag nicht verfügbar'), 'Auftrag nicht verfügbar'],
+		[new UserError('Auftrag nicht verfügbar'), 'Auftrag nicht verfügbar'],
 		[null, 'Der Auftrag konnte nicht geladen werden.']
 	])('keeps a fresh upload possible when restoration fails with %s', async (cause, message) => {
 		window.history.replaceState(null, '', '/collection/import?job=missing');
@@ -376,7 +376,7 @@ describe('collection import and export page', () => {
 		expect(screen.queryByTestId('transfer-error')).not.toBeInTheDocument();
 	});
 	it.each([
-		[new Error('Bestätigung unterbrochen'), 'Bestätigung unterbrochen', 'Status unterbrochen'],
+		[new UserError('Bestätigung unterbrochen'), 'Bestätigung unterbrochen', 'Status unterbrochen'],
 		[
 			null,
 			'Der Import konnte nicht gestartet werden.',
@@ -392,7 +392,7 @@ describe('collection import and export page', () => {
 			expect(await screen.findByRole('alert')).toHaveTextContent(confirmationMessage);
 			expect(screen.getByTestId('collection-import-confirm')).not.toBeDisabled();
 			mocks.fetchImport.mockRejectedValueOnce(
-				cause instanceof Error ? new Error(statusMessage) : cause
+				cause instanceof UserError ? new UserError(statusMessage) : cause
 			);
 			await fireEvent.click(screen.getByRole('button', { name: 'Status aktualisieren' }));
 			expect(await screen.findByRole('alert')).toHaveTextContent(statusMessage);
@@ -419,7 +419,7 @@ describe('collection import and export page', () => {
 		}
 	});
 	it.each([
-		[new Error('Ungültige CSV-Spalten'), 'Ungültige CSV-Spalten', 'Download unterbrochen'],
+		[new UserError('Ungültige CSV-Spalten'), 'Ungültige CSV-Spalten', 'Download unterbrochen'],
 		[null, 'Die Datei konnte nicht geprüft werden.', 'Der Download ist fehlgeschlagen.']
 	])(
 		'allows retry after a failed upload of %s and reports a download error',
@@ -432,7 +432,7 @@ describe('collection import and export page', () => {
 			await fireEvent.click(screen.getByTestId('collection-import-preview'));
 			await screen.findByRole('heading', { name: 'Vorschau bereit' });
 			mocks.download.mockRejectedValueOnce(
-				cause instanceof Error ? new Error(downloadMessage) : cause
+				cause instanceof UserError ? new UserError(downloadMessage) : cause
 			);
 			await fireEvent.click(screen.getByTestId('collection-export-csv'));
 			expect(await screen.findByRole('alert')).toHaveTextContent(downloadMessage);
@@ -712,7 +712,7 @@ describe('personal data export page', () => {
 		}
 	);
 	it.each([
-		[new Error('Provider nicht verfügbar'), 'Provider nicht verfügbar'],
+		[new UserError('Provider nicht verfügbar'), 'Provider nicht verfügbar'],
 		[null, 'Die Anmeldung konnte nicht bestätigt werden.']
 	])('offers only the linked OAuth provider and allows retry after %s', async (cause, message) => {
 		mocks.options.mockResolvedValue({
@@ -763,12 +763,12 @@ describe('personal data export page', () => {
 		render(PersonalExport);
 		await screen.findByText('Wird verarbeitet');
 		expect(screen.getByTestId('request-personal-export')).toBeDisabled();
-		mocks.list.mockRejectedValueOnce(new Error('Status nicht erreichbar'));
+		mocks.list.mockRejectedValueOnce(new UserError('Status nicht erreichbar'));
 		await fireEvent.click(screen.getByRole('button', { name: 'Aktualisieren' }));
 		await screen.findByText('Status nicht erreichbar');
 	});
 	it.each([
-		[new Error('Limit erreicht'), 'Limit erreicht'],
+		[new UserError('Limit erreicht'), 'Limit erreicht'],
 		[null, 'Der Export konnte nicht angefordert werden.']
 	])('allows another export request after a failure of %s', async (cause, message) => {
 		mocks.request.mockRejectedValueOnce(cause);
@@ -794,7 +794,7 @@ describe('personal data export page', () => {
 		}
 	);
 	it.each([
-		[new Error('Die Exportdatei ist abgelaufen.'), 'Die Exportdatei ist abgelaufen.'],
+		[new UserError('Die Exportdatei ist abgelaufen.'), 'Die Exportdatei ist abgelaufen.'],
 		[null, 'Der Download konnte nicht gestartet werden.']
 	])('keeps the list visible after a download failure of %s', async (cause, message) => {
 		mocks.list.mockResolvedValue([job({ kind: 'export', status: 'ready' })]);

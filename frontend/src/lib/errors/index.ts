@@ -60,6 +60,14 @@ export function errorMessage(cause: unknown, fallback: string): string {
 	return `${fallback} ${isNetworkFailure(cause) ? UNREACHABLE : 'Bitte versuche es erneut.'}`;
 }
 
+/** The fields that the server refused. Its explanations are English, so all get the same German one. */
+export function rejectedFields(cause: unknown): Record<string, string> {
+	const fields = (cause as { fields?: Record<string, string> } | null)?.fields ?? {};
+	return Object.fromEntries(
+		Object.keys(fields).map((field) => [field, 'Bitte prüfe diese Angabe.'])
+	);
+}
+
 function explain(sentence: string, status: number, details: ApiErrorDetails): string {
 	const own = messageForCode(details.code);
 	if (own) return own;

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import MessageThread from '../src/lib/components/messages/MessageThread.svelte';
@@ -68,7 +69,7 @@ describe('MessageThread', () => {
 	});
 
 	it('keeps the draft and reports load and send failures', async () => {
-		mocks.fetchMessages.mockRejectedValueOnce(new Error('Laden fehlgeschlagen'));
+		mocks.fetchMessages.mockRejectedValueOnce(new UserError('Laden fehlgeschlagen'));
 		const loadFailure = render(MessageThread, { threadId: 7 });
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent('Laden fehlgeschlagen')
@@ -83,7 +84,9 @@ describe('MessageThread', () => {
 		await user.type(screen.getByLabelText('Nachricht'), 'Bitte melden');
 		await user.click(screen.getByRole('button', { name: 'Senden' }));
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Nachricht konnte nicht gesendet werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Die Nachricht konnte nicht gesendet werden.'
+			)
 		);
 		expect(screen.getByLabelText('Nachricht')).toHaveValue('Bitte melden');
 		sendFailure.unmount();
@@ -95,7 +98,7 @@ describe('MessageThread', () => {
 
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Nachrichten konnten nicht geladen werden.'
+				'Die Nachrichten konnten nicht geladen werden.'
 			)
 		);
 		view.unmount();
@@ -247,7 +250,7 @@ describe('MessageThread', () => {
 
 	it('shows the typed send error', async () => {
 		mocks.fetchMessages.mockResolvedValue({ data: [], next_before_id: null });
-		mocks.sendMessage.mockRejectedValueOnce(new Error('Versand gesperrt'));
+		mocks.sendMessage.mockRejectedValueOnce(new UserError('Versand gesperrt'));
 		const view = render(MessageThread, { threadId: 7 });
 		const user = userEvent.setup();
 		await waitFor(() => expect(screen.getByText(/Noch keine Nachrichten/)).toBeInTheDocument());

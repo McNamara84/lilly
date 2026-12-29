@@ -1,6 +1,7 @@
 import { tick } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ApiError, UserError } from '#lib/errors/index.js';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import RegisterPage from '../src/routes/register/+page.svelte';
@@ -146,8 +147,7 @@ describe('Register Page', () => {
 
 	it('reloads policy options when OAuth reports a version conflict', async () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
-		const staleError = new Error('Policy changed') as Error & { code?: string };
-		staleError.code = 'PRIVACY_POLICY_CHANGED';
+		const staleError = new ApiError(409, { code: 'PRIVACY_POLICY_CHANGED' });
 		vi.mocked(startOAuth).mockRejectedValue(staleError);
 		render(RegisterPage);
 		await screen.findByText('Version test-v1');
@@ -164,7 +164,7 @@ describe('Register Page', () => {
 
 		await vi.waitFor(() => expect(consent).not.toBeChecked());
 		expect(screen.getByText('Version test-v2')).toBeInTheDocument();
-		expect(screen.getByRole('alert')).toHaveTextContent('Policy changed');
+		expect(screen.getByRole('alert')).toHaveTextContent('Die Datenschutzerklärung wurde geändert.');
 		// The button is far below the message, so the focus brings the consent into view.
 		await vi.waitFor(() => expect(consent).toHaveFocus());
 	});
@@ -193,7 +193,7 @@ describe('Register Page', () => {
 		await user.click(screen.getByTestId('oauth-google'));
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(
-			'OAuth konnte nicht gestartet werden.'
+			'Die Anmeldung über den Anbieter konnte nicht gestartet werden.'
 		);
 		expect(screen.getByTestId('oauth-google')).toBeEnabled();
 	});
@@ -314,14 +314,14 @@ describe('Register Page', () => {
 	it('loads missing registration options again when the form is sent', async () => {
 		const { fetchAuthOptions, register } = await import('#lib/api/auth.js');
 		vi.mocked(register).mockResolvedValue({ message: 'ok' });
-		vi.mocked(fetchAuthOptions).mockRejectedValueOnce(new Error('Optionen nicht verfügbar'));
+		vi.mocked(fetchAuthOptions).mockRejectedValueOnce(new UserError('Optionen nicht verfügbar'));
 		render(RegisterPage);
 		await fillAllFields();
 		await userEvent.click(screen.getByTestId('privacy-consent-checkbox'));
 		// A message at the top would move the form while somebody fills it in.
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
-		vi.mocked(fetchAuthOptions).mockRejectedValueOnce(new Error('Optionen nicht verfügbar'));
+		vi.mocked(fetchAuthOptions).mockRejectedValueOnce(new UserError('Optionen nicht verfügbar'));
 		await userEvent.click(screen.getByTestId('submit-button'));
 		expect(await screen.findByTestId('register-error')).toHaveTextContent(
 			'Registrierungsoptionen konnten nicht geladen werden. Bitte versuche es erneut.'
@@ -376,9 +376,7 @@ describe('Register Page', () => {
 	it('shows error message on failed registration', async () => {
 		const { register } = await import('#lib/api/auth.js');
 		const mockRegister = vi.mocked(register);
-		mockRegister.mockRejectedValue(
-			new Error('Password is too weak. Please choose a stronger password.')
-		);
+		mockRegister.mockRejectedValue(new ApiError(400, { code: 'validation_failed' }));
 
 		render(RegisterPage);
 		const user = userEvent.setup();
@@ -391,19 +389,19 @@ describe('Register Page', () => {
 		await user.click(screen.getByRole('button', { name: /^registrieren$/i }));
 
 		const errorAlert = await screen.findByRole('alert');
-		expect(errorAlert).toHaveTextContent(/too weak/i);
+		expect(errorAlert).toHaveTextContent(
+			'Die Registrierung hat nicht geklappt. Bitte prüfe deine Eingaben.'
+		);
 	});
 
 	it('renders field-specific errors returned by the backend', async () => {
 		const { register } = await import('#lib/api/auth.js');
-		const validationError = new Error('Validation failed') as Error & {
-			fields?: Record<string, string>;
-		};
-		validationError.fields = {
-			email: 'Diese E-Mail-Adresse ist ungültig',
-			privacy_consent: 'Die Datenschutz-Einwilligung ist erforderlich'
-		};
-		vi.mocked(register).mockRejectedValue(validationError);
+		vi.mocked(register).mockRejectedValue(
+			new ApiError(400, {
+				code: 'validation_failed',
+				fields: { email: 'Invalid email format', privacy_consent: 'Privacy consent is required' }
+			})
+		);
 		render(RegisterPage);
 		const user = userEvent.setup();
 
@@ -414,12 +412,12 @@ describe('Register Page', () => {
 		await user.click(screen.getByLabelText(/datenschutzerklärung/i));
 		await user.click(screen.getByRole('button', { name: /^registrieren$/i }));
 
-		expect(await screen.findByText('Diese E-Mail-Adresse ist ungültig')).toBeInTheDocument();
-		const consentError = screen.getByText('Die Datenschutz-Einwilligung ist erforderlich');
+		const [emailError, consentError] = await screen.findAllByText('Bitte prüfe diese Angabe.');
+		expect(emailError).toBeInTheDocument();
 		expect(consentError).toHaveAttribute('id', 'privacy-consent-error');
 		expect(screen.getByLabelText(/datenschutzerklärung/i)).toHaveAttribute('aria-invalid', 'true');
 		expect(screen.getByLabelText(/datenschutzerklärung/i)).toHaveAccessibleDescription(
-			'Version test-v1 Die Datenschutz-Einwilligung ist erforderlich'
+			'Version test-v1 Bitte prüfe diese Angabe.'
 		);
 		expect(screen.getByLabelText(/e-mail/i)).toHaveFocus();
 		expect(screen.getByRole('alert')).toHaveTextContent(/markierten Felder/i);
@@ -439,14 +437,13 @@ describe('Register Page', () => {
 		await user.click(screen.getByRole('button', { name: /^registrieren$/i }));
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(
-			'Ein unerwarteter Fehler ist aufgetreten'
+			'Die Registrierung hat nicht geklappt. Bitte versuche es erneut.'
 		);
 	});
 
 	it('resets consent and reloads policy options after a version conflict', async () => {
 		const { register, fetchAuthOptions } = await import('#lib/api/auth.js');
-		const staleError = new Error('Policy changed') as Error & { code?: string };
-		staleError.code = 'PRIVACY_POLICY_CHANGED';
+		const staleError = new ApiError(409, { code: 'PRIVACY_POLICY_CHANGED' });
 		vi.mocked(register).mockRejectedValue(staleError);
 		render(RegisterPage);
 		await screen.findByText('Version test-v1');
@@ -620,12 +617,12 @@ describe('Register Page', () => {
 		it('marks the fields the server rejects', async () => {
 			passkeys.register.mockRejectedValue(
 				new PasskeyError('Bitte überprüfe die markierten Felder.', undefined, 400, {
-					email: 'Adresse ungültig'
+					email: 'Invalid email format'
 				})
 			);
 			await renderWithPasskeys();
 			await submit();
-			expect(await screen.findByText('Adresse ungültig')).toBeInTheDocument();
+			expect(await screen.findByText('Bitte prüfe diese Angabe.')).toBeInTheDocument();
 			expect(screen.getByLabelText(/e-mail/i)).toHaveFocus();
 		});
 

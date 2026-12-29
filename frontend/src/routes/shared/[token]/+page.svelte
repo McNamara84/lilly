@@ -6,6 +6,7 @@
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
 	import { getConditionDefinition } from '#lib/collection/conditions.js';
+	import { errorMessage } from '#lib/errors/index.js';
 
 	const PER_PAGE = 60;
 
@@ -45,7 +46,7 @@
 		} catch (cause) {
 			if (request !== latestRequest) return;
 			list = null;
-			error = cause instanceof Error ? cause.message : 'Liste konnte nicht geladen werden.';
+			error = errorMessage(cause, 'Die Liste konnte nicht geladen werden.');
 		} finally {
 			if (request === latestRequest) loading = false;
 		}

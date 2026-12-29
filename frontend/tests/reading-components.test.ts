@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueCover from '../src/lib/components/collection/IssueCover.svelte';
@@ -56,8 +57,11 @@ describe('ReadingToggle', () => {
 	});
 
 	it.each([
-		[new Error('Novel 42 not found'), 'Novel 42 not found'],
-		[new TypeError('Failed to fetch'), 'Der Lesestatus konnte nicht gespeichert werden.'],
+		[
+			new ApiError(404, { code: 'not_found' }),
+			'Der Lesestatus konnte nicht gespeichert werden. Das gibt es nicht mehr.'
+		],
+		[new TypeError('Failed to fetch'), 'LILLY ist gerade nicht erreichbar.'],
 		['untyped', 'Der Lesestatus konnte nicht gespeichert werden.']
 	])('reports a failed change without changing the status', async (cause, message) => {
 		mocks.setReadingStatus.mockRejectedValue(cause);

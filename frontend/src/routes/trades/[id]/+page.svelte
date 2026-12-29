@@ -3,6 +3,7 @@
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
 		acceptTrade,
@@ -49,7 +50,7 @@
 		try {
 			trade = await fetchTrade(tradeId);
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Tausch konnte nicht geladen werden.';
+			error = errorMessage(cause, 'Der Tausch konnte nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -78,7 +79,7 @@
 			error = null;
 		} catch (cause) {
 			if (!(await explainChange(cause)))
-				error = cause instanceof Error ? cause.message : 'Tausch konnte nicht angenommen werden.';
+				error = errorMessage(cause, 'Der Tausch konnte nicht angenommen werden.');
 		} finally {
 			actionPending = false;
 		}

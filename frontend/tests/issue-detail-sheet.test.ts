@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueDetailSheet from '../src/lib/components/collection/IssueDetailSheet.svelte';
@@ -544,8 +545,11 @@ describe('IssueDetailSheet', () => {
 		});
 
 		it.each([
-			[new Error('Heft nicht gefunden'), 'Heft nicht gefunden'],
-			['untyped failure', 'Eintrag konnte nicht gespeichert werden.']
+			[
+				new UserError('Das Heft konnte nicht geladen werden.'),
+				'Das Heft konnte nicht geladen werden.'
+			],
+			['untyped failure', 'Der Eintrag konnte nicht gespeichert werden.']
 		])('keeps the input after a failure', async (cause, message) => {
 			onsave = vi.fn().mockRejectedValueOnce(cause).mockResolvedValueOnce(undefined);
 			open(sampleEntry);
@@ -648,7 +652,9 @@ describe('IssueDetailSheet', () => {
 			await open();
 			await userEvent.click(screen.getByTestId('delete-button'));
 			await userEvent.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
-			expect(await screen.findByTestId('confirm-error')).toHaveTextContent('Delete failed');
+			expect(await screen.findByTestId('confirm-error')).toHaveTextContent(
+				'Das hat nicht geklappt. Bitte versuche es erneut.'
+			);
 			await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
 			expect(screen.getByTestId('save-button')).toBeEnabled();
 			expect(onclose).not.toHaveBeenCalled();

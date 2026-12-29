@@ -11,7 +11,7 @@
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { recoverWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { errorMessage } from '#lib/errors/index.js';
+	import { errorMessage, rejectedFields } from '#lib/errors/index.js';
 	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { checkPasswordStrength, MIN_SCORE } from '#lib/utils/password-strength.js';
 
@@ -75,7 +75,7 @@
 			if (cause instanceof PasskeyCancelled) {
 				notice = 'Der Vorgang wurde abgebrochen. An deinem Konto hat sich nichts geändert.';
 			} else {
-				serverFieldErrors = (cause as { fields?: Record<string, string> } | null)?.fields ?? {};
+				serverFieldErrors = rejectedFields(cause);
 				failure = errorMessage(cause, 'Der Zugang konnte nicht wiederhergestellt werden.');
 			}
 		} finally {

@@ -31,6 +31,7 @@
 	import ReadingStatus from './ReadingStatus.svelte';
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
 	import { absorbDoubleClick } from '#lib/utils/double-click.js';
 	import { createHistoryLayer } from '#lib/utils/history-layer.svelte.js';
@@ -169,10 +170,7 @@
 			// The page may have closed the sheet in the meantime.
 			if (issue === saved) onclose();
 		} catch (cause) {
-			saveError =
-				cause instanceof Error && cause.message
-					? cause.message
-					: 'Eintrag konnte nicht gespeichert werden.';
+			saveError = errorMessage(cause, 'Der Eintrag konnte nicht gespeichert werden.');
 			await tick();
 			saveButton?.focus();
 		}

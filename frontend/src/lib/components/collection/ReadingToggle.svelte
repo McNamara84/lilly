@@ -4,6 +4,7 @@
 		type NovelReadingStatus,
 		type ReadingStatus
 	} from '#lib/api/reading.js';
+	import { errorMessage } from '#lib/errors/index.js';
 
 	interface Props {
 		novel_id: number;
@@ -36,10 +37,7 @@
 		try {
 			onsaved(await setReadingStatus(novel_id, status));
 		} catch (cause) {
-			error =
-				cause instanceof Error && !(cause instanceof TypeError)
-					? cause.message
-					: 'Der Lesestatus konnte nicht gespeichert werden.';
+			error = errorMessage(cause, 'Der Lesestatus konnte nicht gespeichert werden.');
 		} finally {
 			saving = false;
 		}

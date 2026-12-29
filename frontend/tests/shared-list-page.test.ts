@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SharedListPage from '../src/routes/shared/[token]/+page.svelte';
@@ -144,8 +145,8 @@ describe('shared list page', () => {
 	});
 
 	it.each([
-		[new Error('Zu viele Anfragen'), 'Zu viele Anfragen'],
-		['offline', 'Liste konnte nicht geladen werden.']
+		[new UserError('Zu viele Anfragen'), 'Zu viele Anfragen'],
+		['offline', 'Die Liste konnte nicht geladen werden.']
 	])('reports failures and loads again on request', async (cause, expected) => {
 		mocks.fetchSharedList.mockRejectedValueOnce(cause);
 		render(SharedListPage);

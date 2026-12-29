@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, UserError } from '#lib/errors/index.js';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import ForgotPasswordPage from '../src/routes/forgot-password/+page.svelte';
@@ -107,7 +108,7 @@ describe('Forgot Password Page', () => {
 
 	it('shows retry timing for rate-limited requests', async () => {
 		const { requestPasswordReset } = await import('#lib/api/auth.js');
-		const error = Object.assign(new Error('Too many requests'), { retry_after_seconds: 75 });
+		const error = new ApiError(429, { retry_after_seconds: 75 });
 		vi.mocked(requestPasswordReset).mockRejectedValue(error);
 		render(ForgotPasswordPage);
 		const user = userEvent.setup();
@@ -116,13 +117,13 @@ describe('Forgot Password Page', () => {
 		await user.click(screen.getByRole('button', { name: /Link anfordern/i }));
 
 		const alert = await screen.findByRole('alert');
-		expect(alert).toHaveTextContent(/75 Sekunden/i);
+		expect(alert).toHaveTextContent('Zu viele Anfragen. Bitte warte 2 Minuten.');
 		expect(alert).toHaveAttribute('data-retry-after', '75');
 	});
 
 	it('shows a safe fallback for untyped failures', async () => {
 		const { requestPasswordReset } = await import('#lib/api/auth.js');
-		vi.mocked(requestPasswordReset).mockRejectedValue(new Error('Dienst nicht verfügbar'));
+		vi.mocked(requestPasswordReset).mockRejectedValue(new UserError('Dienst nicht verfügbar'));
 		render(ForgotPasswordPage);
 		const user = userEvent.setup();
 

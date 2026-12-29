@@ -7,6 +7,7 @@
 		fetchPendingOAuthLink,
 		type PendingOAuthLink
 	} from '#lib/api/auth.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { takeOAuthReturn, withReturnPath } from '#lib/utils/sign-in-return.js';
 
@@ -26,7 +27,7 @@
 			pending = await fetchPendingOAuthLink();
 			if (!pending.pending) error = 'Die Verknüpfungsanfrage ist abgelaufen oder nicht vorhanden.';
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Verknüpfung konnte nicht geladen werden.';
+			error = errorMessage(cause, 'Die Verknüpfung konnte nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -46,7 +47,7 @@
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- takeOAuthReturn allows only paths within LILLY
 			await goto(takeOAuthReturn() ?? resolve('profile'));
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Verknüpfung ist fehlgeschlagen.';
+			error = errorMessage(cause, 'Die Verknüpfung ist fehlgeschlagen.');
 		} finally {
 			saving = false;
 		}
@@ -61,8 +62,7 @@
 				auth.isAuthenticated ? resolve('profile') : withReturnPath('login', takeOAuthReturn())
 			);
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Verknüpfung konnte nicht abgebrochen werden.';
+			error = errorMessage(cause, 'Die Verknüpfung konnte nicht abgebrochen werden.');
 		} finally {
 			saving = false;
 		}

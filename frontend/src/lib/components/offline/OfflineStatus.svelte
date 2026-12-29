@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messageForCode } from '#lib/errors/messages.js';
 	import { getCachedProfile } from '#lib/offline/database.js';
 	import {
 		acceptConflictServerVersion,
@@ -24,6 +25,13 @@
 	let conflicts = $state<StoredConflict[]>([]);
 
 	let label = $derived(formatOfflineStatusLabel(status));
+
+	/** The stored text may be the English one of an earlier version. */
+	function explainConflict({ code }: StoredConflict): string {
+		return code === 'collection_revision_conflict'
+			? 'Dieser Eintrag wurde inzwischen an anderer Stelle geändert. Welcher Stand soll gelten?'
+			: (messageForCode(code) ?? 'Die Änderung konnte nicht synchronisiert werden.');
+	}
 
 	async function toggleConflicts() {
 		showConflicts = !showConflicts;
@@ -78,7 +86,7 @@
 			<h2 class="font-semibold">Offline-Konflikte</h2>
 			{#each conflicts as conflict (conflict.mutation_id)}
 				<section class="mt-3 border-t pt-3" style="border-color: var(--glass-border);">
-					<p>{conflict.error}</p>
+					<p>{explainConflict(conflict)}</p>
 					<div class="mt-2 grid grid-cols-2 gap-2 text-xs">
 						<div>
 							<strong>Server</strong>

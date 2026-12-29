@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { setTestURL } from '../test-support/navigation.svelte.js';
@@ -399,8 +400,8 @@ describe('Wanted add page', () => {
 	});
 
 	it.each([
-		[new Error('Kandidatenfehler'), 'Kandidatenfehler'],
-		['untyped failure', 'Fehlende Hefte konnten nicht geladen werden.']
+		[new UserError('Kandidatenfehler'), 'Kandidatenfehler'],
+		['untyped failure', 'Die fehlenden Hefte konnten nicht geladen werden.']
 	])('reports candidate loading failures from %s', async (cause, expectedMessage) => {
 		mocks.fetchWantedCandidates.mockRejectedValueOnce(cause);
 		render(WantedAddPage);
@@ -439,7 +440,7 @@ describe('Wanted add page', () => {
 		await waitFor(() => expect(screen.getByTestId('series-empty')).toBeInTheDocument());
 		empty.unmount();
 
-		mocks.fetchSeries.mockRejectedValueOnce(new Error('Serienfehler'));
+		mocks.fetchSeries.mockRejectedValueOnce(new UserError('Serienfehler'));
 		render(WantedAddPage);
 		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Serienfehler'));
 	});
@@ -449,12 +450,14 @@ describe('Wanted add page', () => {
 		render(WantedAddPage);
 
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Serien konnten nicht geladen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Die Serien konnten nicht geladen werden.'
+			)
 		);
 	});
 
 	it('keeps the selection when bulk persistence fails', async () => {
-		mocks.addWantedBulk.mockRejectedValueOnce(new Error('Speicherfehler'));
+		mocks.addWantedBulk.mockRejectedValueOnce(new UserError('Speicherfehler'));
 		render(WantedAddPage);
 		const user = userEvent.setup();
 
@@ -485,7 +488,7 @@ describe('Wanted add page', () => {
 
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Wünsche konnten nicht gespeichert werden.'
+				'Die Wünsche konnten nicht gespeichert werden.'
 			)
 		);
 		expect(screen.getByTestId('add-selection')).toHaveTextContent('1 ausgewählte hinzufügen');

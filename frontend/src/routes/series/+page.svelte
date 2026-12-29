@@ -2,6 +2,7 @@
 	import { fetchSeries, type Series } from '#lib/api/series.js';
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import ExploreNavigation from '#lib/components/navigation/ExploreNavigation.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { resolve } from '$app/paths';
 
 	let seriesList = $state<Series[]>([]);
@@ -13,7 +14,7 @@
 		try {
 			seriesList = await fetchSeries();
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load series';
+			error = errorMessage(e, 'Die Serien konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}

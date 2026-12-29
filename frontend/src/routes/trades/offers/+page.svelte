@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { updateCollectionEntry } from '#lib/api/collection.js';
 	import ListSharePanel from '#lib/components/trade/ListSharePanel.svelte';
@@ -25,8 +26,7 @@
 		try {
 			offers = (await fetchTradeOffers({ per_page: 100 })).data;
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Tauschangebote konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Tauschangebote konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -37,7 +37,7 @@
 			await updateCollectionEntry(offer.entry_id, { status: 'owned' });
 			offers = offers.filter((item) => item.entry_id !== offer.entry_id);
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Angebot konnte nicht entfernt werden.';
+			error = errorMessage(cause, 'Das Angebot konnte nicht entfernt werden.');
 		}
 	}
 </script>

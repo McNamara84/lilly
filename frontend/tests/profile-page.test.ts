@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserError } from '#lib/errors/index.js';
+import { ApiError, UserError } from '#lib/errors/index.js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { userEvent } from '@testing-library/user-event';
@@ -120,7 +120,8 @@ describe('Profile Page', () => {
 			});
 			if (failure === 'server') mockUpdateProfile.mockRejectedValueOnce(new Error('Save failed'));
 			await userEvent.click(screen.getByTestId('save-profile'));
-			if (failure === 'server') await screen.findByText('Save failed');
+			if (failure === 'server')
+				await screen.findByText(/^Die Profildaten konnten nicht gespeichert werden\./);
 			else expect(mockUpdateProfile).not.toHaveBeenCalled();
 			await activateWaitingServiceWorker();
 			expect(update.confirm).toHaveBeenCalledOnce();
@@ -380,7 +381,7 @@ describe('Profile Page', () => {
 		await user.click(oauthButton);
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(
-			'Anmeldung konnte nicht gestartet werden.'
+			'Die Anmeldung konnte nicht gestartet werden.'
 		);
 		expect(oauthButton).toBeEnabled();
 	});
@@ -490,7 +491,7 @@ describe('Profile Page', () => {
 
 	it('shows deletion-option failures and retries loading them', async () => {
 		mockFetchDeletionOptions
-			.mockRejectedValueOnce(new Error('Löschoptionen sind vorübergehend nicht verfügbar.'))
+			.mockRejectedValueOnce(new UserError('Löschoptionen sind vorübergehend nicht verfügbar.'))
 			.mockResolvedValueOnce({
 				recent_authentication: true,
 				password: true,
@@ -646,9 +647,7 @@ describe('Profile Page', () => {
 
 	it('maps backend field validation errors back to the corresponding input', async () => {
 		mockUpdateProfile.mockRejectedValue(
-			Object.assign(new Error('Validierung fehlgeschlagen'), {
-				fields: { location: 'Dieser Standort ist nicht zulässig.' }
-			})
+			new ApiError(400, { code: 'validation_failed', fields: { location: 'Invalid location' } })
 		);
 		render(ProfilePage);
 		const user = userEvent.setup();
@@ -656,9 +655,11 @@ describe('Profile Page', () => {
 		await screen.findByTestId('profile-location-input');
 		await user.click(screen.getByTestId('save-profile'));
 
-		expect(await screen.findByText('Dieser Standort ist nicht zulässig.')).toBeVisible();
+		expect(await screen.findByText('Bitte prüfe diese Angabe.')).toBeVisible();
 		expect(screen.getByTestId('profile-location-input')).toHaveAttribute('aria-invalid', 'true');
-		expect(screen.getByRole('alert')).toHaveTextContent('Validierung fehlgeschlagen');
+		expect(screen.getByRole('alert')).toHaveTextContent(
+			'Die Profildaten konnten nicht gespeichert werden. Bitte prüfe deine Eingaben.'
+		);
 	});
 
 	it('uploads and removes an avatar with accessible controls', async () => {
@@ -792,7 +793,7 @@ describe('Profile Page', () => {
 	});
 
 	it('keeps profile controls available when only consent history fails', async () => {
-		mockFetchPrivacyConsents.mockRejectedValue(new Error('Consent-Historie nicht verfügbar'));
+		mockFetchPrivacyConsents.mockRejectedValue(new UserError('Consent-Historie nicht verfügbar'));
 
 		render(ProfilePage);
 
@@ -810,7 +811,7 @@ describe('Profile Page', () => {
 
 		expect(await screen.findByTestId('profile-display-name')).toBeInTheDocument();
 		expect(screen.getByTestId('privacy-consents-error')).toHaveTextContent(
-			'Datenschutz-Einwilligungen konnten nicht geladen werden.'
+			'Die Datenschutz-Einwilligungen konnten nicht geladen werden.'
 		);
 	});
 
@@ -876,13 +877,13 @@ describe('Profile Page', () => {
 	});
 
 	it('reports load and update failures accessibly', async () => {
-		mockFetchOwnProfile.mockRejectedValueOnce(new Error('Profilfehler'));
+		mockFetchOwnProfile.mockRejectedValueOnce(new UserError('Profilfehler'));
 		const failedLoad = render(ProfilePage);
 		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Profilfehler'));
 		failedLoad.unmount();
 
 		mockFetchOwnProfile.mockResolvedValueOnce({ ...profile });
-		mockUpdateVisibility.mockRejectedValueOnce(new Error('Speicherfehler'));
+		mockUpdateVisibility.mockRejectedValueOnce(new UserError('Speicherfehler'));
 		render(ProfilePage);
 		const user = userEvent.setup();
 		await waitFor(() => expect(screen.getByTestId('save-visibility')).toBeInTheDocument());
@@ -894,7 +895,7 @@ describe('Profile Page', () => {
 		mockFetchOwnProfile.mockRejectedValueOnce('untyped load failure');
 		const failedLoad = render(ProfilePage);
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Profil konnte nicht geladen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent('Das Profil konnte nicht geladen werden.')
 		);
 		failedLoad.unmount();
 
@@ -906,7 +907,7 @@ describe('Profile Page', () => {
 		await user.click(screen.getByTestId('save-visibility'));
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Sichtbarkeit konnte nicht gespeichert werden.'
+				'Die Sichtbarkeit konnte nicht gespeichert werden.'
 			)
 		);
 	});

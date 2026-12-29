@@ -19,6 +19,7 @@
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import ExploreNavigation from '#lib/components/navigation/ExploreNavigation.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchSeriesIssues, fetchSeries, type Series, type Issue } from '#lib/api/series.js';
 
@@ -69,7 +70,7 @@
 			else error = 'Serie nicht gefunden';
 		} catch (e) {
 			if (slug !== currentSlug) return;
-			error = e instanceof Error ? e.message : 'Die Serie konnte nicht geladen werden.';
+			error = errorMessage(e, 'Die Serie konnte nicht geladen werden.');
 		} finally {
 			if (slug === currentSlug) loading = false;
 		}
@@ -88,7 +89,7 @@
 			total = result.total;
 		} catch (e) {
 			if (request !== latestIssueRequest) return;
-			error = e instanceof Error ? e.message : 'Die Hefte konnten nicht geladen werden.';
+			error = errorMessage(e, 'Die Hefte konnten nicht geladen werden.');
 		} finally {
 			if (request === latestIssueRequest) loadingIssues = false;
 		}

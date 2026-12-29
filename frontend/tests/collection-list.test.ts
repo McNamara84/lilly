@@ -103,7 +103,7 @@ describe('collection list', () => {
 		await list.refresh();
 
 		expect(list.entries).toHaveLength(200);
-		expect(list.error).toBe('Unavailable');
+		expect(list.error).toBe('Die Sammlung konnte nicht geladen werden. Bitte versuche es erneut.');
 		expect(list.loading).toBe(false);
 		await list.refresh();
 		expect(list.error).toBeNull();
@@ -138,7 +138,7 @@ describe('collection list', () => {
 		list.replaceRow(list.entries[0], null);
 		fetchCollection.mockRejectedValueOnce(new Error('Unavailable'));
 		await list.refresh();
-		expect(list.error).toBe('Unavailable');
+		expect(list.error).toBe('Die Sammlung konnte nicht geladen werden. Bitte versuche es erneut.');
 
 		await list.loadMore();
 
@@ -291,7 +291,7 @@ describe('collection list', () => {
 
 		expect(list.entries).toEqual([]);
 		expect(list.total).toBe(0);
-		expect(list.error).toBe('Fehler beim Laden der Sammlung');
+		expect(list.error).toBe('Die Sammlung konnte nicht geladen werden. Bitte versuche es erneut.');
 		expect(list.loading).toBe(false);
 		await list.refresh();
 		expect(list.entries).toHaveLength(100);

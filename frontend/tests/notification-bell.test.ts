@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { act, render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import NotificationBell from '../src/lib/components/notifications/NotificationBell.svelte';
@@ -125,7 +126,7 @@ describe('NotificationBell', () => {
 
 	it('caps the badge and reports popover loading errors', async () => {
 		mocks.fetchUnreadNotificationCount.mockResolvedValue(120);
-		mocks.fetchNotifications.mockRejectedValueOnce(new Error('Dienst nicht erreichbar'));
+		mocks.fetchNotifications.mockRejectedValueOnce(new UserError('Dienst nicht erreichbar'));
 		const view = render(NotificationBell);
 		const user = userEvent.setup();
 		await waitFor(() => expect(screen.getByTestId('notification-count')).toHaveTextContent('99+'));
@@ -145,7 +146,7 @@ describe('NotificationBell', () => {
 		await user.click(screen.getByRole('button', { name: /Benachrichtigungen/ }));
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Benachrichtigungen konnten nicht geladen werden.'
+				'Die Benachrichtigungen konnten nicht geladen werden.'
 			)
 		);
 		view.unmount();

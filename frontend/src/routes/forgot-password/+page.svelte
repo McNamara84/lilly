@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { fetchAuthOptions, requestPasswordReset } from '#lib/api/auth.js';
 	import { resolve } from '$app/paths';
+	import { ApiError, errorMessage } from '#lib/errors/index.js';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 
 	let email = $state('');
@@ -20,7 +21,7 @@
 	let emailChecked = $state(false);
 	let isLoading = $state(false);
 	let submitted = $state(false);
-	let errorMessage = $state('');
+	let failure = $state('');
 	let retryAfterSeconds = $state<number | null>(null);
 	let trimmedEmail = $derived(email.trim());
 	let emailError = $derived(
@@ -37,19 +38,14 @@
 		if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))
 			return focusFirstInvalid(form);
 		isLoading = true;
-		errorMessage = '';
+		failure = '';
 		retryAfterSeconds = null;
 		try {
 			await requestPasswordReset(trimmedEmail);
 			submitted = true;
 		} catch (cause) {
-			const error = cause as Error & { retry_after_seconds?: number };
-			if (error.retry_after_seconds) {
-				retryAfterSeconds = error.retry_after_seconds;
-				errorMessage = `Zu viele Anfragen. Bitte versuche es in ${error.retry_after_seconds} Sekunden erneut.`;
-			} else {
-				errorMessage = error.message || 'Die Anfrage konnte nicht verarbeitet werden.';
-			}
+			if (cause instanceof ApiError) retryAfterSeconds = cause.retry_after_seconds ?? null;
+			failure = errorMessage(cause, 'Die Anfrage konnte nicht verarbeitet werden.');
 		} finally {
 			isLoading = false;
 		}
@@ -86,7 +82,7 @@
 				Gib deine E-Mail-Adresse ein. Wenn ein Konto existiert, senden wir dir einen sicheren Link.
 				Damit legst du ein neues Passwort fest.
 			</p>
-			{#if errorMessage}
+			{#if failure}
 				<div
 					role="alert"
 					class="rounded-lg px-4 py-3 text-sm mb-4"
@@ -94,7 +90,7 @@
 					data-testid="reset-request-error"
 					data-retry-after={retryAfterSeconds}
 				>
-					{errorMessage}
+					{failure}
 				</div>
 			{/if}
 			<form bind:this={form} onsubmit={handleSubmit} novalidate class="space-y-5">

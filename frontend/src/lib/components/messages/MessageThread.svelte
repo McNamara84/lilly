@@ -5,6 +5,7 @@
 		sendMessage,
 		type TradeMessage
 	} from '#lib/api/messages.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let { threadId }: { threadId: number } = $props();
@@ -55,8 +56,7 @@
 			error = null;
 		} catch (cause) {
 			if (!silent) {
-				error =
-					cause instanceof Error ? cause.message : 'Nachrichten konnten nicht geladen werden.';
+				error = errorMessage(cause, 'Die Nachrichten konnten nicht geladen werden.');
 			}
 		} finally {
 			if (!silent) loading = false;
@@ -73,8 +73,7 @@
 			nextBeforeId = result.next_before_id;
 			await markLatestIncomingRead(result.data);
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Ältere Nachrichten konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Ältere Nachrichten konnten nicht geladen werden.');
 		} finally {
 			loadingOlder = false;
 		}
@@ -100,7 +99,7 @@
 			content = '';
 			announcement = 'Nachricht gesendet.';
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Nachricht konnte nicht gesendet werden.';
+			error = errorMessage(cause, 'Die Nachricht konnte nicht gesendet werden.');
 		} finally {
 			sending = false;
 		}

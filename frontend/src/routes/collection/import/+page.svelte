@@ -2,6 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import {
@@ -86,7 +87,7 @@
 			await acceptResult(await fetchCollectionImport(id), generation);
 		} catch (cause) {
 			if (isCurrent(generation))
-				error = cause instanceof Error ? cause.message : 'Der Auftrag konnte nicht geladen werden.';
+				error = errorMessage(cause, 'Der Auftrag konnte nicht geladen werden.');
 		} finally {
 			if (!disposed) busy = false;
 		}
@@ -99,10 +100,7 @@
 			await acceptResult(await fetchCollectionImport(job.id, page), generation);
 		} catch (cause) {
 			if (isCurrent(generation))
-				error =
-					cause instanceof Error
-						? cause.message
-						: 'Der Auftragsstatus konnte nicht geladen werden.';
+				error = errorMessage(cause, 'Der Auftragsstatus konnte nicht geladen werden.');
 		}
 	}
 	async function preview() {
@@ -117,7 +115,7 @@
 			await acceptResult(await previewCollectionImport(file, format), generation);
 		} catch (cause) {
 			if (isCurrent(generation))
-				error = cause instanceof Error ? cause.message : 'Die Datei konnte nicht geprüft werden.';
+				error = errorMessage(cause, 'Die Datei konnte nicht geprüft werden.');
 		} finally {
 			if (!disposed) busy = false;
 		}
@@ -131,8 +129,7 @@
 			await acceptResult(await commitCollectionImport(job.id), generation);
 		} catch (cause) {
 			if (isCurrent(generation))
-				error =
-					cause instanceof Error ? cause.message : 'Der Import konnte nicht gestartet werden.';
+				error = errorMessage(cause, 'Der Import konnte nicht gestartet werden.');
 		} finally {
 			if (!disposed) busy = false;
 		}
@@ -143,8 +140,7 @@
 		try {
 			await downloadCollection(selected, template);
 		} catch (cause) {
-			if (!disposed)
-				error = cause instanceof Error ? cause.message : 'Der Download ist fehlgeschlagen.';
+			if (!disposed) error = errorMessage(cause, 'Der Download ist fehlgeschlagen.');
 		} finally {
 			if (!disposed) busy = false;
 		}

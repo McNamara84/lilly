@@ -1,5 +1,6 @@
 import { fromStore, writable } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import TradeDetailPage from '../src/routes/trades/[id]/+page.svelte';
@@ -206,7 +207,7 @@ describe('Trade detail page', () => {
 
 	it('reports typed and fallback completion errors', async () => {
 		mocks.fetchTrade.mockResolvedValue(acceptedTrade);
-		mocks.completeTrade.mockRejectedValueOnce(new Error('Sammlung wurde verändert'));
+		mocks.completeTrade.mockRejectedValueOnce(new UserError('Sammlung wurde verändert'));
 		const typed = render(TradeDetailPage);
 		const typedUser = userEvent.setup();
 		await typedUser.click(
@@ -227,7 +228,7 @@ describe('Trade detail page', () => {
 		await fallbackUser.click(screen.getByTestId('confirm-button'));
 		await waitFor(() =>
 			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
-				'Das hat gerade nicht funktioniert.'
+				'Das hat nicht geklappt. Bitte versuche es erneut.'
 			)
 		);
 		fallback.unmount();
@@ -267,7 +268,7 @@ describe('Trade detail page', () => {
 	});
 
 	it('reports action, load and invalid-ID errors', async () => {
-		mocks.acceptTrade.mockRejectedValueOnce(new Error('Bereits reserviert'));
+		mocks.acceptTrade.mockRejectedValueOnce(new UserError('Bereits reserviert'));
 		const actionFailure = render(TradeDetailPage);
 		const user = userEvent.setup();
 		await screen.findByRole('button', { name: 'Tausch annehmen' });
@@ -278,7 +279,7 @@ describe('Trade detail page', () => {
 		mocks.fetchTrade.mockRejectedValueOnce('offline');
 		const loadFailure = render(TradeDetailPage);
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Tausch konnte nicht geladen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent('Der Tausch konnte nicht geladen werden.')
 		);
 		loadFailure.unmount();
 
@@ -326,10 +327,12 @@ describe('Trade detail page', () => {
 		expect(screen.getByText('Tausch wird geladen …')).toBeInTheDocument();
 		pending.unmount();
 
-		mocks.fetchTrade.mockRejectedValueOnce(new Error('Tausch nicht verfügbar'));
+		mocks.fetchTrade.mockRejectedValueOnce(new ApiError(404, { code: 'not_found' }));
 		const failed = render(TradeDetailPage);
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Tausch nicht verfügbar')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Tausch konnte nicht geladen werden. Das gibt es nicht mehr.'
+			)
 		);
 		failed.unmount();
 	});
@@ -340,7 +343,9 @@ describe('Trade detail page', () => {
 		const acceptUser = userEvent.setup();
 		await acceptUser.click(await screen.findByRole('button', { name: 'Tausch annehmen' }));
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Tausch konnte nicht angenommen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Tausch konnte nicht angenommen werden.'
+			)
 		);
 		acceptFailure.unmount();
 
@@ -351,14 +356,14 @@ describe('Trade detail page', () => {
 		await cancelUser.click(screen.getByTestId('confirm-button'));
 		await waitFor(() =>
 			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
-				'Das hat gerade nicht funktioniert.'
+				'Das hat nicht geklappt. Bitte versuche es erneut.'
 			)
 		);
 		cancelFailure.unmount();
 	});
 
 	it('shows a typed cancel error', async () => {
-		mocks.cancelTrade.mockRejectedValueOnce(new Error('Abbruch gesperrt'));
+		mocks.cancelTrade.mockRejectedValueOnce(new UserError('Abbruch gesperrt'));
 		const view = render(TradeDetailPage);
 		const user = userEvent.setup();
 		await user.click(await screen.findByTestId('cancel-trade-button'));
@@ -691,7 +696,7 @@ describe('Trade partner rating', () => {
 	});
 
 	it.each([
-		[new Error('Only completed trades can be rated'), 'Only completed trades can be rated'],
+		[new ApiError(409, { code: 'conflict' }), 'Bitte lade die Seite neu.'],
 		['untyped failure', 'Bewertung konnte nicht zurückgezogen werden.']
 	])('reports a failed change and keeps the rating (%s)', async (cause, expected) => {
 		mocks.fetchTrade.mockResolvedValue({ ...completedTrade, my_rating: rating });

@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import PasswordStrengthMeter from '#lib/components/auth/PasswordStrengthMeter.svelte';
 	import { confirmPasswordReset } from '#lib/api/auth.js';
+	import { errorMessage, rejectedFields } from '#lib/errors/index.js';
 	import { checkPasswordStrength, MIN_SCORE } from '#lib/utils/password-strength.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -20,7 +21,7 @@
 	let passwordChecked = $state(false);
 	let confirmationChecked = $state(false);
 	let isLoading = $state(false);
-	let errorMessage = $state('');
+	let failure = $state('');
 	let serverFieldErrors = $state<Record<string, string>>({});
 	let token = $derived(page.url.searchParams.get('token') ?? '');
 	let tokenAvailable = $derived(token.length >= 43 && token.length <= 128);
@@ -67,7 +68,7 @@
 		confirmationChecked = true;
 		if (!formValid) return focusFirstInvalid(form);
 		isLoading = true;
-		errorMessage = '';
+		failure = '';
 		serverFieldErrors = {};
 		try {
 			await confirmPasswordReset({ token, password, password_confirmation: passwordConfirmation });
@@ -76,22 +77,11 @@
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- query appended to resolved path
 			await goto(`${resolve('login')}?reset=true`);
 		} catch (cause) {
-			const error = cause as Error & {
-				code?: string;
-				fields?: Record<string, string>;
-				retry_after_seconds?: number;
-			};
-			serverFieldErrors = error.fields ?? {};
-			if (error.code === 'PASSWORD_RESET_TOKEN_INVALID') {
-				errorMessage = 'Der Reset-Link ist ungültig, abgelaufen oder wurde bereits verwendet.';
-			} else if (error.retry_after_seconds) {
-				errorMessage = `Zu viele Versuche. Bitte warte ${error.retry_after_seconds} Sekunden.`;
-			} else {
-				errorMessage = error.fields
-					? 'Bitte überprüfe die markierten Felder.'
-					: error.message || 'Das Passwort konnte nicht geändert werden.';
-				await focusFirstInvalid(form);
-			}
+			serverFieldErrors = rejectedFields(cause);
+			failure = Object.keys(serverFieldErrors).length
+				? 'Bitte überprüfe die markierten Felder.'
+				: errorMessage(cause, 'Das Passwort konnte nicht geändert werden.');
+			await focusFirstInvalid(form);
 		} finally {
 			isLoading = false;
 		}
@@ -129,14 +119,14 @@
 				Wähle ein starkes neues Passwort. Nach der Änderung musst du dich auf allen Geräten neu
 				anmelden.
 			</p>
-			{#if errorMessage}
+			{#if failure}
 				<div
 					role="alert"
 					class="rounded-lg px-4 py-3 text-sm mb-4"
 					style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #dc2626;"
 					data-testid="reset-confirm-error"
 				>
-					{errorMessage}
+					{failure}
 				</div>
 			{/if}
 			<form bind:this={form} onsubmit={handleSubmit} novalidate class="space-y-5">

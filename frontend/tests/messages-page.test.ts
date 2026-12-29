@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import MessagesPage from '../src/routes/messages/+page.svelte';
 
@@ -75,7 +76,7 @@ describe('Messages page', () => {
 		render(MessagesPage);
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Nachrichten konnten nicht geladen werden.'
+				'Die Nachrichten konnten nicht geladen werden.'
 			)
 		);
 	});
@@ -130,7 +131,7 @@ describe('Messages page', () => {
 	});
 
 	it('shows a typed inbox error', async () => {
-		mocks.fetchMessageThreads.mockRejectedValueOnce(new Error('Postfach gesperrt'));
+		mocks.fetchMessageThreads.mockRejectedValueOnce(new UserError('Postfach gesperrt'));
 		const view = render(MessagesPage);
 
 		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Postfach gesperrt'));

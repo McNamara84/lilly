@@ -161,13 +161,17 @@ describe('offline status lifecycle', () => {
 
 	it('reports typed and untyped synchronization failures', async () => {
 		const module = await import('#lib/offline/status.svelte.js');
-		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new Error('Server nicht erreichbar'));
+		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 		await module.synchronizeNow();
-		expect(module.getOfflineStatus().syncError).toBe('Server nicht erreichbar');
+		expect(module.getOfflineStatus().syncError).toBe(
+			'Die Synchronisierung ist fehlgeschlagen. LILLY ist gerade nicht erreichbar. Bitte prüfe deine Internetverbindung.'
+		);
 
 		mocks.syncPendingCollectionChanges.mockRejectedValueOnce('unknown');
 		await module.synchronizeNow();
-		expect(module.getOfflineStatus().syncError).toBe('Synchronisierung fehlgeschlagen');
+		expect(module.getOfflineStatus().syncError).toBe(
+			'Die Synchronisierung ist fehlgeschlagen. Bitte versuche es erneut.'
+		);
 	});
 
 	it('does not synchronize while connectivity is offline', async () => {

@@ -6,6 +6,7 @@
 		fetchAccountDeletionStatus,
 		type AccountDeletionStatus
 	} from '#lib/api/account-erasure.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { initAuth } from '#lib/stores/auth.svelte.js';
 
 	let status = $state<AccountDeletionStatus | null>(null);
@@ -21,8 +22,7 @@
 		try {
 			status = await fetchAccountDeletionStatus();
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Der Löschstatus konnte nicht geladen werden.';
+			error = errorMessage(cause, 'Der Löschstatus konnte nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -36,8 +36,7 @@
 			await initAuth(true);
 			await goto(resolve('profile?deletion_cancelled=true'));
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Die Löschung konnte nicht widerrufen werden.';
+			error = errorMessage(cause, 'Die Löschung konnte nicht widerrufen werden.');
 
 			cancelling = false;
 		}

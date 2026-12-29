@@ -10,6 +10,7 @@
 	import SeriesProgressBar from '#lib/components/collection/SeriesProgressBar.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import { initials } from '#lib/community/initials.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let profile = $state<PublicProfile | null>(null);
@@ -48,15 +49,12 @@
 				if ((cause as Error & { status?: number }).status === 404) {
 					collectionPrivate = true;
 				} else {
-					statsError =
-						cause instanceof Error
-							? cause.message
-							: 'Sammlungsstatistik konnte nicht geladen werden.';
+					statsError = errorMessage(cause, 'Die Sammlungsstatistik konnte nicht geladen werden.');
 				}
 			}
 		} catch (cause) {
 			if ((cause as Error & { status?: number }).status === 404) notFound = true;
-			else error = cause instanceof Error ? cause.message : 'Profil konnte nicht geladen werden.';
+			else error = errorMessage(cause, 'Das Profil konnte nicht geladen werden.');
 		} finally {
 			loading = false;
 		}

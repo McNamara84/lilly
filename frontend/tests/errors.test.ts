@@ -5,6 +5,7 @@ import {
 	apiErrorFrom,
 	apiErrorFromBody,
 	errorMessage,
+	rejectedFields,
 	UserError
 } from '#lib/errors/index.js';
 import { messagesByCode } from '#lib/errors/messages.js';
@@ -151,6 +152,13 @@ describe('API errors', () => {
 			fields: undefined,
 			retry_after_seconds: undefined
 		});
+	});
+
+	it('marks the refused fields without the English explanation', () => {
+		const error = new ApiError(400, { fields: { email: 'Invalid email format' } });
+		expect(rejectedFields(error)).toEqual({ email: 'Bitte prüfe diese Angabe.' });
+		expect(rejectedFields(new ApiError(400))).toEqual({});
+		expect(rejectedFields(null)).toEqual({});
 	});
 
 	it('has a German text for every code of the API', () => {

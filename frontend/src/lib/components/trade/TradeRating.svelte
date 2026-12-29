@@ -3,6 +3,7 @@
 	import { reportReceivedRating } from '#lib/api/reports.js';
 	import { fetchTrade, rateTrade, withdrawTradeRating, type Trade } from '#lib/api/trades.js';
 	import ReportDialog from '#lib/components/reports/ReportDialog.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { RATING_REASONS } from '#lib/reports/reasons.js';
 	import { RATING_CRITERIA, RATING_SCALE } from '#lib/trades/ratings.js';
 
@@ -58,7 +59,7 @@
 				document.getElementById('own-rating-removed')?.focus();
 				return;
 			}
-			error = cause instanceof Error ? cause.message : failed;
+			error = errorMessage(cause, failed);
 		} finally {
 			pending = false;
 		}
@@ -75,7 +76,7 @@
 		await run(
 			() => rateTrade(trade.id, { reliability, condition_accuracy }),
 			'Bewertung gespeichert.',
-			'Bewertung konnte nicht gespeichert werden.'
+			'Die Bewertung konnte nicht gespeichert werden.'
 		);
 	}
 
@@ -88,7 +89,7 @@
 				return fetchTrade(trade.id).catch(() => ({ ...trade, my_rating: null }));
 			},
 			'Bewertung zurückgezogen.',
-			'Bewertung konnte nicht zurückgezogen werden.'
+			'Die Bewertung konnte nicht zurückgezogen werden.'
 		);
 	}
 </script>

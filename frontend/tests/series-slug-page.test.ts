@@ -1,5 +1,6 @@
 import { fromStore, writable } from 'svelte/store';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SeriesSlugPage from '../src/routes/series/[slug]/+page.svelte';
@@ -253,7 +254,9 @@ describe('Series Slug Page', () => {
 		render(SeriesSlugPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Network error');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Serie konnte nicht geladen werden. Bitte versuche es erneut.'
+			);
 		});
 	});
 
@@ -497,7 +500,7 @@ describe('Series Slug Page', () => {
 		});
 
 		it('keeps the switch usable when the issues of an edition cannot be loaded', async () => {
-			vi.mocked(fetchSeriesIssues).mockRejectedValueOnce(new Error('Nicht erreichbar'));
+			vi.mocked(fetchSeriesIssues).mockRejectedValueOnce(new UserError('Nicht erreichbar'));
 			mockPage.set(address('john-sinclair', '?edition=2'));
 			render(SeriesSlugPage);
 			expect(await screen.findByTestId('error-message')).toHaveTextContent('Nicht erreichbar');

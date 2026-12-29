@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { absorbDoubleClick } from '#lib/utils/double-click.js';
 
 	/** Mount the dialog to open it. It asks to be removed through `onclose`. */
@@ -42,10 +43,7 @@
 			// Only closing it here lets the browser return the focus.
 			dialog?.close();
 		} catch (cause) {
-			error =
-				cause instanceof Error && cause.message
-					? cause.message
-					: 'Das hat gerade nicht funktioniert. Bitte versuche es erneut.';
+			error = errorMessage(cause, 'Das hat nicht geklappt.');
 			pending = false;
 			await tick();
 			confirmButton?.focus();

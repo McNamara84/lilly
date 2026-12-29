@@ -90,9 +90,7 @@
 			window.location.assign(url);
 		} catch (cause) {
 			if (disposed) return;
-			onerror(
-				cause instanceof Error ? cause.message : 'Die Anmeldung konnte nicht bestätigt werden.'
-			);
+			onerror(errorMessage(cause, 'Die Anmeldung konnte nicht bestätigt werden.'));
 			busy = false;
 		}
 	}

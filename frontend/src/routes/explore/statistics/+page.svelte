@@ -6,6 +6,7 @@
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import MemberAvatar from '#lib/components/community/MemberAvatar.svelte';
 	import StatsCard from '#lib/components/stats/StatsCard.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let statistics = $state.raw<CommunityStatistics | null>(null);
@@ -20,7 +21,7 @@
 		try {
 			statistics = await fetchCommunityStatistics();
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Statistik konnte nicht geladen werden.';
+			error = errorMessage(cause, 'Die Statistik konnte nicht geladen werden.');
 		}
 	}
 

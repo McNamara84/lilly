@@ -1,5 +1,6 @@
 import { fromStore, writable } from 'svelte/store';
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import IssueDetailPage from '../src/routes/issues/[id]/+page.svelte';
@@ -287,13 +288,15 @@ describe('Issue Detail Page', () => {
 
 	it('shows error on fetch failure', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
-		mockFetchIssue.mockRejectedValue(new Error('Not found'));
+		mockFetchIssue.mockRejectedValue(new ApiError(404, { code: 'not_found' }));
 		render(IssueDetailPage);
 
 		await waitFor(() => {
 			expect(screen.getByTestId('error-message')).toBeInTheDocument();
 		});
-		expect(screen.getByText('Not found')).toBeInTheDocument();
+		expect(screen.getByTestId('error-message')).toHaveTextContent(
+			'Das Heft konnte nicht geladen werden. Das gibt es nicht mehr.'
+		);
 	});
 
 	it('uses the fallback message for an untyped issue failure', async () => {
@@ -303,7 +306,9 @@ describe('Issue Detail Page', () => {
 		render(IssueDetailPage);
 
 		await waitFor(() =>
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Heft nicht gefunden')
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Das Heft konnte nicht geladen werden.'
+			)
 		);
 	});
 
@@ -612,7 +617,9 @@ describe('Issue Detail Page', () => {
 		);
 		expect(mockUpdateCollectionEntry).not.toHaveBeenCalled();
 		await user.click(screen.getByRole('button', { name: 'Speichern und Fotos löschen' }));
-		expect(await screen.findByTestId('confirm-error')).toHaveTextContent('Update failed');
+		expect(await screen.findByTestId('confirm-error')).toHaveTextContent(
+			'Das hat nicht geklappt. Bitte versuche es erneut.'
+		);
 		await user.click(screen.getByRole('button', { name: 'Speichern und Fotos löschen' }));
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
 
@@ -647,7 +654,7 @@ describe('Issue Detail Page', () => {
 	it('shows error when add fails', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchIssue.mockResolvedValue(sampleIssue);
-		mockAddToCollection.mockRejectedValue(new Error('Duplicate entry'));
+		mockAddToCollection.mockRejectedValue(new ApiError(409, { code: 'entry_reserved_by_trade' }));
 		render(IssueDetailPage);
 		const user = userEvent.setup();
 
@@ -658,7 +665,9 @@ describe('Issue Detail Page', () => {
 		await user.click(screen.getByRole('button', { name: /Zur Sammlung hinzufügen/ }));
 
 		await waitFor(() => {
-			expect(screen.getByText('Duplicate entry')).toBeInTheDocument();
+			expect(
+				screen.getByText(/^Dieses Exemplar gehört zu einem angenommenen Tausch\./)
+			).toBeInTheDocument();
 		});
 	});
 
@@ -674,7 +683,11 @@ describe('Issue Detail Page', () => {
 		);
 		await user.click(screen.getByRole('button', { name: /Zur Sammlung hinzufügen/ }));
 
-		await waitFor(() => expect(screen.getByText('Fehler beim Hinzufügen')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(
+				screen.getByText('Das Heft konnte nicht hinzugefügt werden. Bitte versuche es erneut.')
+			).toBeInTheDocument()
+		);
 	});
 
 	it('shows error when update fails', async () => {
@@ -692,7 +705,11 @@ describe('Issue Detail Page', () => {
 		await user.click(screen.getByRole('button', { name: /Speichern/ }));
 
 		await waitFor(() => {
-			expect(screen.getByText('Update failed')).toBeInTheDocument();
+			expect(
+				screen.getByText(
+					'Die Änderungen konnten nicht gespeichert werden. Bitte versuche es erneut.'
+				)
+			).toBeInTheDocument();
 		});
 	});
 
@@ -709,14 +726,22 @@ describe('Issue Detail Page', () => {
 		);
 		await user.click(screen.getByRole('button', { name: /Speichern/ }));
 
-		await waitFor(() => expect(screen.getByText('Fehler beim Speichern')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(
+				screen.getByText(
+					'Die Änderungen konnten nicht gespeichert werden. Bitte versuche es erneut.'
+				)
+			).toBeInTheDocument()
+		);
 	});
 
 	it('shows error when delete fails', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchIssue.mockResolvedValue(sampleIssue);
 		mockFetchCollectionEntryByIssue.mockResolvedValue(sampleEntry);
-		mockDeleteCollectionEntry.mockRejectedValue(new Error('Delete failed'));
+		mockDeleteCollectionEntry.mockRejectedValue(
+			new ApiError(409, { code: 'entry_reserved_by_trade' })
+		);
 		render(IssueDetailPage);
 		const user = userEvent.setup();
 
@@ -728,7 +753,9 @@ describe('Issue Detail Page', () => {
 		await user.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
 
 		await waitFor(() => {
-			expect(screen.getByText('Delete failed')).toBeInTheDocument();
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
+				'Dieses Exemplar gehört zu einem angenommenen Tausch.'
+			);
 		});
 	});
 
@@ -748,7 +775,7 @@ describe('Issue Detail Page', () => {
 
 		await waitFor(() =>
 			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
-				'Das hat gerade nicht funktioniert'
+				'Das hat nicht geklappt. Bitte versuche es erneut.'
 			)
 		);
 		// The issue stays visible behind the question.

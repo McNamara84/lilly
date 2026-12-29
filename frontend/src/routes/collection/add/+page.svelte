@@ -36,6 +36,7 @@
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import SeriesCard from '#lib/components/collection/SeriesCard.svelte';
 	import SeriesStatusGrid from '#lib/components/collection/SeriesStatusGrid.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { confirmedEntryId } from '#lib/offline/collection.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
@@ -120,7 +121,7 @@
 		try {
 			seriesList = await fetchSeries();
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Serien konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Serien konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -179,7 +180,7 @@
 			entries = loadedEntries;
 		} catch (cause) {
 			if (signal.aborted) return;
-			error = cause instanceof Error ? cause.message : 'Hefte konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Hefte konnten nicht geladen werden.');
 		} finally {
 			if (!signal.aborted) gridLoading = false;
 		}

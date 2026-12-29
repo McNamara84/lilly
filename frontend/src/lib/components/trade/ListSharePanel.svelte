@@ -7,6 +7,7 @@
 		type ListShare,
 		type SharedListType
 	} from '#lib/api/list-shares.js';
+	import { errorMessage } from '#lib/errors/index.js';
 
 	let { list }: { list: SharedListType } = $props();
 
@@ -28,7 +29,7 @@
 		try {
 			apply((await fetchListShares())[list]);
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Freigabe konnte nicht geladen werden.';
+			error = errorMessage(cause, 'Die Freigabe konnte nicht geladen werden.');
 		}
 	});
 
@@ -53,7 +54,7 @@
 			);
 			message = enabled ? 'Freigabe gespeichert.' : 'Der Link ist abgeschaltet.';
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Freigabe konnte nicht gespeichert werden.';
+			error = errorMessage(cause, 'Die Freigabe konnte nicht gespeichert werden.');
 		} finally {
 			saving = false;
 		}

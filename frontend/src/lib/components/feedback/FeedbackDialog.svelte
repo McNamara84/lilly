@@ -10,6 +10,7 @@
 		type FeedbackCategory
 	} from '#lib/api/feedback.js';
 	import { releases } from '#lib/changelog.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
@@ -115,10 +116,7 @@
 			if (fields?.message)
 				messageError = `Der Text darf höchstens ${MAX_FEEDBACK_CHARS} Zeichen haben.`;
 			if (fields?.contact_email) emailError = 'Bitte gib eine gültige E-Mail-Adresse ein.';
-			error =
-				cause instanceof FeedbackError
-					? cause.message
-					: 'Dein Feedback konnte nicht gesendet werden. Bitte versuche es erneut.';
+			error = errorMessage(cause, 'Dein Feedback konnte nicht gesendet werden.');
 		} finally {
 			sending = false;
 		}

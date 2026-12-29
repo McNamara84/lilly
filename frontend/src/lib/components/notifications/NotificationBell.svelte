@@ -9,6 +9,7 @@
 		markNotificationRead,
 		type AppNotification
 	} from '#lib/api/notifications.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let count = $state(0);
@@ -54,8 +55,7 @@
 		try {
 			notifications = (await fetchNotifications({ per_page: 10 })).data;
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Benachrichtigungen konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Benachrichtigungen konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import ListSharePanel from '#lib/components/trade/ListSharePanel.svelte';
 	import { deleteWantedEntry, fetchWantedEntries, type WantedEntry } from '#lib/api/trades.js';
@@ -24,7 +25,7 @@
 		try {
 			entries = (await fetchWantedEntries({ per_page: 100 })).data;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Wunschliste konnte nicht geladen werden.';
+			error = errorMessage(cause, 'Die Wunschliste konnte nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -35,7 +36,7 @@
 			await deleteWantedEntry(entry.entry_id);
 			entries = entries.filter((item) => item.entry_id !== entry.entry_id);
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Wunsch konnte nicht entfernt werden.';
+			error = errorMessage(cause, 'Der Wunsch konnte nicht entfernt werden.');
 		}
 	}
 </script>

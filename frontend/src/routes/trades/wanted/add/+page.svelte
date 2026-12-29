@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page as currentPage } from '$app/state';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchSeries, type Series } from '#lib/api/series.js';
 	import { addWantedBulk, fetchWantedCandidates, type WantedCandidate } from '#lib/api/trades.js';
@@ -69,7 +70,7 @@
 		try {
 			seriesList = await fetchSeries();
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Serien konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Serien konnten nicht geladen werden.');
 		} finally {
 			loadingSeries = false;
 		}
@@ -110,8 +111,7 @@
 			selectedIds.clear();
 		} catch (cause) {
 			if (controller.signal.aborted || candidateRequest !== controller) return;
-			error =
-				cause instanceof Error ? cause.message : 'Fehlende Hefte konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die fehlenden Hefte konnten nicht geladen werden.');
 		} finally {
 			if (candidateRequest === controller) {
 				candidateRequest = null;
@@ -160,7 +160,7 @@
 			selectedIds.clear();
 			announcement = `${result.created.length} Hefte zur Wunschliste hinzugefügt, ${result.unchanged.length} bereits vorhanden, ${result.rejected.length} abgelehnt.`;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Wünsche konnten nicht gespeichert werden.';
+			error = errorMessage(cause, 'Die Wünsche konnten nicht gespeichert werden.');
 		} finally {
 			saving = false;
 		}
