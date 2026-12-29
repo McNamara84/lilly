@@ -44,7 +44,9 @@ export function findEdition(
 }
 
 /** Value of the `edition` parameter. The main edition is the default and needs none. */
-export function editionParameter(edition: SeriesEdition): string | undefined {
+export function editionParameter(
+	edition: Pick<SeriesEdition, 'key' | 'is_main'>
+): string | undefined {
 	return edition.is_main ? undefined : edition.key;
 }
 

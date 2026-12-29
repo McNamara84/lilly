@@ -10,6 +10,7 @@ import {
 	firstSkulls,
 	secondDouble,
 	secondSkulls,
+	sinclair,
 	sinclairEntry,
 	thirdMurderer,
 	thirdSkulls
@@ -1025,5 +1026,63 @@ describe('Issue Detail Page', () => {
 		render(IssueDetailPage);
 		await screen.findByTestId('issue-detail-header');
 		expect(screen.queryByTestId('other-editions')).not.toBeInTheDocument();
+	});
+
+	it('leads to the series and to the neighbours in the same edition', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchSeries.mockResolvedValue([{ id: 1, name: 'Maddrax', slug: 'maddrax' }]);
+		mockFetchIssue.mockResolvedValue({
+			...sampleIssue,
+			previous: { id: 141, issue_number: 41, issue_number_end: null },
+			next: { id: 143, issue_number: 43, issue_number_end: 44 }
+		});
+		render(IssueDetailPage);
+
+		const navigation = await screen.findByRole('navigation', { name: 'Hefte der Serie' });
+		await waitFor(() =>
+			expect(within(navigation).getByRole('link', { name: 'Maddrax' })).toHaveAttribute(
+				'href',
+				'/series/maddrax'
+			)
+		);
+		expect(within(navigation).getByRole('link', { name: '← Heft #41' })).toHaveAttribute(
+			'href',
+			'/issues/141'
+		);
+		expect(within(navigation).getByRole('link', { name: 'Heft #43/44 →' })).toHaveAttribute(
+			'href',
+			'/issues/143'
+		);
+	});
+
+	it('leads to the further edition of the issue', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchSeries.mockResolvedValue([sinclair]);
+		mockFetchIssue.mockResolvedValue({ ...secondSkulls, previous: null, next: null });
+		render(IssueDetailPage);
+
+		await waitFor(() =>
+			expect(screen.getByTestId('issue-series-link')).toHaveAttribute(
+				'href',
+				'/series/john-sinclair?edition=2'
+			)
+		);
+		expect(screen.queryByTestId('previous-issue-link')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('next-issue-link')).not.toBeInTheDocument();
+	});
+
+	it('leads to all series when its own is unknown', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchSeries.mockRejectedValue(new Error('offline'));
+		// The offline copy contains no neighbours.
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		render(IssueDetailPage);
+
+		const link = await screen.findByTestId('issue-series-link');
+		await settle();
+		expect(link).toHaveTextContent('Alle Serien');
+		expect(link).toHaveAttribute('href', '/series');
+		expect(screen.queryByTestId('previous-issue-link')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('next-issue-link')).not.toBeInTheDocument();
 	});
 });

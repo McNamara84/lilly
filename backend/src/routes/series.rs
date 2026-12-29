@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::AppState;
 use crate::db::{editions, issues, series};
 use crate::error::AppError;
-use crate::models::series::{IssueResponse, SeriesResponse};
+use crate::models::series::{IssueDetailResponse, IssueResponse, SeriesResponse};
 
 #[cfg(test)]
 #[allow(dead_code)]
@@ -143,11 +143,11 @@ pub(super) async fn find_edition_id(
     operation_id = "series_get_issue",
     tag = "series",
     summary = "Get issue",
-    description = "Get issue.",
+    description = "Get issue together with the previous and the next issue of its edition.",
     security(),
     params(("id" = u32, Path, description = "id", minimum = 1)),
     responses(
-        (status = 200, description = "Successful operation", body = IssueResponse),
+        (status = 200, description = "Successful operation", body = IssueDetailResponse),
         (status = 400, description = "Invalid request", body = crate::openapi::ApiError),
         (status = 404, description = "Resource not found or not visible", body = crate::openapi::ApiError),
         (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
@@ -157,13 +157,17 @@ pub(super) async fn find_edition_id(
 async fn get_issue(
     State(state): State<AppState>,
     Path(id): Path<u32>,
-) -> Result<Json<IssueResponse>, AppError> {
+) -> Result<Json<IssueDetailResponse>, AppError> {
     let issue = issues::find_visible_issue(&state.inner.pool, id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Issue {id} not found")))?;
 
-    let response = issues::build_issue_response(&state.inner.pool, &issue).await?;
-    Ok(Json(response))
+    let (previous, next) = issues::find_neighbours(&state.inner.pool, id).await?;
+    Ok(Json(IssueDetailResponse {
+        issue: issues::build_issue_response(&state.inner.pool, &issue).await?,
+        previous,
+        next,
+    }))
 }
 
 #[cfg(test)]

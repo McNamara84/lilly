@@ -4762,6 +4762,41 @@
         ],
         "type": "object"
       },
+      "series.IssueDetailResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/series.IssueResponse"
+          },
+          {
+            "properties": {
+              "next": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/series.IssueNeighbour",
+                    "description": "The issue after this one in the same edition; null for the last one."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "previous": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/series.IssueNeighbour",
+                    "description": "The issue before this one in the same edition; null for the first one."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          }
+        ],
+        "description": "Only for the single issue, so that lists and the offline copy stay as they are."
+      },
       "series.IssueEdition": {
         "description": "An issue in which a novel appeared, together with its edition.",
         "properties": {
@@ -4809,6 +4844,34 @@
           "edition",
           "issue_number",
           "novel_ids"
+        ],
+        "type": "object"
+      },
+      "series.IssueNeighbour": {
+        "description": "Enough to name another issue and to link to it.",
+        "properties": {
+          "id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_number": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_number_end": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "issue_number"
         ],
         "type": "object"
       },
@@ -12749,7 +12812,7 @@
     },
     "/api/v1/issues/{id}": {
       "get": {
-        "description": "Get issue.",
+        "description": "Get issue together with the previous and the next issue of its edition.",
         "operationId": "series_get_issue",
         "parameters": [
           {
@@ -12769,7 +12832,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/series.IssueResponse"
+                  "$ref": "#/components/schemas/series.IssueDetailResponse"
                 }
               }
             },

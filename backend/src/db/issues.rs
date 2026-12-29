@@ -2,7 +2,7 @@
 
 use crate::db::editions::{self, cover_columns, edition_columns, join_substitute_cover};
 use crate::db::novels;
-use crate::models::series::{Issue, IssueResponse};
+use crate::models::series::{Issue, IssueNeighbour, IssueResponse};
 use sqlx::{MySqlConnection, MySqlPool};
 
 macro_rules! select_issues {
@@ -129,6 +129,32 @@ pub async fn find_visible_issue(
     .bind(issue_id)
     .fetch_optional(pool)
     .await
+}
+
+/// Previous and next issue of the same edition.
+pub async fn find_neighbours(
+    pool: &MySqlPool,
+    issue_id: u32,
+) -> Result<(Option<IssueNeighbour>, Option<IssueNeighbour>), sqlx::Error> {
+    let previous = sqlx::query_as(
+        "SELECT other.id, other.issue_number, other.issue_number_end
+         FROM issues i JOIN issues other
+             ON other.edition_id = i.edition_id AND other.issue_number < i.issue_number
+         WHERE i.id = ? ORDER BY other.issue_number DESC LIMIT 1",
+    )
+    .bind(issue_id)
+    .fetch_optional(pool)
+    .await?;
+    let next = sqlx::query_as(
+        "SELECT other.id, other.issue_number, other.issue_number_end
+         FROM issues i JOIN issues other
+             ON other.edition_id = i.edition_id AND other.issue_number > i.issue_number
+         WHERE i.id = ? ORDER BY other.issue_number LIMIT 1",
+    )
+    .bind(issue_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok((previous, next))
 }
 
 pub async fn count_issues_by_edition(
@@ -735,5 +761,61 @@ mod tests {
                 assert_eq!(response.notes, expected);
             }
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn neighbours_stay_within_the_edition_and_skip_gaps() {
+        use crate::db::test_fixtures::{insert_edition, insert_empty_issue, insert_issue};
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let pool = MySqlPool::connect(&database_url).await.unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+        let suffix = crate::auth::oauth::random_urlsafe_token();
+        let series_id: u32 = sqlx::query("INSERT INTO series (name, slug) VALUES (?, ?)")
+            .bind(format!("Neighbour test {suffix}"))
+            .bind(format!("neighbours-{suffix}"))
+            .execute(&pool)
+            .await
+            .unwrap()
+            .last_insert_id()
+            .try_into()
+            .unwrap();
+        cleanup.defer("DELETE FROM series WHERE id = ?", &[series_id]);
+        let first = insert_issue(&pool, series_id, 1, "First").await;
+        let third = insert_issue(&pool, series_id, 3, "Third").await;
+        let double = insert_issue(&pool, series_id, 4, "Double").await;
+        sqlx::query("UPDATE issues SET issue_number_end = 5 WHERE id = ?")
+            .bind(double)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let edition_id = insert_edition(&pool, series_id, "2").await;
+        let reprint = insert_empty_issue(&pool, series_id, edition_id, 2, "Reprint")
+            .await
+            .unwrap();
+        let neighbour = |id, issue_number, issue_number_end| {
+            Some(IssueNeighbour {
+                id,
+                issue_number,
+                issue_number_end,
+            })
+        };
+
+        for (issue_id, expected) in [
+            (first, (None, neighbour(third, 3, None))),
+            (
+                third,
+                (neighbour(first, 1, None), neighbour(double, 4, Some(5))),
+            ),
+            (double, (neighbour(third, 3, None), None)),
+            (reprint, (None, None)),
+        ] {
+            assert_eq!(find_neighbours(&pool, issue_id).await.unwrap(), expected);
+        }
+        cleanup.finish().await.unwrap();
     }
 }
