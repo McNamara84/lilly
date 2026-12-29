@@ -67,6 +67,7 @@
 	/** Null until the user chooses, because the default for a new entry follows its status. */
 	let chosenEdition = $state<EditionChoice | null>(null);
 	const ENTRY_STATUSES = ['owned', 'duplicate', 'wanted'] as const;
+	let pressedBeside = false;
 
 	// Sync state when props change
 	$effect(() => {
@@ -110,8 +111,27 @@
 		});
 	}
 
-	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') onclose();
+	/** Every way to close the sheet ends here. */
+	function requestClose() {
+		onclose();
+	}
+
+	function handleCancel(event: Event) {
+		// Cancelling the photo selection sends an event of the same name from inside the sheet.
+		if (event.target !== event.currentTarget) return;
+		// The sheet disappears when its page takes the issue away.
+		event.preventDefault();
+		requestClose();
+	}
+
+	/** The backdrop belongs to the dialog, everything inside it to other elements. */
+	function isBeside(event: MouseEvent): boolean {
+		return event.target === event.currentTarget;
+	}
+
+	function handleClick(event: MouseEvent) {
+		// A text selection that ends beside the sheet also reports a click there.
+		if (pressedBeside && isBeside(event)) requestClose();
 	}
 
 	function handleNotesInput(event: Event) {
@@ -122,266 +142,278 @@
 </script>
 
 {#if isOpen && issue}
-	<!-- Backdrop -->
-	<div
-		class="fixed inset-0 z-50 bg-black/50"
-		onclick={onclose}
-		onkeydown={handleKeydown}
-		role="none"
-		data-testid="detail-sheet-backdrop"
-	></div>
-
-	<!-- Sheet -->
-	<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-	<aside
+	<dialog
+		{@attach (element) => element.showModal()}
 		use:trackUnsavedChanges={() => unsavedChanges}
-		class="fixed z-50 overflow-y-auto
-			bottom-0 left-0 right-0 max-h-[85vh] rounded-t-2xl
-			md:top-0 md:right-0 md:bottom-0 md:left-auto md:w-[420px] md:max-h-full md:rounded-t-none md:rounded-l-2xl"
-		style="background: var(--surface-raised); border: 1px solid var(--glass-border);"
-		role="dialog"
-		aria-modal="true"
-		aria-label="Heftdetails: {issue.title}"
+		class="sheet fixed inset-x-0 top-auto bottom-0 max-h-[85dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-2xl border border-(--glass-border) text-(--text-primary) backdrop:bg-black/50 md:inset-y-0 md:right-0 md:left-auto md:h-full md:max-h-none md:w-[420px] md:rounded-t-none md:rounded-l-2xl"
+		style="background: var(--surface-raised);"
+		aria-labelledby="sheet-title"
+		oncancel={handleCancel}
+		{onclose}
+		onpointerdown={(event) => (pressedBeside = isBeside(event))}
+		onclick={handleClick}
 		data-testid="issue-detail-sheet"
 	>
-		<!-- Drag handle (mobile) -->
-		<div class="flex justify-center py-2 md:hidden">
-			<div class="w-10 h-1 rounded-full" style="background: var(--glass-border);"></div>
-		</div>
-
-		<div class="p-5">
-			<!-- Header -->
-			<div class="flex gap-4 mb-6">
-				<IssueCover
-					src={issue.cover_local_path}
-					cover_edition={issue.cover_edition}
-					issue_number={issue.issue_number}
-					issue_number_end={issue.issue_number_end}
-					title={issue.title}
-					{series_name}
-					class="w-24 h-36 rounded-lg flex-shrink-0"
-					priority
-				/>
-				<div>
-					<p class="text-xs" style="color: var(--text-tertiary);" data-testid="sheet-issue-number">
-						{[`#${issueNumberLabel(issue)}`, editionLabel(issue, 'owned')]
-							.filter(Boolean)
-							.join(' · ')}
-					</p>
-					<h2 class="text-lg font-bold" style="color: var(--text-primary);">{issue.title}</h2>
-					{#if issue.authors?.length}
-						<p class="text-sm mt-1" style="color: var(--text-secondary);">
-							{issue.authors.join(', ')}
-						</p>
-					{/if}
-					{#if issue.cycle}
-						<p class="text-xs mt-1" style="color: var(--text-tertiary);">
-							Zyklus: {issue.cycle}
-						</p>
-					{/if}
-				</div>
+		<!-- Fills the dialog, so that only a click beside it reaches the dialog itself. -->
+		<div class="min-h-full">
+			<!-- Comes first and stays in view, also after scrolling a long sheet. -->
+			<div class="sticky top-0 z-10 flex h-0 justify-end">
+				<button
+					type="button"
+					class="mt-2 mr-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-(--glass-border) text-lg"
+					style="background: var(--surface-raised); color: var(--text-primary);"
+					aria-label="Heftdetails schließen"
+					onclick={requestClose}
+					data-testid="sheet-close-button"
+				>
+					<span aria-hidden="true">✕</span>
+				</button>
 			</div>
 
-			{#if onreadingsaved}
-				<section class="mb-6" aria-labelledby="sheet-reading-heading">
-					<h3
-						id="sheet-reading-heading"
-						class="mb-2 text-sm font-semibold"
-						style="color: var(--text-primary);"
-					>
-						Lesestatus
-					</h3>
-					<ReadingStatus novels={issue.novels} {read_novel_ids} onsaved={onreadingsaved} />
-				</section>
-			{/if}
+			<!-- Drag handle (mobile) -->
+			<div class="flex justify-center py-2 md:hidden">
+				<div class="w-10 h-1 rounded-full" style="background: var(--glass-border);"></div>
+			</div>
 
-			<!-- Collection actions -->
-			<section class="mb-6">
-				{#if collection_entries.length > 0}
-					<div class="mb-5" data-testid="edition-entry-list">
-						<h3 class="mb-2 text-sm font-semibold" style="color: var(--text-primary);">
-							Deine Exemplare
+			<div class="p-5">
+				<!-- Header -->
+				<div class="flex gap-4 mb-6">
+					<IssueCover
+						src={issue.cover_local_path}
+						cover_edition={issue.cover_edition}
+						issue_number={issue.issue_number}
+						issue_number_end={issue.issue_number_end}
+						title={issue.title}
+						{series_name}
+						class="w-24 h-36 rounded-lg flex-shrink-0"
+						priority
+					/>
+					<div class="min-w-0 pr-8">
+						<p
+							class="text-xs"
+							style="color: var(--text-tertiary);"
+							data-testid="sheet-issue-number"
+						>
+							{[`#${issueNumberLabel(issue)}`, editionLabel(issue, 'owned')]
+								.filter(Boolean)
+								.join(' · ')}
+						</p>
+						<h2 id="sheet-title" class="text-lg font-bold" style="color: var(--text-primary);">
+							{issue.title}
+						</h2>
+						{#if issue.authors?.length}
+							<p class="text-sm mt-1" style="color: var(--text-secondary);">
+								{issue.authors.join(', ')}
+							</p>
+						{/if}
+						{#if issue.cycle}
+							<p class="text-xs mt-1" style="color: var(--text-tertiary);">
+								Zyklus: {issue.cycle}
+							</p>
+						{/if}
+					</div>
+				</div>
+
+				{#if onreadingsaved}
+					<section class="mb-6" aria-labelledby="sheet-reading-heading">
+						<h3
+							id="sheet-reading-heading"
+							class="mb-2 text-sm font-semibold"
+							style="color: var(--text-primary);"
+						>
+							Lesestatus
 						</h3>
-						<div class="flex flex-wrap gap-2">
-							{#each collection_entries as entry (entry.id)}
-								<button
-									type="button"
-									aria-pressed={collection_entry?.id === entry.id}
-									onclick={() => onselectentry?.(entry)}
-									class="cursor-pointer rounded-lg px-3 py-2 text-left text-xs"
-									style={collection_entry?.id === entry.id
-										? 'background: var(--color-brand-500); color: #000;'
-										: 'background: var(--glass); color: var(--text-secondary);'}
-									data-testid="edition-entry-option"
-								>
-									{#if editionLabel(entry, entry.status)}
-										<span class="block font-semibold">{editionLabel(entry, entry.status)}</span>
-									{/if}
-									<span class="block">
-										{entry.issue_id === issue.id
-											? ''
-											: `Band ${issueNumberLabel(entry)} · `}Exemplar {entry.copy_number ?? '–'}
-									</span>
-								</button>
-							{/each}
-							{#if onaddcopy}
-								<button
-									type="button"
-									onclick={onaddcopy}
-									class="cursor-pointer rounded-lg px-3 py-2 text-xs"
-									style="border: 1px dashed var(--glass-border); color: var(--text-secondary);"
-									data-testid="add-copy-button"
-								>
-									+ Weiteres Exemplar
-								</button>
-							{/if}
+						<ReadingStatus novels={issue.novels} {read_novel_ids} onsaved={onreadingsaved} />
+					</section>
+				{/if}
+
+				<!-- Collection actions -->
+				<section class="mb-6">
+					{#if collection_entries.length > 0}
+						<div class="mb-5" data-testid="edition-entry-list">
+							<h3 class="mb-2 text-sm font-semibold" style="color: var(--text-primary);">
+								Deine Exemplare
+							</h3>
+							<div class="flex flex-wrap gap-2">
+								{#each collection_entries as entry (entry.id)}
+									<button
+										type="button"
+										aria-pressed={collection_entry?.id === entry.id}
+										onclick={() => onselectentry?.(entry)}
+										class="cursor-pointer rounded-lg px-3 py-2 text-left text-xs"
+										style={collection_entry?.id === entry.id
+											? 'background: var(--color-brand-500); color: #000;'
+											: 'background: var(--glass); color: var(--text-secondary);'}
+										data-testid="edition-entry-option"
+									>
+										{#if editionLabel(entry, entry.status)}
+											<span class="block font-semibold">{editionLabel(entry, entry.status)}</span>
+										{/if}
+										<span class="block">
+											{entry.issue_id === issue.id
+												? ''
+												: `Band ${issueNumberLabel(entry)} · `}Exemplar {entry.copy_number ?? '–'}
+										</span>
+									</button>
+								{/each}
+								{#if onaddcopy}
+									<button
+										type="button"
+										onclick={onaddcopy}
+										class="cursor-pointer rounded-lg px-3 py-2 text-xs"
+										style="border: 1px dashed var(--glass-border); color: var(--text-secondary);"
+										data-testid="add-copy-button"
+									>
+										+ Weiteres Exemplar
+									</button>
+								{/if}
+							</div>
 						</div>
+					{/if}
+
+					<h3 class="text-sm font-semibold mb-3" style="color: var(--text-primary);">
+						Sammlungsstatus
+					</h3>
+
+					<!-- Status toggle -->
+					<div
+						class="flex gap-2 mb-4"
+						role="radiogroup"
+						aria-label="Status"
+						{@attach radioGroupKeys}
+					>
+						{#each ENTRY_STATUSES as s (s)}
+							{@const isActive = status === s}
+							{@const label =
+								s === 'owned' ? 'Vorhanden' : s === 'duplicate' ? 'Doppelt' : 'Gesucht'}
+							{@const color = `var(--color-status-${s})`}
+							<button
+								type="button"
+								class="flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer"
+								style={isActive
+									? `background-color: ${color}; color: #000;`
+									: `background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);`}
+								role="radio"
+								aria-checked={isActive}
+								tabindex={isActive ? 0 : -1}
+								onclick={() => (status = s)}
+								data-testid={`status-${s}`}
+							>
+								{label}
+							</button>
+						{/each}
+					</div>
+
+					<!-- Condition -->
+					{#if needsCondition}
+						<p class="text-xs mb-2" style="color: var(--text-tertiary);">Zustand</p>
+						<ConditionChips value={conditionGrade} onchange={(g) => (conditionGrade = g)} />
+					{:else}
+						<p
+							class="text-xs"
+							style="color: var(--text-tertiary);"
+							data-testid="wanted-condition-hint"
+						>
+							Ein Zustand wird erst benötigt, sobald du ein Exemplar besitzt oder anbietest.
+						</p>
+					{/if}
+
+					{#if editions.length > 0}
+						<EditionSelect
+							id="entry-edition"
+							options={editions}
+							value={edition}
+							{status}
+							onchange={(choice) => (chosenEdition = choice)}
+						/>
+					{/if}
+
+					<!-- Notes -->
+					<label
+						for="entry-notes"
+						class="block text-xs mt-4 mb-1"
+						style="color: var(--text-tertiary);"
+					>
+						Notizen
+					</label>
+					<textarea
+						id="entry-notes"
+						value={notes}
+						oninput={handleNotesInput}
+						rows="3"
+						aria-describedby="entry-notes-hint"
+						class="w-full rounded-lg p-2 text-sm resize-none"
+						style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+						placeholder="Optional, z. B. Variantcover oder Aufkleber"
+						data-testid="notes-textarea"></textarea>
+					<p id="entry-notes-hint" class="mt-1 text-[10px]" style="color: var(--text-tertiary);">
+						Leeren und speichern entfernt die Notiz. {noteLength}/{MAX_COLLECTION_NOTE_LENGTH}
+					</p>
+
+					{#if isOnServer && collection_entry && collection_entry.status !== 'wanted' && status !== 'wanted'}
+						<PhotoUploader entryId={collection_entry.id} />
+					{:else if isOnServer && (collection_entry?.status === 'wanted' || status === 'wanted')}
+						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
+							Eigene Fotos sind für vorhandene oder doppelte Exemplare verfügbar.
+						</p>
+					{:else}
+						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
+							Speichere das Exemplar zuerst, um eigene Fotos hinzuzufügen.
+						</p>
+					{/if}
+				</section>
+
+				<!-- Error message -->
+				{#if error}
+					<div
+						class="rounded-lg p-3 mb-3 text-sm"
+						role="alert"
+						style="border: 1px solid var(--color-error); color: var(--color-error);"
+						data-testid="sheet-error"
+					>
+						{error}
 					</div>
 				{/if}
 
-				<h3 class="text-sm font-semibold mb-3" style="color: var(--text-primary);">
-					Sammlungsstatus
-				</h3>
-
-				<!-- Status toggle -->
-				<div
-					class="flex gap-2 mb-4"
-					role="radiogroup"
-					aria-label="Status"
-					{@attach radioGroupKeys}
-				>
-					{#each ENTRY_STATUSES as s (s)}
-						{@const isActive = status === s}
-						{@const label = s === 'owned' ? 'Vorhanden' : s === 'duplicate' ? 'Doppelt' : 'Gesucht'}
-						{@const color = `var(--color-status-${s})`}
-						<button
-							type="button"
-							class="flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer"
-							style={isActive
-								? `background-color: ${color}; color: #000;`
-								: `background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);`}
-							role="radio"
-							aria-checked={isActive}
-							tabindex={isActive ? 0 : -1}
-							onclick={() => (status = s)}
-							data-testid={`status-${s}`}
-						>
-							{label}
-						</button>
-					{/each}
-				</div>
-
-				<!-- Condition -->
-				{#if needsCondition}
-					<p class="text-xs mb-2" style="color: var(--text-tertiary);">Zustand</p>
-					<ConditionChips value={conditionGrade} onchange={(g) => (conditionGrade = g)} />
-				{:else}
-					<p
-						class="text-xs"
-						style="color: var(--text-tertiary);"
-						data-testid="wanted-condition-hint"
-					>
-						Ein Zustand wird erst benötigt, sobald du ein Exemplar besitzt oder anbietest.
-					</p>
-				{/if}
-
-				{#if editions.length > 0}
-					<EditionSelect
-						id="entry-edition"
-						options={editions}
-						value={edition}
-						{status}
-						onchange={(choice) => (chosenEdition = choice)}
-					/>
-				{/if}
-
-				<!-- Notes -->
-				<label
-					for="entry-notes"
-					class="block text-xs mt-4 mb-1"
-					style="color: var(--text-tertiary);"
-				>
-					Notizen
-				</label>
-				<textarea
-					id="entry-notes"
-					value={notes}
-					oninput={handleNotesInput}
-					rows="3"
-					aria-describedby="entry-notes-hint"
-					class="w-full rounded-lg p-2 text-sm resize-none"
-					style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
-					placeholder="Optional, z. B. Variantcover oder Aufkleber"
-					data-testid="notes-textarea"></textarea>
-				<p id="entry-notes-hint" class="mt-1 text-[10px]" style="color: var(--text-tertiary);">
-					Leeren und speichern entfernt die Notiz. {noteLength}/{MAX_COLLECTION_NOTE_LENGTH}
-				</p>
-
-				{#if isOnServer && collection_entry && collection_entry.status !== 'wanted' && status !== 'wanted'}
-					<PhotoUploader entryId={collection_entry.id} />
-				{:else if isOnServer && (collection_entry?.status === 'wanted' || status === 'wanted')}
-					<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
-						Eigene Fotos sind für vorhandene oder doppelte Exemplare verfügbar.
-					</p>
-				{:else}
-					<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
-						Speichere das Exemplar zuerst, um eigene Fotos hinzuzufügen.
-					</p>
-				{/if}
-			</section>
-
-			<!-- Error message -->
-			{#if error}
-				<div
-					class="rounded-lg p-3 mb-3 text-sm"
-					role="alert"
-					style="border: 1px solid var(--color-error); color: var(--color-error);"
-					data-testid="sheet-error"
-				>
-					{error}
-				</div>
-			{/if}
-
-			<!-- Actions -->
-			<div class="flex gap-3">
-				<button
-					type="button"
-					class="flex-1 rounded-lg px-4 py-2.5 text-sm font-semibold cursor-pointer transition-colors"
-					style="background: var(--color-brand-500); color: #000;"
-					onclick={handleSave}
-					data-testid="save-button"
-				>
-					{isEditing ? 'Speichern' : 'Hinzufügen'}
-				</button>
-				{#if isOnServer && ondelete}
+				<!-- Actions -->
+				<div class="flex gap-3">
 					<button
 						type="button"
-						class="rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors"
-						style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error);"
-						onclick={ondelete}
-						data-testid="delete-button"
+						class="flex-1 rounded-lg px-4 py-2.5 text-sm font-semibold cursor-pointer transition-colors"
+						style="background: var(--color-brand-500); color: #000;"
+						onclick={handleSave}
+						data-testid="save-button"
 					>
-						Entfernen
+						{isEditing ? 'Speichern' : 'Hinzufügen'}
 					</button>
+					{#if isOnServer && ondelete}
+						<button
+							type="button"
+							class="rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors"
+							style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error);"
+							onclick={ondelete}
+							data-testid="delete-button"
+						>
+							Entfernen
+						</button>
+					{/if}
+				</div>
+
+				<!-- Wiki link -->
+				{#if issue.source_wiki_url}
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
+					<a
+						href={issue.source_wiki_url}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="block text-center text-xs mt-4 underline"
+						style="color: var(--text-tertiary);"
+						data-testid="wiki-link"
+					>
+						Im Wiki ansehen ↗
+					</a>
 				{/if}
 			</div>
-
-			<!-- Wiki link -->
-			{#if issue.source_wiki_url}
-				<!-- eslint-disable svelte/no-navigation-without-resolve -->
-				<a
-					href={issue.source_wiki_url}
-					target="_blank"
-					rel="noopener noreferrer"
-					class="block text-center text-xs mt-4 underline"
-					style="color: var(--text-tertiary);"
-					data-testid="wiki-link"
-				>
-					Im Wiki ansehen ↗
-				</a>
-			{/if}
 		</div>
-	</aside>
+	</dialog>
 {/if}
-
-<svelte:window onkeydown={isOpen ? handleKeydown : undefined} />

@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
 import ConfirmDialog from '../src/lib/components/ui/ConfirmDialog.svelte';
-import { pressEscape, stubDialogs } from './fixtures/dialog';
+import { pressEscape } from './fixtures/dialog';
 
 const onconfirm = vi.fn();
 const onclose = vi.fn();
@@ -16,7 +16,6 @@ const props = {
 };
 
 beforeEach(() => {
-	stubDialogs();
 	onconfirm.mockReset();
 	onclose.mockReset();
 });

@@ -4,7 +4,6 @@ import { userEvent } from '@testing-library/user-event';
 import ReportDialog from '../src/lib/components/reports/ReportDialog.svelte';
 import { ReportError } from '../src/lib/api/reports';
 import { COMMENT_REASONS } from '../src/lib/reports/reasons';
-import { stubDialogs } from './fixtures/dialog';
 
 const offline = vi.hoisted(() => ({ online: true }));
 vi.mock('#lib/offline/status.svelte.js', () => ({ getOfflineStatus: () => offline }));
@@ -22,7 +21,6 @@ const props = {
 const submit = () => userEvent.click(screen.getByTestId('report-submit'));
 
 beforeEach(() => {
-	stubDialogs();
 	offline.online = true;
 	send.mockReset().mockResolvedValue(undefined);
 	onclose.mockReset();

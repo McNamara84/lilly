@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import TradeDetailPage from '../src/routes/trades/[id]/+page.svelte';
-import { stubDialogs } from './fixtures/dialog';
 import { noRatings } from './fixtures/ratings';
 import { secondSkulls } from './fixtures/editions';
 import { entry as onlyEditionEntry } from './fixtures/offline';
@@ -487,7 +486,6 @@ describe('Trade partner rating', () => {
 	});
 
 	it('reports the received rating and shows that it is being checked', async () => {
-		stubDialogs();
 		const rated = { ...completedTrade, received_rating: rating };
 		mocks.fetchTrade.mockResolvedValue(rated);
 		mocks.reportReceivedRating.mockResolvedValue({ ...rated, received_rating_report: 'open' });

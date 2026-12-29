@@ -11,6 +11,7 @@ import {
 	issue as offlineIssue,
 	snapshot as offlineSnapshot
 } from './fixtures/offline';
+import { clickBeside } from './fixtures/dialog';
 import { setTestURL } from '../test-support/navigation.svelte.js';
 import { testOfflineStatus } from '../test-support/offline-status.svelte.js';
 import { novelsOf, readingProgress, readingStatus, settle } from './fixtures/reading';
@@ -687,7 +688,8 @@ describe('Collection Add Page', () => {
 
 		const firstCell = screen.getAllByTestId('series-status-cell')[0];
 		await user.click(firstCell);
-		await user.click(screen.getByTestId('detail-sheet-backdrop'));
+		expect(firstCell).not.toHaveFocus();
+		await clickBeside(screen.getByTestId('issue-detail-sheet'));
 
 		await waitFor(() => expect(firstCell).toHaveFocus());
 	});

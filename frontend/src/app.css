@@ -145,6 +145,13 @@
 	}
 }
 
+/* ===== Issue Details ===== */
+/* The page behind stays in place. The gutter keeps its width when the scrollbar disappears. */
+:root:has(dialog.sheet[open]) {
+	overflow: hidden;
+	scrollbar-gutter: stable;
+}
+
 /* ===== Form Controls ===== */
 /* In a layer below the utilities, so that single elements can still adjust them. */
 @layer components {

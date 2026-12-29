@@ -8,7 +8,7 @@ const FOCUSABLE = [
 	'textarea:not([disabled])'
 ].join(',');
 
-/** jsdom has no modal dialogs. Moves the focus in and back out like a browser does. */
+/** jsdom has no modal dialogs. Moves the focus in and back out like a browser does. Used by the setup of all tests. */
 export function stubDialogs(): void {
 	const openers = new WeakMap<HTMLDialogElement, Element | null>();
 	HTMLDialogElement.prototype.showModal = function () {
@@ -28,4 +28,10 @@ export function stubDialogs(): void {
 export async function pressEscape(dialog: HTMLElement): Promise<void> {
 	const allowed = await fireEvent(dialog, new Event('cancel', { cancelable: true }));
 	if (allowed) (dialog as HTMLDialogElement).close();
+}
+
+/** Presses and releases next to a dialog. The browser reports the dialog itself for its backdrop. */
+export async function clickBeside(dialog: HTMLElement): Promise<void> {
+	await fireEvent.pointerDown(dialog);
+	await fireEvent.click(dialog);
 }

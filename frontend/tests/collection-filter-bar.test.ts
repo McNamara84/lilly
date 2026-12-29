@@ -513,7 +513,7 @@ describe('CollectionFilterBar', () => {
 		expect(screen.getByTestId('status-filter-all')).toHaveFocus();
 		expect(screen.getByTestId('status-filter-all')).toHaveAttribute('aria-checked', 'true');
 		expect(onfilterchange).toHaveBeenCalledOnce();
-		expect(onfilterchange.mock.lastCall?.[0]).not.toHaveProperty('status', 'wanted');
+		expect(vi.mocked(onfilterchange).mock.lastCall?.[0]).not.toHaveProperty('status', 'wanted');
 
 		await fireEvent.change(screen.getByLabelText('Serie'), { target: { value: 'maddrax' } });
 		await fireEvent.keyDown(screen.getByTestId('status-filter-all'), { key: 'ArrowLeft' });

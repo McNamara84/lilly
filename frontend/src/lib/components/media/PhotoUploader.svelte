@@ -28,11 +28,9 @@
 	let messageKind = $state<'status' | 'error'>('status');
 	let selectedPhoto = $state<CollectionPhoto | null>(null);
 	let fileInput = $state<HTMLInputElement>();
-	let photoDialog = $state<HTMLDivElement>();
-	let dialogCloseButton = $state<HTMLButtonElement>();
+	let photoDialog = $state<HTMLDialogElement>();
 	let uploadController: AbortController | null = null;
 	let deleteController: AbortController | null = null;
-	let viewerReturnFocus: HTMLElement | null = null;
 	const offline = getOfflineStatus();
 
 	const remainingSlots = $derived(Math.max(0, policy.max_photos - photos.length));
@@ -47,7 +45,6 @@
 		deleteController?.abort();
 		photos = [];
 		selectedPhoto = null;
-		viewerReturnFocus = null;
 		deletingId = null;
 		pendingPreviewUrl = null;
 		uploading = false;
@@ -77,13 +74,6 @@
 				if (!controller.signal.aborted) loading = false;
 			});
 		return () => controller.abort();
-	});
-
-	$effect(() => {
-		if (!selectedPhoto || !dialogCloseButton) return;
-		queueMicrotask(() => {
-			if (selectedPhoto && dialogCloseButton?.isConnected) dialogCloseButton.focus();
-		});
 	});
 
 	function openFilePicker() {
@@ -185,7 +175,7 @@
 			await deleteCollectionPhoto(deleteEntryId, photo.id, controller.signal);
 			if (entryId === deleteEntryId) {
 				photos = photos.filter((candidate) => candidate.id !== photo.id);
-				if (selectedPhoto?.id === photo.id) closePhotoViewer();
+				if (selectedPhoto?.id === photo.id) photoDialog?.close();
 				showMessage('Foto wurde gelöscht.', 'status');
 			}
 		} catch (error) {
@@ -195,54 +185,6 @@
 		} finally {
 			if (deleteController === controller) deleteController = null;
 			if (entryId === deleteEntryId && deletingId === photo.id) deletingId = null;
-		}
-	}
-
-	function openPhotoViewer(photo: CollectionPhoto, event: MouseEvent) {
-		viewerReturnFocus = event.currentTarget as HTMLElement;
-		selectedPhoto = photo;
-	}
-
-	function closePhotoViewer() {
-		const returnFocus = viewerReturnFocus;
-		selectedPhoto = null;
-		viewerReturnFocus = null;
-		queueMicrotask(() => {
-			if (returnFocus?.isConnected) returnFocus.focus();
-		});
-	}
-
-	function handlePhotoDialogKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			event.stopPropagation();
-			closePhotoViewer();
-			return;
-		}
-		if (event.key !== 'Tab' || !photoDialog) return;
-		const focusable = Array.from(
-			photoDialog.querySelectorAll<HTMLElement>(
-				'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-			)
-		).filter((element) => !element.hasAttribute('hidden'));
-		if (focusable.length === 0) {
-			event.preventDefault();
-			photoDialog.focus();
-			return;
-		}
-		const first = focusable[0];
-		const last = focusable[focusable.length - 1];
-		if (
-			event.shiftKey &&
-			(document.activeElement === first || !photoDialog.contains(document.activeElement))
-		) {
-			event.preventDefault();
-			event.stopPropagation();
-			last.focus();
-		} else if (!event.shiftKey && document.activeElement === last) {
-			event.preventDefault();
-			event.stopPropagation();
-			first.focus();
 		}
 	}
 
@@ -298,7 +240,7 @@
 						<button
 							type="button"
 							class="block aspect-square w-full cursor-zoom-in"
-							onclick={(event) => openPhotoViewer(photo, event)}
+							onclick={() => (selectedPhoto = photo)}
 							aria-label="Foto {photo.sort_order + 1} vergrößern"
 						>
 							<img
@@ -408,23 +350,20 @@
 </section>
 
 {#if selectedPhoto}
-	<div
-		class="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4"
-		role="dialog"
-		aria-modal="true"
-		aria-label="Fotoansicht"
-		tabindex="-1"
+	<dialog
 		bind:this={photoDialog}
-		onkeydown={handlePhotoDialogKeydown}
+		{@attach (element) => element.showModal()}
+		class="m-auto max-h-none max-w-none bg-transparent p-4 backdrop:bg-black/80"
+		aria-label="Fotoansicht"
+		onclose={() => (selectedPhoto = null)}
 		data-testid="photo-dialog"
 	>
 		<div class="relative max-h-full max-w-4xl">
 			<button
-				bind:this={dialogCloseButton}
 				type="button"
 				class="absolute right-2 top-2 z-10 rounded-md px-3 py-2 text-sm font-semibold cursor-pointer"
 				style="background: rgb(0 0 0 / 75%); color: white;"
-				onclick={closePhotoViewer}
+				onclick={() => photoDialog?.close()}
 				aria-label="Vergrößerte Fotoansicht schließen"
 			>
 				Schließen
@@ -432,8 +371,8 @@
 			<img
 				src={selectedPhoto.content_url}
 				alt="Vergrößertes eigenes Foto des Sammlungsexemplars"
-				class="max-h-[90vh] max-w-full rounded-lg object-contain"
+				class="max-h-[90dvh] max-w-full rounded-lg object-contain"
 			/>
 		</div>
-	</div>
+	</dialog>
 {/if}

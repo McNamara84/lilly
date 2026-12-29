@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
+import { pressEscape } from './fixtures/dialog';
 
 const mocks = vi.hoisted(() => ({
 	fetchPhotoPolicy: vi.fn(),
@@ -278,32 +279,27 @@ describe('PhotoUploader', () => {
 		expect(mocks.fetchCollectionPhotos).toHaveBeenLastCalledWith(18, expect.any(AbortSignal));
 	});
 
-	it('traps dialog focus, closes on Escape and restores the trigger focus', async () => {
+	it.each([
+		['Escape', () => pressEscape(screen.getByTestId('photo-dialog'))],
+		['its button', () => userEvent.click(screen.getByText('Schließen'))]
+	])('enlarges a photo and returns to it with %s', async (_name, close) => {
 		mocks.fetchCollectionPhotos.mockResolvedValue([photos[0]]);
 		render(PhotoUploader, { props: { entryId: 17 } });
 		const user = userEvent.setup();
 
 		const trigger = await screen.findByRole('button', { name: 'Foto 1 vergrößern' });
 		await user.click(trigger);
-		expect(screen.getByRole('dialog', { name: 'Fotoansicht' })).toBeInTheDocument();
+		const viewer = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Fotoansicht' });
+		expect(viewer.open).toBe(true);
 		expect(screen.getByAltText('Vergrößertes eigenes Foto des Sammlungsexemplars')).toHaveAttribute(
 			'src',
 			photos[0].content_url
 		);
-		const close = screen.getByRole('button', { name: 'Vergrößerte Fotoansicht schließen' });
-		await waitFor(() => expect(close).toHaveFocus());
-		const escapedToWindow = vi.fn();
-		window.addEventListener('keydown', escapedToWindow);
-		await user.tab();
-		expect(close).toHaveFocus();
-		await user.tab({ shift: true });
-		expect(close).toHaveFocus();
-		escapedToWindow.mockClear();
-		await user.keyboard('{Escape}');
-		window.removeEventListener('keydown', escapedToWindow);
-		expect(screen.queryByRole('dialog', { name: 'Fotoansicht' })).not.toBeInTheDocument();
-		expect(escapedToWindow).not.toHaveBeenCalled();
-		await waitFor(() => expect(trigger).toHaveFocus());
+		expect(screen.getByRole('button', { name: 'Vergrößerte Fotoansicht schließen' })).toHaveFocus();
+
+		await close();
+		await waitFor(() => expect(screen.queryByTestId('photo-dialog')).not.toBeInTheDocument());
+		expect(trigger).toHaveFocus();
 	});
 
 	it('preserves a photo when deletion is cancelled or fails', async () => {

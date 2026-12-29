@@ -5,6 +5,7 @@ import IssueDetailSheet from '../src/lib/components/collection/IssueDetailSheet.
 import type { Issue } from '#lib/api/series.js';
 import type { CollectionEntry, CollectionEntryForm } from '#lib/api/collection.js';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
+import { clickBeside, pressEscape } from './fixtures/dialog';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
 import { firstSkulls, secondSkulls, sinclairEntry, thirdSkulls } from './fixtures/editions';
 import { entry as onlyEditionEntry, issue as onlyEditionIssue } from './fixtures/offline';
@@ -167,35 +168,61 @@ describe('IssueDetailSheet', () => {
 		expect(screen.getByText('#42')).toBeInTheDocument();
 	});
 
-	it('renders backdrop that closes sheet on click', async () => {
-		render(IssueDetailSheet, {
-			props: { issue: sampleIssue, collection_entry: null, onclose, onsave }
-		});
-		const user = userEvent.setup();
+	describe('as a modal dialog', () => {
+		const sheet = () => screen.getByTestId<HTMLDialogElement>('issue-detail-sheet');
 
-		await user.click(screen.getByTestId('detail-sheet-backdrop'));
-
-		expect(onclose).toHaveBeenCalledOnce();
-	});
-
-	it('closes sheet on Escape key', async () => {
-		render(IssueDetailSheet, {
-			props: { issue: sampleIssue, collection_entry: null, onclose, onsave }
+		beforeEach(() => {
+			render(IssueDetailSheet, {
+				props: { issue: sampleIssue, collection_entry: sampleEntry, onclose, onsave }
+			});
 		});
 
-		await fireEvent.keyDown(screen.getByTestId('detail-sheet-backdrop'), { key: 'Escape' });
-
-		expect(onclose).toHaveBeenCalled();
-	});
-
-	it('ignores keys other than Escape', async () => {
-		render(IssueDetailSheet, {
-			props: { issue: sampleIssue, collection_entry: null, onclose, onsave }
+		it('opens modally and starts on the close button', () => {
+			expect(sheet()).toBe(screen.getByRole('dialog', { name: 'Dunkle Zukunft' }));
+			expect(sheet().open).toBe(true);
+			const close = screen.getByRole('button', { name: 'Heftdetails schließen' });
+			expect(close).toBe(screen.getByTestId('sheet-close-button'));
+			expect(close).toHaveFocus();
 		});
 
-		await fireEvent.keyDown(screen.getByTestId('detail-sheet-backdrop'), { key: 'Enter' });
+		it.each([
+			['the close button', () => userEvent.click(screen.getByTestId('sheet-close-button'))],
+			['Escape', () => pressEscape(sheet())],
+			['a click beside it', () => clickBeside(sheet())]
+		])('closes with %s', async (_name, close) => {
+			await close();
+			expect(onclose).toHaveBeenCalledOnce();
+		});
 
-		expect(onclose).not.toHaveBeenCalled();
+		it('leaves the removal of the dialog to its page', async () => {
+			// Otherwise the content would stay in the page, only hidden.
+			await pressEscape(sheet());
+			expect(sheet().open).toBe(true);
+		});
+
+		it('stays open when a press on its empty space ends there', async () => {
+			// On large screens the sheet is higher than its content.
+			const content = sheet().firstElementChild as HTMLElement;
+			expect(sheet().children).toHaveLength(1);
+			expect(content).toHaveClass('min-h-full');
+			await fireEvent.pointerDown(content);
+			await fireEvent.click(content);
+			expect(onclose).not.toHaveBeenCalled();
+		});
+
+		it('stays open when the photo selection is cancelled', async () => {
+			const picker = await screen.findByTestId('photo-file-input');
+			// This event bubbles, unlike the one of the dialog itself.
+			await fireEvent(picker, new Event('cancel', { bubbles: true }));
+			expect(onclose).not.toHaveBeenCalled();
+		});
+
+		it('stays open when a text selection ends beside it', async () => {
+			await fireEvent.pointerDown(screen.getByTestId('notes-textarea'));
+			// The browser reports the common ancestor of both positions.
+			await fireEvent.click(sheet());
+			expect(onclose).not.toHaveBeenCalled();
+		});
 	});
 
 	it('shows "Hinzufügen" button when no collection entry', () => {
@@ -604,16 +631,6 @@ describe('IssueDetailSheet', () => {
 		});
 
 		expect(screen.queryByTestId('wiki-link')).not.toBeInTheDocument();
-	});
-
-	it('has dialog role and aria-modal', () => {
-		render(IssueDetailSheet, {
-			props: { issue: sampleIssue, collection_entry: null, onclose, onsave }
-		});
-
-		const dialog = screen.getByRole('dialog');
-		expect(dialog).toHaveAttribute('aria-modal', 'true');
-		expect(dialog).toHaveAttribute('aria-label', 'Heftdetails: Dunkle Zukunft');
 	});
 
 	it('renders notes textarea with placeholder', () => {
