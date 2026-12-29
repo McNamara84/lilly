@@ -45,7 +45,8 @@ vi.mock('#lib/api/collection.js', () => ({
 	deleteCollectionEntry: (...args: unknown[]) => mockDeleteCollectionEntry(...args)
 }));
 
-const mockPage = writable({ params: { id: '42' } });
+const pageOf = (id: string) => ({ params: { id }, url: new URL(`http://localhost/issues/${id}`) });
+const mockPage = writable(pageOf('42'));
 const pageState = fromStore(mockPage);
 
 vi.mock('$app/state', () => ({
@@ -150,7 +151,7 @@ describe('Issue Detail Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mockFetchCollectionPhotos.mockResolvedValue([]);
-		mockPage.set({ params: { id: '42' } });
+		mockPage.set(pageOf('42'));
 		mockFetchCollectionEntryByIssue.mockResolvedValue(null);
 		mockFetchSeries.mockResolvedValue([{ id: 1, name: 'Maddrax' }]);
 		mockReading.fetchReadingStatus.mockResolvedValue(readingStatus(4201, 'unread'));
@@ -175,7 +176,7 @@ describe('Issue Detail Page', () => {
 		expect(await screen.findByText('Kommentar zu 4201')).toBeInTheDocument();
 		expect(await screen.findByTestId('novel-rating-summary')).toHaveTextContent('4201 Bewertungen');
 
-		mockPage.set({ params: { id: '43' } });
+		mockPage.set(pageOf('43'));
 		expect(await screen.findByText('Kommentar zu 4301')).toBeInTheDocument();
 		expect(await screen.findByTestId('novel-rating-summary')).toHaveTextContent('4301 Bewertungen');
 		expect(screen.queryByText('Kommentar zu 4201')).not.toBeInTheDocument();
@@ -308,14 +309,14 @@ describe('Issue Detail Page', () => {
 
 	it('shows error for invalid ID', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
-		mockPage.set({ params: { id: 'abc' } });
+		mockPage.set(pageOf('abc'));
 		render(IssueDetailPage);
 
 		await waitFor(() => {
 			expect(screen.getByTestId('error-message')).toBeInTheDocument();
 		});
 		expect(screen.getByText('Ungültige Heft-ID')).toBeInTheDocument();
-		mockPage.set({ params: { id: '42' } });
+		mockPage.set(pageOf('42'));
 	});
 
 	it('shows collection panel for authenticated users', async () => {
@@ -929,7 +930,7 @@ describe('Issue Detail Page', () => {
 		render(IssueDetailPage);
 		await screen.findByRole('heading', { level: 1, name: 'Dunkle Zukunft' });
 
-		mockPage.set({ params: { id: '43' } });
+		mockPage.set(pageOf('43'));
 		await screen.findByAltText('Cover von Perry Rhodan #42: Anderes Heft');
 		const toggle = screen.getByRole('switch', { name: 'Gelesen' });
 		await waitFor(() => expect(toggle).toHaveAttribute('aria-disabled', 'false'));
@@ -951,7 +952,7 @@ describe('Issue Detail Page', () => {
 		render(IssueDetailPage);
 		await waitFor(() => expect(mockFetchIssue).toHaveBeenCalledWith(42));
 
-		mockPage.set({ params: { id: '43' } });
+		mockPage.set(pageOf('43'));
 		await screen.findByRole('heading', { level: 1, name: 'Anderes Heft' });
 		late.resolve(sampleIssue);
 		await settle();
@@ -967,7 +968,7 @@ describe('Issue Detail Page', () => {
 		render(IssueDetailPage);
 		await waitFor(() => expect(mockFetchIssue).toHaveBeenCalledWith(42));
 
-		mockPage.set({ params: { id: '43' } });
+		mockPage.set(pageOf('43'));
 		await screen.findByRole('heading', { level: 1, name: 'Anderes Heft' });
 		late.reject(new Error('Kein Netz'));
 		await settle();
@@ -996,7 +997,7 @@ describe('Issue Detail Page', () => {
 			);
 			expect(request).toHaveBeenCalledOnce();
 
-			mockPage.set({ params: { id: '43' } });
+			mockPage.set(pageOf('43'));
 			await waitFor(() => expect(mockFetchCollectionEntryByIssue).toHaveBeenCalledWith(43));
 			await screen.findByRole('heading', { name: 'Zur Sammlung hinzufügen' });
 			late.resolve({ ...sampleEntry, notes: 'Zu Heft 42' });
@@ -1027,7 +1028,7 @@ describe('Issue Detail Page', () => {
 			);
 			expect(request).toHaveBeenCalledOnce();
 
-			mockPage.set({ params: { id: '43' } });
+			mockPage.set(pageOf('43'));
 			await waitFor(() => expect(mockFetchCollectionEntryByIssue).toHaveBeenCalledWith(43));
 			await screen.findByRole('heading', { name: 'Zur Sammlung hinzufügen' });
 			late.reject(new Error('Kein Netz'));
@@ -1052,7 +1053,7 @@ describe('Issue Detail Page', () => {
 			await userEvent.click(await screen.findByRole('button', { name: 'Entfernen' }));
 			const remove = screen.getByRole('button', { name: 'Eintrag entfernen' });
 			if (confirm) await userEvent.click(remove);
-			mockPage.set({ params: { id: '43' } });
+			mockPage.set(pageOf('43'));
 			await waitFor(() => expect(notes()).toHaveValue('Zu Heft 43'));
 		}
 
@@ -1092,7 +1093,7 @@ describe('Issue Detail Page', () => {
 		await waitFor(() => expect(first).toHaveAttribute('aria-disabled', 'false'));
 		await fireEvent.click(first);
 
-		mockPage.set({ params: { id: '43' } });
+		mockPage.set(pageOf('43'));
 		await waitFor(() => expect(mockReading.fetchReadingStatus).toHaveBeenCalledWith(4301));
 		const second = await screen.findByRole('switch', { name: 'Gelesen' });
 		await waitFor(() => expect(second).toHaveAttribute('aria-disabled', 'false'));
@@ -1143,7 +1144,7 @@ describe('Issue Detail Page', () => {
 		render(IssueDetailPage);
 		await waitFor(() => expect(screen.getByRole('switch', { name: 'Gelesen' })).toBeChecked());
 
-		mockPage.set({ params: { id: '43' } });
+		mockPage.set(pageOf('43'));
 		await waitFor(() => expect(mockFetchIssue).toHaveBeenLastCalledWith(43));
 		await waitFor(() => expect(screen.getByRole('switch', { name: 'Gelesen' })).toBeChecked());
 		expect(mockReading.fetchReadingStatus).toHaveBeenLastCalledWith(4201);

@@ -541,7 +541,7 @@ describe('collection import and export page', () => {
 		cleanup();
 		mocks.auth.isAuthenticated = false;
 		render(CollectionImport);
-		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login', { replace: true }));
 	});
 });
 
@@ -646,7 +646,7 @@ describe('personal data export page', () => {
 	it('redirects an anonymous user without requesting private job metadata', async () => {
 		mocks.auth.isAuthenticated = false;
 		render(PersonalExport);
-		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(mocks.list).not.toHaveBeenCalled();
 	});
 	it('requests an export, shows the exact expiry and starts the protected download', async () => {

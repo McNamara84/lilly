@@ -27,6 +27,7 @@
 	import { findEdition } from '#lib/collection/editions.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { parseCollectionQuery, serializeCollectionQuery } from '#lib/utils/collection-query.js';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
@@ -62,7 +63,7 @@
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) {
-			goto(resolve('login'));
+			requireSignIn();
 		}
 	});
 

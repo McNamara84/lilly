@@ -14,6 +14,7 @@
 	import { isCurrentOfflineSession, offlineSessionVersion } from '#lib/offline/session.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import type { CachedDashboardStats } from '#lib/offline/types.js';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
@@ -31,7 +32,7 @@
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) {
-			goto(resolve('login'));
+			requireSignIn();
 		}
 	});
 
@@ -112,7 +113,7 @@
 
 	async function handleLogout() {
 		if ((await performLogout().catch(() => true)) === false) return;
-		await goto(resolve('login'));
+		await goto(resolve('login'), { replace: true });
 	}
 
 	const hasCollection = $derived(

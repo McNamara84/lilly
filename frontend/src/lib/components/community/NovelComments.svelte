@@ -2,6 +2,7 @@
 	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
+	import { page as currentPage } from '$app/state';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
 		createNovelComment,
@@ -23,6 +24,7 @@
 	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
+	import { withReturnPath } from '#lib/utils/sign-in-return.js';
 
 	const PER_PAGE = 20;
 
@@ -57,6 +59,9 @@
 	const reported = new SvelteSet<number>();
 
 	const isAdmin = $derived(auth.user?.role === 'admin');
+	const signInAddress = $derived(
+		withReturnPath('login', currentPage.url.pathname + currentPage.url.search)
+	);
 	const totalPages = $derived(Math.max(1, Math.ceil(total / PER_PAGE)));
 
 	async function load(target: number) {
@@ -237,8 +242,9 @@
 		</form>
 	{:else}
 		<p class="mb-4 text-sm" style="color: var(--text-secondary);">
-			<a class="underline" href={resolve('login')}>Melde dich an</a>, um den Roman zu bewerten oder
-			zu kommentieren.
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
+			<a class="underline" href={signInAddress}>Melde dich an</a>, um den Roman zu bewerten oder zu
+			kommentieren.
 		</p>
 	{/if}
 

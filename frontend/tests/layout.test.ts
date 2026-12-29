@@ -68,7 +68,7 @@ describe('Layout', () => {
 				expect(goto).not.toHaveBeenCalled();
 				expect(screen.getByTestId('header-logout-button')).toBeInTheDocument();
 			} else {
-				expect(goto).toHaveBeenCalledWith('/login');
+				expect(goto).toHaveBeenCalledWith('/login', { replace: true });
 				expect(screen.getByRole('alert')).toHaveTextContent(
 					'The remote logout could not be confirmed.'
 				);
@@ -307,7 +307,7 @@ describe('Layout', () => {
 		await user.click(logoutButton);
 
 		expect(mockPerformLogout).toHaveBeenCalledOnce();
-		expect(goto).toHaveBeenCalledWith('/login');
+		expect(goto).toHaveBeenCalledWith('/login', { replace: true });
 	});
 
 	it('has correct page title', () => {

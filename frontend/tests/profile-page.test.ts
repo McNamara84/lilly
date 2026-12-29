@@ -914,7 +914,7 @@ describe('Profile Page', () => {
 
 		render(ProfilePage);
 
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(mockFetchOwnProfile).not.toHaveBeenCalled();
 	});
 

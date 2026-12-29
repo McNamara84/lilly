@@ -73,7 +73,7 @@ describe('Dashboard Page', () => {
 		render(DashboardPage);
 		await userEvent.click(screen.getByTestId('logout-button'));
 		if (outcome === 'cancelled') expect(goto).not.toHaveBeenCalled();
-		else expect(goto).toHaveBeenCalledWith('/login');
+		else expect(goto).toHaveBeenCalledWith('/login', { replace: true });
 	});
 
 	beforeEach(() => {
@@ -428,7 +428,7 @@ describe('Dashboard Page', () => {
 		await user.click(screen.getByTestId('logout-button'));
 
 		expect(mockPerformLogout).toHaveBeenCalledOnce();
-		expect(goto).toHaveBeenCalledWith('/login');
+		expect(goto).toHaveBeenCalledWith('/login', { replace: true });
 	});
 
 	it('does not render content when user is null', () => {
@@ -739,7 +739,7 @@ describe('Dashboard Page', () => {
 		render(DashboardPage);
 
 		await waitFor(() => {
-			expect(goto).toHaveBeenCalledWith('/login');
+			expect(goto).toHaveBeenCalledWith('/login', { replace: true });
 		});
 	});
 

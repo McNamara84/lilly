@@ -733,10 +733,16 @@ describe('Collection Add Page', () => {
 	it('redirects unauthenticated users to login', async () => {
 		const { goto } = await import('$app/navigation');
 		mockGetAuthState.mockReturnValue({ isAuthenticated: false, user: null, isLoading: false });
+		window.history.replaceState({}, '', '/collection/add?series=maddrax');
 
 		render(AddPage);
 
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() =>
+			expect(goto).toHaveBeenCalledWith('/login?return_to=%2Fcollection%2Fadd%3Fseries%3Dmaddrax', {
+				replace: true
+			})
+		);
+		window.history.replaceState({}, '', '/');
 	});
 
 	it('waits for authentication to finish before loading or redirecting', async () => {

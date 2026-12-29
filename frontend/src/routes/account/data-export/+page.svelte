@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
@@ -15,6 +14,7 @@
 		type TransferJob,
 		type ReauthenticationOptions
 	} from '#lib/api/collection-transfer.js';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
@@ -37,7 +37,7 @@
 		);
 
 	$effect(() => {
-		if (!auth.isLoading && !auth.isAuthenticated) void goto(resolve('login'));
+		if (!auth.isLoading && !auth.isAuthenticated) requireSignIn();
 		else if (!auth.isLoading && auth.isAuthenticated && !initialized) {
 			initialized = true;
 			void reload();

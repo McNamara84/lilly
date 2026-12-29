@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
@@ -11,6 +10,7 @@
 	} from '#lib/api/trades.js';
 	import TradeMatchCard from '#lib/components/trade/TradeMatchCard.svelte';
 	import TradeSummaryCard from '#lib/components/trade/TradeSummaryCard.svelte';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	let activeTab = $state<'matches' | 'trades' | 'history'>('matches');
@@ -23,7 +23,7 @@
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) {
-			void goto(resolve('login'));
+			requireSignIn();
 		} else if (auth.isAuthenticated && !loaded) {
 			loaded = true;
 			void load();

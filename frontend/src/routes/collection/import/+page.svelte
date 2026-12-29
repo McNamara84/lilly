@@ -16,6 +16,7 @@
 		type TransferFormat,
 		type TransferJob
 	} from '#lib/api/collection-transfer.js';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
@@ -35,7 +36,7 @@
 	const unavailable = $derived(auth.isLoading || !auth.isAuthenticated || offlineUnavailable);
 
 	$effect(() => {
-		if (!auth.isLoading && !auth.isAuthenticated) void goto(resolve('login'));
+		if (!auth.isLoading && !auth.isAuthenticated) requireSignIn();
 		else if (
 			!auth.isLoading &&
 			auth.isAuthenticated &&

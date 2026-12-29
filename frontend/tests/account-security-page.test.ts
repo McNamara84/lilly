@@ -93,7 +93,7 @@ describe('account security page', () => {
 	it('sends anonymous visitors to the sign-in', async () => {
 		mocks.auth.isAuthenticated = false;
 		render(SecurityPage);
-		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(mocks.list).not.toHaveBeenCalled();
 	});
 

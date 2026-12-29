@@ -577,7 +577,7 @@ describe('Wanted add page', () => {
 
 		render(WantedAddPage);
 
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(mocks.fetchSeries).not.toHaveBeenCalled();
 	});
 });

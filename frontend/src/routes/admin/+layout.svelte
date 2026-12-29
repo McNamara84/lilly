@@ -5,6 +5,7 @@
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	let { children } = $props();
 
@@ -15,7 +16,7 @@
 	$effect(() => {
 		if (!auth.isLoading) {
 			if (!auth.isAuthenticated) {
-				goto(resolve('login'));
+				requireSignIn();
 			} else if (!auth.isAdmin) {
 				goto(resolve('/'));
 			}

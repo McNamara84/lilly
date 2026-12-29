@@ -267,7 +267,7 @@ describe('Collection Page', () => {
 		render(CollectionPage);
 
 		await waitFor(() => {
-			expect(goto).toHaveBeenCalledWith('/login');
+			expect(goto).toHaveBeenCalledWith('/login', { replace: true });
 		});
 	});
 

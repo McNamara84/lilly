@@ -77,7 +77,7 @@ describe('Message detail page', () => {
 		mocks.getAuthState.mockReturnValue({ isAuthenticated: false, isLoading: false, user: null });
 		const view = render(MessageDetailPage);
 
-		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(screen.queryByTestId('message-thread')).not.toBeInTheDocument();
 		expect(mocks.fetchMessages).not.toHaveBeenCalled();
 		view.unmount();

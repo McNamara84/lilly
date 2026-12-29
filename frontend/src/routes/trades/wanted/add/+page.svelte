@@ -9,6 +9,7 @@
 	import EditionSwitch from '#lib/components/collection/EditionSwitch.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	const PER_PAGE = 50;
@@ -41,7 +42,7 @@
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) {
-			void goto(resolve('login'));
+			requireSignIn();
 		} else if (auth.isAuthenticated && !loaded) {
 			loaded = true;
 			void loadSeries();

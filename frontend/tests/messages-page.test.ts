@@ -84,7 +84,7 @@ describe('Messages page', () => {
 		mocks.getAuthState.mockReturnValue({ isAuthenticated: false, isLoading: false, user: null });
 		render(MessagesPage);
 
-		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(mocks.fetchMessageThreads).not.toHaveBeenCalled();
 	});
 
