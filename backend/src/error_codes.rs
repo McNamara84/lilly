@@ -69,6 +69,7 @@ pub const ERROR_CODES: &[&str] = &[
     "invalid_mutation_id",
     "invalid_request",
     "invalid_trade_transition",
+    "invalid_utf8",
     "job_not_completed",
     "main_edition",
     "match_items_changed",
