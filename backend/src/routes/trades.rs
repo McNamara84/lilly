@@ -925,6 +925,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn admin_lists_and_ends_a_trade_with_one_confirmation() {
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let pool = &fixture.state.inner.pool;
+        let trade = inserted_id(
+            &sqlx::query(
+                "INSERT INTO trades (initiator_id, responder_id, status, accepted_at)
+                 VALUES (?, ?, 'accepted', NOW())",
+            )
+            .bind(fixture.owner)
+            .bind(fixture.other)
+            .execute(pool)
+            .await
+            .unwrap(),
+        );
+        sqlx::query("INSERT INTO trade_completion_confirmations (trade_id, user_id) VALUES (?, ?)")
+            .bind(trade)
+            .bind(fixture.owner)
+            .execute(pool)
+            .await
+            .unwrap();
+        let call = async |method: &str, uri: &str| {
+            fixture
+                .request(Some(fixture.admin), method, uri, Body::empty(), false, None)
+                .await
+        };
+        let listed = async || {
+            let response = call("GET", "/api/v1/admin/trades").await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let mut trades = value(response).await["trades"].take();
+            let trades = trades.as_array_mut().unwrap();
+            trades.retain(|listed| listed["id"] == trade);
+            trades.pop()
+        };
+
+        let shown = listed().await.expect("the trade must be listed");
+        assert_eq!(shown["confirmed_by"], "Transfer owner");
+        assert_eq!(shown["waiting_for"], "Transfer other");
+
+        let uri = format!("/api/v1/admin/trades/{trade}/cancel");
+        assert_eq!(call("POST", &uri).await.status(), StatusCode::NO_CONTENT);
+        assert_eq!(listed().await, None);
+        let unknown = format!("/api/v1/admin/trades/{}/cancel", u32::MAX);
+        assert_eq!(call("POST", &unknown).await.status(), StatusCode::NOT_FOUND);
+
+        fixture.finish().await;
+    }
+
+    #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn trade_route_contracts_work_against_mariadb() {
         let Ok(database_url) = std::env::var("DATABASE_URL") else {
