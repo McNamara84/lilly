@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { requestPasswordReset } from '#lib/api/auth.js';
 	import { resolve } from '$app/paths';
+	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 
 	let email = $state('');
 	// Do not accept input before the client-side request handler is attached.
@@ -9,24 +10,27 @@
 	onMount(() => {
 		ready = true;
 	});
-	let emailTouched = $state(false);
+	let form = $state<HTMLFormElement>();
+	/** The field shows its errors only after the form was sent. */
+	let emailChecked = $state(false);
 	let isLoading = $state(false);
 	let submitted = $state(false);
 	let errorMessage = $state('');
 	let retryAfterSeconds = $state<number | null>(null);
 	let trimmedEmail = $derived(email.trim());
 	let emailError = $derived(
-		emailTouched && !trimmedEmail
+		emailChecked && !trimmedEmail
 			? 'E-Mail-Adresse ist erforderlich'
-			: emailTouched && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
+			: emailChecked && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
 				? 'Bitte eine gültige E-Mail-Adresse eingeben'
 				: ''
 	);
 
 	async function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
-		emailTouched = true;
-		if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) return;
+		emailChecked = true;
+		if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))
+			return focusFirstInvalid(form);
 		isLoading = true;
 		errorMessage = '';
 		retryAfterSeconds = null;
@@ -87,7 +91,7 @@
 					{errorMessage}
 				</div>
 			{/if}
-			<form onsubmit={handleSubmit} novalidate class="space-y-5">
+			<form bind:this={form} onsubmit={handleSubmit} novalidate class="space-y-5">
 				<div>
 					<label for="reset-email" class="block text-sm font-medium mb-1.5">E-Mail</label>
 					<input
@@ -96,7 +100,6 @@
 						data-testid="reset-email-input"
 						type="email"
 						bind:value={email}
-						onblur={() => (emailTouched = true)}
 						autocomplete="email"
 						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none"
 						style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"

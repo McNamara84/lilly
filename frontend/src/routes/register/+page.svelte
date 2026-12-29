@@ -18,6 +18,7 @@
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { registerWithPasskey } from '#lib/passkeys/ceremonies.js';
 	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 
 	let displayName = $state('');
 	// Keep server-rendered controls inactive until client event handlers are attached.
@@ -41,10 +42,13 @@
 	let authOptions = $state<AuthOptionsResponse | null>(null);
 	let serverFieldErrors = $state<Record<string, string>>({});
 
-	let displayNameTouched = $state(false);
-	let emailTouched = $state(false);
-	let passwordTouched = $state(false);
-	let passwordConfirmationTouched = $state(false);
+	let form = $state<HTMLFormElement>();
+	/** Fields show their errors only after the form was sent. */
+	let displayNameChecked = $state(false);
+	let emailChecked = $state(false);
+	let passwordChecked = $state(false);
+	let passwordConfirmationChecked = $state(false);
+	let consentChecked = $state(false);
 
 	let trimmedDisplayName = $derived(displayName.trim());
 	let trimmedEmail = $derived(email.trim());
@@ -57,12 +61,19 @@
 	async function loadAuthOptions() {
 		try {
 			authOptions = await fetchAuthOptions();
-		} catch (cause) {
-			errorMessage =
-				cause instanceof Error
-					? cause.message
-					: 'Registrierungsoptionen konnten nicht geladen werden.';
+		} catch {
+			authOptions = null;
 		}
+	}
+
+	/** The options may have failed to load when the page was opened. */
+	async function requirePolicyVersion(): Promise<string> {
+		if (!authOptions) await loadAuthOptions();
+		if (!authOptions)
+			throw new Error(
+				'Registrierungsoptionen konnten nicht geladen werden. Bitte versuche es erneut.'
+			);
+		return authOptions.privacy_policy.version;
 	}
 
 	let passwordStrength = $derived(
@@ -70,39 +81,42 @@
 	);
 	let displayNameError = $derived(
 		serverFieldErrors.display_name ||
-			(displayNameTouched && !trimmedDisplayName ? 'Anzeigename ist erforderlich' : '')
+			(displayNameChecked && !trimmedDisplayName ? 'Anzeigename ist erforderlich' : '')
 	);
 
 	let emailError = $derived(
 		serverFieldErrors.email ||
-			(emailTouched && !trimmedEmail
+			(emailChecked && !trimmedEmail
 				? 'E-Mail-Adresse ist erforderlich'
-				: emailTouched && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
+				: emailChecked && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
 					? 'Bitte eine gültige E-Mail-Adresse eingeben'
 					: '')
 	);
 
 	let passwordError = $derived(
 		serverFieldErrors.password ||
-			(passwordTouched && !password
+			(passwordChecked && !password
 				? 'Passwort ist erforderlich'
-				: passwordTouched && password.length < 8
+				: passwordChecked && password.length < 8
 					? 'Passwort muss mindestens 8 Zeichen lang sein'
-					: passwordTouched && passwordStrength.score < MIN_SCORE
+					: passwordChecked && passwordStrength.score < MIN_SCORE
 						? 'Passwort ist zu schwach'
 						: '')
 	);
 
 	let passwordConfirmationError = $derived(
 		serverFieldErrors.password_confirmation ||
-			(passwordConfirmationTouched && !passwordConfirmation
+			(passwordConfirmationChecked && !passwordConfirmation
 				? 'Passwortbestätigung ist erforderlich'
-				: passwordConfirmationTouched && passwordConfirmation !== password
+				: passwordConfirmationChecked && passwordConfirmation !== password
 					? 'Passwörter stimmen nicht überein'
 					: '')
 	);
 
-	let privacyConsentError = $derived(serverFieldErrors.privacy_consent || '');
+	let privacyConsentError = $derived(
+		serverFieldErrors.privacy_consent ||
+			(consentChecked && !privacyConsent ? 'Bitte stimme der Datenschutzerklärung zu.' : '')
+	);
 	let isPersonValid = $derived(
 		trimmedDisplayName !== '' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
 	);
@@ -111,18 +125,18 @@
 			password.length >= 8 &&
 			passwordStrength.score >= MIN_SCORE &&
 			passwordConfirmation === password &&
-			privacyConsent &&
-			privacyPolicyVersion !== ''
+			privacyConsent
 	);
 
 	async function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
-		displayNameTouched = true;
-		emailTouched = true;
-		passwordTouched = true;
-		passwordConfirmationTouched = true;
+		displayNameChecked = true;
+		emailChecked = true;
+		passwordChecked = true;
+		passwordConfirmationChecked = true;
+		consentChecked = true;
 
-		if (!isFormValid) return;
+		if (!isFormValid) return focusFirstInvalid(form);
 
 		isLoading = true;
 		errorMessage = '';
@@ -136,7 +150,7 @@
 				password,
 				password_confirmation: passwordConfirmation,
 				privacy_consent: privacyConsent,
-				privacy_policy_version: privacyPolicyVersion
+				privacy_policy_version: await requirePolicyVersion()
 			});
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- query params appended to resolved route
 			await goto(`${resolve('login')}?registered=true`);
@@ -152,6 +166,7 @@
 				: err instanceof Error
 					? err.message
 					: 'Ein unerwarteter Fehler ist aufgetreten';
+			await focusFirstInvalid(form);
 		} finally {
 			isLoading = false;
 		}
@@ -159,16 +174,17 @@
 
 	/** The password fields are not needed here and stay unchecked. */
 	async function handlePasskey() {
-		displayNameTouched = true;
-		emailTouched = true;
+		displayNameChecked = true;
+		emailChecked = true;
+		passwordChecked = false;
+		passwordConfirmationChecked = false;
+		consentChecked = true;
 		errorMessage = '';
 		passkeyNotice = '';
-		serverFieldErrors = privacyConsent
-			? {}
-			: { privacy_consent: 'Bitte stimme der Datenschutzerklärung zu.' };
+		serverFieldErrors = {};
 		if (!isPersonValid || !privacyConsent) {
 			errorMessage = 'Bitte überprüfe die markierten Felder.';
-			return;
+			return focusFirstInvalid(form);
 		}
 		passkeyLoading = true;
 		try {
@@ -193,6 +209,7 @@
 			}
 			serverFieldErrors = error.fields ?? {};
 			errorMessage = passkeyErrorMessage(cause);
+			await focusFirstInvalid(form);
 		} finally {
 			passkeyLoading = false;
 		}
@@ -259,7 +276,13 @@
 
 		<!-- Register Form -->
 		<div class="mb-4"><OfflineNotice feature="Die Registrierung" /></div>
-		<form onsubmit={handleSubmit} class="space-y-4" novalidate data-testid="register-form">
+		<form
+			bind:this={form}
+			onsubmit={handleSubmit}
+			class="space-y-4"
+			novalidate
+			data-testid="register-form"
+		>
 			{#if errorMessage}
 				<div
 					class="rounded-lg px-4 py-3 text-sm"
@@ -298,7 +321,6 @@
 					type="text"
 					bind:value={displayName}
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, display_name: '' })}
-					onblur={() => (displayNameTouched = true)}
 					placeholder="Max Mustermann"
 					autocomplete="name"
 					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
@@ -329,7 +351,6 @@
 					type="email"
 					bind:value={email}
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, email: '' })}
-					onblur={() => (emailTouched = true)}
 					placeholder="name@example.com"
 					autocomplete="email"
 					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
@@ -358,7 +379,6 @@
 					type="password"
 					bind:value={password}
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, password: '' })}
-					onblur={() => (passwordTouched = true)}
 					placeholder="••••••••"
 					autocomplete="new-password"
 					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
@@ -392,7 +412,6 @@
 					type="password"
 					bind:value={passwordConfirmation}
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, password_confirmation: '' })}
-					onblur={() => (passwordConfirmationTouched = true)}
 					placeholder="••••••••"
 					autocomplete="new-password"
 					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
@@ -417,22 +436,30 @@
 					bind:checked={privacyConsent}
 					onchange={() => (serverFieldErrors = { ...serverFieldErrors, privacy_consent: '' })}
 					aria-invalid={privacyConsentError ? 'true' : undefined}
-					aria-describedby={privacyConsentError ? 'privacy-consent-error' : undefined}
+					aria-describedby="privacy-policy-version{privacyConsentError
+						? ' privacy-consent-error'
+						: ''}"
 					class="mt-0.5 h-4 w-4 rounded accent-[var(--color-brand-700)]"
 				/>
-				<label for="privacy-consent" class="text-sm" style="color: var(--text-secondary);">
-					Ich stimme der
-					<a
-						href={resolve('privacy')}
-						class="underline font-medium"
-						style="color: var(--color-brand-500);"
-						target="_blank"
-						rel="noopener noreferrer"
-					>
-						Datenschutzerklärung{privacyPolicyVersion ? ` (Version ${privacyPolicyVersion})` : ''}
-					</a>
-					zu.
-				</label>
+				<div class="text-sm" style="color: var(--text-secondary);">
+					<label for="privacy-consent">
+						Ich stimme der
+						<a
+							href={resolve('privacy')}
+							class="underline font-medium"
+							style="color: var(--color-brand-500);"
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							Datenschutzerklärung
+						</a>
+						zu.
+					</label>
+					<!-- The reserved line keeps the button in place while the version is loading. -->
+					<p id="privacy-policy-version" class="min-h-4 text-xs">
+						{privacyPolicyVersion ? `Version ${privacyPolicyVersion}` : ''}
+					</p>
+				</div>
 			</div>
 			{#if privacyConsentError}
 				<p id="privacy-consent-error" class="-mt-2 text-xs" style="color: #ef4444;">

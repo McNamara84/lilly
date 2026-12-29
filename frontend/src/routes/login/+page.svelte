@@ -21,6 +21,7 @@
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { offerPasskeyAutofill, signInWithPasskey } from '#lib/passkeys/ceremonies.js';
 	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 
 	// Keep server-rendered controls inactive until client event handlers are attached.
 	let ready = $state(false);
@@ -38,8 +39,9 @@
 	let password = $state('');
 	let errorMessage = $state('');
 	let isLoading = $state(false);
-	let emailTouched = $state(false);
-	let passwordTouched = $state(false);
+	/** Fields show their errors only after the form was sent. */
+	let emailChecked = $state(false);
+	let passwordChecked = $state(false);
 	let showResendVerification = $state(false);
 	let resendSent = $state(false);
 	let authOptions = $state<AuthOptionsResponse | null>(null);
@@ -48,6 +50,7 @@
 	let passkeyNotice = $state('');
 	/** The password was accepted and the server waits for a code. */
 	let codeRequired = $state(false);
+	let form = $state<HTMLFormElement>();
 	let emailInput = $state<HTMLInputElement>();
 	// Browsers allow only one passkey request at a time, so the autofill offer ends before a dialog.
 	let passkeyOffer: AbortController | undefined;
@@ -92,15 +95,15 @@
 	);
 
 	let emailError = $derived(
-		emailTouched && !trimmedEmail
+		emailChecked && !trimmedEmail
 			? 'E-Mail-Adresse ist erforderlich'
-			: emailTouched && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
+			: emailChecked && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
 				? 'Bitte eine gültige E-Mail-Adresse eingeben'
 				: ''
 	);
 
 	let passwordError = $derived(
-		passwordTouched && !password.trim() ? 'Passwort ist erforderlich' : ''
+		passwordChecked && !password.trim() ? 'Passwort ist erforderlich' : ''
 	);
 	let isFormValid = $derived(
 		trimmedEmail !== '' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) && password.trim() !== ''
@@ -108,10 +111,10 @@
 
 	async function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
-		emailTouched = true;
-		passwordTouched = true;
+		emailChecked = true;
+		passwordChecked = true;
 
-		if (!isFormValid) return;
+		if (!isFormValid) return focusFirstInvalid(form);
 
 		isLoading = true;
 		clearMessages();
@@ -121,7 +124,7 @@
 			if (result.two_factor_required) {
 				passkeyOffer?.abort();
 				password = '';
-				passwordTouched = false;
+				passwordChecked = false;
 				codeRequired = true;
 			} else await completeSignIn(result);
 		} catch (err) {
@@ -237,7 +240,7 @@
 	async function handleResendVerification() {
 		if (!trimmedEmail) {
 			// A passkey sign-in works without an address, but the mail needs one.
-			emailTouched = true;
+			emailChecked = true;
 			emailInput?.focus();
 			return;
 		}
@@ -271,7 +274,13 @@
 		{:else}
 			<!-- Login Form -->
 			<div class="mb-4"><OfflineNotice feature="Die Anmeldung" /></div>
-			<form onsubmit={handleSubmit} class="space-y-4" novalidate data-testid="login-form">
+			<form
+				bind:this={form}
+				onsubmit={handleSubmit}
+				class="space-y-4"
+				novalidate
+				data-testid="login-form"
+			>
 				{#if successMessage}
 					<div
 						class="rounded-lg px-4 py-3 text-sm"
@@ -365,7 +374,6 @@
 						type="email"
 						bind:value={email}
 						bind:this={emailInput}
-						onblur={() => (emailTouched = true)}
 						placeholder="name@example.com"
 						autocomplete="username webauthn"
 						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
@@ -393,7 +401,6 @@
 						data-testid="password-input"
 						type="password"
 						bind:value={password}
-						onblur={() => (passwordTouched = true)}
 						placeholder="••••••••"
 						autocomplete="current-password"
 						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"

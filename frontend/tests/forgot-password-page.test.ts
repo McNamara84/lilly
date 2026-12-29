@@ -31,11 +31,27 @@ describe('Forgot Password Page', () => {
 
 		await user.click(screen.getByRole('button', { name: /Link anfordern/i }));
 		expect(screen.getByText(/E-Mail-Adresse ist erforderlich/i)).toBeInTheDocument();
-		await user.type(screen.getByLabelText(/E-Mail/i), 'invalid');
-		await user.click(screen.getByRole('button', { name: /Link anfordern/i }));
+		expect(screen.getByLabelText(/E-Mail/i)).toHaveFocus();
+		await user.keyboard('invalid');
 		expect(screen.getByText(/gültige E-Mail-Adresse/i)).toBeInTheDocument();
 		expect(requestPasswordReset).not.toHaveBeenCalled();
 	});
+
+	it.each(['', 'invalid'])(
+		'does not complain about a field that was only visited (%s)',
+		async (value) => {
+			render(ForgotPasswordPage);
+			const user = userEvent.setup();
+			const email = screen.getByLabelText(/E-Mail/i);
+
+			await user.click(email);
+			if (value) await user.keyboard(value);
+			await user.tab();
+
+			expect(email).not.toHaveAttribute('aria-invalid');
+			expect(screen.queryByText(/ist erforderlich|gültige E-Mail/i)).not.toBeInTheDocument();
+		}
+	);
 
 	it('always shows the generic confirmation after success', async () => {
 		const { requestPasswordReset } = await import('#lib/api/auth.js');

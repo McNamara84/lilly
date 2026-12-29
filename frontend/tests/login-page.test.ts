@@ -241,37 +241,45 @@ describe('Login Page', () => {
 		);
 	});
 
-	it('shows email validation error on blur with empty field', async () => {
+	it.each([
+		['nothing', '', ''],
+		['an incomplete address', 'invalid-email', ' ']
+	])(
+		'does not complain about fields that were only visited with %s',
+		async (_, email, password) => {
+			render(LoginPage);
+			const user = userEvent.setup();
+
+			await user.click(screen.getByLabelText(/e-mail/i));
+			if (email) await user.keyboard(email);
+			await user.tab();
+			if (password) await user.keyboard(password);
+			await user.tab();
+
+			expect(screen.getByLabelText(/e-mail/i)).not.toHaveAttribute('aria-invalid');
+			expect(screen.getByLabelText(/passwort/i)).not.toHaveAttribute('aria-invalid');
+			expect(screen.queryByText(/ist erforderlich|gültige E-Mail/i)).not.toBeInTheDocument();
+		}
+	);
+
+	it('marks the fields once the form is sent and updates them while typing', async () => {
+		const { login } = await import('#lib/api/auth.js');
 		render(LoginPage);
 		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
-		const emailInput = screen.getByLabelText(/e-mail/i);
-		await user.click(emailInput);
-		await user.tab();
+		expect(screen.getByText('E-Mail-Adresse ist erforderlich')).toBeInTheDocument();
+		expect(screen.getByText('Passwort ist erforderlich')).toBeInTheDocument();
+		expect(screen.getByLabelText(/e-mail/i)).toHaveFocus();
 
-		expect(screen.getByText(/E-Mail-Adresse ist erforderlich/i)).toBeInTheDocument();
-	});
+		await user.keyboard('demo@lilly');
+		expect(screen.getByText('Bitte eine gültige E-Mail-Adresse eingeben')).toBeInTheDocument();
+		await user.keyboard('.app');
+		expect(screen.getByLabelText(/e-mail/i)).not.toHaveAttribute('aria-invalid');
 
-	it('shows email validation error for invalid format', async () => {
-		render(LoginPage);
-		const user = userEvent.setup();
-
-		const emailInput = screen.getByLabelText(/e-mail/i);
-		await user.type(emailInput, 'invalid-email');
-		await user.tab();
-
-		expect(screen.getByText(/gültige E-Mail-Adresse/i)).toBeInTheDocument();
-	});
-
-	it('shows password validation error on blur with empty field', async () => {
-		render(LoginPage);
-		const user = userEvent.setup();
-
-		const passwordInput = screen.getByLabelText(/passwort/i);
-		await user.click(passwordInput);
-		await user.tab();
-
-		expect(screen.getByText(/Passwort ist erforderlich/i)).toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
+		expect(screen.getByLabelText(/passwort/i)).toHaveFocus();
+		expect(login).not.toHaveBeenCalled();
 	});
 
 	it('calls login API on valid form submission', async () => {
