@@ -49,6 +49,7 @@ pub struct AppStateInner {
     pub cookie_secure: bool,
     pub oauth_service: OAuthService,
     pub privacy_policy_version: String,
+    pub setup_warnings: Vec<crate::models::admin_warning::SetupWarning>,
     pub adapter_registry: AdapterRegistry,
     pub media_path: PathBuf,
     pub media_url_prefix: String,

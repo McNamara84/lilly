@@ -291,8 +291,12 @@ describe('Trade detail page', () => {
 
 	it('redirects anonymous users and rejects zero as an id', async () => {
 		mocks.getAuthState.mockReturnValue({ isAuthenticated: false, isLoading: false, user: null });
+		window.history.replaceState({}, '', '/trades/5');
 		const anonymous = render(TradeDetailPage);
-		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() =>
+			expect(mocks.goto).toHaveBeenCalledWith('/login?return_to=%2Ftrades%2F5', { replace: true })
+		);
+		window.history.replaceState({}, '', '/');
 		expect(mocks.fetchTrade).not.toHaveBeenCalled();
 		anonymous.unmount();
 

@@ -98,10 +98,13 @@ describe('Imprint page', () => {
 		expect(screen.queryByTestId('imprint-last-updated')).not.toBeInTheDocument();
 	});
 
-	it('shows how to configure the imprint when the operator has not provided one', () => {
-		renderPage(readImprintConfig({}));
+	it('tells visitors about a missing imprint without naming settings', () => {
+		const { container } = renderPage(readImprintConfig({}));
 
-		expect(screen.getByTestId('imprint-unconfigured')).toHaveTextContent('IMPRINT_OPERATOR_NAME');
+		expect(screen.getByTestId('imprint-unconfigured')).toHaveTextContent(
+			'Für diese Installation ist noch kein Impressum hinterlegt.'
+		);
+		expect(container).not.toHaveTextContent('IMPRINT_');
 		expect(screen.queryByTestId('imprint-operator')).not.toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'Datenschutzerklärung' })).toHaveAttribute(
 			'href',

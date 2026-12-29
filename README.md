@@ -351,14 +351,15 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 GITHUB_OAUTH_CLIENT_ID=
 GITHUB_OAUTH_CLIENT_SECRET=
-PRIVACY_POLICY_VERSION=2027-01-01
 ```
 
 Google uses `openid email profile`; GitHub uses `read:user user:email`. LILLY accepts only a
 verified provider email, never persists provider access tokens, and derives callbacks only from the
-validated application origin. Increase `PRIVACY_POLICY_VERSION` whenever the registration-relevant
-privacy text changes. The UI then rejects stale submissions and asks for fresh consent. Production
-deployments require HTTPS and `COOKIE_SECURE=true`.
+validated application origin. Production deployments require HTTPS and `COOKIE_SECURE=true`.
+
+The version of the privacy policy belongs to the release and needs no setting. After a new version,
+registrations that were started with the old text are rejected and ask for fresh consent. See
+[Security and privacy](CONTRIBUTING.md#security-and-privacy) before you change the text.
 
 If a new provider identity returns an email already used by LILLY, the application creates only a
 ten-minute linking request. The person must first authenticate the matching existing account and

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import {
 		fetchAuthOptions,
 		login,
@@ -9,24 +9,28 @@
 		type LoginResponse,
 		type OAuthProvider
 	} from '#lib/api/auth.js';
-	import { deactivateAccountLocally, initAuth } from '#lib/stores/auth.svelte.js';
+	import { deactivateAccountLocally, getAuthState, initAuth } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import TwoFactorLogin from '#lib/components/auth/TwoFactorLogin.svelte';
-	import PasskeyButton from '#lib/components/auth/PasskeyButton.svelte';
+	import SignInMethods from '#lib/components/auth/SignInMethods.svelte';
 	import ReleaseNotes from '#lib/components/changelog/ReleaseNotes.svelte';
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
-	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { offerPasskeyAutofill, signInWithPasskey } from '#lib/passkeys/ceremonies.js';
 	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
+	import {
+		rememberOAuthReturn,
+		safeReturnPath,
+		takeOAuthReturn,
+		withReturnPath
+	} from '#lib/utils/sign-in-return.js';
 
 	// Keep server-rendered controls inactive until client event handlers are attached.
 	let ready = $state(false);
-	let passkeySupported = $state(true);
 	onMount(() => {
-		passkeySupported = passkeysSupported();
 		ready = true;
 		return () => {
 			disposed = true;
@@ -38,25 +42,56 @@
 	let password = $state('');
 	let errorMessage = $state('');
 	let isLoading = $state(false);
-	let emailTouched = $state(false);
-	let passwordTouched = $state(false);
+	/** Fields show their errors only after the form was sent. */
+	let emailChecked = $state(false);
+	let passwordChecked = $state(false);
 	let showResendVerification = $state(false);
 	let resendSent = $state(false);
 	let authOptions = $state<AuthOptionsResponse | null>(null);
+	/** The options are known or could not be loaded, so the card has its final height. */
+	let optionsSettled = $state(false);
 	let oauthLoading = $state<OAuthProvider | null>(null);
 	let passkeyLoading = $state(false);
 	let passkeyNotice = $state('');
 	/** The password was accepted and the server waits for a code. */
 	let codeRequired = $state(false);
+	let form = $state<HTMLFormElement>();
 	let emailInput = $state<HTMLInputElement>();
 	// Browsers allow only one passkey request at a time, so the autofill offer ends before a dialog.
 	let passkeyOffer: AbortController | undefined;
 	let disposed = false;
+	/** Set by `completeSignIn`, so that the new session does not leave the page a second time. */
+	let signingIn = false;
 	const offline = getOfflineStatus();
+	const auth = getAuthState();
 
 	let trimmedEmail = $derived(email.trim());
 	let oauthErrorCode = $derived(page.url.searchParams.get('oauth_error'));
 	let oauthError = $derived(oauthErrorMessage(oauthErrorCode));
+
+	/** Google and GitHub lose the address of this page when they report an error. */
+	let rememberedTarget = $state<string | null>(null);
+	let target = $derived(safeReturnPath(page.url.searchParams.get('return_to')) ?? rememberedTarget);
+	let registerAddress = $derived(withReturnPath('register', target));
+	onMount(() => {
+		if (oauthErrorCode) rememberedTarget = takeOAuthReturn();
+	});
+
+	$effect(() => {
+		if (auth.isLoading || !auth.isAuthenticated || signingIn) return;
+		// The address changes on the way out, which must not start another navigation.
+		untrack(() => {
+			// The first two ended every session, which this tab has not noticed yet. The last one explains
+			// why Google or GitHub did not confirm a member again.
+			const stay = ['reset', 'recovered', 'oauth_error'];
+			if (!stay.some((key) => page.url.searchParams.has(key))) void leave();
+		});
+	});
+
+	async function leave() {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- safeReturnPath allows only paths within LILLY
+		await goto(target ?? resolve('/'), { replace: true });
+	}
 
 	$effect(() => {
 		void loadAuthOptions();
@@ -68,6 +103,7 @@
 		} catch {
 			authOptions = null;
 		}
+		optionsSettled = true;
 		if (authOptions?.passkeys && !disposed) void offerPasskeys();
 	}
 
@@ -78,12 +114,18 @@
 		if (params.get('verified') === 'true')
 			return 'E-Mail erfolgreich bestätigt! Du kannst dich jetzt anmelden.';
 		if (params.get('reset') === 'true')
-			return 'Passwort erfolgreich geändert. Du kannst dich jetzt neu anmelden. Falls du Passkeys nutzt, gelten sie weiter. Prüfe sie nach der Anmeldung im Profil unter „Anmeldung und Sicherheit“.';
+			return 'Passwort erfolgreich geändert. Du kannst dich jetzt neu anmelden.';
 		if (params.get('recovered') === 'true')
 			return 'Dein Konto ist wiederhergestellt. Du kannst dich jetzt neu anmelden.';
 		if (params.get('verify_error') === 'invalid') return '';
 		return '';
 	});
+
+	let passkeyNote = $derived(
+		page.url.searchParams.get('reset') === 'true'
+			? 'Deine Passkeys gelten weiter. Prüfe sie nach der Anmeldung im Profil unter „Anmeldung und Sicherheit“.'
+			: ''
+	);
 
 	let verifyError = $derived(
 		page.url.searchParams.get('verify_error') === 'invalid'
@@ -92,15 +134,15 @@
 	);
 
 	let emailError = $derived(
-		emailTouched && !trimmedEmail
+		emailChecked && !trimmedEmail
 			? 'E-Mail-Adresse ist erforderlich'
-			: emailTouched && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
+			: emailChecked && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
 				? 'Bitte eine gültige E-Mail-Adresse eingeben'
 				: ''
 	);
 
 	let passwordError = $derived(
-		passwordTouched && !password.trim() ? 'Passwort ist erforderlich' : ''
+		passwordChecked && !password.trim() ? 'Passwort ist erforderlich' : ''
 	);
 	let isFormValid = $derived(
 		trimmedEmail !== '' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) && password.trim() !== ''
@@ -108,10 +150,10 @@
 
 	async function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
-		emailTouched = true;
-		passwordTouched = true;
+		emailChecked = true;
+		passwordChecked = true;
 
-		if (!isFormValid) return;
+		if (!isFormValid) return focusFirstInvalid(form);
 
 		isLoading = true;
 		clearMessages();
@@ -121,7 +163,7 @@
 			if (result.two_factor_required) {
 				passkeyOffer?.abort();
 				password = '';
-				passwordTouched = false;
+				passwordChecked = false;
 				codeRequired = true;
 			} else await completeSignIn(result);
 		} catch (err) {
@@ -154,14 +196,14 @@
 
 	async function completeSignIn(result: LoginResponse) {
 		passkeyOffer?.abort();
+		signingIn = true;
 		if (result.account_state === 'pending_deletion') {
 			await deactivateAccountLocally();
 			await goto(resolve('account/deletion'));
 			return;
 		}
 		await initAuth(true);
-		const returnTo = page.url.searchParams.get('return_to');
-		await goto(resolve(returnTo === '/oauth/link' ? '/oauth/link' : '/'));
+		await leave();
 	}
 
 	function showPasskeyFailure(cause: unknown) {
@@ -202,11 +244,11 @@
 	}
 
 	async function handleOAuth(provider: OAuthProvider) {
-		if (!authOptions?.oauth[provider]) return;
 		oauthLoading = provider;
 		clearMessages();
 		try {
 			const authorizationUrl = await startOAuth(provider, 'login');
+			rememberOAuthReturn(target);
 			window.location.assign(authorizationUrl);
 		} catch (cause) {
 			errorMessage =
@@ -237,7 +279,7 @@
 	async function handleResendVerification() {
 		if (!trimmedEmail) {
 			// A passkey sign-in works without an address, but the mail needs one.
-			emailTouched = true;
+			emailChecked = true;
 			emailInput?.focus();
 			return;
 		}
@@ -255,7 +297,7 @@
 </svelte:head>
 
 <div
-	class="min-h-[calc(100vh-3.5rem)] flex flex-col items-center justify-center gap-4 px-4 py-8 login-background"
+	class="min-h-[calc(100vh-3.5rem)] flex flex-col items-center gap-4 px-4 py-8 sm:py-16 login-background"
 >
 	<div class="glass-elevated w-full max-w-[420px] p-8">
 		<!-- Logo & Tagline -->
@@ -271,7 +313,13 @@
 		{:else}
 			<!-- Login Form -->
 			<div class="mb-4"><OfflineNotice feature="Die Anmeldung" /></div>
-			<form onsubmit={handleSubmit} class="space-y-4" novalidate data-testid="login-form">
+			<form
+				bind:this={form}
+				onsubmit={handleSubmit}
+				class="space-y-4"
+				novalidate
+				data-testid="login-form"
+			>
 				{#if successMessage}
 					<div
 						class="rounded-lg px-4 py-3 text-sm"
@@ -303,7 +351,8 @@
 					>
 						{oauthError}
 						{#if oauthErrorCode === 'OAUTH_REGISTRATION_REQUIRED'}
-							<a class="ml-1 underline" href={resolve('register')}>Jetzt registrieren</a>
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
+							<a class="ml-1 underline" href={registerAddress}>Jetzt registrieren</a>
 						{/if}
 					</div>
 				{/if}
@@ -365,7 +414,6 @@
 						type="email"
 						bind:value={email}
 						bind:this={emailInput}
-						onblur={() => (emailTouched = true)}
 						placeholder="name@example.com"
 						autocomplete="username webauthn"
 						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
@@ -393,7 +441,6 @@
 						data-testid="password-input"
 						type="password"
 						bind:value={password}
-						onblur={() => (passwordTouched = true)}
 						placeholder="••••••••"
 						autocomplete="current-password"
 						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
@@ -444,97 +491,6 @@
 				</button>
 			</form>
 
-			<!-- Divider -->
-			<div class="flex items-center gap-3 my-6">
-				<div class="flex-1 h-px" style="background-color: var(--glass-border);"></div>
-				<span class="text-xs" style="color: var(--text-tertiary);">oder weiter mit</span>
-				<div class="flex-1 h-px" style="background-color: var(--glass-border);"></div>
-			</div>
-
-			<!-- Passkey -->
-			{#if !authOptions || authOptions.passkeys}
-				<div class="mb-3">
-					<PasskeyButton
-						label="Mit Passkey anmelden"
-						busyLabel="Warte auf Passkey …"
-						busy={passkeyLoading}
-						disabled={!ready ||
-							!offline.online ||
-							!authOptions ||
-							!passkeySupported ||
-							isLoading ||
-							oauthLoading !== null}
-						testid="passkey-login"
-						onclick={handlePasskey}
-					/>
-					<p
-						class="mt-1.5 text-xs"
-						style="color: var(--text-secondary);"
-						data-testid={passkeySupported ? 'passkey-hint' : 'passkey-unsupported'}
-					>
-						{#if passkeySupported}
-							Bestätige dich an deinem Gerät mit Fingerabdruck, Gesicht, PIN oder
-							Sicherheitsschlüssel. LILLY erhält keine biometrischen Daten.
-						{:else}
-							Dieser Browser unterstützt keine Passkeys. Bitte melde dich anders an.
-						{/if}
-					</p>
-				</div>
-			{/if}
-
-			<!-- OAuth Buttons -->
-			<div class="grid grid-cols-2 gap-3">
-				<button
-					type="button"
-					disabled={!offline.online || !authOptions?.oauth.google || oauthLoading !== null}
-					onclick={() => handleOAuth('google')}
-					class="flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-secondary);"
-					title={authOptions?.oauth.google
-						? 'Mit Google anmelden'
-						: 'Google-Login ist nicht konfiguriert'}
-					data-testid="oauth-google"
-				>
-					<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-						<path
-							fill="#4285F4"
-							d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
-						></path>
-						<path
-							fill="#34A853"
-							d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-						></path>
-						<path
-							fill="#FBBC05"
-							d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-						></path>
-						<path
-							fill="#EA4335"
-							d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-						></path>
-					</svg>
-					{oauthLoading === 'google' ? 'Weiterleitung …' : 'Google'}
-				</button>
-				<button
-					type="button"
-					disabled={!offline.online || !authOptions?.oauth.github || oauthLoading !== null}
-					onclick={() => handleOAuth('github')}
-					class="flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-secondary);"
-					title={authOptions?.oauth.github
-						? 'Mit GitHub anmelden'
-						: 'GitHub-Login ist nicht konfiguriert'}
-					data-testid="oauth-github"
-				>
-					<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-						<path
-							d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"
-						></path>
-					</svg>
-					{oauthLoading === 'github' ? 'Weiterleitung …' : 'GitHub'}
-				</button>
-			</div>
-
 			<!-- Links -->
 			<div class="mt-6 text-center space-y-2">
 				<p class="text-sm">
@@ -544,21 +500,35 @@
 						class="font-medium"
 						data-testid="forgot-password-link"
 					>
-						Passwort vergessen oder Passkey verloren?
+						Passwort vergessen?
 					</a>
 				</p>
 
 				<p class="text-sm" style="color: var(--text-secondary);">
 					Noch kein Konto?
 
-					<a href={resolve('register')} style="color: var(--color-brand-500);" class="font-medium">
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
+					<a href={registerAddress} style="color: var(--color-brand-500);" class="font-medium">
 						Registrieren
 					</a>
 				</p>
 			</div>
+
+			<!-- Last, so that nothing above moves when the methods appear. -->
+			<SignInMethods
+				options={authOptions}
+				action="login"
+				disabled={!ready || !offline.online || isLoading}
+				busy={passkeyLoading ? 'passkey' : oauthLoading}
+				onpasskey={handlePasskey}
+				onoauth={handleOAuth}
+				{passkeyNote}
+			/>
 		{/if}
 	</div>
-	<div class="w-full max-w-[420px]"><ReleaseNotes /></div>
+	{#if optionsSettled}
+		<div class="w-full max-w-[420px]"><ReleaseNotes /></div>
+	{/if}
 </div>
 
 <style>

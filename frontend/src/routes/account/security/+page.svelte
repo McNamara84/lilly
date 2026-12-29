@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { fetchAuthOptions } from '#lib/api/auth.js';
 	import {
@@ -23,6 +22,7 @@
 	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const NAME_MAX = 80;
 
@@ -63,7 +63,7 @@
 	});
 	$effect(() => {
 		if (auth.isLoading) return;
-		if (!auth.isAuthenticated) void goto(resolve('login'));
+		if (!auth.isAuthenticated) requireSignIn();
 		else if (!initialized && !unavailable) {
 			initialized = true;
 			void load();
@@ -437,7 +437,7 @@
 		<p>
 			Melde dich mit einem anderen Passkey oder auf deinem bisherigen Weg an und entferne hier den
 			verlorenen Passkey. Kommst du nicht mehr in dein Konto, fordere auf der Anmeldeseite unter
-			„Passwort vergessen oder Passkey verloren?“ einen Link an deine E-Mail-Adresse an.
+			„Passwort vergessen?“ einen Link an deine E-Mail-Adresse an.
 		</p>
 		<p>
 			Ist die Zwei-Faktor-Anmeldung eingeschaltet und deine Authenticator-App verloren, nutze einen

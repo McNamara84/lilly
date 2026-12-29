@@ -22,8 +22,7 @@ test.describe('Register Page Accessibility', () => {
 	test('validation errors use aria-invalid and aria-describedby', async ({ page }) => {
 		const emailInput = page.getByLabel(/e-mail/i);
 
-		await emailInput.focus();
-		await emailInput.blur();
+		await emailInput.press('Enter');
 
 		await expect(emailInput).toHaveAttribute('aria-invalid', 'true');
 		await expect(emailInput).toHaveAttribute('aria-describedby', 'email-error');

@@ -13,7 +13,9 @@ export function getAdminWarnings() {
 			return failed;
 		},
 		get count() {
-			return warnings ? warnings.feedback_deliveries.length + warnings.series.length : 0;
+			return warnings
+				? warnings.setup.length + warnings.feedback_deliveries.length + warnings.series.length
+				: 0;
 		}
 	};
 }

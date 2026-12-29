@@ -134,11 +134,13 @@ describe('Admin Layout', () => {
 			user: null
 		});
 
+		window.history.replaceState({}, '', '/admin/warnings');
 		renderAdminLayout();
 
 		await waitFor(() => {
-			expect(goto).toHaveBeenCalledWith('/login');
+			expect(goto).toHaveBeenCalledWith('/login?return_to=%2Fadmin%2Fwarnings', { replace: true });
 		});
+		window.history.replaceState({}, '', '/');
 	});
 
 	it('redirects to home when authenticated but not admin', async () => {

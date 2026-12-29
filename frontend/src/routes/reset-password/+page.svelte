@@ -6,6 +6,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 
 	let password = $state('');
 	// Prevent native submission before the client-side reset handler is attached.
@@ -14,8 +15,10 @@
 		ready = true;
 	});
 	let passwordConfirmation = $state('');
-	let passwordTouched = $state(false);
-	let confirmationTouched = $state(false);
+	let form = $state<HTMLFormElement>();
+	/** Fields show their errors only after the form was sent. */
+	let passwordChecked = $state(false);
+	let confirmationChecked = $state(false);
 	let isLoading = $state(false);
 	let errorMessage = $state('');
 	let serverFieldErrors = $state<Record<string, string>>({});
@@ -24,13 +27,13 @@
 	let strength = $derived(checkPasswordStrength(password));
 	let passwordError = $derived(
 		serverFieldErrors.password ||
-			(passwordTouched && !password
+			(passwordChecked && !password
 				? 'Passwort ist erforderlich'
-				: passwordTouched && password.length < 8
+				: passwordChecked && password.length < 8
 					? 'Passwort muss mindestens 8 Zeichen lang sein'
-					: passwordTouched && password.length > 128
+					: passwordChecked && password.length > 128
 						? 'Passwort darf höchstens 128 Zeichen lang sein'
-						: passwordTouched && strength.score < MIN_SCORE
+						: passwordChecked && strength.score < MIN_SCORE
 							? 'Passwort ist zu schwach'
 							: '')
 	);
@@ -43,9 +46,9 @@
 	);
 	let confirmationError = $derived(
 		serverFieldErrors.password_confirmation ||
-			(confirmationTouched && !passwordConfirmation
+			(confirmationChecked && !passwordConfirmation
 				? 'Passwortbestätigung ist erforderlich'
-				: confirmationTouched && passwordConfirmation !== password
+				: confirmationChecked && passwordConfirmation !== password
 					? 'Passwörter stimmen nicht überein'
 					: '')
 	);
@@ -60,9 +63,9 @@
 
 	async function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
-		passwordTouched = true;
-		confirmationTouched = true;
-		if (!formValid) return;
+		passwordChecked = true;
+		confirmationChecked = true;
+		if (!formValid) return focusFirstInvalid(form);
 		isLoading = true;
 		errorMessage = '';
 		serverFieldErrors = {};
@@ -87,6 +90,7 @@
 				errorMessage = error.fields
 					? 'Bitte überprüfe die markierten Felder.'
 					: error.message || 'Das Passwort konnte nicht geändert werden.';
+				await focusFirstInvalid(form);
 			}
 		} finally {
 			isLoading = false;
@@ -135,7 +139,7 @@
 					{errorMessage}
 				</div>
 			{/if}
-			<form onsubmit={handleSubmit} novalidate class="space-y-5">
+			<form bind:this={form} onsubmit={handleSubmit} novalidate class="space-y-5">
 				<div>
 					<label for="new-password" class="block text-sm font-medium mb-1.5">
 						Neues Passwort
@@ -147,7 +151,6 @@
 						type="password"
 						bind:value={password}
 						oninput={() => (serverFieldErrors = { ...serverFieldErrors, password: '' })}
-						onblur={() => (passwordTouched = true)}
 						autocomplete="new-password"
 						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none"
 						style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
@@ -175,7 +178,6 @@
 						bind:value={passwordConfirmation}
 						oninput={() =>
 							(serverFieldErrors = { ...serverFieldErrors, password_confirmation: '' })}
-						onblur={() => (confirmationTouched = true)}
 						autocomplete="new-password"
 						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none"
 						style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"

@@ -86,6 +86,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | SV-014 | Bei Serien mit mehreren Auflagen lassen sich Serienseite, Raster, fehlende Hefte, Sammlung und Wunschkandidaten auf eine Auflage umschalten; die Auswahl steht in der Adresse. Romane, die nur in einer anderen oder unbekannten Auflage vorhanden sind, haben ein eigenes Kennzeichen. Der Fortschritt erscheint zusätzlich je Auflage, von der mindestens ein Exemplar vorhanden ist. | SOLL | SV   |
 | UX-002 | Jede Seite bietet einen zurückhaltenden, zugänglichen Feedback-Dialog. Die Nachricht geht per E-Mail an alle aktiven Admins mit bestätigter Adresse. Kontaktangaben sind freiwillig; Empfänger werden nicht offengelegt.                                    | SOLL | UX   |
 | UX-003 | Die Serienauswahl zeigt je Serie eine kompakte Karte mit lokal gespeichertem Logo oder Monogramm. Serienname, Heftzahl und Status bleiben immer als Text lesbar.                                                                                            | SOLL | SV   |
+| UX-004 | Formulare zur Anmeldung und Registrierung zeigen Fehler erst nach dem Absenden und setzen den Fokus auf das erste fehlerhafte Feld. Nachgeladene Inhalte verschieben keine Bedienelemente, damit jeder Klick sein Ziel trifft.                              | MUSS | UX   |
 
 ### 3.2 Seriendaten und Datenimport
 
@@ -136,6 +137,8 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | BN-010 | Registrierung und Anmeldung sind mit einem Passkey möglich, ohne ein Passwort anzulegen. E-Mail-Bestätigung und Datenschutz-Einwilligung gelten unverändert; Passwort, Google und GitHub bleiben gleichwertige Wege.                                                                                 | MUSS | BN   |
 | BN-011 | Nutzer können mehrere Passkeys hinzufügen, benennen und entfernen, andere Sitzungen beenden und den Zugang nach Verlust aller Passkeys per E-Mail-Link wiederherstellen. Die letzte Anmeldemethode lässt sich nicht entfernen.                                                                       | MUSS | BN   |
 | BN-012 | Betreiber können für genau ein Konto einen verlorenen zweiten Faktor über die Kommandozeile des Servers zurücksetzen. Das Mitglied wird per E-Mail informiert; einen Weg über die Oberfläche oder API gibt es nicht.                                                                                 | SOLL | BN   |
+| BN-013 | Nach der Anmeldung öffnet sich die Seite, die eine Anmeldung verlangt hat, mit allen Parametern. Das gilt auch mit zweitem Faktor, Passkey, Google und GitHub. Ziele außerhalb von LILLY werden ignoriert.                                                                                           | SOLL | BN   |
+| BN-015 | Anmeldung und Registrierung bieten nur eingerichtete Anmeldearten an. Ohne Passkeys, Google und GitHub bleibt allein das Formular.                                                                                                                                                                   | SOLL | BN   |
 
 ### 3.5 Foto- und Medienverwaltung
 
@@ -173,6 +176,7 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 - Self-Hosting auf einem einzelnen VPS mit Docker-Containerisierung.
 - Deployment via Docker Compose oder vergleichbar. Einfache Installation mit dokumentiertem Setup-Prozess.
 - **NFR-OPS-003:** Automatisierte Backups der Datenbank und der Nutzer-Uploads einschließlich Wiederherstellung nach Hostverlust ([#61](https://github.com/McNamara84/lilly/issues/61)). Die bestätigten lokalen Sicherungen erfüllen den Schutz vor vollständigem VPS-/Speicherverlust noch nicht; dieser Teil bleibt außerhalb des aktuellen Umfangs offen und wird in der [Betriebsabnahme](operations-acceptance.md#offene-abnahme-wiederherstellung-nach-vollständigem-hostverlust) ausdrücklich verfolgt.
+- **NFR-OPS-005:** Fehlen Pflichtangaben im Impressum oder die Einstellungen für Passkeys, sehen Admins das unter „Hinweise“ mit den Namen der Variablen. Besucher sehen keine Variablennamen. Die Version der Datenschutzerklärung gehört zum Text und wird nicht eingestellt.
 - Monitoring-Endpunkt (Health Check) für den Betrieb.
 
 ### 4.3 Sicherheit

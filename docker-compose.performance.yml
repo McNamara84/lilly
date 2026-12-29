@@ -11,7 +11,6 @@ x-backend: &backend
     BACKEND_PORT: "8080"
     APP_BASE_URL: http://localhost
     COOKIE_SECURE: "false"
-    PRIVACY_POLICY_VERSION: performance-v1
     RUST_LOG: error
     MEDIA_PATH: /media
     ACCOUNT_ERASURE_LEDGER_PATH: /erasure-ledger/account-erasure.log

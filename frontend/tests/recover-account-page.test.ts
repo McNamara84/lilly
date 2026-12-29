@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 async function enterPassword(password: string, confirmation = password) {
-	await userEvent.type(screen.getByLabelText('Neues Passwort'), password);
+	await userEvent.type(await screen.findByLabelText('Neues Passwort'), password);
 	await userEvent.type(screen.getByLabelText('Passwort bestätigen'), confirmation);
 	await userEvent.click(screen.getByTestId('recover-password-submit'));
 }
@@ -63,22 +63,22 @@ describe('account recovery page', () => {
 
 	it('creates a new passkey and removes the old ones by default', async () => {
 		render(RecoverPage);
-		await userEvent.click(screen.getByTestId('recover-passkey'));
+		await userEvent.click(await screen.findByTestId('recover-passkey'));
 		await expectSignInPage();
 		expect(mocks.passkey).toHaveBeenCalledWith(token, true);
 	});
 
 	it('keeps the old passkeys on request', async () => {
 		render(RecoverPage);
-		await userEvent.click(screen.getByLabelText('Alle bisherigen Passkeys entfernen'));
-		await userEvent.click(screen.getByTestId('recover-passkey'));
+		await userEvent.click(await screen.findByLabelText('Alle bisherigen Passkeys entfernen'));
+		await userEvent.click(await screen.findByTestId('recover-passkey'));
 		await waitFor(() => expect(mocks.passkey).toHaveBeenCalledWith(token, false));
 	});
 
 	it('leaves the account untouched when the dialog is closed', async () => {
 		mocks.passkey.mockRejectedValue(new PasskeyCancelled());
 		render(RecoverPage);
-		await userEvent.click(screen.getByTestId('recover-passkey'));
+		await userEvent.click(await screen.findByTestId('recover-passkey'));
 		expect(await screen.findByTestId('recover-notice')).toHaveTextContent('nichts geändert');
 		expect(mocks.goto).not.toHaveBeenCalled();
 		expect(screen.getByTestId('recover-passkey')).toBeEnabled();
@@ -89,7 +89,7 @@ describe('account recovery page', () => {
 			new PasskeyError('Der Link ist ungültig.', 'PASSKEY_RECOVERY_INVALID', 400)
 		);
 		render(RecoverPage);
-		await userEvent.click(screen.getByTestId('recover-passkey'));
+		await userEvent.click(await screen.findByTestId('recover-passkey'));
 		expect(await screen.findByTestId('recover-error')).toHaveTextContent('Der Link ist ungültig.');
 	});
 
@@ -136,14 +136,32 @@ describe('account recovery page', () => {
 
 	it('leaves the password when passkeys are not available', async () => {
 		mocks.supported.mockReturnValue(false);
-		const { unmount } = render(RecoverPage);
-		await waitFor(() => expect(screen.getByTestId('recover-passkey')).toBeDisabled());
+		render(RecoverPage);
+		expect(await screen.findByTestId('recover-passkey')).toBeDisabled();
 		expect(screen.getByTestId('passkey-unsupported')).toBeInTheDocument();
 		expect(screen.getByTestId('recover-password-submit')).toBeEnabled();
-		unmount();
-		mocks.fetchAuthOptions.mockResolvedValue({ passkeys: false });
+	});
+
+	it('offers a password alone without passkeys, but still removes old ones', async () => {
+		let answer: (options: { passkeys: boolean }) => void = () => undefined;
+		mocks.fetchAuthOptions.mockReturnValue(new Promise((resolve) => (answer = resolve)));
 		render(RecoverPage);
-		await waitFor(() => expect(screen.queryByTestId('recover-passkey')).not.toBeInTheDocument());
+		// Neither way is offered before it is clear which ones exist.
+		expect(screen.getByText('Wird geladen …')).toBeInTheDocument();
+		expect(screen.queryByTestId('recover-passkey')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('recover-password-form')).not.toBeInTheDocument();
+
+		answer({ passkeys: false });
+		expect(
+			await screen.findByText(
+				'Wähle ein neues Passwort. Danach meldest du dich auf allen Geräten neu an.'
+			)
+		).toBeInTheDocument();
+		expect(screen.queryByText('Wird geladen …')).not.toBeInTheDocument();
+		expect(screen.getByTestId('recover-password-form')).toBeInTheDocument();
+		expect(screen.queryByTestId('recover-passkey')).not.toBeInTheDocument();
+		// Otherwise they would work again once the operator turns passkeys on.
+		expect(screen.getByLabelText('Alle bisherigen Passkeys entfernen')).toBeChecked();
 	});
 
 	it('works without the server options and waits for a connection', async () => {
@@ -151,7 +169,7 @@ describe('account recovery page', () => {
 		mocks.offline.online = false;
 		render(RecoverPage);
 		expect(screen.getByTestId('offline-unavailable')).toBeInTheDocument();
-		expect(screen.getByTestId('recover-passkey')).toBeDisabled();
+		expect(await screen.findByTestId('recover-passkey')).toBeDisabled();
 		expect(screen.getByTestId('recover-password-submit')).toBeDisabled();
 	});
 });

@@ -43,6 +43,8 @@ vi.mock('#lib/offline/status.svelte.js', () => ({
 	})
 }));
 vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: () => state.auth }));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/issues/42') } }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
 }));
@@ -192,7 +194,10 @@ describe('NovelComments', () => {
 		expect(within(anonymous).queryByRole('link')).not.toBeInTheDocument();
 
 		expect(screen.getByRole('heading', { name: 'Kommentare (2)' })).toBeInTheDocument();
-		expect(screen.getByRole('link', { name: 'Melde dich an' })).toHaveAttribute('href', '/login');
+		expect(screen.getByRole('link', { name: 'Melde dich an' })).toHaveAttribute(
+			'href',
+			'/login?return_to=%2Fissues%2F42'
+		);
 		expect(screen.queryByTestId('comment-input')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('delete-comment')).not.toBeInTheDocument();
 	});

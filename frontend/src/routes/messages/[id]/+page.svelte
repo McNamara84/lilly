@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import MessageThread from '#lib/components/messages/MessageThread.svelte';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	const threadId = $derived(Number(page.params.id));
 	$effect(() => {
-		if (!auth.isLoading && !auth.isAuthenticated) void goto(resolve('login'));
+		if (!auth.isLoading && !auth.isAuthenticated) requireSignIn();
 	});
 </script>
 

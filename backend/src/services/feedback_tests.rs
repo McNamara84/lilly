@@ -15,6 +15,7 @@ use super::passkey_tests::{Browser, fixture, with_password};
 use super::smtp_test_support::{MailServer, ReceivedMail};
 use super::transfer_tests::Fixture;
 use crate::config::{RateLimitConfig, RateLimitRule};
+use crate::models::admin_warning::SetupWarning;
 use crate::services::rate_limit::RequestSecurity;
 use crate::services::transaction_retry::retry_transaction;
 
@@ -31,9 +32,9 @@ impl Setup {
     async fn new() -> Option<Self> {
         let mut fixture = fixture().await?;
         let (server, email_service) = MailServer::start().await;
-        Arc::get_mut(&mut fixture.state.inner)
-            .unwrap()
-            .email_service = email_service;
+        let state = Arc::get_mut(&mut fixture.state.inner).unwrap();
+        state.email_service = email_service;
+        state.setup_warnings = vec![SetupWarning::ImprintMissing, SetupWarning::PasskeysDisabled];
         sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
             .bind(fixture.other)
             .execute(&fixture.state.inner.pool)
@@ -395,6 +396,10 @@ async fn failed_mails_are_repeated_without_duplicates_and_visible_to_administrat
     browser.login_with_password(&admin).await;
     let (status, body) = browser.send("GET", warnings, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["setup"],
+        json!(["imprint_missing", "passkeys_disabled"])
+    );
     let deliveries = body["feedback_deliveries"].as_array().unwrap();
     let delivery = deliveries
         .iter()

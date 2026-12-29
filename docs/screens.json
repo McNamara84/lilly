@@ -572,7 +572,7 @@
       "file": "src/routes/login/+page.svelte",
       "title": "Anmelden",
       "auth_required": false,
-      "description": "Login page with email/password form and OAuth buttons. Centered card layout.",
+      "description": "Login page with an email/password form, the links below it and the configured sign-in methods last, so that nothing moves when they load. Errors appear only after sending. Leads back to the page named by return_to; signed-in members never see the form.",
       "visual": {
         "layout": "Centered glassmorphism card (max 420px) on gradient background with subtle LILLY branding",
         "background": "Subtle animated gradient mesh (brand primary + accent, very slow movement)"
@@ -582,10 +582,8 @@
         "Email input field",
         "Password input field",
         "Login button (primary)",
-        "Divider: 'oder weiter mit'",
-        "Passkey button 'Mit Passkey anmelden' with a short explanation; browsers may also offer passkeys as autofill in the email field",
-        "OAuth buttons: Google, GitHub (outlined style with provider icons)",
-        "Links: 'Passwort vergessen oder Passkey verloren?', 'Noch kein Konto? Registrieren'",
+        "Links: 'Passwort vergessen?', 'Noch kein Konto? Registrieren'",
+        "SignInMethods: passkey button 'Mit Passkey anmelden' with a short explanation and the link 'Passkey verloren?', Google and GitHub; browsers may also offer passkeys as autofill in the email field",
         "ReleaseNotes module below the card"
       ]
     },
@@ -595,7 +593,7 @@
       "file": "src/routes/register/+page.svelte",
       "title": "Registrieren",
       "auth_required": false,
-      "description": "Registration page. Same centered card layout as login.",
+      "description": "Registration page. Same centered card layout, validation and return_to as login.",
       "elements": [
         "LILLY logo + tagline",
         "Display name input",
@@ -604,10 +602,8 @@
         "Password confirmation field",
         "DSGVO consent checkbox with link to privacy policy",
         "Register button (primary)",
-        "Divider: 'oder weiter mit'",
-        "Passkey button 'Mit Passkey registrieren'; needs name, email and consent but no password",
-        "OAuth buttons: Google, GitHub",
-        "Link: 'Bereits ein Konto? Anmelden'"
+        "Link: 'Bereits ein Konto? Anmelden'",
+        "SignInMethods: passkey button 'Mit Passkey registrieren', which needs name, email and consent but no password, Google and GitHub"
       ]
     },
 
@@ -770,6 +766,12 @@
       "admin_required": true,
       "description": "Problems that need an administrator. The admin navigation shows how many are open.",
       "sections": [
+        {
+          "id": "setup_warnings",
+          "component": null,
+          "description": "'Einrichtung': missing imprint, disabled passkeys and settings without effect, each with the names of the variables. Visitors never see these names.",
+          "data_source": "GET /api/v1/admin/warnings"
+        },
         {
           "id": "series_warnings",
           "component": null,

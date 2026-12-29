@@ -69,6 +69,6 @@ test('an ended session leads to the sign-in', async ({ page }) => {
 	await page.context().clearCookies();
 	// Returning to the tab asks for new notifications, which the server refuses.
 	await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-	await expect(page).toHaveURL('/login');
+	await expect(page).toHaveURL('/login?return_to=%2Fcollection');
 	await expect(page.getByTestId('main-navigation')).toBeHidden();
 });

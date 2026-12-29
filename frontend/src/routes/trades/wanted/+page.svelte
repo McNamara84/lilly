@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import ListSharePanel from '#lib/components/trade/ListSharePanel.svelte';
 	import { deleteWantedEntry, fetchWantedEntries, type WantedEntry } from '#lib/api/trades.js';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	let entries = $state<WantedEntry[]>([]);
@@ -13,7 +13,7 @@
 	let loaded = false;
 
 	$effect(() => {
-		if (!auth.isLoading && !auth.isAuthenticated) void goto(resolve('login'));
+		if (!auth.isLoading && !auth.isAuthenticated) requireSignIn();
 		else if (auth.isAuthenticated && !loaded) {
 			loaded = true;
 			void load();

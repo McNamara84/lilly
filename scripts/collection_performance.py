@@ -368,10 +368,11 @@ class Stack:
         self.secret_values.add(password)
         client = Client(self.port)
         try:
+            options, _ = client.request("/api/v1/auth/options")
             client.request("/api/v1/auth/register", "POST",
                            dict(email="performance@example.test", display_name="Performance fixture",
                                 password=password, password_confirmation=password, privacy_consent=True,
-                                privacy_policy_version="performance-v1"))
+                                privacy_policy_version=options["privacy_policy"]["version"]))
         finally:
             client.close()
         self.sql("UPDATE users SET email_verified=TRUE, verification_token=NULL, "

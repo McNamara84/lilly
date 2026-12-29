@@ -39,6 +39,7 @@
 	import { confirmedEntryId } from '#lib/offline/collection.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
@@ -75,7 +76,7 @@
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) {
-			void goto(resolve('login'));
+			requireSignIn();
 		} else if (auth.isAuthenticated && !seriesRequested) {
 			seriesRequested = true;
 			void loadSeries();

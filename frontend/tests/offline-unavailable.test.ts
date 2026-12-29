@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import OfflineNotice from '../src/lib/components/offline/OfflineNotice.svelte';
 import OnlineOnly from '../src/lib/components/offline/OnlineOnly.svelte';
@@ -33,6 +33,7 @@ vi.mock('#lib/api/auth.js', () => ({
 	startOAuth: vi.fn()
 }));
 vi.mock('#lib/stores/auth.svelte.js', () => ({
+	getAuthState: () => ({ isLoading: false, isAuthenticated: false }),
 	initAuth: vi.fn().mockResolvedValue(undefined),
 	deactivateAccountLocally: vi.fn().mockResolvedValue(undefined)
 }));
@@ -101,17 +102,15 @@ describe('offline-unavailable states', () => {
 		render(Page);
 
 		expect(screen.getByTestId('offline-unavailable')).toBeInTheDocument();
-		await waitFor(() => {
-			expect(screen.getByTestId('oauth-google')).toBeDisabled();
-			expect(screen.getByTestId('oauth-github')).toBeDisabled();
-		});
+		expect(await screen.findByTestId('oauth-google')).toBeDisabled();
+		expect(screen.getByTestId('oauth-github')).toBeDisabled();
 	});
 
 	it('the login page enables OAuth again when online', async () => {
 		connection.online = true;
 		render(LoginPage);
 
-		await waitFor(() => expect(screen.getByTestId('oauth-google')).toBeEnabled());
+		expect(await screen.findByTestId('oauth-google')).toBeEnabled();
 		expect(screen.queryByTestId('offline-unavailable')).not.toBeInTheDocument();
 	});
 });

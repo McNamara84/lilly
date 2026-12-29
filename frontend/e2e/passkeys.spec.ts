@@ -51,10 +51,11 @@ async function withoutAutofill(page: Page) {
 	});
 }
 
-async function signInWithPasskey(page: Page) {
-	await page.goto('/login');
+/** Open an address that leads to the sign-in and back again. */
+async function signInWithPasskey(page: Page, address = '/') {
+	await page.goto(address === '/' ? '/login' : address);
 	await page.getByTestId('passkey-login').click();
-	await expect(page).toHaveURL('/');
+	await expect(page).toHaveURL(address);
 }
 
 async function openSecurityPage(page: Page) {
@@ -134,7 +135,7 @@ test.describe('with a simulated authenticator', () => {
 
 		// The remaining passkey still works, the removed one does not.
 		await page.context().clearCookies();
-		await signInWithPasskey(page);
+		await signInWithPasskey(page, '/collection/add?series=maddrax');
 		await page.context().clearCookies();
 		await securityKey.remove();
 		await laptop.setTouched(true);

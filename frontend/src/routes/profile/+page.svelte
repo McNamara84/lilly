@@ -37,6 +37,7 @@
 	import { twoFactorErrorMessage } from '#lib/two-factor/errors.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 	import { takeReauthReturn } from '#lib/utils/reauth-return.js';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	onMount(() => {
@@ -82,7 +83,7 @@
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) {
-			void goto(resolve('login'));
+			requireSignIn();
 		} else if (!auth.isLoading && auth.isAuthenticated && profile === null && loading) {
 			void loadProfile();
 		}

@@ -2,7 +2,6 @@
 	import { tick } from 'svelte';
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
@@ -18,6 +17,7 @@
 	import TradeRating from '#lib/components/trade/TradeRating.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
+	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	const tradeId = $derived(Number(page.params.id));
@@ -34,7 +34,7 @@
 	);
 
 	$effect(() => {
-		if (!auth.isLoading && !auth.isAuthenticated) void goto(resolve('login'));
+		if (!auth.isLoading && !auth.isAuthenticated) requireSignIn();
 		else if (auth.isAuthenticated) void load();
 	});
 

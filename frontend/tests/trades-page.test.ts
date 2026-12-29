@@ -305,7 +305,7 @@ describe('Trades hub', () => {
 
 		mocks.getAuthState.mockReturnValue({ isAuthenticated: false, isLoading: false, user: null });
 		render(TradesPage);
-		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login', { replace: true }));
 	});
 
 	it('waits for authentication initialization before loading or redirecting', () => {
@@ -721,14 +721,14 @@ describe('Trade list management pages', () => {
 	it('redirects anonymous list visitors without loading data', async () => {
 		mocks.getAuthState.mockReturnValue({ isAuthenticated: false, isLoading: false, user: null });
 		const offersView = render(OffersPage);
-		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(mocks.fetchTradeOffers).not.toHaveBeenCalled();
 		offersView.unmount();
 
 		vi.clearAllMocks();
 		mocks.getAuthState.mockReturnValue({ isAuthenticated: false, isLoading: false, user: null });
 		const wantedView = render(WantedPage);
-		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login'));
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(mocks.fetchWantedEntries).not.toHaveBeenCalled();
 		wantedView.unmount();
 	});

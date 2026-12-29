@@ -506,7 +506,7 @@ mod tests {
             google_oauth: None,
             github_oauth: None,
             webauthn: None,
-            privacy_policy_version: "test-v1".to_string(),
+            setup_warnings: Vec::new(),
             admin_email: None,
             media_path: "/media".to_string(),
             media_url_prefix: "/media".to_string(),

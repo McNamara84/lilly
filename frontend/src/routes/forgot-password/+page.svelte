@@ -1,32 +1,41 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { requestPasswordReset } from '#lib/api/auth.js';
+	import { fetchAuthOptions, requestPasswordReset } from '#lib/api/auth.js';
 	import { resolve } from '$app/paths';
+	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 
 	let email = $state('');
 	// Do not accept input before the client-side request handler is attached.
 	let ready = $state(false);
+	let passkeysEnabled = $state(false);
 	onMount(() => {
 		ready = true;
+		void fetchAuthOptions()
+			.then((options) => (passkeysEnabled = options.passkeys))
+			// The sentence about passkeys is only a hint.
+			.catch(() => undefined);
 	});
-	let emailTouched = $state(false);
+	let form = $state<HTMLFormElement>();
+	/** The field shows its errors only after the form was sent. */
+	let emailChecked = $state(false);
 	let isLoading = $state(false);
 	let submitted = $state(false);
 	let errorMessage = $state('');
 	let retryAfterSeconds = $state<number | null>(null);
 	let trimmedEmail = $derived(email.trim());
 	let emailError = $derived(
-		emailTouched && !trimmedEmail
+		emailChecked && !trimmedEmail
 			? 'E-Mail-Adresse ist erforderlich'
-			: emailTouched && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
+			: emailChecked && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
 				? 'Bitte eine gültige E-Mail-Adresse eingeben'
 				: ''
 	);
 
 	async function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
-		emailTouched = true;
-		if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) return;
+		emailChecked = true;
+		if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))
+			return focusFirstInvalid(form);
 		isLoading = true;
 		errorMessage = '';
 		retryAfterSeconds = null;
@@ -51,10 +60,12 @@
 	<title>Zugang wiederherstellen – LILLY</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] flex items-center justify-center px-4 py-8 auth-background">
+<div
+	class="min-h-[calc(100vh-3.5rem)] flex items-start justify-center px-4 py-8 sm:py-16 auth-background"
+>
 	<section class="glass-elevated w-full max-w-[440px] p-8" aria-labelledby="forgot-title">
 		<h1 id="forgot-title" class="text-3xl font-bold mb-3" style="color: var(--color-brand-700);">
-			Passwort vergessen oder Passkey verloren?
+			Zugang wiederherstellen
 		</h1>
 		{#if submitted}
 			<div
@@ -73,8 +84,7 @@
 		{:else}
 			<p class="text-sm mb-6" style="color: var(--text-secondary);">
 				Gib deine E-Mail-Adresse ein. Wenn ein Konto existiert, senden wir dir einen sicheren Link.
-				Damit legst du ein neues Passwort fest. Hat dein Konto kein Passwort, kannst du über den
-				Link auch einen neuen Passkey anlegen.
+				Damit legst du ein neues Passwort fest.
 			</p>
 			{#if errorMessage}
 				<div
@@ -87,7 +97,7 @@
 					{errorMessage}
 				</div>
 			{/if}
-			<form onsubmit={handleSubmit} novalidate class="space-y-5">
+			<form bind:this={form} onsubmit={handleSubmit} novalidate class="space-y-5">
 				<div>
 					<label for="reset-email" class="block text-sm font-medium mb-1.5">E-Mail</label>
 					<input
@@ -96,7 +106,6 @@
 						data-testid="reset-email-input"
 						type="email"
 						bind:value={email}
-						onblur={() => (emailTouched = true)}
 						autocomplete="email"
 						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none"
 						style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
@@ -125,6 +134,12 @@
 				Zurück zur Anmeldung
 			</a>
 		</p>
+		<!-- Last, so that nothing above moves when the sentence appears. -->
+		{#if passkeysEnabled && !submitted}
+			<p class="mt-6 text-sm" style="color: var(--text-secondary);">
+				Hat dein Konto kein Passwort, kannst du über den Link auch einen neuen Passkey anlegen.
+			</p>
+		{/if}
 	</section>
 </div>
 

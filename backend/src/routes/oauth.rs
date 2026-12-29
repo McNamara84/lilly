@@ -763,6 +763,7 @@ mod tests {
                 cookie_secure: true,
                 oauth_service,
                 privacy_policy_version: "policy-test-v1".to_string(),
+                setup_warnings: Vec::new(),
                 adapter_registry: AdapterRegistry::new(),
                 media_path: media_path.clone(),
                 media_url_prefix: "/media".to_string(),

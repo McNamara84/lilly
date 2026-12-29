@@ -42,8 +42,7 @@ test.describe('Login Page Accessibility', () => {
 	test('validation errors use aria-invalid and aria-describedby', async ({ page }) => {
 		const emailInput = page.getByLabel(/e-mail/i);
 
-		await emailInput.focus();
-		await emailInput.blur();
+		await emailInput.press('Enter');
 
 		await expect(emailInput).toHaveAttribute('aria-invalid', 'true');
 		await expect(emailInput).toHaveAttribute('aria-describedby', 'email-error');
@@ -87,13 +86,5 @@ test.describe('Login Page Accessibility', () => {
 		await page.keyboard.press('Tab');
 		const submitButton = page.getByRole('button', { name: /^anmelden$/i });
 		await expect(submitButton).toBeFocused();
-	});
-
-	test('disabled OAuth buttons are not keyboard-focusable', async ({ page }) => {
-		const googleBtn = page.getByRole('button', { name: /google/i });
-		const githubBtn = page.getByRole('button', { name: /github/i });
-
-		await expect(googleBtn).toBeDisabled();
-		await expect(githubBtn).toBeDisabled();
 	});
 });

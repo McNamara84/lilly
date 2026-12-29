@@ -78,7 +78,7 @@
 
 	async function handleLogout() {
 		if ((await performLogout().catch(() => true)) === false) return;
-		await goto(resolve('login'));
+		await goto(resolve('login'), { replace: true });
 	}
 </script>
 

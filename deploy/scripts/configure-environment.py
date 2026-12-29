@@ -134,7 +134,6 @@ def main() -> None:
         "GITHUB_OAUTH_CLIENT_ID": "",
         "GITHUB_OAUTH_CLIENT_SECRET": "",
         **passkey_settings(args.app_base_url),
-        "PRIVACY_POLICY_VERSION": "2027-01-01",
         "ADMIN_EMAIL": args.admin_email.strip(),
         "APP_BASE_URL": args.app_base_url,
         "COOKIE_SECURE": cookie_secure,

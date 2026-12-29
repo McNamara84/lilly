@@ -493,7 +493,11 @@ export interface SeriesWarning {
 	checked_at: string;
 }
 
+/** A setting that the operator should complete or remove on the server. */
+export type SetupWarning = 'imprint_missing' | 'passkeys_disabled' | 'privacy_version_ignored';
+
 export interface AdminWarnings {
+	setup: SetupWarning[];
 	feedback_deliveries: FailedFeedbackDelivery[];
 	series: SeriesWarning[];
 }

@@ -3,14 +3,14 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import WarningsPage from '../src/routes/admin/warnings/+page.svelte';
 import type { AdminWarnings } from '#lib/api/admin.js';
-import { loadAdminWarnings } from '#lib/stores/admin-warnings.svelte.js';
+import { getAdminWarnings, loadAdminWarnings } from '#lib/stores/admin-warnings.svelte.js';
 
 vi.mock('$app/paths', () => ({
 	resolve: (path: string, parameters?: Record<string, string>) =>
 		path.replace('[id]', parameters?.id ?? '')
 }));
 
-const EMPTY: AdminWarnings = { feedback_deliveries: [], series: [] };
+const EMPTY: AdminWarnings = { setup: [], feedback_deliveries: [], series: [] };
 const delivery = {
 	id: 7,
 	recipient_name: 'Admina',
@@ -51,6 +51,23 @@ describe('admin warnings page', () => {
 		await show(EMPTY);
 		expect(screen.getByTestId('empty-state')).toHaveTextContent('Zurzeit gibt es keine Hinweise.');
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('names the settings that the operator should complete', async () => {
+		await show({
+			...EMPTY,
+			setup: ['imprint_missing', 'passkeys_disabled', 'privacy_version_ignored']
+		});
+		const [imprint, passkeys, version] = screen.getAllByTestId('setup-warning');
+		expect(imprint).toHaveTextContent(/Impressum fehlt/);
+		for (const name of ['IMPRINT_OPERATOR_NAME', 'IMPRINT_ADDRESS', 'IMPRINT_EMAIL'])
+			expect(imprint).toHaveTextContent(name);
+		expect(passkeys).toHaveTextContent(/Passkeys sind abgeschaltet/);
+		for (const name of ['WEBAUTHN_RP_ID', 'WEBAUTHN_ALLOWED_ORIGINS'])
+			expect(passkeys).toHaveTextContent(name);
+		expect(version).toHaveTextContent(/PRIVACY_POLICY_VERSION hat keine Wirkung/);
+		expect(getAdminWarnings().count).toBe(3);
+		expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument();
 	});
 
 	it('explains incomplete sources and failed imports', async () => {

@@ -15,10 +15,12 @@ test.describe('Login Page', () => {
 	test('shows validation errors for empty fields', async ({ page }) => {
 		await page.getByTestId('email-input').click();
 		await page.getByTestId('password-input').click();
+		await expect(page.getByText(/ist erforderlich/i)).toHaveCount(0);
 		await page.getByTestId('submit-button').click();
 
 		await expect(page.getByText(/E-Mail-Adresse ist erforderlich/i)).toBeVisible();
 		await expect(page.getByText(/Passwort ist erforderlich/i)).toBeVisible();
+		await expect(page.getByTestId('email-input')).toBeFocused();
 	});
 
 	test('login with demo credentials succeeds', async ({ page }) => {
@@ -38,9 +40,10 @@ test.describe('Login Page', () => {
 		await expect(page.getByTestId('login-error')).toBeVisible();
 	});
 
-	test('OAuth buttons are disabled', async ({ page }) => {
-		await expect(page.getByTestId('oauth-google')).toBeDisabled();
-		await expect(page.getByTestId('oauth-github')).toBeDisabled();
+	test('offers only the configured sign-in methods', async ({ page }) => {
+		await expect(page.getByTestId('passkey-login')).toBeVisible();
+		await expect(page.getByTestId('oauth-google')).toHaveCount(0);
+		await expect(page.getByTestId('oauth-github')).toHaveCount(0);
 	});
 
 	test('page is accessible with correct labels', async ({ page }) => {

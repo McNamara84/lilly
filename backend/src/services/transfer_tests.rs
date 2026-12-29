@@ -95,6 +95,7 @@ impl Fixture {
                 cookie_secure: false,
                 oauth_service: crate::services::oauth::OAuthService::disabled(),
                 privacy_policy_version: "test-v1".to_string(),
+                setup_warnings: Vec::new(),
                 adapter_registry: lilly_importer_core::AdapterRegistry::new(),
                 media_path,
                 media_url_prefix: "/media".to_string(),

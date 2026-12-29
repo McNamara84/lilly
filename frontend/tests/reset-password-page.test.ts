@@ -38,18 +38,26 @@ describe('Reset Password Page', () => {
 		);
 	});
 
-	it('shows password strength and validates confirmation', async () => {
+	it('shows the strength at once and errors only after sending', async () => {
+		const { confirmPasswordReset } = await import('#lib/api/auth.js');
 		render(ResetPasswordPage);
 		const user = userEvent.setup();
 		const password = screen.getByLabelText('Neues Passwort');
+		const confirmation = screen.getByLabelText(/Passwort bestätigen/i);
 
 		await user.type(password, 'password');
 		await user.tab();
-		expect(screen.getByTestId('password-strength')).toBeInTheDocument();
-		expect(screen.getByText(/Passwort ist zu schwach/i)).toBeInTheDocument();
-		await user.type(screen.getByLabelText(/Passwort bestätigen/i), 'different password');
+		await user.type(confirmation, 'different password');
 		await user.tab();
+		expect(screen.getByTestId('password-strength')).toBeInTheDocument();
+		expect(password).not.toHaveAttribute('aria-invalid');
+		expect(confirmation).not.toHaveAttribute('aria-invalid');
+
+		await user.click(screen.getByTestId('reset-confirm-submit'));
+		expect(screen.getByText(/Passwort ist zu schwach/i)).toBeInTheDocument();
 		expect(screen.getByText(/Passwörter stimmen nicht überein/i)).toBeInTheDocument();
+		expect(password).toHaveFocus();
+		expect(confirmPasswordReset).not.toHaveBeenCalled();
 	});
 
 	it('only references rendered password descriptions', async () => {
@@ -64,7 +72,7 @@ describe('Reset Password Page', () => {
 		expect(document.getElementById('reset-password-strength')).toBeInTheDocument();
 
 		await user.clear(password);
-		await user.tab();
+		await user.click(screen.getByTestId('reset-confirm-submit'));
 		expect(password).toHaveAttribute('aria-describedby', 'new-password-error');
 		expect(document.getElementById('reset-password-strength')).not.toBeInTheDocument();
 		expect(document.getElementById('new-password-error')).toBeInTheDocument();
@@ -116,6 +124,7 @@ describe('Reset Password Page', () => {
 		);
 		await user.click(screen.getByRole('button', { name: /Passwort ändern/i }));
 		expect(await screen.findByText('Server password error')).toBeInTheDocument();
+		expect(screen.getByLabelText('Neues Passwort')).toHaveFocus();
 
 		view.unmount();
 		view = render(ResetPasswordPage);
