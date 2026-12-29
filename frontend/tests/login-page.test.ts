@@ -49,6 +49,14 @@ vi.mock('#lib/passkeys/ceremonies.js', () => ({
 const twoFactor = vi.hoisted(() => ({ finishTwoFactorLogin: vi.fn() }));
 vi.mock('#lib/api/two-factor.js', () => twoFactor);
 
+/** Whether the elements appear on the page in this order. */
+function expectOrder(...elements: HTMLElement[]) {
+	for (const [index, element] of elements.slice(1).entries())
+		expect(
+			elements[index].compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+}
+
 describe('Login Page', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
@@ -73,44 +81,65 @@ describe('Login Page', () => {
 		expect(screen.getByRole('button', { name: /^anmelden$/i })).toBeInTheDocument();
 	});
 
-	it('shows the release notes below the login form', () => {
-		render(LoginPage);
-
-		const notes = screen.getByTestId('release-notes');
-		expect(notes).toHaveTextContent('Initiale Alpha-Version');
-		expect(
-			screen.getByTestId('login-form').compareDocumentPosition(notes) &
-				Node.DOCUMENT_POSITION_FOLLOWING
-		).toBeTruthy();
+	const options = (methods: { google?: boolean; github?: boolean; passkeys?: boolean }) => ({
+		privacy_policy: { version: 'test-v1', url: '/privacy' },
+		oauth: { google: methods.google ?? false, github: methods.github ?? false },
+		passkeys: methods.passkeys ?? false
 	});
 
-	it('renders OAuth buttons as disabled', () => {
+	it('keeps the form and its links in place while the sign-in methods are loading', async () => {
+		const { fetchAuthOptions } = await import('#lib/api/auth.js');
+		let answer: (value: ReturnType<typeof options>) => void = () => undefined;
+		vi.mocked(fetchAuthOptions).mockReturnValue(new Promise((resolve) => (answer = resolve)));
 		render(LoginPage);
+		expect(screen.queryByTestId('sign-in-methods')).not.toBeInTheDocument();
+		// The notes would jump down as soon as the methods appear.
+		expect(screen.queryByTestId('release-notes')).not.toBeInTheDocument();
 
-		const googleBtn = screen.getByRole('button', { name: /google/i });
-		const githubBtn = screen.getByRole('button', { name: /github/i });
+		answer(options({ google: true, passkeys: true }));
+		expect(await screen.findByTestId('release-notes')).toHaveTextContent('Initiale Alpha-Version');
+		expectOrder(
+			screen.getByTestId('login-form'),
+			screen.getByRole('link', { name: 'Passwort vergessen?' }),
+			screen.getByRole('link', { name: 'Registrieren' }),
+			screen.getByTestId('sign-in-methods'),
+			screen.getByTestId('release-notes')
+		);
+	});
 
-		expect(googleBtn).toBeDisabled();
-		expect(githubBtn).toBeDisabled();
+	it('signs in with a password when the methods cannot be loaded', async () => {
+		const { fetchAuthOptions, login } = await import('#lib/api/auth.js');
+		vi.mocked(fetchAuthOptions).mockRejectedValue(new Error('offline'));
+		vi.mocked(login).mockResolvedValue({ message: 'ok', two_factor_required: false });
+		render(LoginPage);
+		expect(await screen.findByTestId('release-notes')).toBeInTheDocument();
+		expect(screen.queryByTestId('sign-in-methods')).not.toBeInTheDocument();
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+		await userEvent.type(screen.getByLabelText(/e-mail/i), 'demo@lilly.app');
+		await userEvent.type(screen.getByLabelText(/passwort/i), 'demo1234{Enter}');
+		expect(login).toHaveBeenCalledOnce();
+	});
+
+	it.each(['', '?reset=true'])('does not mention passkeys without them (%s)', async (query) => {
+		pageState.url = new URL(`http://localhost/login${query}`);
+		const { container } = render(LoginPage);
+		(await screen.findByTestId('release-notes')).remove();
+		expect(container).not.toHaveTextContent(/passkey/i);
 	});
 
 	it('enables configured providers and starts OAuth login', async () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
-		vi.mocked(fetchAuthOptions).mockResolvedValue({
-			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: false },
-			passkeys: false
-		});
+		vi.mocked(fetchAuthOptions).mockResolvedValue(options({ google: true }));
 		vi.mocked(startOAuth).mockReturnValue(new Promise(() => {}));
 		render(LoginPage);
-		const google = screen.getByTestId('oauth-google');
-		await vi.waitFor(() => expect(google).toBeEnabled());
+		const google = await screen.findByTestId('oauth-google');
 
 		await userEvent.setup().click(google);
 
 		expect(startOAuth).toHaveBeenCalledWith('google', 'login');
 		expect(screen.getByText('Weiterleitung …')).toBeInTheDocument();
-		expect(screen.getByTestId('oauth-github')).toBeDisabled();
+		expect(screen.queryByTestId('oauth-github')).not.toBeInTheDocument();
 	});
 
 	it('starts a configured GitHub login', async () => {
@@ -122,8 +151,7 @@ describe('Login Page', () => {
 		});
 		vi.mocked(startOAuth).mockReturnValue(new Promise(() => {}));
 		render(LoginPage);
-		const github = screen.getByTestId('oauth-github');
-		await vi.waitFor(() => expect(github).toBeEnabled());
+		const github = await screen.findByTestId('oauth-github');
 
 		await userEvent.setup().click(github);
 
@@ -133,15 +161,10 @@ describe('Login Page', () => {
 
 	it('reports OAuth startup errors and resets the loading state', async () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
-		vi.mocked(fetchAuthOptions).mockResolvedValue({
-			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: false },
-			passkeys: false
-		});
+		vi.mocked(fetchAuthOptions).mockResolvedValue(options({ google: true }));
 		vi.mocked(startOAuth).mockRejectedValue(new Error('OAuth-Start fehlgeschlagen'));
 		render(LoginPage);
-		const google = screen.getByTestId('oauth-google');
-		await vi.waitFor(() => expect(google).toBeEnabled());
+		const google = await screen.findByTestId('oauth-google');
 
 		await userEvent.setup().click(google);
 
@@ -151,15 +174,10 @@ describe('Login Page', () => {
 
 	it('navigates to the provider authorization URL after a successful OAuth start', async () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
-		vi.mocked(fetchAuthOptions).mockResolvedValue({
-			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: false },
-			passkeys: false
-		});
+		vi.mocked(fetchAuthOptions).mockResolvedValue(options({ google: true }));
 		vi.mocked(startOAuth).mockResolvedValue('#google-authorization');
 		render(LoginPage);
-		const google = screen.getByTestId('oauth-google');
-		await vi.waitFor(() => expect(google).toBeEnabled());
+		const google = await screen.findByTestId('oauth-google');
 
 		await userEvent.setup().click(google);
 
@@ -168,15 +186,10 @@ describe('Login Page', () => {
 
 	it('uses a safe fallback for untyped OAuth startup errors', async () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
-		vi.mocked(fetchAuthOptions).mockResolvedValue({
-			privacy_policy: { version: 'test-v1', url: '/privacy' },
-			oauth: { google: true, github: false },
-			passkeys: false
-		});
+		vi.mocked(fetchAuthOptions).mockResolvedValue(options({ google: true }));
 		vi.mocked(startOAuth).mockRejectedValue('untyped failure');
 		render(LoginPage);
-		const google = screen.getByTestId('oauth-google');
-		await vi.waitFor(() => expect(google).toBeEnabled());
+		const google = await screen.findByTestId('oauth-google');
 
 		await userEvent.setup().click(google);
 
@@ -236,9 +249,6 @@ describe('Login Page', () => {
 		pageState.url = new URL('http://localhost/login?reset=true');
 		render(LoginPage);
 		expect(screen.getByRole('status')).toHaveTextContent(/Passwort erfolgreich geändert/i);
-		expect(screen.getByRole('status')).toHaveTextContent(
-			/Falls du Passkeys nutzt, gelten sie weiter/
-		);
 	});
 
 	it.each([
@@ -530,20 +540,27 @@ describe('Login Page', () => {
 	describe('with passkeys', () => {
 		async function renderWithPasskeys() {
 			const { fetchAuthOptions } = await import('#lib/api/auth.js');
-			vi.mocked(fetchAuthOptions).mockResolvedValue({
-				privacy_policy: { version: 'test-v1', url: '/privacy' },
-				oauth: { google: true, github: true },
-				passkeys: true
-			});
+			vi.mocked(fetchAuthOptions).mockResolvedValue(
+				options({ google: true, github: true, passkeys: true })
+			);
 			const view = render(LoginPage);
 			await vi.waitFor(() => expect(passkeys.offer).toHaveBeenCalled());
 			return view;
 		}
 
-		it('hides the button when the server has no passkeys', async () => {
+		it('offers no autofill when the server has no passkeys', async () => {
 			render(LoginPage);
-			await vi.waitFor(() => expect(screen.queryByTestId('passkey-login')).not.toBeInTheDocument());
+			await screen.findByTestId('release-notes');
 			expect(passkeys.offer).not.toHaveBeenCalled();
+		});
+
+		it('says after a password reset that passkeys stay valid', async () => {
+			pageState.url = new URL('http://localhost/login?reset=true');
+			await renderWithPasskeys();
+			expect(screen.getByTestId('login-success')).not.toHaveTextContent(/passkey/i);
+			expect(screen.getByTestId('sign-in-methods')).toHaveTextContent(
+				'Deine Passkeys gelten weiter. Prüfe sie nach der Anmeldung im Profil unter „Anmeldung und Sicherheit“.'
+			);
 		});
 
 		it('signs in without an email address', async () => {

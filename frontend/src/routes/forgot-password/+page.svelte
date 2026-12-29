@@ -1,14 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { requestPasswordReset } from '#lib/api/auth.js';
+	import { fetchAuthOptions, requestPasswordReset } from '#lib/api/auth.js';
 	import { resolve } from '$app/paths';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 
 	let email = $state('');
 	// Do not accept input before the client-side request handler is attached.
 	let ready = $state(false);
+	let passkeysEnabled = $state(false);
 	onMount(() => {
 		ready = true;
+		void fetchAuthOptions()
+			.then((options) => (passkeysEnabled = options.passkeys))
+			// The sentence about passkeys is only a hint.
+			.catch(() => undefined);
 	});
 	let form = $state<HTMLFormElement>();
 	/** The field shows its errors only after the form was sent. */
@@ -55,10 +60,12 @@
 	<title>Zugang wiederherstellen – LILLY</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] flex items-center justify-center px-4 py-8 auth-background">
+<div
+	class="min-h-[calc(100vh-3.5rem)] flex items-start justify-center px-4 py-8 sm:py-16 auth-background"
+>
 	<section class="glass-elevated w-full max-w-[440px] p-8" aria-labelledby="forgot-title">
 		<h1 id="forgot-title" class="text-3xl font-bold mb-3" style="color: var(--color-brand-700);">
-			Passwort vergessen oder Passkey verloren?
+			Zugang wiederherstellen
 		</h1>
 		{#if submitted}
 			<div
@@ -77,8 +84,7 @@
 		{:else}
 			<p class="text-sm mb-6" style="color: var(--text-secondary);">
 				Gib deine E-Mail-Adresse ein. Wenn ein Konto existiert, senden wir dir einen sicheren Link.
-				Damit legst du ein neues Passwort fest. Hat dein Konto kein Passwort, kannst du über den
-				Link auch einen neuen Passkey anlegen.
+				Damit legst du ein neues Passwort fest.
 			</p>
 			{#if errorMessage}
 				<div
@@ -128,6 +134,12 @@
 				Zurück zur Anmeldung
 			</a>
 		</p>
+		<!-- Last, so that nothing above moves when the sentence appears. -->
+		{#if passkeysEnabled && !submitted}
+			<p class="mt-6 text-sm" style="color: var(--text-secondary);">
+				Hat dein Konto kein Passwort, kannst du über den Link auch einen neuen Passkey anlegen.
+			</p>
+		{/if}
 	</section>
 </div>
 

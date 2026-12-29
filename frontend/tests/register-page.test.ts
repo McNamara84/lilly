@@ -26,6 +26,14 @@ const passkeys = vi.hoisted(() => ({ supported: vi.fn(), register: vi.fn() }));
 vi.mock('#lib/passkeys/browser.js', () => ({ passkeysSupported: passkeys.supported }));
 vi.mock('#lib/passkeys/ceremonies.js', () => ({ registerWithPasskey: passkeys.register }));
 
+/** Whether the elements appear on the page in this order. */
+function expectOrder(...elements: HTMLElement[]) {
+	for (const [index, element] of elements.slice(1).entries())
+		expect(
+			elements[index].compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+}
+
 describe('Register Page', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
@@ -52,27 +60,43 @@ describe('Register Page', () => {
 		expect(screen.getByRole('button', { name: /^registrieren$/i })).toBeInTheDocument();
 	});
 
-	it('renders OAuth buttons as disabled', () => {
+	it('keeps the form and its link above the sign-in methods', async () => {
 		render(RegisterPage);
+		expect(screen.queryByTestId('sign-in-methods')).not.toBeInTheDocument();
+		expectOrder(
+			screen.getByTestId('register-form'),
+			screen.getByRole('link', { name: 'Anmelden' }),
+			await screen.findByTestId('sign-in-methods')
+		);
+	});
 
-		const googleBtn = screen.getByRole('button', { name: /google/i });
-		const githubBtn = screen.getByRole('button', { name: /github/i });
-
-		expect(googleBtn).toBeDisabled();
-		expect(githubBtn).toBeDisabled();
+	it('mentions neither passkeys nor providers without them', async () => {
+		const { fetchAuthOptions } = await import('#lib/api/auth.js');
+		vi.mocked(fetchAuthOptions).mockResolvedValue({
+			privacy_policy: { version: 'test-v1', url: '/privacy' },
+			oauth: { google: false, github: false },
+			passkeys: false
+		});
+		const { container } = render(RegisterPage);
+		await screen.findByText('Version test-v1');
+		expect(container).not.toHaveTextContent(/passkey|google|github|weiter mit/i);
 	});
 
 	it('requires consent and sends its version when starting OAuth registration', async () => {
 		const { startOAuth } = await import('#lib/api/auth.js');
 		vi.mocked(startOAuth).mockReturnValue(new Promise(() => {}));
 		render(RegisterPage);
-		const google = screen.getByTestId('oauth-google');
-		await screen.findByText('Version test-v1');
-		expect(google).toBeDisabled();
+		const google = await screen.findByTestId('oauth-google');
+		// Fields that the provider fills in stay unmarked, even after an attempt with a password.
+		await userEvent.click(screen.getByTestId('submit-button'));
+		await userEvent.click(google);
+		expect(screen.getByText('Bitte stimme der Datenschutzerklärung zu.')).toBeInTheDocument();
+		expect(screen.getByLabelText(/datenschutzerklärung/i)).toHaveFocus();
+		expect(screen.queryByText(/ist erforderlich/)).not.toBeInTheDocument();
+		expect(startOAuth).not.toHaveBeenCalled();
 
-		await userEvent.setup().click(screen.getByLabelText(/datenschutzerklärung/i));
-		expect(google).toBeEnabled();
-		await userEvent.setup().click(google);
+		await userEvent.click(screen.getByLabelText(/datenschutzerklärung/i));
+		await userEvent.click(google);
 
 		expect(startOAuth).toHaveBeenCalledWith('google', 'register', {
 			privacy_consent: true,
@@ -461,13 +485,6 @@ describe('Register Page', () => {
 			if (consent) await userEvent.click(screen.getByLabelText(/datenschutzerklärung/i));
 		}
 		const submit = () => userEvent.click(screen.getByTestId('passkey-register'));
-
-		it('hides the button when the server has no passkeys', async () => {
-			render(RegisterPage);
-			await vi.waitFor(() =>
-				expect(screen.queryByTestId('passkey-register')).not.toBeInTheDocument()
-			);
-		});
 
 		it('creates an account without any password', async () => {
 			const { goto } = await import('$app/navigation');

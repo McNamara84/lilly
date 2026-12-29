@@ -4,7 +4,9 @@ import LoginPage from '../src/routes/login/+page.svelte';
 
 vi.mock('#lib/api/auth.js', () => ({
 	login: vi.fn(),
-	resendVerification: vi.fn()
+	resendVerification: vi.fn(),
+	fetchAuthOptions: vi.fn().mockRejectedValue(new Error('not needed here')),
+	startOAuth: vi.fn()
 }));
 
 vi.mock('$app/navigation', () => ({
