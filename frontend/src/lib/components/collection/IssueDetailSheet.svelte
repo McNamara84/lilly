@@ -553,36 +553,39 @@
 		</div>
 	</dialog>
 
-	{#if question?.kind === 'discard'}
-		<ConfirmDialog
-			heading="Änderungen verwerfen?"
-			confirm_label="Verwerfen"
-			cancel_label="Weiter bearbeiten"
-			onconfirm={() => {
-				confirmed = true;
-			}}
-			onclose={handleAnswer}
-		>
-			<p>Deine Änderungen an diesem Heft sind noch nicht gespeichert.</p>
-		</ConfirmDialog>
-	{:else if question?.kind === 'remove' && savedEntry}
-		<ConfirmDialog
-			heading="Eintrag entfernen?"
-			confirm_label="Eintrag entfernen"
-			onconfirm={() => run('delete', () => ondelete?.())}
-			onclose={handleAnswer}
-		>
-			<p>{entryName(savedEntry)} wird aus deiner Sammlung entfernt.</p>
-			<p>{removalLoss(savedEntry.notes, savedEntry.status === 'wanted' ? 0 : photoCount)}</p>
-		</ConfirmDialog>
-	{:else if question?.kind === 'photos'}
-		<ConfirmDialog
-			heading="Fotos löschen?"
-			confirm_label="Speichern und Fotos löschen"
-			onconfirm={() => run('save', store)}
-			onclose={handleAnswer}
-		>
-			<p>Gesuchte Hefte haben keine Fotos. {photoLoss(photoCount)}</p>
-		</ConfirmDialog>
-	{/if}
+	<!-- Every question gets its own dialog, because the last one may still be closing. -->
+	{#key question}
+		{#if question?.kind === 'discard'}
+			<ConfirmDialog
+				heading="Änderungen verwerfen?"
+				confirm_label="Verwerfen"
+				cancel_label="Weiter bearbeiten"
+				onconfirm={() => {
+					confirmed = true;
+				}}
+				onclose={handleAnswer}
+			>
+				<p>Deine Änderungen an diesem Heft sind noch nicht gespeichert.</p>
+			</ConfirmDialog>
+		{:else if question?.kind === 'remove' && savedEntry}
+			<ConfirmDialog
+				heading="Eintrag entfernen?"
+				confirm_label="Eintrag entfernen"
+				onconfirm={() => run('delete', () => ondelete?.())}
+				onclose={handleAnswer}
+			>
+				<p>{entryName(savedEntry)} wird aus deiner Sammlung entfernt.</p>
+				<p>{removalLoss(savedEntry.notes, savedEntry.status === 'wanted' ? 0 : photoCount)}</p>
+			</ConfirmDialog>
+		{:else if question?.kind === 'photos'}
+			<ConfirmDialog
+				heading="Fotos löschen?"
+				confirm_label="Speichern und Fotos löschen"
+				onconfirm={() => run('save', store)}
+				onclose={handleAnswer}
+			>
+				<p>Gesuchte Hefte haben keine Fotos. {photoLoss(photoCount)}</p>
+			</ConfirmDialog>
+		{/if}
+	{/key}
 {/if}

@@ -53,6 +53,8 @@
 	}
 
 	function handleClosed(event: Event & { currentTarget: HTMLDialogElement }) {
+		// The event follows a moment after closing. By then another question may have replaced this one.
+		if (!event.currentTarget.isConnected) return;
 		// Browsers ignore the page when Escape is pressed again and again.
 		if (pending) event.currentTarget.showModal();
 		else onclose();

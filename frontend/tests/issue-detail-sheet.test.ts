@@ -378,6 +378,24 @@ describe('IssueDetailSheet', () => {
 			expect(behind).not.toHaveBeenCalled();
 		});
 
+		it('asks again before the browser has reported the end of the last question', async () => {
+			await openSheet();
+			await changeNotes();
+			await pressEscape(sheet());
+			const first = question() as HTMLDialogElement;
+			// Browsers hide a dialog at once, but its event follows a moment later.
+			first.close = () => first.removeAttribute('open');
+			await userEvent.click(screen.getByRole('button', { name: 'Weiter bearbeiten' }));
+			expect(question()).toBeNull();
+
+			await pressEscape(sheet());
+			await fireEvent(first, new Event('close'));
+			expect(question()).toBeInTheDocument();
+
+			await userEvent.click(screen.getByRole('button', { name: 'Verwerfen' }));
+			expect(onclose).toHaveBeenCalledOnce();
+		});
+
 		it('closes completely when the browser closes the dialog without changes', async () => {
 			await openSheet();
 			sheet().close();
