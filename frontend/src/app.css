@@ -131,6 +131,11 @@
 	--bottom-nav-space: 0px;
 }
 
+/* The header covers the top of the page. */
+:root {
+	scroll-padding-top: 4rem;
+}
+
 /* Below Tailwind's `md`. */
 @media (width < 48rem) {
 	:root:has(.bottom-nav) {

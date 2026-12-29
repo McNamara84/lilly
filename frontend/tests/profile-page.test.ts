@@ -566,7 +566,7 @@ describe('Profile Page', () => {
 		expect(mockSetUser).toHaveBeenCalledWith(
 			expect.objectContaining({ display_name: 'Neue Sammlerin' })
 		);
-		expect(screen.getByTestId('profile-success')).toHaveTextContent('Profildaten gespeichert.');
+		expect(screen.getByTestId('profile-message')).toHaveTextContent('Profildaten gespeichert.');
 	});
 
 	it('validates editable fields before sending them', async () => {
@@ -618,7 +618,7 @@ describe('Profile Page', () => {
 		const name = await screen.findByTestId('profile-display-name-input');
 
 		await user.click(screen.getByTestId('save-profile'));
-		expect(await screen.findByTestId('profile-success')).toHaveTextContent(
+		expect(await screen.findByTestId('profile-message')).toHaveTextContent(
 			'Profildaten gespeichert.'
 		);
 		await user.clear(name);
@@ -626,7 +626,7 @@ describe('Profile Page', () => {
 		await user.click(screen.getByTestId('save-profile'));
 
 		expect(await screen.findByText(/muss 2 bis 100 Zeichen/)).toBeVisible();
-		expect(screen.queryByTestId('profile-success')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('profile-message')).not.toBeInTheDocument();
 		expect(mockUpdateProfile).toHaveBeenCalledOnce();
 	});
 
@@ -677,7 +677,7 @@ describe('Profile Page', () => {
 		await user.click(screen.getByTestId('delete-avatar'));
 		await waitFor(() => expect(mockDeleteAvatar).toHaveBeenCalledOnce());
 		expect(screen.queryByTestId('delete-avatar')).not.toBeInTheDocument();
-		expect(screen.getByTestId('profile-success')).toHaveTextContent('Avatar entfernt.');
+		expect(screen.getByTestId('avatar-message')).toHaveTextContent('Avatar entfernt.');
 	});
 
 	it.each([
@@ -697,7 +697,7 @@ describe('Profile Page', () => {
 		expect(screen.getByTestId('profile-avatar-camera-input')).toBeDisabled();
 
 		decoding.resolve(bitmap);
-		expect(await screen.findByTestId('profile-success')).toHaveTextContent('Avatar gespeichert.');
+		expect(await screen.findByTestId('avatar-message')).toHaveTextContent('Avatar gespeichert.');
 		const [uploaded] = mockUploadAvatar.mock.lastCall!;
 		expect(uploaded.size).toBeLessThan(5 * 1024 * 1024);
 	});
@@ -715,14 +715,16 @@ describe('Profile Page', () => {
 		const input = await screen.findByTestId('profile-avatar-input');
 
 		await user.upload(input, new File(['text'], 'avatar.txt', { type: 'text/plain' }));
-		expect(await screen.findByTestId('profile-error')).toHaveTextContent('JPEG-, PNG- oder WebP');
+		expect(await screen.findByTestId('avatar-message')).toHaveTextContent('JPEG-, PNG- oder WebP');
 		expect(mockUploadAvatar).not.toHaveBeenCalled();
 
 		await user.upload(
 			input,
 			new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' })
 		);
-		await waitFor(() => expect(screen.getByTestId('profile-error')).toHaveTextContent('höchstens'));
+		await waitFor(() =>
+			expect(screen.getByTestId('avatar-message')).toHaveTextContent('höchstens')
+		);
 		expect(mockUploadAvatar).not.toHaveBeenCalled();
 	});
 
@@ -732,11 +734,11 @@ describe('Profile Page', () => {
 		const input = await screen.findByTestId('profile-avatar-input');
 
 		await user.upload(input, new File(['avatar'], 'avatar.png', { type: 'image/png' }));
-		expect(await screen.findByTestId('profile-success')).toHaveTextContent('Avatar gespeichert.');
+		expect(await screen.findByTestId('avatar-message')).toHaveTextContent('Avatar gespeichert.');
 		await user.upload(input, new File(['text'], 'avatar.txt', { type: 'text/plain' }));
 
-		expect(await screen.findByTestId('profile-error')).toHaveTextContent('JPEG-, PNG- oder WebP');
-		expect(screen.queryByTestId('profile-success')).not.toBeInTheDocument();
+		expect(await screen.findByTestId('avatar-message')).toHaveTextContent('JPEG-, PNG- oder WebP');
+		expect(screen.queryByText('Avatar gespeichert.')).not.toBeInTheDocument();
 		expect(mockUploadAvatar).toHaveBeenCalledOnce();
 	});
 
@@ -846,7 +848,7 @@ describe('Profile Page', () => {
 				collection_public: true
 			})
 		);
-		expect(screen.getByTestId('profile-success')).toHaveTextContent('Sichtbarkeit gespeichert.');
+		expect(screen.getByTestId('visibility-message')).toHaveTextContent('Sichtbarkeit gespeichert.');
 		expect(screen.getByRole('link', { name: 'Öffentliche Sammlung ansehen' })).toHaveAttribute(
 			'href',
 			'/users/7/collection'
@@ -910,6 +912,38 @@ describe('Profile Page', () => {
 				'Die Sichtbarkeit konnte nicht gespeichert werden.'
 			)
 		);
+	});
+
+	it('keeps each message at its own button', async () => {
+		mockUpdateVisibility.mockRejectedValueOnce(new UserError('Speicherfehler'));
+		render(ProfilePage);
+		const user = userEvent.setup();
+		await user.click(await screen.findByTestId('save-profile'));
+		const saved = await screen.findByTestId('profile-message');
+		expect(screen.getByTestId('save-profile').closest('form')).toContainElement(saved);
+
+		await user.click(screen.getByTestId('save-visibility'));
+		const failed = await screen.findByTestId('visibility-message');
+		expect(failed).toHaveTextContent('Speicherfehler');
+		expect(screen.getByRole('region', { name: 'Sichtbarkeit' })).toContainElement(failed);
+		// The other action has its own message.
+		expect(saved).toBeInTheDocument();
+
+		await user.upload(
+			screen.getByTestId('profile-avatar-input'),
+			new File(['avatar'], 'avatar.png', { type: 'image/png' })
+		);
+		const avatar = await screen.findByTestId('avatar-message');
+		expect(screen.getByTestId('profile-avatar').parentElement).toContainElement(avatar);
+		expect(failed).toBeInTheDocument();
+		expect(screen.queryByTestId('profile-error')).not.toBeInTheDocument();
+	});
+
+	it('shows nothing but the failure when the profile cannot be loaded', async () => {
+		mockFetchOwnProfile.mockRejectedValueOnce(new UserError('Profilfehler'));
+		render(ProfilePage);
+		expect(await screen.findByTestId('profile-error')).toHaveTextContent('Profilfehler');
+		expect(screen.queryByTestId('save-profile')).not.toBeInTheDocument();
 	});
 
 	it('redirects unauthenticated users to login without requesting profile data', async () => {

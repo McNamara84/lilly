@@ -244,7 +244,7 @@ describe('Wanted add page', () => {
 
 		await waitFor(() => expect(mocks.addWantedBulk).toHaveBeenCalledWith([1], false));
 		expect(screen.getByRole('checkbox', { name: /Neuer Wunsch/ })).toBeDisabled();
-		expect(screen.getByText(/1 Hefte zur Wunschliste hinzugefügt/)).toBeInTheDocument();
+		expect(screen.getByTestId('selection-message')).toHaveTextContent(/^1 Heft hinzugefügt\.$/);
 	});
 
 	it('shows the saving state and handles an idempotent unchanged result', async () => {
@@ -276,7 +276,9 @@ describe('Wanted add page', () => {
 		await waitFor(() =>
 			expect(screen.getByRole('checkbox', { name: /Neuer Wunsch/ })).toBeDisabled()
 		);
-		expect(screen.getByText(/1 bereits vorhanden/)).toBeInTheDocument();
+		expect(screen.getByTestId('selection-message')).toHaveTextContent(
+			/^1 Heft bereits vorhanden\.$/
+		);
 	});
 
 	it('selects and deselects all available candidates on the current page', async () => {
@@ -431,7 +433,7 @@ describe('Wanted add page', () => {
 		await user.click(screen.getByTestId('add-selection'));
 
 		await waitFor(() => expect(screen.queryByText('Neuer Wunsch')).not.toBeInTheDocument());
-		expect(screen.getByText(/1 abgelehnt/)).toBeInTheDocument();
+		expect(screen.getByText('1 Heft abgelehnt.')).toBeInTheDocument();
 	});
 
 	it('shows loading, empty and error states', async () => {
@@ -454,6 +456,96 @@ describe('Wanted add page', () => {
 				'Die Serien konnten nicht geladen werden.'
 			)
 		);
+	});
+
+	describe('after adding the selection', () => {
+		const three = [1, 2, 3].map((id) => ({
+			...newCandidate,
+			issue_id: id,
+			issue_number: id,
+			title: `Heft ${id}`
+		}));
+		const entries = (...ids: number[]) => ids.map((id) => ({ issue_id: id, entry_id: id * 11 }));
+		const rejections = (...ids: number[]) =>
+			ids.map((id) => ({ issue_id: id, reason: 'already_owned' }));
+
+		async function addAll() {
+			mocks.fetchSeries.mockResolvedValue([series, secondSeries]);
+			mocks.fetchWantedCandidates.mockResolvedValue({
+				data: three,
+				page: 1,
+				per_page: 50,
+				total: 51
+			});
+			render(WantedAddPage);
+			await userEvent.selectOptions(await screen.findByLabelText('Serie'), 'maddrax');
+			await userEvent.click(await screen.findByTestId('toggle-all'));
+			await userEvent.click(screen.getByTestId('add-selection'));
+		}
+
+		it.each([
+			[
+				{
+					created: Array.from({ length: 48 }, () => entries(1)[0]),
+					unchanged: entries(2, 2),
+					rejected: rejections(3)
+				},
+				'48 Hefte hinzugefügt, 2 bereits vorhanden, 1 abgelehnt.'
+			],
+			[
+				{ created: entries(1, 2), unchanged: [], rejected: rejections(3) },
+				'2 Hefte hinzugefügt, 1 abgelehnt.'
+			],
+			[
+				{ created: [], unchanged: entries(1, 2), rejected: rejections(3) },
+				'2 Hefte bereits vorhanden, 1 abgelehnt.'
+			]
+		])('counts the results %#', async (result, text) => {
+			mocks.addWantedBulk.mockResolvedValue(result);
+			await addAll();
+			const message = await screen.findByTestId('selection-message');
+			expect(message.textContent?.trim()).toBe(text);
+			expect(screen.getByTestId('add-selection')).toAppearBefore(message);
+			expect(message).toAppearBefore(screen.getByTestId('candidate-list'));
+		});
+
+		it('still tells that everything was rejected when the list is empty', async () => {
+			mocks.addWantedBulk.mockResolvedValue({
+				created: [],
+				unchanged: [],
+				rejected: rejections(1, 2, 3)
+			});
+			await addAll();
+			expect(await screen.findByRole('alert')).toHaveTextContent('3 Hefte abgelehnt.');
+			expect(screen.queryByTestId('candidate-list')).not.toBeInTheDocument();
+		});
+
+		it.each(['series', 'page', 'search'])('forgets the result with another %s', async (change) => {
+			await addAll();
+			await screen.findByTestId('selection-message');
+			if (change === 'series')
+				await userEvent.selectOptions(screen.getByLabelText('Serie'), 'john-sinclair');
+			else
+				await userEvent.click(
+					screen.getByRole('button', { name: change === 'page' ? 'Weiter' : 'Suchen' })
+				);
+			expect(screen.queryByTestId('selection-message')).not.toBeInTheDocument();
+		});
+
+		it.each(['success', 'failure'])('says nothing about a list that was left (%s)', async (end) => {
+			const late = Promise.withResolvers<unknown>();
+			mocks.addWantedBulk.mockReturnValue(late.promise);
+			await addAll();
+			await userEvent.selectOptions(screen.getByLabelText('Serie'), 'john-sinclair');
+			const next = await screen.findByRole('checkbox', { name: /Heft 1/ });
+			await userEvent.click(next);
+
+			if (end === 'success') late.resolve({ created: [], unchanged: [], rejected: [] });
+			else late.reject(new Error('late'));
+			await waitFor(() => expect(screen.getByTestId('add-selection')).toBeEnabled());
+			expect(screen.queryByTestId('selection-message')).not.toBeInTheDocument();
+			expect(next).toBeChecked();
+		});
 	});
 
 	it('keeps the selection when bulk persistence fails', async () => {

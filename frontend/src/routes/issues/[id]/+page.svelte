@@ -45,6 +45,7 @@
 		type EditionChoice
 	} from '#lib/collection/editions.js';
 	import { entryName, losesPhotos, photoLoss, removalLoss } from '#lib/collection/removal.js';
+	import ActionMessage, { type ActionResult } from '#lib/components/ui/ActionMessage.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { radioGroupKeys } from '#lib/utils/radio-group.js';
 
@@ -54,7 +55,9 @@
 	let entry = $state<CollectionEntry | null>(null);
 	let entries = $state<CollectionEntry[]>([]);
 	let loading = $state(true);
-	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
+	/** The result of the last action on the shown copy. */
+	let entryMessage = $state.raw<ActionResult | null>(null);
 	let saving = $state(false);
 	/** The last known number, null means unknown. */
 	let photoCount = $state<number | null>(null);
@@ -112,6 +115,7 @@
 		status = selected?.status === 'missing' || !selected ? 'owned' : selected.status;
 		notes = selected?.notes ?? '';
 		chosenEdition = null;
+		entryMessage = null;
 	}
 
 	$effect(() => {
@@ -151,20 +155,16 @@
 		if (!currentIssueId || isNaN(currentIssueId)) {
 			issue = null;
 			entry = null;
-			error = 'Ungültige Heft-ID';
+			loadError = 'Ungültige Heft-ID';
 			loading = false;
 			return;
 		}
 		loading = true;
-		error = null;
+		loadError = null;
 		issue = null;
 		// Reset collection state before lookup to avoid stale data
-		entry = null;
 		entries = [];
-		conditionGrade = 'Z2';
-		status = 'owned';
-		notes = '';
-		chosenEdition = null;
+		selectEntry(null);
 		series = undefined;
 		try {
 			const loadedIssue = await fetchIssue(currentIssueId);
@@ -186,7 +186,7 @@
 				}
 			}
 		} catch (e) {
-			if (load === latestLoad) error = errorMessage(e, 'Das Heft konnte nicht geladen werden.');
+			if (load === latestLoad) loadError = errorMessage(e, 'Das Heft konnte nicht geladen werden.');
 		} finally {
 			if (load === latestLoad) loading = false;
 		}
@@ -196,6 +196,7 @@
 		if (!issue) return;
 		const shown = issue;
 		saving = true;
+		entryMessage = null;
 		try {
 			const created = await addToCollection({
 				...newEntryEdition(issue, edition),
@@ -206,8 +207,13 @@
 			if (issue !== shown) return;
 			entries = [...entries, created];
 			selectEntry(created);
+			entryMessage = { kind: 'success', text: 'Zur Sammlung hinzugefügt.' };
 		} catch (e) {
-			if (issue === shown) error = errorMessage(e, 'Das Heft konnte nicht hinzugefügt werden.');
+			if (issue === shown)
+				entryMessage = {
+					kind: 'error',
+					text: errorMessage(e, 'Das Heft konnte nicht hinzugefügt werden.')
+				};
 		} finally {
 			saving = false;
 		}
@@ -225,6 +231,7 @@
 		if (issue !== shown) return;
 		entries = entries.map((candidate) => (candidate.id === updated.id ? updated : candidate));
 		selectEntry(updated);
+		entryMessage = { kind: 'success', text: 'Gespeichert.' };
 	}
 
 	async function handleUpdate() {
@@ -234,11 +241,15 @@
 		}
 		const shown = issue;
 		saving = true;
+		entryMessage = null;
 		try {
 			await storeChanges();
 		} catch (e) {
 			if (issue === shown)
-				error = errorMessage(e, 'Die Änderungen konnten nicht gespeichert werden.');
+				entryMessage = {
+					kind: 'error',
+					text: errorMessage(e, 'Die Änderungen konnten nicht gespeichert werden.')
+				};
 		} finally {
 			saving = false;
 		}
@@ -252,6 +263,7 @@
 		if (issue !== shown) return;
 		entries = entries.filter((candidate) => candidate.id !== removed.id);
 		selectEntry(entries[0] ?? null);
+		entryMessage = { kind: 'success', text: 'Exemplar entfernt.' };
 	}
 
 	async function closeQuestion() {
@@ -275,9 +287,9 @@
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
 	{#if loading}
 		<p data-testid="loading-indicator">Lade Heft...</p>
-	{:else if error}
+	{:else if loadError}
 		<div role="alert" data-testid="error-message">
-			<p style="color: var(--color-error-foreground);">{error}</p>
+			<p style="color: var(--color-error-foreground);">{loadError}</p>
 		</div>
 	{:else if issue}
 		<div class="max-w-4xl mx-auto">
@@ -577,6 +589,7 @@
 							</button>
 						{/if}
 					</div>
+					<ActionMessage result={entryMessage} testid="entry-message" />
 
 					{#if isInCollection && entry && entry.status !== 'wanted' && status !== 'wanted'}
 						<PhotoUploader entryId={entry.id} onphotoschange={(count) => (photoCount = count)} />

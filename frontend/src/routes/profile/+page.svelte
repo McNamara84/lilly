@@ -26,6 +26,7 @@
 	import { DEFAULT_PHOTO_POLICY, fetchPhotoPolicy, type PhotoPolicy } from '#lib/api/media.js';
 	import { initials } from '#lib/community/initials.js';
 	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
+	import ActionMessage, { type ActionResult } from '#lib/components/ui/ActionMessage.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import { preparePhoto } from '#lib/media/prepare-photo.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
@@ -60,8 +61,10 @@
 	/** The name of the file that is still being prepared. */
 	let preparingAvatar = $state<string | null>(null);
 	let avatarVersion = $state(0);
-	let error = $state<string | null>(null);
-	let success = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
+	let avatarMessage = $state.raw<ActionResult | null>(null);
+	let profileMessage = $state.raw<ActionResult | null>(null);
+	let visibilityMessage = $state.raw<ActionResult | null>(null);
 	let fieldErrors = $state<Record<string, string>>({});
 	let privacyConsents = $state<PrivacyConsent[]>([]);
 	let privacyConsentsError = $state<string | null>(null);
@@ -91,7 +94,7 @@
 
 	async function loadProfile() {
 		loading = true;
-		error = null;
+		loadError = null;
 		privacyConsentsError = null;
 		deletionOptionsError = null;
 		const [profileResult, consentsResult, policyResult, deletionResult] = await Promise.allSettled([
@@ -108,7 +111,7 @@
 			location = profile.location ?? '';
 		} else {
 			const cause = profileResult.reason;
-			error = errorMessage(cause, 'Das Profil konnte nicht geladen werden.');
+			loadError = errorMessage(cause, 'Das Profil konnte nicht geladen werden.');
 		}
 		if (consentsResult.status === 'fulfilled') {
 			privacyConsents = consentsResult.value;
@@ -157,8 +160,7 @@
 
 	async function saveProfile(event: SubmitEvent) {
 		event.preventDefault();
-		error = null;
-		success = null;
+		profileMessage = null;
 		if (!validateProfileFields()) return;
 		profileSaving = true;
 		try {
@@ -170,10 +172,13 @@
 			displayName = updated.display_name;
 			location = updated.location ?? '';
 			if (auth.user) setUser({ ...auth.user, display_name: updated.display_name });
-			success = 'Profildaten gespeichert.';
+			profileMessage = { kind: 'success', text: 'Profildaten gespeichert.' };
 		} catch (cause) {
 			fieldErrors = rejectedFields(cause);
-			error = errorMessage(cause, 'Die Profildaten konnten nicht gespeichert werden.');
+			profileMessage = {
+				kind: 'error',
+				text: errorMessage(cause, 'Die Profildaten konnten nicht gespeichert werden.')
+			};
 		} finally {
 			profileSaving = false;
 		}
@@ -184,10 +189,9 @@
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file) return;
-		error = null;
-		success = null;
+		avatarMessage = null;
 		if (!photoPolicy.allowed_media_types.includes(file.type)) {
-			error = 'Bitte wähle ein JPEG-, PNG- oder WebP-Bild.';
+			avatarMessage = { kind: 'error', text: 'Bitte wähle ein JPEG-, PNG- oder WebP-Bild.' };
 			return;
 		}
 		avatarSaving = true;
@@ -195,15 +199,21 @@
 		try {
 			const prepared = await preparePhoto(file, photoPolicy);
 			if (prepared.size > photoPolicy.max_upload_bytes) {
-				error = `Das Bild darf höchstens ${formatBytes(photoPolicy.max_upload_bytes)} groß sein.`;
+				avatarMessage = {
+					kind: 'error',
+					text: `Das Bild darf höchstens ${formatBytes(photoPolicy.max_upload_bytes)} groß sein.`
+				};
 				return;
 			}
 			preparingAvatar = null;
 			profile = await uploadAvatar(prepared);
 			avatarVersion = Date.now();
-			success = 'Avatar gespeichert.';
+			avatarMessage = { kind: 'success', text: 'Avatar gespeichert.' };
 		} catch (cause) {
-			error = errorMessage(cause, 'Der Avatar konnte nicht gespeichert werden.');
+			avatarMessage = {
+				kind: 'error',
+				text: errorMessage(cause, 'Der Avatar konnte nicht gespeichert werden.')
+			};
 		} finally {
 			preparingAvatar = null;
 			avatarSaving = false;
@@ -212,14 +222,16 @@
 
 	async function removeAvatar() {
 		avatarSaving = true;
-		error = null;
-		success = null;
+		avatarMessage = null;
 		try {
 			await deleteAvatar();
 			if (profile) profile = { ...profile, avatar_url: null };
-			success = 'Avatar entfernt.';
+			avatarMessage = { kind: 'success', text: 'Avatar entfernt.' };
 		} catch (cause) {
-			error = errorMessage(cause, 'Der Avatar konnte nicht entfernt werden.');
+			avatarMessage = {
+				kind: 'error',
+				text: errorMessage(cause, 'Der Avatar konnte nicht entfernt werden.')
+			};
 		} finally {
 			avatarSaving = false;
 		}
@@ -246,8 +258,7 @@
 
 	async function saveVisibility() {
 		saving = true;
-		error = null;
-		success = null;
+		visibilityMessage = null;
 		try {
 			const settings = await updateVisibility({
 				profile_public: profilePublic,
@@ -259,9 +270,12 @@
 				profile.profile_public = profilePublic;
 				profile.collection_public = collectionPublic;
 			}
-			success = 'Sichtbarkeit gespeichert.';
+			visibilityMessage = { kind: 'success', text: 'Sichtbarkeit gespeichert.' };
 		} catch (cause) {
-			error = errorMessage(cause, 'Die Sichtbarkeit konnte nicht gespeichert werden.');
+			visibilityMessage = {
+				kind: 'error',
+				text: errorMessage(cause, 'Die Sichtbarkeit konnte nicht gespeichert werden.')
+			};
 		} finally {
 			saving = false;
 		}
@@ -364,6 +378,10 @@
 
 		{#if loading}
 			<p data-testid="profile-loading">Profil wird geladen …</p>
+		{:else if loadError}
+			<p role="alert" style="color: var(--color-error-foreground);" data-testid="profile-error">
+				{loadError}
+			</p>
 		{:else if profile}
 			<section class="glass-elevated mb-6 rounded-lg p-6" aria-labelledby="profile-data-heading">
 				<h2 id="profile-data-heading" class="mb-5 text-lg font-semibold">Profildaten</h2>
@@ -445,6 +463,7 @@
 								</button>
 							{/if}
 						</div>
+						<ActionMessage result={avatarMessage} testid="avatar-message" />
 					</div>
 				</div>
 
@@ -524,6 +543,7 @@
 						>
 							{profileSaving ? 'Speichern …' : 'Profildaten speichern'}
 						</button>
+						<ActionMessage result={profileMessage} testid="profile-message" />
 					</div>
 				</form>
 			</section>
@@ -642,6 +662,7 @@
 						</a>
 					{/if}
 				</div>
+				<ActionMessage result={visibilityMessage} testid="visibility-message" />
 			</section>
 
 			<section
@@ -691,18 +712,6 @@
 				{/if}
 			</section>
 		{/if}
-
-		<div class="mt-4 min-h-6" aria-live="polite">
-			{#if error}
-				<p role="alert" style="color: var(--color-error-foreground);" data-testid="profile-error">
-					{error}
-				</p>
-			{:else if success}
-				<p style="color: var(--color-success-foreground);" data-testid="profile-success">
-					{success}
-				</p>
-			{/if}
-		</div>
 	</div>
 </div>
 

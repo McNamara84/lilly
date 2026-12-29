@@ -179,7 +179,7 @@ test('protects same-tab edits and failed profile saves until persistence succeed
 		expect(dialogs).toHaveLength(3);
 		await expect(name).toHaveValue('Saved after update review');
 		await page.getByTestId('save-profile').click();
-		await expect(page.getByTestId('profile-success')).toContainText('Profildaten gespeichert.');
+		await expect(page.getByTestId('profile-message')).toContainText('Profildaten gespeichert.');
 		await update.click();
 		await expect(page.getByTestId('pwa-update-notice')).toHaveCount(0);
 		await expect(name).toHaveValue('Saved after update review');

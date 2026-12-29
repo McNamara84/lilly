@@ -651,6 +651,88 @@ describe('Issue Detail Page', () => {
 		});
 	});
 
+	describe('messages', () => {
+		const message = () => screen.findByTestId('entry-message');
+		const click = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+
+		async function open(entry: typeof sampleEntry | null = sampleEntry) {
+			mockGetAuthState.mockReturnValue(authedState());
+			mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
+			mockFetchCollectionEntryByIssue.mockResolvedValue(entry);
+			render(IssueDetailPage);
+			await screen.findByRole('button', {
+				name: entry ? 'Speichern' : 'Zur Sammlung hinzufügen'
+			});
+		}
+
+		it('keeps the form and the note when saving fails', async () => {
+			await open({ ...sampleEntry, notes: '' });
+			mockUpdateCollectionEntry.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+			await userEvent.type(screen.getByLabelText('Notizen'), 'Regal 3');
+			await click('Speichern');
+			expect(await message()).toHaveTextContent('nicht erreichbar');
+			expect(screen.getByLabelText('Notizen')).toHaveValue('Regal 3');
+			expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Speichern' })).toAppearBefore(await message());
+			expect(screen.queryByTestId('error-message')).not.toBeInTheDocument();
+		});
+
+		it('confirms saving until another copy is chosen', async () => {
+			await open();
+			mockUpdateCollectionEntry.mockResolvedValue(sampleEntry);
+			await click('Speichern');
+			expect(await message()).toHaveTextContent('Gespeichert.');
+			await click('+ Weiteres Exemplar');
+			expect(screen.queryByTestId('entry-message')).not.toBeInTheDocument();
+		});
+
+		it('confirms adding and keeps the form when it fails', async () => {
+			await open(null);
+			mockAddToCollection
+				.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+				.mockResolvedValueOnce(sampleEntry);
+			await userEvent.type(screen.getByLabelText('Notizen'), 'Regal 3');
+			await click('Zur Sammlung hinzufügen');
+			expect(await message()).toHaveTextContent('nicht erreichbar');
+			expect(screen.getByLabelText('Notizen')).toHaveValue('Regal 3');
+			await click('Zur Sammlung hinzufügen');
+			await waitFor(async () =>
+				expect(await message()).toHaveTextContent('Zur Sammlung hinzugefügt.')
+			);
+		});
+
+		it('confirms the removal', async () => {
+			await open();
+			mockDeleteCollectionEntry.mockResolvedValue(undefined);
+			await click('Entfernen');
+			await click('Eintrag entfernen');
+			expect(await message()).toHaveTextContent('Exemplar entfernt.');
+			expect(screen.getByRole('button', { name: 'Zur Sammlung hinzufügen' })).toBeInTheDocument();
+		});
+
+		it('confirms a change that also removes the photos', async () => {
+			mockFetchCollectionPhotos.mockResolvedValue([{ id: 1 }]);
+			await open();
+			await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('1/'));
+			mockUpdateCollectionEntry.mockResolvedValue({ ...sampleEntry, status: 'wanted' });
+			await userEvent.click(screen.getByRole('radio', { name: 'Gesucht' }));
+			await click('Speichern');
+			await click('Speichern und Fotos löschen');
+			expect(await message()).toHaveTextContent('Gespeichert.');
+		});
+
+		it('says nothing on the next issue', async () => {
+			await open();
+			mockUpdateCollectionEntry.mockResolvedValue(sampleEntry);
+			await click('Speichern');
+			await message();
+			mockPage.set(pageOf('43'));
+			await waitFor(() => expect(mockFetchIssue).toHaveBeenCalledWith(43));
+			await screen.findByRole('button', { name: 'Speichern' });
+			expect(screen.queryByTestId('entry-message')).not.toBeInTheDocument();
+		});
+	});
+
 	it('shows error when add fails', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchIssue.mockResolvedValue(sampleIssue);

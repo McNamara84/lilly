@@ -151,8 +151,13 @@ describe('collection import and export page', () => {
 		window.history.replaceState(null, '', '/collection/import?job=missing');
 		mocks.fetchImport.mockRejectedValue(cause);
 		render(CollectionImport);
-		expect(await screen.findByRole('alert')).toHaveTextContent(message);
+		const alert = await screen.findByRole('alert');
+		expect(alert).toHaveTextContent(message);
+		expect(alert).toBe(screen.getByTestId('transfer-error'));
 		expect(screen.getByLabelText('Bestandsdatei')).not.toBeDisabled();
+		await upload();
+		await screen.findByTestId('import-result');
+		expect(alert).not.toBeInTheDocument();
 	});
 	it('waits for session verification before restoring a private import', () => {
 		Object.assign(mocks.auth, { isLoading: true, isAuthenticated: false });
@@ -488,6 +493,134 @@ describe('collection import and export page', () => {
 			expect(mocks.refresh).not.toHaveBeenCalled();
 		}
 	);
+	describe('messages', () => {
+		const scrolled = vi.fn<(element: Element) => void>();
+		beforeEach(() => {
+			vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+				scrolled(this);
+			});
+		});
+		const refresh = () =>
+			fireEvent.click(screen.getByRole('button', { name: 'Status aktualisieren' }));
+
+		it.each([
+			['CSV herunterladen', 'export-message'],
+			['JSON-Vorlage', 'template-message']
+		])('shows a failed download next to %s', async (name, testid) => {
+			mocks.download.mockRejectedValueOnce(new UserError('Download unterbrochen'));
+			render(CollectionImport);
+			const button = screen.getByRole('button', { name });
+			await fireEvent.click(button);
+			const message = await screen.findByTestId(testid);
+			expect(message).toHaveTextContent('Download unterbrochen');
+			expect(button.parentElement!.nextElementSibling!.parentElement).toContainElement(message);
+
+			// The other download keeps the message, a second attempt replaces it.
+			await fireEvent.click(
+				screen.getByRole('button', {
+					name: name === 'JSON-Vorlage' ? 'CSV herunterladen' : 'JSON-Vorlage'
+				})
+			);
+			await waitFor(() => expect(button).toBeEnabled());
+			expect(message).toBeInTheDocument();
+			await fireEvent.click(button);
+			await waitFor(() => expect(message).not.toBeInTheDocument());
+		});
+
+		it('shows a rejected file next to its button until another one is chosen', async () => {
+			mocks.preview.mockRejectedValueOnce(new UserError('Ungültige CSV-Spalten'));
+			render(CollectionImport);
+			await upload();
+			const message = await screen.findByTestId('preview-message');
+			expect(message).toHaveTextContent('Ungültige CSV-Spalten');
+			expect(screen.getByLabelText('Bestandsdatei').closest('form')).toContainElement(message);
+			await fireEvent.change(screen.getByLabelText('Bestandsdatei'), {
+				target: { files: [new File(['{}'], 'zweite.json')] }
+			});
+			expect(message).not.toBeInTheDocument();
+		});
+
+		it('brings the result of the check into view', async () => {
+			render(CollectionImport);
+			await upload();
+			const result = await screen.findByTestId('import-result');
+			await waitFor(() => expect(scrolled).toHaveBeenCalledExactlyOnceWith(result));
+			expect(result).toContainElement(screen.getByRole('heading', { name: 'Vorschau bereit' }));
+		});
+
+		it('shows a failed start and the end of the import in the result', async () => {
+			mocks.commit
+				.mockRejectedValueOnce(new UserError('Start unterbrochen'))
+				.mockResolvedValueOnce(job({ status: 'completed' }));
+			render(CollectionImport);
+			await upload();
+			await fireEvent.click(await screen.findByTestId('collection-import-confirm'));
+			const message = await screen.findByTestId('job-message');
+			expect(message).toHaveTextContent('Start unterbrochen');
+			expect(screen.getByTestId('import-result')).toContainElement(message);
+
+			await fireEvent.click(screen.getByTestId('collection-import-confirm'));
+			await waitFor(() =>
+				expect(screen.getByTestId('job-message')).toHaveTextContent(
+					'Die Sammlung und der Offline-Bestand wurden aktualisiert.'
+				)
+			);
+			expect(scrolled).toHaveBeenLastCalledWith(screen.getByTestId('job-message'));
+		});
+
+		it.each([
+			['the end', () => mocks.fetchImport.mockResolvedValue(job({ status: 'completed' }))],
+			['a failure', () => mocks.fetchImport.mockRejectedValue(new UserError('Unterbrochen'))]
+		])('does not move the page when the automatic refresh brings %s', async (_, prepare) => {
+			prepare();
+			render(CollectionImport);
+			await upload();
+			const confirm = await screen.findByTestId('collection-import-confirm');
+			scrolled.mockClear();
+			vi.useFakeTimers();
+			try {
+				await fireEvent.click(confirm);
+				await vi.advanceTimersByTimeAsync(1_500);
+				expect(screen.getByTestId('job-message')).toBeInTheDocument();
+				expect(scrolled).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('does not move the page when it opens a finished import', async () => {
+			window.history.replaceState(null, '', '/collection/import?job=job-1');
+			render(CollectionImport);
+			expect(await screen.findByTestId('job-message')).toHaveTextContent('wurden aktualisiert');
+			expect(scrolled).not.toHaveBeenCalled();
+		});
+
+		it('leaves the message alone while turning the pages of a finished import', async () => {
+			mocks.fetchImport.mockResolvedValue(job({ status: 'completed', total_rows: 301 }));
+			render(CollectionImport);
+			await upload();
+			await screen.findByTestId('import-result');
+			await refresh();
+			const message = await screen.findByTestId('job-message');
+			scrolled.mockClear();
+
+			mocks.fetchImport.mockResolvedValueOnce(
+				job({ status: 'completed', total_rows: 301, page: 2 })
+			);
+			await fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+			await screen.findByText('Seite 2');
+			expect(screen.getByTestId('job-message')).toBe(message);
+			expect(scrolled).not.toHaveBeenCalled();
+
+			mocks.fetchImport.mockRejectedValueOnce(new UserError('Seite unterbrochen'));
+			await fireEvent.click(screen.getByRole('button', { name: 'Zurück' }));
+			const failed = await screen.findByTestId('page-message');
+			expect(failed).toHaveTextContent('Seite unterbrochen');
+			expect(screen.getByRole('button', { name: 'Weiter' })).toAppearBefore(failed);
+			expect(message).toBeInTheDocument();
+		});
+	});
+
 	it('downloads complete formats and templates using distinct actions', async () => {
 		render(CollectionImport);
 		for (const [name, format, template] of [

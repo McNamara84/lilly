@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { errorMessage } from '#lib/errors/index.js';
@@ -17,6 +17,7 @@
 		type TransferFormat,
 		type TransferJob
 	} from '#lib/api/collection-transfer.js';
+	import ActionMessage, { type ActionResult } from '#lib/components/ui/ActionMessage.svelte';
 	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
@@ -26,8 +27,14 @@
 	let format = $state<TransferFormat>('csv');
 	let job = $state<TransferJob | null>(null);
 	let busy = $state(false);
-	let error = $state<string | null>(null);
-	let notice = $state<string | null>(null);
+	/** Only about the import that the address names. */
+	let restoreError = $state<string | null>(null);
+	let exportMessage = $state.raw<ActionResult | null>(null);
+	let templateMessage = $state.raw<ActionResult | null>(null);
+	let previewMessage = $state.raw<ActionResult | null>(null);
+	let jobMessage = $state.raw<ActionResult | null>(null);
+	let pageMessage = $state.raw<ActionResult | null>(null);
+	let resultSection = $state<HTMLElement>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let disposed = false;
 	let requestGeneration = 0;
@@ -61,7 +68,8 @@
 	function isCurrent(generation: number) {
 		return !disposed && generation === requestGeneration;
 	}
-	async function acceptResult(result: TransferJob, generation: number) {
+	/** `automatic` tells that nobody waits for the end of the import at its button. */
+	async function acceptResult(result: TransferJob, generation: number, automatic = false) {
 		if (!isCurrent(generation)) return;
 		job = result;
 		if (result.format === 'csv' || result.format === 'json') format = result.format;
@@ -72,50 +80,75 @@
 			});
 		if (result.status === 'completed') {
 			const refreshed = await (snapshotRefresh ??= refreshImportedCollection());
-			if (isCurrent(generation))
-				notice = refreshed
-					? 'Die Sammlung und der Offline-Bestand wurden aktualisiert.'
-					: 'Der Import ist auf dem Server abgeschlossen. Der Offline-Bestand konnte noch nicht aktualisiert werden. Öffne die Sammlung erneut, sobald die Verbindung verfügbar ist.';
+			// Turning the pages of a finished import leaves its message alone.
+			if (isCurrent(generation) && jobMessage?.kind !== 'success')
+				jobMessage = {
+					kind: 'success',
+					text: refreshed
+						? 'Die Sammlung und der Offline-Bestand wurden aktualisiert.'
+						: 'Der Import ist auf dem Server abgeschlossen. Der Offline-Bestand konnte noch nicht aktualisiert werden. Öffne die Sammlung erneut, sobald die Verbindung verfügbar ist.',
+					automatic
+				};
 		} else if (['queued', 'running'].includes(result.status)) {
-			timer = setTimeout(() => void reload(result.page), 1_500);
+			timer = setTimeout(() => void refreshStatus(true), 1_500);
 		}
 	}
 	async function restore(id: string) {
 		const generation = beginJobRequest();
 		busy = true;
 		try {
-			await acceptResult(await fetchCollectionImport(id), generation);
+			await acceptResult(await fetchCollectionImport(id), generation, true);
 		} catch (cause) {
 			if (isCurrent(generation))
-				error = errorMessage(cause, 'Der Auftrag konnte nicht geladen werden.');
+				restoreError = errorMessage(cause, 'Der Auftrag konnte nicht geladen werden.');
 		} finally {
 			if (!disposed) busy = false;
 		}
 	}
-	async function reload(page = 1) {
+	async function refreshStatus(automatic = false) {
 		if (!job || disposed) return;
 		const generation = beginJobRequest();
-		error = null;
+		if (!automatic) jobMessage = null;
 		try {
-			await acceptResult(await fetchCollectionImport(job.id, page), generation);
+			await acceptResult(await fetchCollectionImport(job.id, job.page), generation, automatic);
 		} catch (cause) {
 			if (isCurrent(generation))
-				error = errorMessage(cause, 'Der Auftragsstatus konnte nicht geladen werden.');
+				jobMessage = {
+					kind: 'error',
+					text: errorMessage(cause, 'Der Auftragsstatus konnte nicht geladen werden.'),
+					automatic
+				};
+		}
+	}
+	async function turnPage(step: 1 | -1) {
+		if (!job || disposed) return;
+		const generation = beginJobRequest();
+		pageMessage = null;
+		try {
+			await acceptResult(await fetchCollectionImport(job.id, job.page + step), generation, true);
+		} catch (cause) {
+			if (isCurrent(generation))
+				pageMessage = {
+					kind: 'error',
+					text: errorMessage(cause, 'Die Seite konnte nicht geladen werden.')
+				};
 		}
 	}
 	async function preview() {
 		if (!file || busy || unavailable) return;
+		clearPreview();
 		const generation = beginJobRequest();
 		busy = true;
-		error = null;
-		notice = null;
-		job = null;
-		snapshotRefresh = undefined;
 		try {
 			await acceptResult(await previewCollectionImport(file, format), generation);
+			await tick();
+			if (isCurrent(generation)) resultSection?.scrollIntoView({ block: 'nearest' });
 		} catch (cause) {
 			if (isCurrent(generation))
-				error = errorMessage(cause, 'Die Datei konnte nicht geprüft werden.');
+				previewMessage = {
+					kind: 'error',
+					text: errorMessage(cause, 'Die Datei konnte nicht geprüft werden.')
+				};
 		} finally {
 			if (!disposed) busy = false;
 		}
@@ -124,23 +157,30 @@
 		if (!job || busy || unavailable) return;
 		const generation = beginJobRequest();
 		busy = true;
-		error = null;
+		jobMessage = null;
 		try {
 			await acceptResult(await commitCollectionImport(job.id), generation);
 		} catch (cause) {
 			if (isCurrent(generation))
-				error = errorMessage(cause, 'Der Import konnte nicht gestartet werden.');
+				jobMessage = {
+					kind: 'error',
+					text: errorMessage(cause, 'Der Import konnte nicht gestartet werden.')
+				};
 		} finally {
 			if (!disposed) busy = false;
 		}
 	}
 	async function download(selected: TransferFormat, template = false) {
+		const show = (result: ActionResult | null) => {
+			if (template) templateMessage = result;
+			else exportMessage = result;
+		};
 		busy = true;
-		error = null;
+		show(null);
 		try {
 			await downloadCollection(selected, template);
 		} catch (cause) {
-			if (!disposed) error = errorMessage(cause, 'Der Download ist fehlgeschlagen.');
+			show({ kind: 'error', text: errorMessage(cause, 'Der Download ist fehlgeschlagen.') });
 		} finally {
 			if (!disposed) busy = false;
 		}
@@ -148,8 +188,7 @@
 	function clearPreview() {
 		beginJobRequest();
 		job = null;
-		notice = null;
-		error = null;
+		restoreError = previewMessage = jobMessage = pageMessage = null;
 		snapshotRefresh = undefined;
 	}
 </script>
@@ -161,10 +200,13 @@
 	{#if offlineUnavailable}<p role="status" class="glass-elevated rounded-xl p-4">
 			Import und Export benötigen eine Internetverbindung.
 		</p>{/if}
-	{#if error}<p role="alert" class="glass-elevated rounded-xl p-4" data-testid="transfer-error">
-			{error}
+	{#if restoreError}<p
+			role="alert"
+			class="notice-error rounded-xl p-4"
+			data-testid="transfer-error"
+		>
+			{restoreError}
 		</p>{/if}
-	{#if notice}<p role="status" class="glass-elevated rounded-xl p-4">{notice}</p>{/if}
 	<section
 		class="glass-elevated space-y-4 rounded-xl p-6"
 		aria-labelledby="collection-export-heading"
@@ -196,6 +238,7 @@
 				JSON herunterladen
 			</button>
 		</div>
+		<ActionMessage result={exportMessage} testid="export-message" />
 	</section>
 	<section
 		class="glass-elevated space-y-4 rounded-xl p-6"
@@ -228,6 +271,7 @@
 				JSON-Vorlage
 			</button>
 		</div>
+		<ActionMessage result={templateMessage} testid="template-message" />
 		<form
 			class="space-y-4"
 			onsubmit={(event) => {
@@ -272,10 +316,12 @@
 			>
 				{busy ? 'Bitte warten …' : 'Datei prüfen'}
 			</button>
+			<ActionMessage result={previewMessage} testid="preview-message" />
 		</form>
 	</section>
 	{#if job}
 		<section
+			bind:this={resultSection}
 			class="glass-elevated space-y-4 rounded-xl p-6"
 			aria-labelledby="import-result-heading"
 			aria-busy={job.status === 'running' || job.status === 'queued'}
@@ -315,10 +361,11 @@
 				type="button"
 				class="btn variant-soft"
 				disabled={busy || unavailable}
-				onclick={() => reload(job?.page)}
+				onclick={() => refreshStatus()}
 			>
 				Status aktualisieren
 			</button>
+			<ActionMessage result={jobMessage} testid="job-message" />
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll wide results.) -->
 			<div class="overflow-x-auto" role="region" aria-label="Import-Ergebnistabelle" tabindex="0">
 				<table class="w-full text-left text-sm">
@@ -347,7 +394,7 @@
 					type="button"
 					class="btn variant-soft"
 					disabled={job.page <= 1 || busy || unavailable}
-					onclick={() => reload((job?.page ?? 1) - 1)}
+					onclick={() => turnPage(-1)}
 				>
 					Zurück
 				</button>
@@ -356,11 +403,12 @@
 					type="button"
 					class="btn variant-soft"
 					disabled={job.page * job.per_page >= job.total_rows || busy || unavailable}
-					onclick={() => reload((job?.page ?? 1) + 1)}
+					onclick={() => turnPage(1)}
 				>
 					Weiter
 				</button>
 			</nav>
+			<ActionMessage result={pageMessage} testid="page-message" />
 		</section>
 	{/if}
 </div>
