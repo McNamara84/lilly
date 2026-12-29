@@ -138,10 +138,34 @@ describe('Admin Series Page', () => {
 			expect(screen.getByTestId('series-table')).toBeInTheDocument();
 		});
 
-		const buttons = screen.getAllByTestId('toggle-active-button');
-		await user.click(buttons[0]);
+		await user.click(screen.getByTestId('toggle-active-button'));
+		const dialog = screen.getByRole('alertdialog', { name: '„Maddrax“ deaktivieren?' });
+		expect(dialog).toHaveAccessibleDescription(
+			'Die Serie verschwindet für alle Mitglieder aus Sammlung, Suche, Listen und Tausch. Ihre Einträge bleiben gespeichert und erscheinen wieder, wenn du die Serie nach einer Importprüfung erneut veröffentlichst.'
+		);
+		await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+		expect(deactivateSeries).not.toHaveBeenCalled();
 
-		expect(deactivateSeries).toHaveBeenCalledWith('maddrax');
+		await user.click(screen.getByTestId('toggle-active-button'));
+		await user.click(screen.getByRole('button', { name: 'Serie deaktivieren' }));
+
+		expect(deactivateSeries).toHaveBeenCalledExactlyOnceWith('maddrax');
+		await waitFor(() => expect(fetchAllSeries).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument());
+		expect(screen.getByTestId('admin-series-title')).toHaveFocus();
+	});
+
+	it('keeps the table and the question when the deactivation fails', async () => {
+		vi.mocked(fetchAllSeries).mockResolvedValue(mockSeries);
+		vi.mocked(deactivateSeries).mockRejectedValue(new Error('Keine Verbindung'));
+		render(AdminSeriesPage);
+
+		await userEvent.click(await screen.findByTestId('toggle-active-button'));
+		await userEvent.click(screen.getByTestId('confirm-button'));
+
+		expect(await screen.findByTestId('confirm-error')).toHaveTextContent('Keine Verbindung');
+		expect(screen.getByTestId('series-table')).toBeInTheDocument();
+		expect(fetchAllSeries).toHaveBeenCalledOnce();
 	});
 
 	it('does not expose direct activation for an inactive series', async () => {
@@ -202,6 +226,12 @@ describe('Admin Series Page', () => {
 		await userEvent.click(
 			within(second).getByRole('button', { name: 'Deaktivieren: Maddrax, 2. Auflage' })
 		);
+		const dialog = screen.getByRole('alertdialog', {
+			name: '„2. Auflage“ von „Maddrax“ deaktivieren?'
+		});
+		expect(dialog).toHaveAccessibleDescription(/^Die Auflage verschwindet für alle Mitglieder/);
+		expect(dialog).toHaveAccessibleDescription(/wenn du die Auflage nach einer Importprüfung/);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Auflage deaktivieren' }));
 		expect(deactivateEdition).toHaveBeenCalledWith('maddrax', '2');
 		expect(deactivateSeries).not.toHaveBeenCalled();
 		await waitFor(() => expect(fetchAllSeries).toHaveBeenCalledTimes(2));

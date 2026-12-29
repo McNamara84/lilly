@@ -510,3 +510,36 @@ export async function retryFeedbackDelivery(id: number): Promise<void> {
 	});
 	if (!response.ok) await handleResponse(response);
 }
+
+/** An accepted trade in which only one member has confirmed the receipt. */
+export interface OneSidedTrade {
+	id: number;
+	confirmed_by: string;
+	waiting_for: string;
+	/** Number of copies of both sides. */
+	issue_count: number;
+	/** UTC without a time zone suffix, like `confirmed_at`. */
+	accepted_at: string;
+	confirmed_at: string;
+}
+
+export interface OneSidedTrades {
+	/** Also counts the trades beyond the returned ones. */
+	total: number;
+	/** Oldest confirmation first. */
+	trades: OneSidedTrade[];
+}
+
+export async function fetchOneSidedTrades(): Promise<OneSidedTrades> {
+	const response = await apiFetch(`${API_BASE}/admin/trades`, { credentials: 'same-origin' });
+	return handleResponse<OneSidedTrades>(response);
+}
+
+/** Cancels such a trade for both members. Their collections stay as they are. */
+export async function cancelOneSidedTrade(id: number): Promise<void> {
+	const response = await apiFetch(`${API_BASE}/admin/trades/${id}/cancel`, {
+		method: 'POST',
+		credentials: 'same-origin'
+	});
+	if (!response.ok) await handleResponse(response);
+}
