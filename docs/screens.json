@@ -233,7 +233,7 @@
           "component": "ConditionChips",
           "includes": ["ConditionChips", "EditionSelect", "PhotoUploader"],
           "auth_required": true,
-          "description": "Copies of the novel in all editions, status toggle, condition selector, edition selector for series with several editions, notes, photos. Asks the same questions as IssueDetailSheet before copies, photos or unsaved changes are lost. Glass card container."
+          "description": "Copies of the novel in all editions, status toggle, condition selector, edition selector for series with several editions, notes, photos. Asks the same questions as IssueDetailSheet before copies or photos are lost, but not before unsaved changes are. Glass card container."
         },
         {
           "id": "trade_availability",

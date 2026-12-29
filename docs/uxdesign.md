@@ -216,7 +216,7 @@ Kontextabhängiges Detail-Panel: auf Mobil als Bottom Sheet (von unten hochziehb
 
 Das Fenster ist ein modales `<dialog>`: Fokus und Bildlauf bleiben darin, und der Schließen-Knopf bleibt auch bei langem Inhalt sichtbar. `Escape`, die Zurück-Taste, ein Klick daneben und der Wechsel zu einem anderen Exemplar schließen oder wechseln sofort, solange nichts geändert ist. Mit ungespeicherten Änderungen fragt es zuerst „Änderungen verwerfen?“.
 
-Beim Speichern und Entfernen ist das Fenster gesperrt, damit ein Doppelklick nichts zweimal auslöst. „Entfernen“ fragt immer nach und nennt, was verloren geht, zum Beispiel Notiz und Fotos. Auch der Wechsel zu „Gesucht“ fragt nach, wenn er Fotos löscht. Fehler erscheinen im Fenster neben dem Knopf.
+Beim Speichern und Entfernen ist das Fenster gesperrt, damit ein Doppelklick nichts zweimal auslöst. Schließt schon der erste Klick das Fenster oder eine Rückfrage, trifft der zweite nichts, was dahinter liegt. „Entfernen“ fragt immer nach und nennt, was verloren geht, zum Beispiel Notiz und Fotos. Auch der Wechsel zu „Gesucht“ fragt nach, wenn er Fotos löscht. Fehler erscheinen im Fenster neben dem Knopf.
 
 Erschien ein Roman in mehreren Auflagen, zeigt der Editor hier und auf der Heftseite das Auswahlfeld „Auflage“ (`EditionSelect`), zum Beispiel „2. Auflage, Band 58, grüner Rand“. Dazu kommt „Auflage unbekannt“ oder bei Wünschen „Jede Auflage“, womit neue Wünsche beginnen. Bei nur einer Auflage erscheinen weder Auswahl noch Auflagenname. Die Liste der eigenen Exemplare umfasst alle Auflagen des Romans. Variantcover und Aufkleber gehören in die Notiz.
 

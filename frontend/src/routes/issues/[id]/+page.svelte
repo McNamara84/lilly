@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
 		fetchIssue,
@@ -69,6 +69,10 @@
 	/** Null until the user chooses, because the default for a new entry follows its status. */
 	let chosenEdition = $state<EditionChoice | null>(null);
 	const ENTRY_STATUSES = ['owned', 'duplicate', 'wanted'] as const;
+
+	let collectionHeading = $state<HTMLElement>();
+	/** Not reactive: only tells whether an answer still belongs to the open issue. */
+	let latestLoad = 0;
 
 	const issueId = $derived(Number(page.params.id));
 	/** Leads to the edition that the issue belongs to. */
@@ -140,6 +144,7 @@
 	}
 
 	async function loadIssue(currentIssueId: number, authenticated: boolean) {
+		const load = ++latestLoad;
 		if (!currentIssueId || isNaN(currentIssueId)) {
 			issue = null;
 			entry = null;
@@ -159,28 +164,34 @@
 		chosenEdition = null;
 		series = undefined;
 		try {
-			issue = await fetchIssue(currentIssueId);
+			const loadedIssue = await fetchIssue(currentIssueId);
+			// The user may have gone on to a neighbour in the meantime.
+			if (load !== latestLoad) return;
+			issue = loadedIssue;
 			void loadSeries(issue);
 			if (authenticated) void loadReadingStatus(issue);
 
 			// Try to load collection entry for this issue (if authenticated)
 			if (authenticated) {
 				try {
-					entries = await fetchCollectionEntriesByIssue(currentIssueId);
+					const loadedEntries = await fetchCollectionEntriesByIssue(currentIssueId);
+					if (load !== latestLoad) return;
+					entries = loadedEntries;
 					selectEntry(entries[0] ?? null);
 				} catch {
 					// Not critical if collection lookup fails
 				}
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Heft nicht gefunden';
+			if (load === latestLoad) error = e instanceof Error ? e.message : 'Heft nicht gefunden';
 		} finally {
-			loading = false;
+			if (load === latestLoad) loading = false;
 		}
 	}
 
 	async function handleAdd() {
 		if (!issue) return;
+		const shown = issue;
 		saving = true;
 		try {
 			const created = await addToCollection({
@@ -189,10 +200,11 @@
 				status,
 				notes
 			});
+			if (issue !== shown) return;
 			entries = [...entries, created];
 			selectEntry(created);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Fehler beim Hinzufügen';
+			if (issue === shown) error = e instanceof Error ? e.message : 'Fehler beim Hinzufügen';
 		} finally {
 			saving = false;
 		}
@@ -200,12 +212,14 @@
 
 	async function storeChanges() {
 		if (!issue || !entry || entry.id <= 0) return;
+		const shown = issue;
 		const updated = await updateCollectionEntry(entry.id, {
 			...changedEntryEdition(issue, entry, edition),
 			condition_grade: needsCondition ? conditionGrade : undefined,
 			status,
 			notes
 		});
+		if (issue !== shown) return;
 		entries = entries.map((candidate) => (candidate.id === updated.id ? updated : candidate));
 		selectEntry(updated);
 	}
@@ -215,11 +229,12 @@
 			question = { kind: 'photos', entry };
 			return;
 		}
+		const shown = issue;
 		saving = true;
 		try {
 			await storeChanges();
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Fehler beim Speichern';
+			if (issue === shown) error = e instanceof Error ? e.message : 'Fehler beim Speichern';
 		} finally {
 			saving = false;
 		}
@@ -228,9 +243,18 @@
 	async function removeEntry() {
 		const removed = question?.entry;
 		if (!removed) return;
+		const shown = issue;
 		await deleteCollectionEntry(removed.id);
+		if (issue !== shown) return;
 		entries = entries.filter((candidate) => candidate.id !== removed.id);
 		selectEntry(entries[0] ?? null);
+	}
+
+	async function closeQuestion() {
+		question = null;
+		await tick();
+		// The button that opened the question disappears with the last copy.
+		if (document.activeElement === document.body) collectionHeading?.focus();
 	}
 
 	function handleNotesInput(event: Event) {
@@ -393,7 +417,12 @@
 					class="glass-elevated rounded-lg p-6 mb-6"
 					data-testid="issue-detail-collection-panel"
 				>
-					<h2 class="text-lg font-semibold mb-4" style="color: var(--text-primary);">
+					<h2
+						bind:this={collectionHeading}
+						tabindex="-1"
+						class="text-lg font-semibold mb-4"
+						style="color: var(--text-primary);"
+					>
 						{isInCollection ? 'In deiner Sammlung' : 'Zur Sammlung hinzufügen'}
 					</h2>
 
@@ -602,7 +631,7 @@
 		heading="Eintrag entfernen?"
 		confirm_label="Eintrag entfernen"
 		onconfirm={removeEntry}
-		onclose={() => (question = null)}
+		onclose={closeQuestion}
 	>
 		<p>{entryName(question.entry)} wird aus deiner Sammlung entfernt.</p>
 		<p>
@@ -614,7 +643,7 @@
 		heading="Fotos löschen?"
 		confirm_label="Speichern und Fotos löschen"
 		onconfirm={storeChanges}
-		onclose={() => (question = null)}
+		onclose={closeQuestion}
 	>
 		<p>Gesuchte Hefte haben keine Fotos. {photoLoss(photoCount)}</p>
 	</ConfirmDialog>

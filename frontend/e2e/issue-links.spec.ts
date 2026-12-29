@@ -3,7 +3,6 @@ import { expect, test, unauthenticatedTest } from './fixtures';
 
 /** From the start page to the comments of an issue, only by following links. */
 async function followLinksToIssues(page: Page) {
-	await page.goto('/');
 	await page.getByTestId('explore-link').click();
 	await expect(
 		page.getByRole('heading', { level: 1, name: 'Öffentliche Sammlungen' })
@@ -37,10 +36,14 @@ async function followLinksToIssues(page: Page) {
 }
 
 unauthenticatedTest('a visitor finds an issue and its comments by links', async ({ page }) => {
+	await page.goto('/');
 	await followLinksToIssues(page);
 });
 
 test('a member finds an issue and its comments by links', async ({ page }) => {
+	await page.goto('/');
+	// The links move once the account is known.
+	await expect(page.getByTestId('main-navigation')).toBeVisible();
 	await followLinksToIssues(page);
 });
 

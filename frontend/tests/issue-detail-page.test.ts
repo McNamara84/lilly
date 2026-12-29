@@ -856,6 +856,23 @@ describe('Issue Detail Page', () => {
 			// After delete, heading should switch back to "Zur Sammlung hinzufügen"
 			expect(screen.getByRole('heading', { name: 'Zur Sammlung hinzufügen' })).toBeInTheDocument();
 		});
+		// The button that opened the question is gone.
+		await waitFor(() =>
+			expect(screen.getByRole('heading', { name: 'Zur Sammlung hinzufügen' })).toHaveFocus()
+		);
+	});
+
+	it('returns the focus to the button if the entry stays', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockFetchCollectionEntryByIssue.mockResolvedValue(sampleEntry);
+		render(IssueDetailPage);
+		const button = await screen.findByRole('button', { name: 'Entfernen' });
+
+		await userEvent.click(button);
+		await userEvent.click(screen.getByTestId('cancel-button'));
+		await settle();
+		expect(button).toHaveFocus();
 	});
 
 	it('describes the reference cover with series and issue', async () => {
@@ -924,6 +941,70 @@ describe('Issue Detail Page', () => {
 		expect(toggle).not.toBeChecked();
 		expect(screen.getByAltText('Cover von Perry Rhodan #42: Anderes Heft')).toBeInTheDocument();
 	});
+
+	it('ignores an issue that arrives after another one was opened', async () => {
+		const late = Promise.withResolvers<typeof sampleIssue>();
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockImplementation((id: number) =>
+			id === 42 ? late.promise : Promise.resolve({ ...sampleIssue, id, title: 'Anderes Heft' })
+		);
+		render(IssueDetailPage);
+		await waitFor(() => expect(mockFetchIssue).toHaveBeenCalledWith(42));
+
+		mockPage.set({ params: { id: '43' } });
+		await screen.findByRole('heading', { level: 1, name: 'Anderes Heft' });
+		late.resolve(sampleIssue);
+		await settle();
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Anderes Heft');
+	});
+
+	it('ignores a failure that arrives after another issue was opened', async () => {
+		const late = Promise.withResolvers<typeof sampleIssue>();
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockImplementation((id: number) =>
+			id === 42 ? late.promise : Promise.resolve({ ...sampleIssue, id, title: 'Anderes Heft' })
+		);
+		render(IssueDetailPage);
+		await waitFor(() => expect(mockFetchIssue).toHaveBeenCalledWith(42));
+
+		mockPage.set({ params: { id: '43' } });
+		await screen.findByRole('heading', { level: 1, name: 'Anderes Heft' });
+		late.reject(new Error('Kein Netz'));
+		await settle();
+		expect(screen.queryByText('Kein Netz')).not.toBeInTheDocument();
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Anderes Heft');
+	});
+
+	it.each([
+		['added', null, mockAddToCollection],
+		['changed', sampleEntry, mockUpdateCollectionEntry]
+	])(
+		'keeps an entry %s late away from the issue opened in the meantime',
+		async (_name, existing, request) => {
+			const late = Promise.withResolvers<typeof sampleEntry>();
+			mockGetAuthState.mockReturnValue(authedState());
+			mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
+			mockFetchCollectionEntryByIssue.mockImplementation(async (id: number) =>
+				id === 42 ? existing : null
+			);
+			request.mockReturnValue(late.promise);
+			render(IssueDetailPage);
+			await userEvent.click(
+				await screen.findByRole('button', {
+					name: existing ? 'Speichern' : 'Zur Sammlung hinzufügen'
+				})
+			);
+			expect(request).toHaveBeenCalledOnce();
+
+			mockPage.set({ params: { id: '43' } });
+			await waitFor(() => expect(mockFetchCollectionEntryByIssue).toHaveBeenCalledWith(43));
+			await screen.findByRole('heading', { name: 'Zur Sammlung hinzufügen' });
+			late.resolve({ ...sampleEntry, notes: 'Zu Heft 42' });
+			await settle();
+			expect(screen.getByRole('heading', { name: 'Zur Sammlung hinzufügen' })).toBeInTheDocument();
+			expect(screen.getByRole('textbox', { name: 'Notizen' })).toHaveValue('');
+		}
+	);
 
 	it('does not apply a late save to the issue opened in the meantime', async () => {
 		const lateSave = Promise.withResolvers<NovelReadingStatus>();

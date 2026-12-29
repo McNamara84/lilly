@@ -6,7 +6,7 @@ import type { Issue } from '#lib/api/series.js';
 import type { CollectionEntry, CollectionEntryForm } from '#lib/api/collection.js';
 import { DEFAULT_PHOTO_POLICY } from '#lib/api/media.js';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
-import { clickBeside, forceClosed, pressEscape } from './fixtures/dialog';
+import { clickAt, clickBeside, forceClosed, pressEscape } from './fixtures/dialog';
 import {
 	pressBack,
 	renderedAddress,
@@ -353,6 +353,29 @@ describe('IssueDetailSheet', () => {
 			expect(showModal.mock.contexts).toEqual([sheet(), question()]);
 			expect(screen.getByTestId('notes-textarea')).toHaveValue('New note');
 			expect(onclose).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			// Different places, because the first test ends less than a double click earlier.
+			['the close button', 50, () => screen.getByTestId('sheet-close-button')],
+			[
+				'Verwerfen',
+				150,
+				async () => {
+					await changeNotes();
+					await pressEscape(sheet());
+					return screen.getByRole('button', { name: 'Verwerfen' });
+				}
+			]
+		])('keeps a second click on %s away from the page behind', async (_name, x, prepare) => {
+			await openSheet();
+			await clickAt(await prepare(), x, 50);
+			await waitFor(() => expect(screen.queryByTestId('issue-detail-sheet')).toBeNull());
+			const behind = vi.fn();
+			document.body.addEventListener('click', behind);
+			await clickAt(document.body, x, 50);
+			document.body.removeEventListener('click', behind);
+			expect(behind).not.toHaveBeenCalled();
 		});
 
 		it('closes completely when the browser closes the dialog without changes', async () => {

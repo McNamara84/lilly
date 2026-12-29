@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
 import ConfirmDialog from '../src/lib/components/ui/ConfirmDialog.svelte';
-import { forceClosed, pressEscape } from './fixtures/dialog';
+import { clickAt, forceClosed, pressEscape } from './fixtures/dialog';
 
 const onconfirm = vi.fn();
 const onclose = vi.fn();
@@ -58,6 +58,19 @@ describe('confirmation dialog', () => {
 
 		pending.resolve();
 		await waitFor(() => expect(onclose).toHaveBeenCalledOnce());
+	});
+
+	it('keeps the second click of a double click away from the page behind', async () => {
+		const behind = vi.fn();
+		document.body.addEventListener('click', behind);
+		onTestFinished(() => document.body.removeEventListener('click', behind));
+		const { unmount } = render(ConfirmDialog, { props });
+
+		await clickAt(screen.getByTestId('cancel-button'), 50, 50);
+		unmount();
+		behind.mockReset();
+		await clickAt(document.body, 50, 50);
+		expect(behind).not.toHaveBeenCalled();
 	});
 
 	it('stays open and explains a failure', async () => {

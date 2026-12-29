@@ -32,6 +32,7 @@
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
+	import { absorbDoubleClick } from '#lib/utils/double-click.js';
 	import { createHistoryLayer } from '#lib/utils/history-layer.svelte.js';
 	import { radioGroupKeys } from '#lib/utils/radio-group.js';
 
@@ -258,6 +259,7 @@
 {#if isOpen && issue}
 	<dialog
 		{@attach open}
+		{@attach absorbDoubleClick}
 		use:trackUnsavedChanges={() => unsavedChanges}
 		class="sheet fixed inset-x-0 top-auto bottom-0 max-h-[85dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-2xl border border-(--glass-border) text-(--text-primary) backdrop:bg-black/50 md:inset-y-0 md:right-0 md:left-auto md:h-full md:max-h-none md:w-[420px] md:rounded-t-none md:rounded-l-2xl"
 		style="background: var(--surface-raised);"

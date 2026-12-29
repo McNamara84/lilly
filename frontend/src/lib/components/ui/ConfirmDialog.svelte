@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
+	import { absorbDoubleClick } from '#lib/utils/double-click.js';
 
 	/** Mount the dialog to open it. It asks to be removed through `onclose`. */
 	interface Props {
@@ -61,6 +62,7 @@
 <dialog
 	bind:this={dialog}
 	{@attach (element) => element.showModal()}
+	{@attach absorbDoubleClick}
 	role="alertdialog"
 	class="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),28rem)] overflow-y-auto rounded-xl border border-(--glass-border) p-5 text-left text-(--text-primary) backdrop:bg-black/60 sm:p-6"
 	style="background-color: var(--surface-raised);"

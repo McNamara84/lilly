@@ -310,7 +310,8 @@
 				{:else}
 					<p>
 						Das lässt sich nicht zurücknehmen. Danach kann keine Seite den Tausch mehr abbrechen.
-						Die Sammlungen ändern sich, sobald auch {trade.partner.display_name} bestätigt hat.
+						Sobald auch {trade.partner.display_name} bestätigt hat, ändern sich beide Sammlungen. Deine
+						abgegebenen Exemplare werden dann samt Notizen und Fotos entfernt.
 					</p>
 				{/if}
 			</ConfirmDialog>

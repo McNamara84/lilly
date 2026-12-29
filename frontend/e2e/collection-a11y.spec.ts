@@ -1,6 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
-import { clickBesideSheet, deleteOpenCopy, openFilters } from './collection-helpers';
+import type { Locator, Page } from '@playwright/test';
+import {
+	clickBesideSheet,
+	deleteOpenCopy,
+	expectSheetClosed,
+	openFilters
+} from './collection-helpers';
 import { expect, test } from './fixtures';
 import { PNG } from './photo-helpers';
 
@@ -230,6 +235,9 @@ async function firstEntry(page: Page): Promise<Entry> {
 	return ((await response.json()) as { data: Entry[] }).data[0];
 }
 
+/** Two clicks at the same place within half a second count as a double click. */
+const DOUBLE_CLICK_MS = 500;
+
 async function openSheet(page: Page) {
 	await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden({ timeout: 10000 });
 	const card = page.getByTestId('cover-card').first();
@@ -345,6 +353,7 @@ for (const viewport of [
 			await expect(sheet).toBeHidden({ timeout: 3000 });
 			await expect(card).toBeFocused();
 
+			await page.waitForTimeout(DOUBLE_CLICK_MS);
 			await openSheet(page);
 			await clickBesideSheet(page);
 			await expect(sheet).toBeHidden();
@@ -359,6 +368,7 @@ for (const viewport of [
 			await expect(sheet).toBeHidden();
 			expect(page.url()).toBe(address);
 
+			await page.waitForTimeout(DOUBLE_CLICK_MS);
 			await openSheet(page);
 			const note = page.getByTestId('notes-textarea');
 			await note.fill('Noch nicht gespeichert');
@@ -387,6 +397,48 @@ for (const viewport of [
 			await question.getByRole('button', { name: 'Verwerfen' }).click();
 			await expect(sheet).toBeHidden();
 			expect(page.url()).toBe(address);
+		});
+
+		test('a double click that closes it does not reach the page behind', async ({ page }) => {
+			await page.goto('/collection/add?series=maddrax');
+			const cell = page.getByTestId('series-status-cell').nth(3);
+			const sheet = page.getByTestId('issue-detail-sheet');
+			await expect(cell).toBeVisible();
+			const theme = await page.locator('html').getAttribute('data-theme');
+			const address = page.url();
+			const clickTwice = async (x: number, y: number) => {
+				await page.mouse.click(x, y);
+				await page.waitForTimeout(120);
+				await page.mouse.click(x, y);
+			};
+			const clickTwiceOn = async (button: Locator) => {
+				const box = (await button.boundingBox())!;
+				await clickTwice(box.x + box.width / 2, box.y + box.height / 2);
+			};
+			const expectClosed = async () => {
+				await expectSheetClosed(page);
+				// Opening another issue would take a moment.
+				await page.waitForTimeout(DOUBLE_CLICK_MS);
+				await expect(sheet).toBeHidden();
+				await expect(page.locator('html')).toHaveAttribute('data-theme', theme!);
+				expect(page.url()).toBe(address);
+			};
+
+			await cell.click();
+			await clickTwiceOn(sheet.getByTestId('sheet-close-button'));
+			await expectClosed();
+
+			await cell.click();
+			await sheet.getByTestId('notes-textarea').fill('Nicht gespeichert');
+			await page.keyboard.press('Escape');
+			await clickTwiceOn(page.getByRole('button', { name: 'Verwerfen' }));
+			await expectClosed();
+
+			// The sheet covers the cell on a narrow screen.
+			const spot = viewport.width === 1280 ? (await cell.boundingBox())! : { x: 5, y: 5 };
+			await cell.click();
+			await clickTwice(spot.x + 5, spot.y + 5);
+			await expectClosed();
 		});
 
 		for (const colorScheme of ['light', 'dark'] as const) {

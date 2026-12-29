@@ -413,7 +413,7 @@ describe('Questions before a trade changes for good', () => {
 			acceptedTrade,
 			'complete-trade-button',
 			'Erhalt bestätigen?',
-			'Das lässt sich nicht zurücknehmen. Danach kann keine Seite den Tausch mehr abbrechen. Die Sammlungen ändern sich, sobald auch Mira bestätigt hat.',
+			'Das lässt sich nicht zurücknehmen. Danach kann keine Seite den Tausch mehr abbrechen. Sobald auch Mira bestätigt hat, ändern sich beide Sammlungen. Deine abgegebenen Exemplare werden dann samt Notizen und Fotos entfernt.',
 			['Abbrechen', 'Erhalt bestätigen']
 		],
 		[

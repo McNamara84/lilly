@@ -12,6 +12,7 @@
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { preparePhoto } from '#lib/media/prepare-photo.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
+	import { absorbDoubleClick } from '#lib/utils/double-click.js';
 
 	interface Props {
 		entryId: number;
@@ -426,6 +427,7 @@
 	<dialog
 		bind:this={photoDialog}
 		{@attach (element) => element.showModal()}
+		{@attach absorbDoubleClick}
 		class="m-auto max-h-none max-w-none bg-transparent p-4 backdrop:bg-black/80"
 		aria-label="Fotoansicht"
 		onclose={() => (selectedPhoto = null)}
