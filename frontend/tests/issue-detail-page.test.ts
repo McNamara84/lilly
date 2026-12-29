@@ -420,12 +420,16 @@ describe('Issue Detail Page', () => {
 		render(IssueDetailPage);
 
 		await waitFor(() => expect(screen.getByText('In deiner Sammlung')).toBeInTheDocument());
-		expect(screen.getByTestId('condition-chip-Z2')).toHaveAttribute('aria-pressed', 'true');
-		expect(screen.getByRole('radio', { name: 'Vorhanden' })).toHaveAttribute(
-			'aria-checked',
-			'true'
-		);
+		expect(screen.getByTestId('condition-chip-Z2')).toHaveAttribute('aria-checked', 'true');
+		const owned = screen.getByRole('radio', { name: 'Vorhanden' });
+		expect(owned).toHaveAttribute('aria-checked', 'true');
 		expect(screen.getByLabelText('Notizen')).toHaveValue('');
+
+		owned.focus();
+		await userEvent.keyboard('{ArrowRight}');
+		expect(screen.getByRole('radio', { name: 'Doppelt' })).toHaveFocus();
+		expect(owned).toHaveAttribute('aria-checked', 'false');
+		expect(owned).toHaveAttribute('tabindex', '-1');
 	});
 
 	it('still renders the issue when the optional collection lookup fails', async () => {

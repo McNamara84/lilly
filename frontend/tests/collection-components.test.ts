@@ -91,11 +91,29 @@ describe('ConditionChips', () => {
 		expect(screen.queryByTestId('condition-chip-Z5')).not.toBeInTheDocument();
 	});
 
-	it('marks selected chip as pressed', () => {
+	it('is one radio group in which the arrow keys change the grade', async () => {
+		render(ConditionChips, { props: { value: 'Z2', onchange } });
+		expect(screen.getByRole('radiogroup', { name: 'Zustandsbewertung' })).toBeInTheDocument();
+		const tabStops = screen.getAllByRole('radio').filter((radio) => radio.tabIndex === 0);
+		expect(tabStops).toEqual([screen.getByTestId('condition-chip-Z2')]);
+
+		await userEvent.tab();
+		await userEvent.keyboard('{ArrowRight}');
+		expect(onchange).toHaveBeenCalledExactlyOnceWith('Z3');
+		expect(screen.getByTestId('condition-chip-Z3')).toHaveFocus();
+	});
+
+	it('can be reached with the keyboard before a grade is chosen', async () => {
+		render(ConditionChips, { props: { value: null, onchange } });
+		await userEvent.tab();
+		expect(screen.getByTestId('condition-chip-Z0')).toHaveFocus();
+	});
+
+	it('marks selected chip as checked', () => {
 		render(ConditionChips, { props: { value: 'Z2', onchange } });
 
-		expect(screen.getByTestId('condition-chip-Z2')).toHaveAttribute('aria-pressed', 'true');
-		expect(screen.getByTestId('condition-chip-Z0')).toHaveAttribute('aria-pressed', 'false');
+		expect(screen.getByTestId('condition-chip-Z2')).toHaveAttribute('aria-checked', 'true');
+		expect(screen.getByTestId('condition-chip-Z0')).toHaveAttribute('aria-checked', 'false');
 	});
 
 	it('calls onchange when a chip is clicked', async () => {

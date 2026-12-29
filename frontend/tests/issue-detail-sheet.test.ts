@@ -439,7 +439,7 @@ describe('IssueDetailSheet', () => {
 			}
 		});
 
-		expect(screen.getByTestId('condition-chip-Z2')).toHaveAttribute('aria-pressed', 'true');
+		expect(screen.getByTestId('condition-chip-Z2')).toHaveAttribute('aria-checked', 'true');
 		expect(screen.getByTestId('status-owned')).toHaveAttribute('aria-checked', 'true');
 		expect(screen.getByTestId('notes-textarea')).toHaveValue('');
 	});
@@ -505,7 +505,11 @@ describe('IssueDetailSheet', () => {
 		const user = userEvent.setup();
 
 		expect(screen.getByTestId('wanted-condition-hint')).toBeInTheDocument();
-		await user.click(screen.getByTestId('status-owned'));
+		// The arrow keys choose the status like in any other radio group.
+		screen.getByTestId('status-wanted').focus();
+		await user.keyboard('{Home}');
+		expect(screen.getByTestId('status-owned')).toHaveFocus();
+		expect(screen.getByTestId('status-wanted')).toHaveAttribute('tabindex', '-1');
 		expect(screen.getByTestId('condition-chip-Z2')).toBeInTheDocument();
 		await user.click(screen.getByTestId('save-button'));
 

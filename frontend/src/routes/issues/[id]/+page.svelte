@@ -36,6 +36,7 @@
 		newEntryEdition,
 		type EditionChoice
 	} from '#lib/collection/editions.js';
+	import { radioGroupKeys } from '#lib/utils/radio-group.js';
 
 	const auth = getAuthState();
 
@@ -382,7 +383,12 @@
 					{/if}
 
 					<!-- Status toggle -->
-					<div class="flex gap-2 mb-4" role="radiogroup" aria-label="Status">
+					<div
+						class="flex gap-2 mb-4"
+						role="radiogroup"
+						aria-label="Status"
+						{@attach radioGroupKeys}
+					>
 						{#each ENTRY_STATUSES as s (s)}
 							{@const isActive = status === s}
 							{@const label =
@@ -396,6 +402,7 @@
 									: `background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);`}
 								role="radio"
 								aria-checked={isActive}
+								tabindex={isActive ? 0 : -1}
 								onclick={() => (status = s)}
 							>
 								{label}

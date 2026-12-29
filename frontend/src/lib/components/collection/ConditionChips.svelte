@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CONDITION_DEFINITIONS, type ConditionGrade } from '#lib/collection/conditions.js';
+	import { radioGroupKeys } from '#lib/utils/radio-group.js';
 
 	interface Props {
 		value: ConditionGrade | null;
@@ -10,8 +11,14 @@
 	let { value, onchange, disabled = false }: Props = $props();
 </script>
 
-<fieldset class="flex flex-wrap gap-2" aria-label="Zustandsbewertung" data-testid="condition-chips">
-	{#each CONDITION_DEFINITIONS as grade (grade.value)}
+<div
+	class="flex flex-wrap gap-2"
+	role="radiogroup"
+	aria-label="Zustandsbewertung"
+	{@attach radioGroupKeys}
+	data-testid="condition-chips"
+>
+	{#each CONDITION_DEFINITIONS as grade, index (grade.value)}
 		{@const selected = value === grade.value}
 		<button
 			type="button"
@@ -20,7 +27,9 @@
 			style={selected
 				? `background-color: var(--color-condition-${grade.value.toLowerCase()}); color: #000; box-shadow: 0 0 12px var(--color-condition-${grade.value.toLowerCase()});`
 				: `background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);`}
-			aria-pressed={selected}
+			role="radio"
+			aria-checked={selected}
+			tabindex={selected || (value === null && index === 0) ? 0 : -1}
 			aria-label={`${grade.value}: ${grade.label}. ${grade.description}`}
 			title={grade.description}
 			{disabled}
@@ -31,4 +40,4 @@
 			<span class="text-[10px] leading-tight">{grade.label}</span>
 		</button>
 	{/each}
-</fieldset>
+</div>

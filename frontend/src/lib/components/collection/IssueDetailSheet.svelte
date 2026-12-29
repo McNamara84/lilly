@@ -27,6 +27,7 @@
 	import ReadingStatus from './ReadingStatus.svelte';
 	import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
 	import { trackUnsavedChanges } from '#lib/offline/pwa.svelte.js';
+	import { radioGroupKeys } from '#lib/utils/radio-group.js';
 
 	interface Props {
 		issue: Issue | null;
@@ -243,7 +244,12 @@
 				</h3>
 
 				<!-- Status toggle -->
-				<div class="flex gap-2 mb-4" role="radiogroup" aria-label="Status">
+				<div
+					class="flex gap-2 mb-4"
+					role="radiogroup"
+					aria-label="Status"
+					{@attach radioGroupKeys}
+				>
 					{#each ENTRY_STATUSES as s (s)}
 						{@const isActive = status === s}
 						{@const label = s === 'owned' ? 'Vorhanden' : s === 'duplicate' ? 'Doppelt' : 'Gesucht'}
@@ -256,6 +262,7 @@
 								: `background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);`}
 							role="radio"
 							aria-checked={isActive}
+							tabindex={isActive ? 0 : -1}
 							onclick={() => (status = s)}
 							data-testid={`status-${s}`}
 						>
