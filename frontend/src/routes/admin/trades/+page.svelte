@@ -74,12 +74,7 @@
 </p>
 
 {#if loadFailed}
-	<div
-		class="mb-4 rounded-lg p-4"
-		style="background-color: var(--color-error-100); color: var(--color-error-700);"
-		role="alert"
-		data-testid="error-message"
-	>
+	<div class="notice-error mb-4 rounded-lg p-4" role="alert" data-testid="error-message">
 		Die Tausche konnten nicht geladen werden.
 		<button class="cursor-pointer underline" onclick={load}>Erneut versuchen</button>
 	</div>

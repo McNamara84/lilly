@@ -10,13 +10,12 @@
 <div class="mt-2" data-testid="password-strength">
 	<div class="flex items-center justify-between mb-1">
 		<span class="text-xs" style="color: var(--text-tertiary);">Passwortstärke</span>
-		<span class="text-xs font-medium" style="color: {strength.color};">
+		<span class="text-xs font-medium" style="color: var(--text-primary);">
 			{strength.label}
 		</span>
 	</div>
 	<div
-		class="h-1.5 w-full rounded-full overflow-hidden"
-		style="background-color: var(--surface-raised);"
+		class="track h-1.5 w-full rounded-full overflow-hidden"
 		role="progressbar"
 		aria-valuenow={strength.score}
 		aria-valuemin={0}

@@ -294,12 +294,12 @@
 </svelte:head>
 
 <div
-	class="min-h-[calc(100vh-3.5rem)] flex items-start justify-center px-4 py-8 sm:py-16 register-background"
+	class="min-h-[calc(100vh-3.5rem)] flex items-start justify-center px-4 py-8 sm:py-16 auth-background"
 >
 	<div class="glass-elevated w-full max-w-[420px] p-8">
 		<!-- Logo & Tagline -->
 		<div class="text-center mb-8">
-			<h1 class="text-4xl font-bold mb-2" style="color: var(--color-brand-700);">LILLY</h1>
+			<h1 class="text-4xl font-bold mb-2" style="color: var(--link);">LILLY</h1>
 			<p style="color: var(--text-secondary);" class="text-sm">
 				Listing Inventory for Lovely Little Yellowbacks
 			</p>
@@ -316,8 +316,7 @@
 		>
 			{#if failure}
 				<div
-					class="rounded-lg px-4 py-3 text-sm"
-					style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444;"
+					class="notice-error rounded-lg px-4 py-3 text-sm"
 					role="alert"
 					data-testid="register-error"
 				>
@@ -354,13 +353,16 @@
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, display_name: '' })}
 					placeholder="Max Mustermann"
 					autocomplete="name"
-					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={displayNameError ? 'true' : undefined}
 					aria-describedby={displayNameError ? 'display-name-error' : undefined}
 				/>
 				{#if displayNameError}
-					<p id="display-name-error" class="mt-1 text-xs" style="color: #ef4444;">
+					<p
+						id="display-name-error"
+						class="mt-1 text-xs"
+						style="color: var(--color-error-foreground);"
+					>
 						{displayNameError}
 					</p>
 				{/if}
@@ -384,13 +386,14 @@
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, email: '' })}
 					placeholder="name@example.com"
 					autocomplete="email"
-					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={emailError ? 'true' : undefined}
 					aria-describedby={emailError ? 'email-error' : undefined}
 				/>
 				{#if emailError}
-					<p id="email-error" class="mt-1 text-xs" style="color: #ef4444;">{emailError}</p>
+					<p id="email-error" class="mt-1 text-xs" style="color: var(--color-error-foreground);">
+						{emailError}
+					</p>
 				{/if}
 			</div>
 
@@ -412,8 +415,7 @@
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, password: '' })}
 					placeholder="••••••••"
 					autocomplete="new-password"
-					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={passwordError ? 'true' : undefined}
 					aria-describedby="password-strength-info{passwordError ? ' password-error' : ''}"
 				/>
@@ -421,7 +423,7 @@
 					<PasswordStrengthMeter strength={passwordStrength} />
 				{/if}
 				{#if passwordError}
-					<p id="password-error" class="mt-1 text-xs" style="color: #ef4444;">
+					<p id="password-error" class="mt-1 text-xs" style="color: var(--color-error-foreground);">
 						{passwordError}
 					</p>
 				{/if}
@@ -445,13 +447,16 @@
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, password_confirmation: '' })}
 					placeholder="••••••••"
 					autocomplete="new-password"
-					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={passwordConfirmationError ? 'true' : undefined}
 					aria-describedby={passwordConfirmationError ? 'password-confirmation-error' : undefined}
 				/>
 				{#if passwordConfirmationError}
-					<p id="password-confirmation-error" class="mt-1 text-xs" style="color: #ef4444;">
+					<p
+						id="password-confirmation-error"
+						class="mt-1 text-xs"
+						style="color: var(--color-error-foreground);"
+					>
 						{passwordConfirmationError}
 					</p>
 				{/if}
@@ -477,8 +482,7 @@
 						Ich stimme der
 						<a
 							href={resolve('privacy')}
-							class="underline font-medium"
-							style="color: var(--color-brand-500);"
+							class="link font-medium"
 							target="_blank"
 							rel="noopener noreferrer"
 						>
@@ -493,7 +497,11 @@
 				</div>
 			</div>
 			{#if privacyConsentError}
-				<p id="privacy-consent-error" class="-mt-2 text-xs" style="color: #ef4444;">
+				<p
+					id="privacy-consent-error"
+					class="-mt-2 text-xs"
+					style="color: var(--color-error-foreground);"
+				>
 					{privacyConsentError}
 				</p>
 			{/if}
@@ -543,9 +551,7 @@
 				Bereits ein Konto?
 
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
-				<a href={signInAddress} style="color: var(--color-brand-500);" class="font-medium">
-					Anmelden
-				</a>
+				<a href={signInAddress} class="link font-medium"> Anmelden </a>
 			</p>
 		</div>
 
@@ -560,13 +566,3 @@
 		/>
 	</div>
 </div>
-
-<style>
-	.register-background {
-		background:
-			radial-gradient(ellipse at 20% 50%, rgba(6, 182, 212, 0.08) 0%, transparent 50%),
-			radial-gradient(ellipse at 80% 20%, rgba(14, 165, 233, 0.06) 0%, transparent 50%),
-			radial-gradient(ellipse at 50% 80%, rgba(6, 182, 212, 0.04) 0%, transparent 50%),
-			var(--surface-base);
-	}
-</style>

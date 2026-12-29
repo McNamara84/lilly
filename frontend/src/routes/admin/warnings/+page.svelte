@@ -75,12 +75,7 @@
 </p>
 
 {#if warnings.failed}
-	<div
-		class="p-4 rounded-lg mb-4"
-		style="background-color: var(--color-error-100); color: var(--color-error-700);"
-		role="alert"
-		data-testid="error-message"
-	>
+	<div class="notice-error p-4 rounded-lg mb-4" role="alert" data-testid="error-message">
 		Die Hinweise konnten nicht geladen werden.
 		<button class="cursor-pointer underline" onclick={loadAdminWarnings}>Erneut versuchen</button>
 	</div>
@@ -167,7 +162,7 @@
 							{/each}
 						</ul>
 						<a
-							class="mt-2 inline-block text-sm underline"
+							class="link mt-2 inline-block text-sm"
 							href={resolve('/admin/import/[id]', { id: String(series.import_job_id) })}
 						>
 							Import ansehen

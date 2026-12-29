@@ -248,7 +248,7 @@
 							onclick={() => loadIssues(p)}
 							class="px-3 py-1.5 rounded text-sm cursor-pointer transition-colors"
 							style={p === currentPage
-								? 'background-color: var(--color-brand-500); color: white;'
+								? 'background-color: var(--color-brand-500); color: #000;'
 								: 'background-color: var(--surface-raised); color: var(--text-secondary);'}
 							aria-current={p === currentPage ? 'page' : undefined}
 						>

@@ -30,7 +30,7 @@
 			<p>
 				Verantwortlich für die Datenverarbeitung auf dieser Plattform ist der Betreiber von LILLY.
 				Name, Anschrift und Kontaktdaten des Betreibers finden Sie im
-				<a class="underline" href={resolve('imprint')}>Impressum</a>
+				<a class="link" href={resolve('imprint')}>Impressum</a>
 				.
 			</p>
 		</section>
@@ -243,7 +243,7 @@
 				<li>Widerruf Ihrer Einwilligung</li>
 			</ul>
 			<p class="mt-2">
-				Unter <a href={resolve('account/data-export')} class="underline">
+				Unter <a href={resolve('account/data-export')} class="link">
 					Persönliche Daten exportieren
 				</a>
 				können Sie nach erneuter Anmeldebestätigung eine geschützte ZIP-Auskunft einschließlich Ihrer
@@ -306,12 +306,6 @@
 	</div>
 
 	<div class="mt-8">
-		<a
-			href={resolve('register')}
-			class="text-sm font-medium"
-			style="color: var(--color-brand-500);"
-		>
-			← Zurück zur Registrierung
-		</a>
+		<a href={resolve('register')} class="link text-sm font-medium"> ← Zurück zur Registrierung </a>
 	</div>
 </div>

@@ -108,7 +108,7 @@
 			<li class="flex items-baseline gap-3">
 				{@render rankPosition(entry.rank)}
 				<div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:justify-between sm:gap-3">
-					<a href={resolve(`series/${entry.series_slug}`)} class="break-words underline">
+					<a href={resolve(`series/${entry.series_slug}`)} class="link break-words">
 						{entry.series_name}
 					</a>
 					<span class="block shrink-0 text-sm">
@@ -140,7 +140,7 @@
 				/>
 				<div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:justify-between sm:gap-3">
 					<div class="min-w-0">
-						<a href={resolve(`issues/${entry.issue_id}`)} class="break-words underline">
+						<a href={resolve(`issues/${entry.issue_id}`)} class="link break-words">
 							{entry.series_name} #{entry.issue_number}: {entry.title}
 						</a>
 						{#if entry.cover_local_path && entry.cover_edition}
@@ -176,7 +176,7 @@
 				/>
 				<div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:justify-between sm:gap-3">
 					{#if entry.member}
-						<a href={resolve(`users/${entry.member.id}`)} class="break-words underline">
+						<a href={resolve(`users/${entry.member.id}`)} class="link break-words">
 							{entry.member.display_name}
 						</a>
 					{:else}

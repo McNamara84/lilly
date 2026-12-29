@@ -14,7 +14,7 @@
 
 <svelte:head><title>Unterhaltung – LILLY</title></svelte:head>
 <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-	<a href={resolve('messages')} class="text-sm underline">← Zurück zu Nachrichten</a>
+	<a href={resolve('messages')} class="link text-sm">← Zurück zu Nachrichten</a>
 
 	<h1 class="mb-5 mt-3 text-2xl font-bold">Unterhaltung</h1>
 	{#if auth.isLoading}
@@ -23,7 +23,7 @@
 		{#if Number.isInteger(threadId) && threadId > 0}
 			<MessageThread {threadId} />
 		{:else}
-			<p role="alert" style="color: var(--color-error);">Ungültige Thread-ID.</p>
+			<p role="alert" style="color: var(--color-error-foreground);">Ungültige Thread-ID.</p>
 		{/if}
 	{/if}
 </div>

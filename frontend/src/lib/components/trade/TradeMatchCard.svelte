@@ -65,7 +65,7 @@
 {#snippet details(item: MatchIssue)}
 	<a
 		href={resolve(`issues/${item.issue_id}`)}
-		class="shrink-0 py-1 text-xs underline"
+		class="link shrink-0 py-1 text-xs"
 		aria-label="Details zu Heft #{issueNumberLabel(item)}: {item.title}"
 	>
 		Details

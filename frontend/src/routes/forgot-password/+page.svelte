@@ -60,14 +60,13 @@
 	class="min-h-[calc(100vh-3.5rem)] flex items-start justify-center px-4 py-8 sm:py-16 auth-background"
 >
 	<section class="glass-elevated w-full max-w-[440px] p-8" aria-labelledby="forgot-title">
-		<h1 id="forgot-title" class="text-3xl font-bold mb-3" style="color: var(--color-brand-700);">
+		<h1 id="forgot-title" class="text-3xl font-bold mb-3" style="color: var(--link);">
 			Zugang wiederherstellen
 		</h1>
 		{#if submitted}
 			<div
 				role="status"
-				class="rounded-lg px-4 py-3 text-sm mb-5"
-				style="background-color: rgba(34, 197, 94, 0.1); border: 1px solid rgba(34, 197, 94, 0.3); color: #15803d;"
+				class="notice-success rounded-lg px-4 py-3 text-sm mb-5"
 				data-testid="reset-request-success"
 			>
 				Falls für diese Adresse ein berechtigtes Konto existiert, haben wir eine E-Mail mit einem
@@ -85,8 +84,7 @@
 			{#if failure}
 				<div
 					role="alert"
-					class="rounded-lg px-4 py-3 text-sm mb-4"
-					style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #dc2626;"
+					class="notice-error rounded-lg px-4 py-3 text-sm mb-4"
 					data-testid="reset-request-error"
 					data-retry-after={retryAfterSeconds}
 				>
@@ -103,13 +101,16 @@
 						type="email"
 						bind:value={email}
 						autocomplete="email"
-						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none"
-						style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+						class="input w-full px-4 py-2.5 text-sm"
 						aria-invalid={emailError ? 'true' : undefined}
 						aria-describedby={emailError ? 'reset-email-error' : undefined}
 					/>
 					{#if emailError}
-						<p id="reset-email-error" class="mt-1 text-xs" style="color: #dc2626;">
+						<p
+							id="reset-email-error"
+							class="mt-1 text-xs"
+							style="color: var(--color-error-foreground);"
+						>
 							{emailError}
 						</p>
 					{/if}
@@ -126,9 +127,7 @@
 			</form>
 		{/if}
 		<p class="mt-6 text-center text-sm">
-			<a href={resolve('login')} class="font-medium" style="color: var(--color-brand-500);">
-				Zurück zur Anmeldung
-			</a>
+			<a href={resolve('login')} class="link font-medium"> Zurück zur Anmeldung </a>
 		</p>
 		<!-- Last, so that nothing above moves when the sentence appears. -->
 		{#if passkeysEnabled && !submitted}
@@ -138,11 +137,3 @@
 		{/if}
 	</section>
 </div>
-
-<style>
-	.auth-background {
-		background:
-			radial-gradient(ellipse at 20% 50%, rgba(6, 182, 212, 0.08) 0%, transparent 50%),
-			var(--surface-base);
-	}
-</style>

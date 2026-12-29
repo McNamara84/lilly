@@ -143,8 +143,7 @@
 					readonly
 					value={link}
 					aria-label="Öffentlicher Link zur {listName}"
-					class="min-w-0 flex-1 basis-64 rounded-lg border px-3 py-2 text-sm"
-					style="background: var(--surface-raised); border-color: var(--glass-border); color: var(--text-primary);"
+					class="input min-w-0 flex-1 basis-64 text-sm"
 					data-testid="list-share-link"
 				/>
 				<button
@@ -157,7 +156,7 @@
 				</button>
 				<a
 					href={resolve(`shared/${saved.token}`)}
-					class="text-sm underline"
+					class="link text-sm"
 					data-testid="list-share-open"
 				>
 					Ansehen

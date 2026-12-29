@@ -67,8 +67,7 @@
 				<p class="mt-1.5 text-xs">
 					<a
 						href={resolve('forgot-password')}
-						class="font-medium"
-						style="color: var(--color-brand-500);"
+						class="link font-medium"
 						data-testid="passkey-lost-link"
 					>
 						Passkey verloren?

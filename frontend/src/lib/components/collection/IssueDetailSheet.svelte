@@ -329,8 +329,7 @@
 						<a
 							href={resolve(`issues/${issue.id}`)}
 							onclick={openIssuePage}
-							class="mt-2 inline-block py-1 text-sm underline"
-							style="color: var(--text-primary);"
+							class="link mt-2 inline-block py-1 text-sm"
 							data-testid="issue-page-link"
 						>
 							Bewertungen und Kommentare
@@ -471,8 +470,7 @@
 							oninput={handleNotesInput}
 							rows="3"
 							aria-describedby="entry-notes-hint"
-							class="w-full rounded-lg p-2 text-sm resize-none"
-							style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+							class="input w-full text-sm resize-none"
 							placeholder="Optional, z. B. Variantcover oder Aufkleber"
 							data-testid="notes-textarea"></textarea>
 						<p id="entry-notes-hint" class="mt-1 text-[10px]" style="color: var(--text-tertiary);">
@@ -500,7 +498,7 @@
 						<div
 							class="rounded-lg p-3 mb-3 text-sm"
 							role="alert"
-							style="border: 1px solid var(--color-error); color: var(--color-error);"
+							style="border: 1px solid var(--color-error-foreground); color: var(--color-error-foreground);"
 							data-testid="sheet-error"
 						>
 							{saveError}
@@ -523,7 +521,7 @@
 							<button
 								type="button"
 								class="rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors"
-								style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error);"
+								style="background: var(--glass); border: 1px solid var(--color-error-foreground); color: var(--color-error-foreground);"
 								onclick={() => ask('remove', onclose)}
 								data-testid="delete-button"
 							>
@@ -540,8 +538,7 @@
 						href={issue.source_wiki_url}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="block text-center text-xs mt-4 underline"
-						style="color: var(--text-tertiary);"
+						class="link block text-center text-xs mt-4"
 						data-testid="wiki-link"
 					>
 						Im Wiki ansehen ↗

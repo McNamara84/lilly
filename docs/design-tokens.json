@@ -45,7 +45,7 @@
       "warning": "#b45309",
       "error": "#ef4444",
       "info": "#06b6d4",
-      "$description": "Semantic colors for status indicators and feedback."
+      "$description": "Semantic colors for areas, borders and icons. Texts use the colors under light.text and dark.text."
     },
 
     "condition": {
@@ -78,10 +78,13 @@
       "text": {
         "primary": "#f1f5f9",
         "secondary": "#94a3b8",
-        "tertiary": "#64748b",
+        "tertiary": "#94a3b8",
         "inverse": "#0f172a",
         "warning": "#fbbf24",
-        "$description": "Dark mode text hierarchy, including the accessible warning text override."
+        "error": "#f87171",
+        "success": "#34d399",
+        "link": "#22d3ee",
+        "$description": "Dark mode text hierarchy. Warnings, errors, success and links have colors of their own, because the semantic and brand colors are too weak for text."
       }
     },
 
@@ -98,9 +101,12 @@
       "text": {
         "primary": "#0f172a",
         "secondary": "#475569",
-        "tertiary": "#94a3b8",
+        "tertiary": "#5f6f82",
         "inverse": "#f1f5f9",
-        "$description": "Light mode text hierarchy."
+        "error": "#b91c1c",
+        "success": "#047857",
+        "link": "#0e7490",
+        "$description": "Light mode text hierarchy. Errors, success and links have colors of their own, because the semantic and brand colors are too weak for text."
       }
     }
   },

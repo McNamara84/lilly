@@ -108,7 +108,7 @@
 									{entry.series_name} #{issueNumberLabel(entry)}
 								</p>
 								<h2 class="font-semibold">
-									<a href={resolve(`issues/${entry.issue_id}`)} class="underline">{entry.title}</a>
+									<a href={resolve(`issues/${entry.issue_id}`)} class="link">{entry.title}</a>
 								</h2>
 								<p class="mt-2 text-xs">
 									{statusLabel(entry.status)}{entry.condition_grade

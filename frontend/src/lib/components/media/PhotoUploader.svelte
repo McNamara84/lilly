@@ -362,7 +362,7 @@
 			bind:this={dropzone}
 			type="button"
 			class="w-full rounded-lg border-2 border-dashed p-4 text-center transition-colors"
-			style="border-color: var(--glass-border); background: var(--glass); color: var(--text-secondary);"
+			style="border-color: var(--text-tertiary); background: var(--glass); color: var(--text-secondary);"
 			disabled={!canUpload}
 			onclick={() => fileInput?.click()}
 			ondragover={allowDrop}
@@ -374,8 +374,7 @@
 			{:else if uploading}
 				<span class="block text-sm font-medium">{currentFileName}: {progress}%</span>
 				<span
-					class="mt-2 block h-2 overflow-hidden rounded-full"
-					style="background: var(--glass-border);"
+					class="track mt-2 block h-2 overflow-hidden rounded-full"
 					role="progressbar"
 					aria-valuenow={progress}
 					aria-valuemin="0"
@@ -402,7 +401,7 @@
 	{#if message}
 		<p
 			class="mt-2 text-xs"
-			style={`color: ${messageKind === 'error' ? 'var(--color-error)' : 'var(--text-secondary)'};`}
+			style={`color: ${messageKind === 'error' ? 'var(--color-error-foreground)' : 'var(--text-secondary)'};`}
 			role={messageKind === 'error' ? 'alert' : 'status'}
 			data-testid="photo-message"
 		>

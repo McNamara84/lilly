@@ -151,7 +151,7 @@
 
 	{#if error}
 		<div class="glass-elevated rounded-lg p-4" role="alert">
-			<p style="color: var(--color-error);">{error}</p>
+			<p style="color: var(--color-error-foreground);">{error}</p>
 		</div>
 	{:else if loading}
 		<p data-testid="trades-loading">Tauschdaten werden geladen …</p>

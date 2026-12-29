@@ -290,7 +290,7 @@
 			<p>
 				<!-- An app link, not a page of LILLY. -->
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-				<a href={setup.otpauth_uri} class="underline" data-testid="two-factor-app-link">
+				<a href={setup.otpauth_uri} class="link" data-testid="two-factor-app-link">
 					In der Authenticator-App öffnen
 				</a>
 			</p>

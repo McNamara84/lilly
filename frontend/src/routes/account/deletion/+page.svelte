@@ -82,11 +82,11 @@
 				solange die Widerrufsfrist noch läuft.
 			</p>
 
-			<a class="mt-5 inline-block underline" href={resolve('login')}>Zur Anmeldung</a>
+			<a class="link mt-5 inline-block" href={resolve('login')}>Zur Anmeldung</a>
 		{/if}
 
 		<div class="mt-4 min-h-6" aria-live="polite">
-			{#if error}<p role="alert" style="color: var(--color-error);">{error}</p>{/if}
+			{#if error}<p role="alert" style="color: var(--color-error-foreground);">{error}</p>{/if}
 		</div>
 	</section>
 </main>

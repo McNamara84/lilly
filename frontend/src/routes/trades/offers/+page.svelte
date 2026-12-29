@@ -45,7 +45,7 @@
 <svelte:head><title>Tauschbare Hefte – LILLY</title></svelte:head>
 <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
 	<header class="mb-6">
-		<a href={resolve('trades')} class="text-sm underline">← Zurück zum Tausch</a>
+		<a href={resolve('trades')} class="link text-sm">← Zurück zum Tausch</a>
 		<h1 class="mt-3 text-2xl font-bold">Tauschbare Hefte</h1>
 	</header>
 	{#if auth.isAuthenticated}<ListSharePanel list="trade" />{/if}
@@ -62,7 +62,7 @@
 						{offer.series_name} #{issueNumberLabel(offer)}
 					</p>
 					<h2 class="font-semibold">
-						<a href={resolve(`issues/${offer.issue_id}`)} class="underline">{offer.title}</a>
+						<a href={resolve(`issues/${offer.issue_id}`)} class="link">{offer.title}</a>
 					</h2>
 					<p class="mt-1 text-sm">Zustand {offer.condition_grade}</p>
 					<p class="mt-1 text-xs" style="color: var(--text-secondary);">

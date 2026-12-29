@@ -45,7 +45,7 @@
 <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
 	<header class="mb-6 flex flex-wrap items-end justify-between gap-3">
 		<div>
-			<a href={resolve('trades')} class="text-sm underline">← Zurück zum Tausch</a>
+			<a href={resolve('trades')} class="link text-sm">← Zurück zum Tausch</a>
 			<h1 class="mt-3 text-2xl font-bold">Wunschliste</h1>
 		</div>
 		<a
@@ -70,7 +70,7 @@
 						{entry.series_name} #{issueNumberLabel(entry)}
 					</p>
 					<h2 class="font-semibold">
-						<a href={resolve(`issues/${entry.issue_id}`)} class="underline">{entry.title}</a>
+						<a href={resolve(`issues/${entry.issue_id}`)} class="link">{entry.title}</a>
 					</h2>
 					{#if numberedEditionLabel(entry, 'wanted')}
 						<p class="mt-1 text-xs" style="color: var(--text-secondary);">

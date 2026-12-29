@@ -70,12 +70,7 @@
 </p>
 
 {#if reports.failed}
-	<div
-		class="mb-4 rounded-lg p-4"
-		style="background-color: var(--color-error-100); color: var(--color-error-700);"
-		role="alert"
-		data-testid="error-message"
-	>
+	<div class="notice-error mb-4 rounded-lg p-4" role="alert" data-testid="error-message">
 		Die Meldungen konnten nicht geladen werden.
 		<button class="cursor-pointer underline" onclick={loadAdminReports}>Erneut versuchen</button>
 	</div>
@@ -112,7 +107,7 @@
 					{#if content.kind === 'novel_comment'}
 						<h2 id={headingId} class="font-semibold">
 							Kommentar zu
-							<a class="underline" href={resolve('/issues/[id]', { id: String(content.issue_id) })}>
+							<a class="link" href={resolve('/issues/[id]', { id: String(content.issue_id) })}>
 								{content.series_name}
 								{content.issue_number}: {content.novel_title}
 							</a>

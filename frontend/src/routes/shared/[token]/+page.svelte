@@ -85,7 +85,7 @@
 				? 'Diese Hefte werden gesucht.'
 				: 'Diese Hefte sind doppelt vorhanden und können getauscht werden.'}
 			{#if list.owner}
-				<a href={resolve(`users/${list.owner.id}`)} class="underline">Profil ansehen</a>
+				<a href={resolve(`users/${list.owner.id}`)} class="link">Profil ansehen</a>
 			{/if}
 		</p>
 
@@ -115,7 +115,7 @@
 								{entry.series_name} #{issueNumberLabel(entry)}
 							</p>
 							<h2 class="font-semibold break-words">
-								<a href={resolve(`issues/${entry.issue_id}`)} class="underline">{entry.title}</a>
+								<a href={resolve(`issues/${entry.issue_id}`)} class="link">{entry.title}</a>
 							</h2>
 							{#if numberedEditionLabel(entry, entryStatus)}
 								<p class="mt-2 text-xs break-words">{numberedEditionLabel(entry, entryStatus)}</p>

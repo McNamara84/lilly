@@ -42,12 +42,7 @@
 	{#if loading}
 		<p style="color: var(--text-secondary);" data-testid="loading-indicator">Lade Serien...</p>
 	{:else if error}
-		<div
-			class="p-4 rounded-lg mb-4"
-			style="background-color: var(--color-error-100); color: var(--color-error-700);"
-			role="alert"
-			data-testid="error-message"
-		>
+		<div class="notice-error p-4 rounded-lg mb-4" role="alert" data-testid="error-message">
 			{error}
 		</div>
 	{:else if seriesList.length === 0}

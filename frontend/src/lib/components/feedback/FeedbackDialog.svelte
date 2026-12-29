@@ -298,7 +298,7 @@ leaves a free margin for the tab at the edge. -->
 						href={resolve('privacy')}
 						target="_blank"
 						rel="noopener"
-						class="underline"
+						class="link"
 						data-testid="feedback-privacy"
 					>
 						Datenschutzerklärung (neuer Tab)

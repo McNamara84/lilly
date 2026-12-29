@@ -18,7 +18,7 @@
 			{feature} benötigt eine Internetverbindung. Sobald du wieder online bist, geht es hier automatisch
 			weiter.
 		</p>
-		<a class="underline text-sm" href={resolve('collection')} data-testid="offline-collection-link">
+		<a class="link text-sm" href={resolve('collection')} data-testid="offline-collection-link">
 			Zur Sammlung (offline verfügbar)
 		</a>
 	</div>

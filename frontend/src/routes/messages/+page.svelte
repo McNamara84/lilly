@@ -37,7 +37,9 @@
 	<p class="mt-1 text-sm" style="color: var(--text-secondary);">
 		Unterhaltungen zu deinen Tauschen.
 	</p>
-	{#if error}<p class="mt-5" role="alert" style="color: var(--color-error);">{error}</p>{/if}
+	{#if error}<p class="mt-5" role="alert" style="color: var(--color-error-foreground);">
+			{error}
+		</p>{/if}
 	{#if loading}
 		<p class="mt-6">Nachrichten werden geladen …</p>
 	{:else if threads.length === 0}

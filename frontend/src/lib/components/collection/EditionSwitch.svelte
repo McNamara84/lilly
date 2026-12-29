@@ -64,7 +64,7 @@
 	<!-- eslint-disable svelte/no-navigation-without-resolve -- the page resolves the address -->
 	<p class="glass-elevated mb-4 rounded-lg p-4 text-sm" role="alert" data-testid="edition-unknown">
 		Diese Auflage ist nicht verfügbar.
-		<a class="underline" href={href(undefined)}>{any_label ?? editions[0].name} anzeigen</a>
+		<a class="link" href={href(undefined)}>{any_label ?? editions[0].name} anzeigen</a>
 	</p>
 	<!-- eslint-enable svelte/no-navigation-without-resolve -->
 {:else if children && editions.length > 1}

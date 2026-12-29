@@ -136,7 +136,11 @@
 
 		<div class="mt-4 min-h-6" aria-live="polite">
 			{#if error}
-				<p role="alert" style="color: var(--color-error);" data-testid="oauth-link-error">
+				<p
+					role="alert"
+					style="color: var(--color-error-foreground);"
+					data-testid="oauth-link-error"
+				>
 					{error}
 				</p>
 			{/if}

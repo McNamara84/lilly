@@ -126,7 +126,7 @@
 </script>
 
 {#snippet itemLabel(item: TradeItem)}
-	<a href={resolve(`issues/${item.issue_id}`)} class="underline">
+	<a href={resolve(`issues/${item.issue_id}`)} class="link">
 		{item.series_name} #{issueNumberLabel(item)}: {item.title}
 	</a>
 	· {itemDetails(item)}
@@ -134,7 +134,7 @@
 
 <svelte:head><title>Tausch-Details – LILLY</title></svelte:head>
 <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-	<a href={resolve('trades')} class="text-sm underline">← Zurück zum Tausch</a>
+	<a href={resolve('trades')} class="link text-sm">← Zurück zum Tausch</a>
 	{#if loading}
 		<p class="mt-6">Tausch wird geladen …</p>
 	{:else if error && !trade}

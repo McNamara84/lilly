@@ -180,13 +180,7 @@
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
 	<header class="mb-6">
-		<a
-			href={resolve('trades/wanted')}
-			class="text-sm underline"
-			style="color: var(--text-secondary);"
-		>
-			← Zurück zur Wunschliste
-		</a>
+		<a href={resolve('trades/wanted')} class="link text-sm"> ← Zurück zur Wunschliste </a>
 		<h1 class="mt-3 text-2xl font-bold">Wünsche hinzufügen</h1>
 		<p class="mt-1 text-sm" style="color: var(--text-secondary);">
 			Wähle fehlende Hefte einzeln oder gesammelt aus.
@@ -217,8 +211,7 @@
 						id="wanted-series"
 						value={selectedSeriesSlug}
 						onchange={(event) => selectSeries(event.currentTarget.value)}
-						class="w-full rounded-lg p-2"
-						style="background: var(--surface-raised); border: 1px solid var(--glass-border);"
+						class="input w-full"
 						data-testid="series-select"
 					>
 						<option value="">Bitte wählen</option>
@@ -235,8 +228,7 @@
 							bind:value={search}
 							disabled={!canSearch}
 							maxlength="200"
-							class="min-w-0 flex-1 rounded-lg p-2"
-							style="background: var(--surface-raised); border: 1px solid var(--glass-border);"
+							class="input min-w-0 flex-1"
 						/>
 						<button
 							type="submit"
@@ -330,7 +322,7 @@
 							</span>
 							<span class="block font-semibold">{candidate.title}</span>
 							{#if candidate.is_wanted}
-								<span class="mt-1 block text-xs" style="color: var(--color-status-wanted);">
+								<span class="mt-1 block text-xs" style="color: var(--color-warning);">
 									Bereits auf der Wunschliste
 								</span>
 							{/if}

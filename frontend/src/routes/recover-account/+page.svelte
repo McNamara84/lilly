@@ -110,23 +110,18 @@
 	class="min-h-[calc(100vh-3.5rem)] flex items-start justify-center px-4 py-8 sm:py-16 auth-background"
 >
 	<section class="glass-elevated w-full max-w-[440px] p-8" aria-labelledby="recover-title">
-		<h1 id="recover-title" class="text-3xl font-bold mb-3" style="color: var(--color-brand-700);">
+		<h1 id="recover-title" class="text-3xl font-bold mb-3" style="color: var(--link);">
 			Konto wiederherstellen
 		</h1>
 		{#if !tokenAvailable}
 			<div
 				role="alert"
-				class="rounded-lg px-4 py-3 text-sm mb-5"
-				style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #dc2626;"
+				class="notice-error rounded-lg px-4 py-3 text-sm mb-5"
 				data-testid="missing-recovery-token"
 			>
 				Dieser Link ist unvollständig oder ungültig. Fordere bitte einen neuen an.
 			</div>
-			<a
-				href={resolve('forgot-password')}
-				class="font-medium text-sm"
-				style="color: var(--color-brand-500);"
-			>
+			<a href={resolve('forgot-password')} class="link font-medium text-sm">
 				Neuen Link anfordern
 			</a>
 		{:else}
@@ -144,8 +139,7 @@
 					{#if failure}
 						<div
 							role="alert"
-							class="rounded-lg px-4 py-3 text-sm mb-4"
-							style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #dc2626;"
+							class="notice-error rounded-lg px-4 py-3 text-sm mb-4"
 							data-testid="recover-error"
 						>
 							{failure}
@@ -228,8 +222,7 @@
 							bind:value={password}
 							oninput={() => (serverFieldErrors = { ...serverFieldErrors, password: '' })}
 							autocomplete="new-password"
-							class="w-full rounded-lg px-4 py-2.5 text-sm outline-none"
-							style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+							class="input w-full px-4 py-2.5 text-sm"
 							aria-invalid={passwordError ? 'true' : undefined}
 							aria-describedby={passwordError ? 'recover-password-error' : undefined}
 						/>
@@ -237,7 +230,11 @@
 							<PasswordStrengthMeter {strength} id="recover-password-strength" />
 						{/if}
 						{#if passwordError}
-							<p id="recover-password-error" class="mt-1 text-xs" style="color: #dc2626;">
+							<p
+								id="recover-password-error"
+								class="mt-1 text-xs"
+								style="color: var(--color-error-foreground);"
+							>
 								{passwordError}
 							</p>
 						{/if}
@@ -255,13 +252,16 @@
 							oninput={() =>
 								(serverFieldErrors = { ...serverFieldErrors, password_confirmation: '' })}
 							autocomplete="new-password"
-							class="w-full rounded-lg px-4 py-2.5 text-sm outline-none"
-							style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+							class="input w-full px-4 py-2.5 text-sm"
 							aria-invalid={confirmationError ? 'true' : undefined}
 							aria-describedby={confirmationError ? 'recover-confirmation-error' : undefined}
 						/>
 						{#if confirmationError}
-							<p id="recover-confirmation-error" class="mt-1 text-xs" style="color: #dc2626;">
+							<p
+								id="recover-confirmation-error"
+								class="mt-1 text-xs"
+								style="color: var(--color-error-foreground);"
+							>
 								{confirmationError}
 							</p>
 						{/if}
@@ -280,11 +280,3 @@
 		{/if}
 	</section>
 </div>
-
-<style>
-	.auth-background {
-		background:
-			radial-gradient(ellipse at 20% 50%, rgba(6, 182, 212, 0.08) 0%, transparent 50%),
-			var(--surface-base);
-	}
-</style>

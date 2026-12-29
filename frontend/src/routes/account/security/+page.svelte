@@ -195,7 +195,7 @@
 <svelte:head><title>Anmeldung und Sicherheit – LILLY</title></svelte:head>
 
 <div class="mx-auto max-w-3xl space-y-6 px-4 py-8" style="color: var(--text-primary);">
-	<a href={resolve('profile')} class="text-sm underline">Zum Profil</a>
+	<a href={resolve('profile')} class="link text-sm">Zum Profil</a>
 	<h1 class="text-2xl font-bold">Anmeldung und Sicherheit</h1>
 	<p>
 		Mit einem Passkey meldest du dich ohne Passwort an. Dein Gerät bestätigt dich per Fingerabdruck,

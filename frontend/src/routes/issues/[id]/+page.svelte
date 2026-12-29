@@ -287,7 +287,7 @@
 				aria-label="Hefte der Serie"
 			>
 				{#if series !== undefined}
-					<a href={resolve(seriesPath)} class="py-1 underline" data-testid="issue-series-link">
+					<a href={resolve(seriesPath)} class="link py-1" data-testid="issue-series-link">
 						{series ? series.name : 'Alle Serien'}
 					</a>
 				{/if}
@@ -295,7 +295,7 @@
 					{#if issue.previous}
 						<a
 							href={resolve(`issues/${issue.previous.id}`)}
-							class="py-1 underline"
+							class="link py-1"
 							data-testid="previous-issue-link"
 						>
 							← Heft #{issueNumberLabel(issue.previous)}
@@ -304,7 +304,7 @@
 					{#if issue.next}
 						<a
 							href={resolve(`issues/${issue.next.id}`)}
-							class="py-1 underline"
+							class="link py-1"
 							data-testid="next-issue-link"
 						>
 							Heft #{issueNumberLabel(issue.next)} →
@@ -382,11 +382,7 @@
 					<ul class="space-y-1 text-sm">
 						{#each otherEditions as other (other.issue_id)}
 							<li style="color: var(--text-secondary);">
-								<a
-									href={resolve(`issues/${other.issue_id}`)}
-									class="inline-block py-1 underline"
-									style="color: var(--text-primary);"
-								>
+								<a href={resolve(`issues/${other.issue_id}`)} class="link inline-block py-1">
 									{other.edition.name}, Band {issueNumberLabel(other)}
 								</a>
 								{other.identification ? `(${other.identification})` : ''}
@@ -539,8 +535,7 @@
 						oninput={handleNotesInput}
 						rows="3"
 						aria-describedby="detail-notes-hint"
-						class="w-full rounded-lg p-2 text-sm resize-none"
-						style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+						class="input w-full text-sm resize-none"
 						placeholder="Optional, z. B. Variantcover oder Aufkleber"></textarea>
 
 					<p id="detail-notes-hint" class="mt-1 text-[10px]" style="color: var(--text-tertiary);">
@@ -562,7 +557,7 @@
 							<button
 								type="button"
 								class="rounded-lg px-4 py-2.5 text-sm cursor-pointer"
-								style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error-foreground);"
+								style="background: var(--glass); border: 1px solid var(--color-error-foreground); color: var(--color-error-foreground);"
 								disabled={saving}
 								onclick={() => {
 									if (entry) question = { kind: 'remove', entry };
@@ -619,8 +614,7 @@
 					href={issue.source_wiki_url}
 					target="_blank"
 					rel="noopener noreferrer"
-					class="inline-block text-sm underline"
-					style="color: var(--text-primary);"
+					class="link inline-block text-sm"
 					data-testid="issue-detail-wiki-link"
 				>
 					Im Wiki ansehen ↗

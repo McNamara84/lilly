@@ -293,12 +293,7 @@
 	<title>Import #{jobId} – LILLY Admin</title>
 </svelte:head>
 
-<a
-	href={resolve('admin/import')}
-	class="text-sm mb-4 inline-block"
-	style="color: var(--color-brand-500);"
-	data-testid="back-link"
->
+<a href={resolve('admin/import')} class="link text-sm mb-4 inline-block" data-testid="back-link">
 	← Zurück zur Import-Übersicht
 </a>
 
@@ -344,8 +339,7 @@
 			</span>
 		</div>
 		<div
-			class="w-full h-3 rounded-full overflow-hidden"
-			style="background-color: var(--surface-base);"
+			class="track w-full h-3 rounded-full overflow-hidden"
 			role="progressbar"
 			aria-valuenow={processedCount(job)}
 			aria-valuemin={0}
@@ -382,7 +376,7 @@
 					onclick={() => handleRetry(job!)}
 					disabled={actionPending}
 					class="px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50"
-					style="background-color: var(--color-brand-500); color: white;"
+					style="background-color: var(--color-brand-500); color: #000;"
 					data-testid="retry-import-button"
 				>
 					Erneut vollständig synchronisieren
@@ -501,7 +495,7 @@
 									{#if edition.source_url}
 										<!-- eslint-disable svelte/no-navigation-without-resolve -->
 										<a
-											class="underline"
+											class="link"
 											href={edition.source_url}
 											target="_blank"
 											rel="noopener noreferrer"
@@ -531,7 +525,7 @@
 				<label class="md:col-span-2 text-sm">
 					<span class="block mb-1">Suche</span>
 					<input
-						class="w-full p-2 rounded"
+						class="input w-full"
 						bind:value={query}
 						placeholder="Nr., Titel, Autor, Quellen-ID"
 					/>
@@ -539,7 +533,7 @@
 				{#if hasFurtherEditions}
 					<label class="text-sm">
 						<span class="block mb-1">Auflage</span>
-						<select class="w-full p-2 rounded" bind:value={editionFilter}>
+						<select class="input w-full" bind:value={editionFilter}>
 							<option value="">Alle</option>
 							<option value={MAIN_EDITION_KEY}>{reviewSummary.edition_name}</option>
 							{#each reviewSummary.editions as edition (edition.key)}
@@ -550,7 +544,7 @@
 				{/if}
 				<label class="text-sm">
 					<span class="block mb-1">Ergebnis</span>
-					<select class="w-full p-2 rounded" bind:value={outcomeFilter}>
+					<select class="input w-full" bind:value={outcomeFilter}>
 						<option value="">Alle</option><option value="created">Neu</option><option
 							value="updated"
 						>
@@ -563,7 +557,7 @@
 				</label>
 				<label class="text-sm">
 					<span class="block mb-1">Risiko</span>
-					<select class="w-full p-2 rounded" bind:value={severityFilter}>
+					<select class="input w-full" bind:value={severityFilter}>
 						<option value="">Alle</option><option value="info">Info</option><option value="warning">
 							Warnung
 						</option><option value="blocking">Blocker</option>
@@ -571,7 +565,7 @@
 				</label>
 				<label class="text-sm">
 					<span class="block mb-1">Cover</span>
-					<select class="w-full p-2 rounded" bind:value={coverFilter}>
+					<select class="input w-full" bind:value={coverFilter}>
 						<option value="">Alle</option><option value="imported">Importiert</option><option
 							value="reused"
 						>
@@ -595,7 +589,7 @@
 					<label><input type="checkbox" bind:checked={sampleOnly} /> Nur Stichprobe</label>
 					<button
 						class="px-3 py-2 rounded"
-						style="background: var(--color-brand-500); color: white;"
+						style="background: var(--color-brand-500); color: #000;"
 					>
 						Anwenden
 					</button>

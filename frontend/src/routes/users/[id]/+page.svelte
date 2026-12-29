@@ -114,7 +114,7 @@
 					<div class="mb-4 flex items-center justify-between gap-3">
 						<h2 id="public-stats-heading" class="text-lg font-semibold">Sammlung</h2>
 
-						<a href={resolve(`users/${profile.id}/collection`)} class="text-sm underline">
+						<a href={resolve(`users/${profile.id}/collection`)} class="link text-sm">
 							Sammlung öffnen
 						</a>
 					</div>

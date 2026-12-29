@@ -158,7 +158,9 @@
 				{/if}
 			</header>
 			{#if error}
-				<p class="p-3 text-sm" role="alert" style="color: var(--color-error);">{error}</p>
+				<p class="p-3 text-sm" role="alert" style="color: var(--color-error-foreground);">
+					{error}
+				</p>
 			{:else if loading}
 				<p class="p-3 text-sm">Wird geladen …</p>
 			{:else if notifications.length === 0}

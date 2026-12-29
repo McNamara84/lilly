@@ -348,14 +348,14 @@
 		<nav aria-label="Konto" class="mb-6 flex flex-wrap gap-x-6 gap-y-2">
 			<a
 				href={resolve('account/security')}
-				class="inline-block underline"
+				class="link inline-block"
 				data-testid="account-security-link"
 			>
 				Anmeldung und Sicherheit
 			</a>
 			<a
 				href={resolve('account/data-export')}
-				class="inline-block underline"
+				class="link inline-block"
 				data-testid="personal-data-export-link"
 			>
 				Persönliche Daten exportieren
@@ -468,11 +468,15 @@
 							disabled={profileSaving}
 							aria-invalid={fieldErrors.display_name ? 'true' : undefined}
 							aria-describedby={fieldErrors.display_name ? 'display-name-error' : undefined}
-							class="w-full rounded-lg border px-3 py-2"
+							class="input w-full"
 							data-testid="profile-display-name-input"
 						/>
 						{#if fieldErrors.display_name}
-							<p id="display-name-error" class="mt-1 text-sm" style="color: var(--color-error);">
+							<p
+								id="display-name-error"
+								class="mt-1 text-sm"
+								style="color: var(--color-error-foreground);"
+							>
 								{fieldErrors.display_name}
 							</p>
 						{/if}
@@ -491,14 +495,18 @@
 							aria-describedby={fieldErrors.location
 								? 'location-hint location-error'
 								: 'location-hint'}
-							class="w-full rounded-lg border px-3 py-2"
+							class="input w-full"
 							data-testid="profile-location-input"
 						/>
 						<p id="location-hint" class="mt-1 text-xs" style="color: var(--text-tertiary);">
 							Bitte keine genaue Anschrift angeben.
 						</p>
 						{#if fieldErrors.location}
-							<p id="location-error" class="mt-1 text-sm" style="color: var(--color-error);">
+							<p
+								id="location-error"
+								class="mt-1 text-sm"
+								style="color: var(--color-error-foreground);"
+							>
 								{fieldErrors.location}
 							</p>
 						{/if}
@@ -535,7 +543,7 @@
 					<p
 						class="text-sm"
 						role="alert"
-						style="color: var(--color-error);"
+						style="color: var(--color-error-foreground);"
 						data-testid="privacy-consents-error"
 					>
 						{privacyConsentsError}
@@ -564,9 +572,8 @@
 
 				<p class="mb-5 text-sm" style="color: var(--text-secondary);">
 					Profil und Sammlung können unabhängig voneinander freigegeben werden. Sind beide
-					öffentlich, erscheinst du unter <a href={resolve('explore')} class="underline">
-						Entdecken
-					</a> in der Liste der Sammlungen.
+					öffentlich, erscheinst du unter <a href={resolve('explore')} class="link"> Entdecken </a> in
+					der Liste der Sammlungen.
 				</p>
 
 				<div class="space-y-5">
@@ -630,7 +637,7 @@
 						{saving ? 'Speichern …' : 'Sichtbarkeit speichern'}
 					</button>
 					{#if collectionPublic}
-						<a href={resolve(`users/${profile.id}/collection`)} class="text-sm underline">
+						<a href={resolve(`users/${profile.id}/collection`)} class="link text-sm">
 							Öffentliche Sammlung ansehen
 						</a>
 					{/if}
@@ -653,7 +660,7 @@
 					<div class="mt-4" aria-live="polite">
 						<p
 							role="alert"
-							style="color: var(--color-error);"
+							style="color: var(--color-error-foreground);"
 							data-testid="account-deletion-options-error"
 						>
 							{deletionOptionsError}
@@ -687,9 +694,13 @@
 
 		<div class="mt-4 min-h-6" aria-live="polite">
 			{#if error}
-				<p role="alert" style="color: var(--color-error);" data-testid="profile-error">{error}</p>
+				<p role="alert" style="color: var(--color-error-foreground);" data-testid="profile-error">
+					{error}
+				</p>
 			{:else if success}
-				<p style="color: var(--color-success);" data-testid="profile-success">{success}</p>
+				<p style="color: var(--color-success-foreground);" data-testid="profile-success">
+					{success}
+				</p>
 			{/if}
 		</div>
 	</div>
@@ -716,7 +727,7 @@
 						type="password"
 						autocomplete="current-password"
 						bind:value={deletionPassword}
-						class="w-full rounded-lg border px-3 py-2"
+						class="input w-full"
 					/>
 					{#if deletionOptions.two_factor}
 						<div class="mt-3">
@@ -763,7 +774,7 @@
 				type="text"
 				bind:value={deletionConfirmation}
 				autocomplete="off"
-				class="w-full rounded-lg border px-3 py-2"
+				class="input w-full"
 				data-testid="account-deletion-confirmation"
 			/>
 			<div class="mt-5 flex flex-wrap justify-end gap-3">
@@ -774,7 +785,7 @@
 				<button
 					type="submit"
 					class="rounded-lg px-4 py-2 font-semibold disabled:opacity-50"
-					style="background: var(--color-error); color: white;"
+					style="background: var(--color-error); color: #000;"
 					disabled={deleting ||
 						deletionConfirmation !== deletionOptions.confirmation_phrase ||
 						deletionOffline}
@@ -791,7 +802,9 @@
 			</div>
 		</form>
 		<div class="mt-3 min-h-6" aria-live="assertive">
-			{#if deletionError}<p role="alert" style="color: var(--color-error);">{deletionError}</p>{/if}
+			{#if deletionError}<p role="alert" style="color: var(--color-error-foreground);">
+					{deletionError}
+				</p>{/if}
 		</div>
 	{/if}
 </dialog>

@@ -156,7 +156,7 @@
 
 <svelte:head><title>Sammlung importieren und exportieren – LILLY</title></svelte:head>
 <div class="mx-auto max-w-5xl space-y-6 px-4 py-8" style="color: var(--text-primary);">
-	<a href={resolve('collection')} class="text-sm underline">Zur Sammlung</a>
+	<a href={resolve('collection')} class="link text-sm">Zur Sammlung</a>
 	<h1 class="text-2xl font-bold">Sammlung importieren und exportieren</h1>
 	{#if offlineUnavailable}<p role="status" class="glass-elevated rounded-xl p-4">
 			Import und Export benötigen eine Internetverbindung.
@@ -244,7 +244,7 @@
 						file = null;
 						clearPreview();
 					}}
-					class="select"
+					class="input"
 					disabled={busy || unavailable}
 				>
 					<option value="csv">LILLY CSV</option><option value="json">LILLY JSON</option>

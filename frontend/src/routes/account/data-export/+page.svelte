@@ -115,7 +115,7 @@
 
 <svelte:head><title>Persönliche Daten exportieren – LILLY</title></svelte:head>
 <div class="mx-auto max-w-3xl space-y-6 px-4 py-8" style="color: var(--text-primary);">
-	<a href={resolve('profile')} class="text-sm underline">Zum Profil</a>
+	<a href={resolve('profile')} class="link text-sm">Zum Profil</a>
 	<h1 class="text-2xl font-bold">Persönliche Daten exportieren</h1>
 	<p>
 		Du erhältst eine Kopie deiner gespeicherten Kontodaten, Sammlung, Einwilligungen, Tauschvorgänge

@@ -164,8 +164,7 @@
 			id="message-{threadId}"
 			bind:value={content}
 			rows="3"
-			class="w-full resize-y rounded-lg p-3 text-sm"
-			style="background: var(--glass); border: 1px solid var(--glass-border);"
+			class="input w-full resize-y p-3 text-sm"
 			placeholder="Versand, Zustand oder andere Details abstimmen …"></textarea>
 		<div class="mt-2 flex items-center justify-between gap-3">
 			<span class="text-xs" style="color: var(--text-tertiary);">{contentLength}/4000</span>
@@ -178,7 +177,7 @@
 				{sending ? 'Wird gesendet …' : 'Senden'}
 			</button>
 		</div>
-		{#if error}<p class="mt-2 text-sm" role="alert" style="color: var(--color-error);">
+		{#if error}<p class="mt-2 text-sm" role="alert" style="color: var(--color-error-foreground);">
 				{error}
 			</p>{/if}
 	</form>

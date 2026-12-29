@@ -21,3 +21,27 @@ describe('messages of errors', () => {
 		expect(code).toMatch(RAW_MESSAGE);
 	});
 });
+
+describe('colours', () => {
+	const css = readFileSync('src/app.css', 'utf8');
+	const definedIn = (code: string) => new Set(code.match(/--[\w-]+(?=\s*:)/g));
+	const themeVariables = definedIn(css);
+	/** A QR code, a logo of another company and the areas behind pictures look the same in both themes. */
+	const FIXED = /(TwoFactorSettings|SignInMethods|SeriesLogo|IssueCover)\.svelte$/;
+	const pages = componentFiles.filter((file) => file.endsWith('.svelte'));
+
+	it.each(pages.filter((file) => !FIXED.test(file)))(
+		'%s leaves its colours to the theme',
+		(file) => {
+			expect(readFileSync(file, 'utf8')).not.toMatch(/#[\da-f]{6}\b|rgba\(/i);
+		}
+	);
+
+	it.each(pages)('%s uses only variables that exist', (file) => {
+		const code = readFileSync(file, 'utf8');
+		const own = definedIn(code);
+		// A name that ends in a hyphen is put together at runtime.
+		const used = [...code.matchAll(/\((--[\w-]*\w)[),]/g)].map(([, name]) => name);
+		expect(used.filter((name) => !themeVariables.has(name) && !own.has(name))).toEqual([]);
+	});
+});
