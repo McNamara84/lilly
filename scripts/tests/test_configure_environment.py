@@ -51,6 +51,8 @@ class ConfigureEnvironmentTests(unittest.TestCase):
         self.assertEqual(result["ADMIN_EMAIL"], "admin@example.test")
         self.assertEqual(result["WEBAUTHN_RP_ID"], "lilly.example.test")
         self.assertEqual(result["WEBAUTHN_ALLOWED_ORIGINS"], "https://lilly.example.test")
+        # The backend would report this setting as one without effect.
+        self.assertNotIn("PRIVACY_POLICY_VERSION", result)
         self.assertEqual(len(result["MARIADB_PASSWORD"]), 64)
         self.assertNotEqual(result["MARIADB_PASSWORD"], result["MARIADB_ROOT_PASSWORD"])
         self.assertEqual(self.output.stat().st_mode & 0o777, 0o600)

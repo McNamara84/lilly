@@ -127,6 +127,10 @@ impl Default for PhotoUploadConfig {
     }
 }
 
+/// Belongs to the text in `frontend/src/routes/privacy/+page.svelte`. Raise it with every change
+/// that members have to agree to; `scripts/tests/test_privacy_policy.py` watches the text.
+pub const PRIVACY_POLICY_VERSION: &str = "2027-01-01";
+
 pub struct AppConfig {
     pub transfer: crate::services::data_transfer::TransferConfig,
     pub api_docs_enabled: bool,
@@ -148,7 +152,6 @@ pub struct AppConfig {
     pub github_oauth: Option<OAuthCredentials>,
     /// `None` disables passkeys; the other sign-in methods are unaffected.
     pub webauthn: Option<WebauthnConfig>,
-    pub privacy_policy_version: String,
     pub admin_email: Option<String>,
     pub media_path: String,
     pub media_url_prefix: String,
@@ -195,14 +198,6 @@ impl AppConfig {
         let photo_upload = photo_upload_config(&get);
         let google_oauth = oauth_credentials(&get, "GOOGLE");
         let github_oauth = oauth_credentials(&get, "GITHUB");
-        let privacy_policy_version = get("PRIVACY_POLICY_VERSION")
-            .unwrap_or_else(|| "2027-01-01".to_string())
-            .trim()
-            .to_string();
-        assert!(
-            !privacy_policy_version.is_empty() && privacy_policy_version.len() <= 64,
-            "PRIVACY_POLICY_VERSION must contain 1 to 64 bytes"
-        );
         let app_base_url = get("APP_BASE_URL").unwrap_or_else(|| "http://localhost".to_string());
         let app_base_url = validate_app_base_url(&app_base_url);
         let cookie_secure = get("COOKIE_SECURE")
@@ -258,7 +253,6 @@ impl AppConfig {
             google_oauth,
             github_oauth,
             webauthn,
-            privacy_policy_version,
             admin_email: get("ADMIN_EMAIL")
                 .filter(|value| !value.trim().is_empty())
                 .map(|value| {
@@ -639,7 +633,6 @@ mod tests {
         assert!(config.google_oauth.is_none());
         assert!(config.github_oauth.is_none());
         assert_eq!(config.webauthn.as_ref().unwrap().rp_id, "localhost");
-        assert_eq!(config.privacy_policy_version, "2027-01-01");
         assert!(config.admin_email.is_none());
         assert_eq!(config.media_path, "/media");
         assert_eq!(config.media_url_prefix, "/media");
@@ -878,7 +871,7 @@ mod tests {
     }
 
     #[test]
-    fn oauth_credentials_and_policy_version_are_loaded() {
+    fn oauth_credentials_are_loaded() {
         let config = AppConfig::from_lookup(|key| match key {
             "DATABASE_URL" => Some("mysql://test:test@localhost/test".to_string()),
             "JWT_SECRET" => Some("test-secret".to_string()),
@@ -886,7 +879,6 @@ mod tests {
             "GOOGLE_OAUTH_CLIENT_SECRET" => Some("google-secret".to_string()),
             "GITHUB_OAUTH_CLIENT_ID" => Some("github-client".to_string()),
             "GITHUB_OAUTH_CLIENT_SECRET" => Some("github-secret".to_string()),
-            "PRIVACY_POLICY_VERSION" => Some(" policy-v2 ".to_string()),
             _ => None,
         });
 
@@ -894,7 +886,6 @@ mod tests {
         assert_eq!(google.client_id, "google-client");
         assert_eq!(google.client_secret, "google-secret");
         assert!(config.github_oauth.is_some());
-        assert_eq!(config.privacy_policy_version, "policy-v2");
     }
 
     #[test]
@@ -904,17 +895,6 @@ mod tests {
             "DATABASE_URL" => Some("mysql://test:test@localhost/test".to_string()),
             "JWT_SECRET" => Some("test-secret".to_string()),
             "GOOGLE_OAUTH_CLIENT_ID" => Some("client-only".to_string()),
-            _ => None,
-        });
-    }
-
-    #[test]
-    #[should_panic(expected = "PRIVACY_POLICY_VERSION must contain 1 to 64 bytes")]
-    fn empty_policy_version_fails_configuration() {
-        let _ = AppConfig::from_lookup(|key| match key {
-            "DATABASE_URL" => Some("mysql://test:test@localhost/test".to_string()),
-            "JWT_SECRET" => Some("test-secret".to_string()),
-            "PRIVACY_POLICY_VERSION" => Some("   ".to_string()),
             _ => None,
         });
     }

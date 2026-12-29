@@ -773,8 +773,12 @@ class StackTests(unittest.TestCase):
         try:
             with patch.object(perf, "Client") as client, patch.object(stack, "sql") as sql, \
                     patch.object(stack, "validate_counts") as counts:
+                request = client.return_value.request
+                request.side_effect = [({"privacy_policy": {"version": "policy-of-the-release"}}, 1), ({}, 1)]
                 stack.seed([], [], "password")
-                self.assertIn("privacy_policy_version", client.return_value.request.call_args.args[2])
+                self.assertEqual([call.args[0] for call in request.call_args_list],
+                                 ["/api/v1/auth/options", "/api/v1/auth/register"])
+                self.assertEqual(request.call_args.args[2]["privacy_policy_version"], "policy-of-the-release")
                 self.assertIn("verification_token_expires_at=NULL", sql.call_args_list[0].args[0])
                 counts.assert_called_once_with(0)
                 client.return_value.close.assert_called_once()

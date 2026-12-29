@@ -160,10 +160,11 @@ Preserve database and original media volumes. Keep the additive migration and it
 key trigger; do not apply a destructive down migration. Verify health and persistent
 data before resuming public access.
 
-The privacy-text revision is `2027-01-01`. New environments use this default.
-Existing production files must update `PRIVACY_POLICY_VERSION=2027-01-01` when
-adopting the revised text; historical consent records retain the original version.
-The current revision adds what administrators see of trades with one confirmation.
+The version of the privacy text belongs to the release.
+There is nothing to configure: a line `PRIVACY_POLICY_VERSION=…` in an existing
+production file has no effect and can be removed. Historical consent records
+retain the original version. The current revision adds what administrators see of
+trades with one confirmation.
 See [collection transfer](collection-transfer-format.md) and
 [personal export](personal-data-export.md) for data and access rules.
 

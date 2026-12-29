@@ -230,6 +230,9 @@ another series.
   interface is not a security boundary.
 - Hidden and missing resources return the same response.
 - Do not log email addresses, tokens, message texts, or storage keys.
+- The text at `/privacy` and `PRIVACY_POLICY_VERSION` in `backend/src/config.rs` change together.
+  `scripts/tests/test_privacy_policy.py` fails until you have decided whether members must agree
+  to the new text. If so, raise the version; a corrected typo keeps it.
 - The browser may only contact LILLY itself. Do not add external fonts, scripts, analytics,
   or directly loaded wiki images.
 
