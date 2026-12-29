@@ -209,6 +209,8 @@ test.describe('Collection Overview', () => {
 				return { scrollWidth, clientWidth };
 			});
 			expect(widths.scrollWidth).toBe(widths.clientWidth);
+			const add = (await page.getByTestId('collection-fab').boundingBox())!;
+			expect(Math.round(add.x + add.width)).toBeLessThanOrEqual(width - 16);
 
 			await page.getByTestId('status-filter-owned').click();
 			await expect(page).toHaveURL(/status=owned/);

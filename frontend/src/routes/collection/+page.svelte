@@ -201,7 +201,7 @@
 
 <div class="min-h-[calc(100vh-3.5rem)]">
 	<div class="px-4 py-8 sm:px-6 lg:px-8">
-		<div class="flex items-center justify-between mb-6">
+		<div class="flex items-center justify-between gap-y-2 mb-6 max-[22.5rem]:flex-wrap">
 			<h1
 				class="text-2xl font-bold"
 				style="color: var(--text-primary);"
