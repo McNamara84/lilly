@@ -1,6 +1,6 @@
 import { syncPendingCollectionChanges } from '#lib/api/collection.js';
 import { getCachedProfile, getSnapshotTimestamp } from './database';
-import { listConflicts, listMutations } from './collection';
+import { answeredChanges, listConflicts, listMutations } from './collection';
 
 let online = $state(true);
 let syncing = $state(false);
@@ -8,6 +8,10 @@ let pendingCount = $state(0);
 let conflictCount = $state(0);
 let lastSyncedAt = $state<string | null>(null);
 let syncError = $state<string | null>(null);
+let collectionRevision = $state(0);
+/** The member whose queue the counts describe. */
+let countedUserId: number | null = null;
+let countedChanges: string[] = [];
 let initialized = false;
 let connectivityVersion = 0;
 
@@ -57,6 +61,13 @@ export function getOfflineStatus() {
 		},
 		get syncError() {
 			return syncError;
+		},
+		/**
+		 * Increases when the server has confirmed or refused changes, also those of other tabs.
+		 * A change that was confirmed while it was saved does not count.
+		 */
+		get collectionRevision() {
+			return collectionRevision;
 		}
 	};
 }
@@ -64,6 +75,7 @@ export function getOfflineStatus() {
 export async function refreshOfflineStatus(): Promise<void> {
 	const profile = await getCachedProfile().catch(() => null);
 	if (!profile) {
+		countedUserId = null;
 		pendingCount = 0;
 		conflictCount = 0;
 		lastSyncedAt = null;
@@ -74,6 +86,12 @@ export async function refreshOfflineStatus(): Promise<void> {
 		listConflicts(profile.id),
 		getSnapshotTimestamp(profile.id)
 	]);
+	const waiting = mutations.map(({ mutation_id }) => mutation_id);
+	const settled = countedChanges.some((id) => !waiting.includes(id) && !answeredChanges.has(id));
+	if (countedUserId === profile.id && (settled || conflicts.length !== conflictCount))
+		collectionRevision++;
+	countedUserId = profile.id;
+	countedChanges = waiting;
 	pendingCount = mutations.length;
 	conflictCount = conflicts.length;
 	lastSyncedAt = timestamp;

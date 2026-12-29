@@ -7,6 +7,7 @@ use crate::db::editions::{
 use crate::db::novels::{
     find_novels_by_issues, is_covered_by_entries, issue_novels_json, related_issue_ids,
 };
+use crate::db::search::escape_like;
 use crate::models::collection::{
     CollectionEntry, CollectionEntryRow, CollectionQueryParams, CollectionSyncResult,
 };
@@ -105,7 +106,7 @@ macro_rules! bind_author {
     ($query:expr, $params:expr) => {{
         let query = $query;
         match author_filter($params) {
-            Some(author) => query.bind(author),
+            Some(author) => query.bind(escape_like(author)),
             None => query,
         }
     }};
@@ -143,13 +144,13 @@ macro_rules! bind_filters {
         }
         if let Some(ref title) = $params.title {
             if !title.trim().is_empty() {
-                q = q.bind(title.trim());
+                q = q.bind(escape_like(title.trim()));
             }
         }
         if let Some(ref search) = $params.q {
             if !search.trim().is_empty() {
-                q = q.bind(search.trim());
-                q = q.bind(search.trim());
+                let search = escape_like(search.trim());
+                q = q.bind(search.clone()).bind(search);
             }
         }
         q
@@ -167,13 +168,13 @@ macro_rules! bind_missing_filters {
         }
         if let Some(ref title) = $params.title {
             if !title.trim().is_empty() {
-                q = q.bind(title.trim());
+                q = q.bind(escape_like(title.trim()));
             }
         }
         if let Some(ref search) = $params.q {
             if !search.trim().is_empty() {
-                q = q.bind(search.trim());
-                q = q.bind(search.trim());
+                let search = escape_like(search.trim());
+                q = q.bind(search.clone()).bind(search);
             }
         }
         q
@@ -1370,6 +1371,132 @@ mod tests {
                     );
                 }
             }
+        }
+        cleanup.finish().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[allow(clippy::too_many_lines)]
+    async fn searches_take_wildcards_literally() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let pool = sqlx::mysql::MySqlPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await
+            .unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let id =
+            |result: sqlx::mysql::MySqlQueryResult| u32::try_from(result.last_insert_id()).unwrap();
+        let mut users = Vec::new();
+        for name in ["owner", "empty"] {
+            let user = id(
+                sqlx::query("INSERT INTO users (email, display_name) VALUES (?, ?)")
+                    .bind(format!("wildcards-{name}-{suffix}@example.test"))
+                    .bind(name)
+                    .execute(&pool)
+                    .await
+                    .unwrap(),
+            );
+            cleanup.defer("DELETE FROM users WHERE id = ?", &[user]);
+            users.push(user);
+        }
+        let slug = format!("wildcards-{suffix}");
+        let series = id(
+            sqlx::query("INSERT INTO series (name, slug, active) VALUES (?, ?, TRUE)")
+                .bind(format!("Wildcards {suffix}"))
+                .bind(&slug)
+                .execute(&pool)
+                .await
+                .unwrap(),
+        );
+        cleanup.defer("DELETE FROM series WHERE id = ?", &[series]);
+        let mut issues = Vec::new();
+        for (number, title) in (1..).zip(["100% Tod", "1000 Jahre", "a_b", "axb", r"Pfad\zum"]) {
+            let issue = insert_issue(&pool, series, number, title).await;
+            add_entry(
+                &pool,
+                NewCollectionEntry {
+                    user_id: users[0],
+                    issue_id: issue,
+                    copy_number: 1,
+                    condition_grade: None,
+                    status: "owned",
+                    notes: None,
+                    edition_specified: true,
+                },
+            )
+            .await
+            .unwrap();
+            issues.push(issue);
+        }
+        let person = id(sqlx::query("INSERT INTO persons (name) VALUES (?)")
+            .bind(format!("50% Müller {suffix}"))
+            .execute(&pool)
+            .await
+            .unwrap());
+        cleanup.defer("DELETE FROM persons WHERE id = ?", &[person]);
+        sqlx::query(
+            "INSERT INTO issue_persons (issue_id, person_id, role) VALUES (?, ?, 'author')",
+        )
+        .bind(issues[0])
+        .bind(person)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let in_series = || CollectionQueryParams {
+            series_slug: Some(slug.clone()),
+            page: 1,
+            per_page: 50,
+            ..Default::default()
+        };
+        let title = |term: &str| CollectionQueryParams {
+            title: Some(term.into()),
+            ..in_series()
+        };
+        let author = |term: &str| CollectionQueryParams {
+            author: Some(term.into()),
+            ..in_series()
+        };
+        let any = |term: &str| CollectionQueryParams {
+            q: Some(term.into()),
+            ..in_series()
+        };
+        for (params, numbers) in [
+            (title("100%"), vec![1]),
+            (title("%"), vec![1]),
+            (title("a_b"), vec![3]),
+            (title(r"\"), vec![5]),
+            (author("50% muller"), vec![1]),
+            (author("_"), vec![]),
+            (any("0% "), vec![1]),
+        ] {
+            let term = (&params.title, &params.author, &params.q);
+            let entries = find_collection_entries(&pool, users[0], &params)
+                .await
+                .unwrap();
+            let found: Vec<_> = entries.iter().map(|entry| entry.issue_number).collect();
+            assert_eq!(found, numbers, "entries for {term:?}");
+            let count = count_collection_entries(&pool, users[0], &params)
+                .await
+                .unwrap();
+            assert_eq!(count as usize, numbers.len(), "entry count for {term:?}");
+
+            let missing = find_missing_issues(&pool, users[1], &params).await.unwrap();
+            let found: Vec<_> = missing.iter().map(|issue| issue.issue_number).collect();
+            assert_eq!(found, numbers, "missing issues for {term:?}");
+            let count = count_missing_issues(&pool, users[1], &params)
+                .await
+                .unwrap();
+            assert_eq!(count as usize, numbers.len(), "missing count for {term:?}");
         }
         cleanup.finish().await.unwrap();
     }

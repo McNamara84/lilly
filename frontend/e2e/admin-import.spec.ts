@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, Page } from '@playwright/test';
 import type { CollectionEntry } from '../src/lib/api/collection';
+import { openFilters } from './collection-helpers';
 import { expect, test } from './fixtures';
 
 async function startFixtureImport(page: Page) {
@@ -329,6 +330,7 @@ test.describe('Admin Import Flow', () => {
 					const cards = page.getByTestId('cover-card');
 					await expect(cards).toHaveCount(3);
 					await expect(cards.first()).toContainText('1. Auflage');
+					await openFilters(page);
 					await page.getByTestId('edition-filter').selectOption('2. Auflage');
 					await expect(page).toHaveURL(/edition=2/);
 					await expect(cards.first()).toContainText('2. Auflage');
@@ -514,6 +516,7 @@ test.describe('Admin Import Flow', () => {
 
 				await page.goto(`/collection?series_slug=${SERIES}&status=missing&edition=2`);
 				await expect(page.getByTestId('cover-card')).toContainText(['#1', '#3', '#4/5']);
+				await openFilters(page);
 				await page.getByTestId('edition-filter').selectOption('Alle Auflagen');
 				await expect(page.getByTestId('cover-card').first()).toContainText('#2');
 				await expect(page.getByTestId('cover-card')).toHaveCount(3);

@@ -1,15 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { userEvent } from '@testing-library/user-event';
 import CollectionPage from '../src/routes/collection/+page.svelte';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
 import { secondSkulls, sinclair, sinclairEntry } from './fixtures/editions';
 import { novelsOf, readingStatus } from './fixtures/reading';
 import { setTestURL } from '../test-support/navigation.svelte.js';
+import { testOfflineStatus } from '../test-support/offline-status.svelte.js';
 
 vi.mock('$app/state', async () => {
 	const { testPage } = await import('../test-support/navigation.svelte.js');
 	return { page: testPage };
+});
+
+vi.mock('#lib/offline/status.svelte.js', async () => {
+	const { testOfflineStatus } = await import('../test-support/offline-status.svelte.js');
+	return { getOfflineStatus: () => testOfflineStatus };
 });
 
 const mockGetAuthState = vi.fn();
@@ -89,6 +96,26 @@ const sampleEntry = {
 	created_at: '2026-03-22T10:00:00Z',
 	updated_at: '2026-03-22T10:00:00Z'
 };
+
+function sampleEntries(count: number) {
+	return Array.from({ length: count }, (_, index) => ({
+		...sampleEntry,
+		id: index + 1,
+		issue_id: index + 1,
+		issue_number: index + 1,
+		title: `Heft ${index + 1}`
+	}));
+}
+
+/** Answers like the server, always from the current content of `stock`. */
+function serveCollection(stock: { current: object[] }) {
+	mockFetchCollection.mockImplementation(async ({ page = 1, per_page = 50 }) => ({
+		data: stock.current.slice((page - 1) * per_page, page * per_page),
+		page,
+		per_page,
+		total: stock.current.length
+	}));
+}
 
 const sampleIssue = {
 	id: 42,
@@ -332,6 +359,28 @@ describe('Collection Page', () => {
 		});
 	});
 
+	it('changes an entry that was added offline instead of adding another copy', async () => {
+		const pending = { ...sampleEntry, id: -5, notes: 'Offline', sync_state: 'pending' };
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchCollection.mockResolvedValue({ data: [pending], page: 1, per_page: 100, total: 1 });
+		mockFetchCollectionEntriesByIssue.mockResolvedValue([pending]);
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockUpdateCollectionEntry.mockResolvedValue(sampleEntry);
+		render(CollectionPage);
+
+		await (await screen.findByTestId('cover-card')).click();
+		expect(await screen.findByTestId('notes-textarea')).toHaveValue('Offline');
+		await screen.getByTestId('save-button').click();
+
+		await waitFor(() =>
+			expect(mockUpdateCollectionEntry).toHaveBeenCalledWith(
+				-5,
+				expect.objectContaining({ notes: 'Offline' })
+			)
+		);
+		expect(mockAddToCollection).not.toHaveBeenCalled();
+	});
+
 	it('calls addToCollection on save when entry is missing', async () => {
 		const missingEntry = {
 			...sampleEntry,
@@ -453,6 +502,275 @@ describe('Collection Page', () => {
 			replace: false,
 			reset: false
 		});
+	});
+
+	it('keeps one history entry while the same text is typed', async () => {
+		const { goto } = await import('$app/navigation');
+		mockGetAuthState.mockReturnValue(authedState());
+		vi.useFakeTimers();
+		try {
+			render(CollectionPage);
+			const title = screen.getByTestId('title-filter');
+			await fireEvent.input(title, { target: { value: 'Ber' } });
+			await vi.advanceTimersByTimeAsync(300);
+			await fireEvent.input(title, { target: { value: 'Berlin' } });
+			await vi.advanceTimersByTimeAsync(300);
+		} finally {
+			vi.useRealTimers();
+		}
+
+		expect(vi.mocked(goto).mock.calls).toEqual([
+			['/collection?title=Ber', { replace: false, reset: false }],
+			['/collection?title=Berlin', { replace: true, reset: false }]
+		]);
+	});
+
+	it('loads one hundred entries per request', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(250) });
+		render(CollectionPage);
+
+		expect(await screen.findAllByTestId('cover-card')).toHaveLength(100);
+		expect(mockFetchCollection.mock.calls[0][0]).toEqual({ page: 1, per_page: 100 });
+		expect(screen.getByTestId('collection-count')).toHaveTextContent('100 von 250 Einträgen');
+
+		await fireEvent.click(screen.getByTestId('collection-load-more'));
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(200));
+		await fireEvent.click(screen.getByTestId('collection-load-more'));
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(250));
+		expect(screen.queryByTestId('collection-load-more')).not.toBeInTheDocument();
+	});
+
+	it('offers a retry below the list when more entries cannot be loaded', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(150) });
+		render(CollectionPage);
+		await screen.findAllByTestId('cover-card');
+		mockFetchCollection.mockRejectedValueOnce(new Error('Unavailable'));
+
+		await fireEvent.click(screen.getByTestId('collection-load-more'));
+		expect(await screen.findByRole('alert')).toHaveTextContent(
+			'Weitere Einträge konnten nicht geladen werden.'
+		);
+		expect(screen.getAllByTestId('cover-card')).toHaveLength(100);
+		await fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(150));
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('keeps the list while a saved change is confirmed', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		const stock = { current: sampleEntries(250) };
+		serveCollection(stock);
+		mockFetchIssue.mockResolvedValue({ ...sampleIssue, id: 150 });
+		mockFetchCollectionEntriesByIssue.mockResolvedValue([stock.current[149]]);
+		const saved = { ...sampleEntry, ...stock.current[149], condition_grade: 'Z4' };
+		mockUpdateCollectionEntry.mockResolvedValue(saved);
+		render(CollectionPage);
+		await screen.findAllByTestId('cover-card');
+		await fireEvent.click(screen.getByTestId('collection-load-more'));
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(200));
+		const grid = screen.getByTestId('cover-grid');
+		const confirmation = Promise.withResolvers<unknown>();
+		mockFetchCollection.mockReturnValueOnce(confirmation.promise);
+
+		await fireEvent.click(screen.getAllByTestId('cover-card')[149]);
+		await fireEvent.click(await screen.findByTestId('save-button'));
+
+		await waitFor(() => expect(screen.queryByTestId('issue-detail-sheet')).not.toBeInTheDocument());
+		expect(screen.queryByTestId('cover-grid-skeleton')).not.toBeInTheDocument();
+		expect(within(screen.getAllByTestId('cover-card')[149]).getByText('Z4')).toBeInTheDocument();
+
+		stock.current = stock.current.with(149, { ...saved, title: 'Confirmed' });
+		confirmation.resolve({ data: stock.current.slice(0, 100), page: 1, per_page: 100, total: 250 });
+		await screen.findByText('Confirmed');
+		expect(screen.getAllByTestId('cover-card')).toHaveLength(200);
+		expect(screen.getByTestId('cover-grid')).toBe(grid);
+	});
+
+	it('removes an added issue from the missing ones at once', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchSeries.mockResolvedValue([{ id: 1, slug: 'maddrax', name: 'Maddrax' }]);
+		const missing = sampleEntries(3).map((row) => ({
+			...row,
+			id: 0,
+			status: 'missing',
+			copy_number: null,
+			condition_grade: null
+		}));
+		serveCollection({ current: missing });
+		mockFetchIssue.mockResolvedValue({ ...sampleIssue, id: 2 });
+		mockFetchCollectionEntriesByIssue.mockResolvedValue([]);
+		mockAddToCollection.mockResolvedValue({ ...sampleEntry, id: 7, issue_id: 2 });
+		setTestURL('/collection?series_slug=maddrax&status=missing');
+		render(CollectionPage);
+		await fireEvent.click((await screen.findAllByTestId('cover-card'))[1]);
+		mockFetchCollection.mockReturnValueOnce(new Promise(() => {}));
+
+		await fireEvent.click(await screen.findByTestId('save-button'));
+
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(2));
+		expect(screen.queryByText('Heft 2')).not.toBeInTheDocument();
+		expect(screen.getByTestId('collection-count')).toHaveTextContent('2 von 2 Einträgen');
+	});
+
+	it('removes a deleted entry at once, but keeps the original of an added copy', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(2) });
+		mockFetchIssue.mockResolvedValue({ ...sampleIssue, id: 1 });
+		mockFetchCollectionEntriesByIssue.mockResolvedValue([sampleEntries(1)[0]]);
+		mockAddToCollection.mockResolvedValue({ ...sampleEntry, id: 7, issue_id: 1, copy_number: 2 });
+		mockDeleteCollectionEntry.mockResolvedValue(undefined);
+		render(CollectionPage);
+		await fireEvent.click((await screen.findAllByTestId('cover-card'))[0]);
+		await fireEvent.click(await screen.findByTestId('add-copy-button'));
+		mockFetchCollection.mockReturnValueOnce(new Promise(() => {}));
+		await fireEvent.click(screen.getByTestId('save-button'));
+		await waitFor(() => expect(screen.queryByTestId('issue-detail-sheet')).not.toBeInTheDocument());
+		expect(screen.getAllByTestId('cover-card')).toHaveLength(2);
+
+		await fireEvent.click(screen.getAllByTestId('cover-card')[0]);
+		mockFetchCollection.mockReturnValueOnce(new Promise(() => {}));
+		await fireEvent.click(await screen.findByTestId('delete-button'));
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(1));
+		expect(screen.queryByText('Heft 1')).not.toBeInTheDocument();
+	});
+
+	it('shows the result of a synchronisation without closing the details', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		const [first, second, third] = sampleEntries(3);
+		const stock = {
+			current: [
+				{ ...first, sync_state: 'pending' },
+				{ ...second, sync_state: 'pending' },
+				third
+			] as object[]
+		};
+		serveCollection(stock);
+		mockFetchIssue.mockResolvedValue({ ...sampleIssue, id: 3 });
+		mockFetchCollectionEntriesByIssue.mockResolvedValue([third]);
+		render(CollectionPage);
+		expect(await screen.findAllByText('Ausstehend')).toHaveLength(2);
+		const grid = screen.getByTestId('cover-grid');
+		await fireEvent.click(screen.getAllByTestId('cover-card')[2]);
+		await userEvent.type(await screen.findByTestId('notes-textarea'), 'Noch nicht gespeichert');
+
+		stock.current = [first, { ...second, sync_state: 'conflict' }, { ...third, title: 'Neu' }];
+		testOfflineStatus.collectionRevision++;
+
+		await waitFor(() => expect(screen.queryByText('Ausstehend')).not.toBeInTheDocument());
+		expect(screen.getByText('Konflikt')).toBeInTheDocument();
+		expect(screen.getByTestId('cover-grid')).toBe(grid);
+		expect(screen.getByTestId('notes-textarea')).toHaveValue('Noch nicht gespeichert');
+		expect(mockFetchCollection).toHaveBeenCalledTimes(2);
+	});
+
+	it('starts a changed query at the first entry', async () => {
+		const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(250) });
+		render(CollectionPage);
+		await screen.findAllByTestId('cover-card');
+		await fireEvent.click(screen.getByTestId('collection-load-more'));
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(200));
+		expect(scroll).not.toHaveBeenCalled();
+		mockFetchCollection.mockClear();
+
+		setTestURL('/collection?title=Heft');
+
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(100));
+		expect(mockFetchCollection.mock.calls.map(([params]) => params)).toEqual([
+			{ title: 'Heft', page: 1, per_page: 100 }
+		]);
+		// Only scrolls when the start of the list lies above the visible area.
+		expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+	});
+
+	it('moves the focus to the first new entry after the button', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(250) });
+		render(CollectionPage);
+		await screen.findAllByTestId('cover-card');
+
+		await userEvent.click(screen.getByTestId('collection-load-more'));
+
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')[100]).toHaveFocus());
+	});
+
+	it('keeps the keyboard position when an automatic load removes the button', async () => {
+		vi.stubGlobal(
+			'IntersectionObserver',
+			class {
+				constructor(private readonly report: IntersectionObserverCallback) {}
+				observe(target: Element) {
+					target.addEventListener('focus', () =>
+						this.report([{ isIntersecting: true } as IntersectionObserverEntry], {} as never)
+					);
+				}
+				disconnect() {}
+			}
+		);
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(150) });
+		render(CollectionPage);
+		await screen.findAllByTestId('cover-card');
+
+		screen.getByTestId('collection-load-more').focus();
+
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')[100]).toHaveFocus());
+	});
+
+	it.each([
+		['the user', async () => screen.getByTestId('title-filter').focus()],
+		['an automatic load', undefined]
+	])('leaves the focus where %s has put it', async (_, moveFocus) => {
+		let report: IntersectionObserverCallback = () => {};
+		vi.stubGlobal(
+			'IntersectionObserver',
+			class {
+				constructor(callback: IntersectionObserverCallback) {
+					report = callback;
+				}
+				observe() {}
+				disconnect() {}
+			}
+		);
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(250) });
+		render(CollectionPage);
+		await screen.findAllByTestId('cover-card');
+		const link = screen.getByTestId('collection-fab');
+		link.focus();
+		const secondPage = Promise.withResolvers<unknown>();
+		mockFetchCollection.mockReturnValueOnce(secondPage.promise);
+
+		if (moveFocus) {
+			await userEvent.click(screen.getByTestId('collection-load-more'));
+			await moveFocus();
+		} else {
+			report([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+		}
+		secondPage.resolve({
+			data: sampleEntries(250).slice(100, 200),
+			page: 2,
+			per_page: 100,
+			total: 250
+		});
+
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(200));
+		expect(moveFocus ? screen.getByTestId('title-filter') : link).toHaveFocus();
+	});
+
+	it('ignores the page of an old link', async () => {
+		const { goto } = await import('$app/navigation');
+		mockGetAuthState.mockReturnValue(authedState());
+		setTestURL('/collection?page=3&title=Eis');
+		render(CollectionPage);
+
+		await waitFor(() =>
+			expect(goto).toHaveBeenCalledWith('/collection?title=Eis', { replace: true, reset: false })
+		);
 	});
 
 	it.each(['success', 'failure'])(

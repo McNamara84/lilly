@@ -191,23 +191,31 @@
       },
       "overlays": {
         "condition_badge": {
-          "position": "top-right",
+          "position": "right column, first",
           "content": "Z0–Z4 label",
           "style": "Small pill badge, colored per condition.Z* token, backdrop-blur"
         },
         "status_indicator": {
-          "position": "bottom, full-width",
+          "position": "right column, below the condition",
           "variants": {
-            "owned": "Subtle cyan bottom border glow",
+            "owned": "No indicator",
             "duplicate": "Purple badge with 'Doppelt' label",
-            "wanted": "Amber pulsing dot indicator",
+            "wanted": "Amber badge with 'Gesucht' label",
             "missing": "No indicator, cover shown at 40% opacity with dashed border; number, title and edition stay fully opaque"
           }
         },
+        "sync_state": {
+          "position": "right column, below the status",
+          "content": "'Ausstehend' or 'Konflikt' for changes that the server has not accepted yet"
+        },
         "issue_number": {
-          "position": "top-left",
+          "position": "left column, first",
           "content": "#NNN",
           "style": "Glass pill with mono font, always visible"
+        },
+        "read_mark": {
+          "position": "left column, below the number",
+          "content": "✓ Gelesen"
         }
       }
     },
@@ -233,9 +241,9 @@
       },
       "css": "display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--min-col), 1fr)); gap: 1rem;",
       "features": [
-        "Virtualized scrolling for 500+ items (svelte-virtual-list or similar)",
+        "Browsers skip cards outside the visible area (content-visibility: auto), which keeps them reachable by keyboard, screen readers and find in page",
         "Skeleton loading state shows 12 placeholder cards with shimmer",
-        "Intersection Observer for lazy loading cover images"
+        "Native lazy loading of cover images"
       ]
     },
 
@@ -537,9 +545,13 @@
     },
 
     "CollectionFilterBar": {
-      "description": "Horizontal filter/sort bar above CoverGrid. Sticky below TopBar on scroll.",
+      "description": "Filter/sort bar above CoverGrid. Sticky below TopBar on scroll. Keeps typed text while the results change.",
       "file": "src/lib/components/collection/CollectionFilterBar.svelte",
       "style": "glassmorphism.navbar",
+      "layout": {
+        "roomy": "From 640px width and 500px height: all filters in the bar",
+        "compact": "Two lines (series and 'Filter' with the number of hidden active filters, status chips, which scroll sideways only on very narrow phones). The other filters open in a panel above the list. 'Ergebnisse anzeigen' and Escape close it and return the focus."
+      },
       "filters": [
         {
           "name": "series",
@@ -573,6 +585,28 @@
           "description": "Inline text filter"
         }
       ]
+    },
+
+    "LoadMore": {
+      "description": "Loads further entries below a CoverGrid. Loads three times while scrolling, then waits for its button so that the footer stays reachable. Without IntersectionObserver only the button loads.",
+      "file": "src/lib/components/collection/LoadMore.svelte",
+      "props": {
+        "shown": { "type": "number", "required": true },
+        "total": { "type": "number", "required": true },
+        "has_more": { "type": "boolean", "required": true },
+        "loading": { "type": "boolean", "required": true },
+        "error": {
+          "type": "string | null",
+          "required": true,
+          "description": "Pauses automatic loading; the button then reads 'Erneut versuchen'"
+        },
+        "onload": {
+          "type": "(requested: boolean) => void",
+          "required": true,
+          "description": "requested is true for the button. The page then moves the focus to the first new entry."
+        }
+      },
+      "accessibility": "The count '400 von 2.529 Einträgen' uses role=status, an error uses role=alert. The button stays focusable while loading."
     },
 
     "ReleaseNotes": {

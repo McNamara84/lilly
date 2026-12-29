@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	confirmedEntryId,
 	listConflicts,
 	listMutations,
 	filterLocalCollection,
@@ -103,6 +104,28 @@ describe('offline collection queue', () => {
 			per_page: 100
 		});
 		expect(filterLocalCollection(entries, { per_page: 0 }).per_page).toBe(1);
+	});
+
+	it.each([
+		['title', 'muller', ['Müller']],
+		['title', 'CAFE', ['Café']],
+		['title', '100%', ['100% Tod']],
+		['title', '_', []],
+		['title', 'strasse', []],
+		['author', 'bela', ['Müller']],
+		['q', 'bela', ['Müller']]
+	] as const)('finds %s "%s" like the server', (field, term, titles) => {
+		const entries = ['Müller', 'Café', '100% Tod', '1000 Jahre', 'Straße'].map((title, index) => ({
+			...entry,
+			id: index + 1,
+			issue_id: index + 1,
+			issue_number: index + 1,
+			title
+		}));
+
+		const result = filterLocalCollection(entries, { [field]: term }, new Map([[1, ['Béla Kühn']]]));
+
+		expect(result.data.map(({ title }) => title)).toEqual(titles);
 	});
 
 	it('derives missing issues from the cached reference data', async () => {
@@ -227,8 +250,11 @@ describe('offline collection queue', () => {
 				}
 			]
 		}));
+		expect(confirmedEntryId(created.entry.id)).toBe(created.entry.id);
 		await synchronizeCollection(1, send);
 
+		expect(confirmedEntryId(created.entry.id)).toBe(99);
+		expect([entry.id, -1].map(confirmedEntryId)).toEqual([entry.id, -1]);
 		expect(send).toHaveBeenCalledOnce();
 		expect(await listMutations(1)).toEqual([]);
 		expect(

@@ -1,6 +1,7 @@
 import { apiFetch } from '#lib/api/session.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 import {
+	deleteStoredCollectionEntry,
 	getCachedProfile,
 	mergeOnlineCollectionEntries,
 	listStoredCollectionEntries,
@@ -9,6 +10,8 @@ import {
 } from '#lib/offline/database.js';
 import {
 	IncompleteCatalogueError,
+	answeredChanges,
+	confirmedEntryId,
 	queueCollectionCreate,
 	queueCollectionUpdate,
 	readLocalCollection,
@@ -254,14 +257,15 @@ export async function fetchCollection(
 }
 
 async function fetchAllCollectionPages(
-	params: Omit<CollectionQueryParams, 'page' | 'per_page'>
+	params: Omit<CollectionQueryParams, 'page' | 'per_page'>,
+	signal?: AbortSignal
 ): Promise<CollectionEntry[]> {
 	const allEntries: CollectionEntry[] = [];
 	let page = 1;
 	let total = Infinity;
 
 	while (allEntries.length < total) {
-		const result = await fetchCollection({ ...params, page, per_page: 100 });
+		const result = await fetchCollection({ ...params, page, per_page: 100 }, signal);
 		allEntries.push(...result.data);
 		total = result.total;
 		if (result.data.length === 0) break;
@@ -271,8 +275,11 @@ async function fetchAllCollectionPages(
 	return allEntries;
 }
 
-export async function fetchAllCollectionEntries(seriesSlug: string): Promise<CollectionEntry[]> {
-	return fetchAllCollectionPages({ series_slug: seriesSlug });
+export async function fetchAllCollectionEntries(
+	seriesSlug: string,
+	signal?: AbortSignal
+): Promise<CollectionEntry[]> {
+	return fetchAllCollectionPages({ series_slug: seriesSlug }, signal);
 }
 
 function assertCollectionWriteSession(version: string): void {
@@ -308,6 +315,30 @@ async function saveOnlineInstead(
 	}
 }
 
+/** Returns the server's result, or the stored entry if the change has to wait. */
+async function sendQueuedChange(
+	version: string,
+	userId: number,
+	entry: CollectionEntry,
+	mutationId: string
+): Promise<CollectionEntry> {
+	assertCollectionWriteSession(version);
+	answeredChanges.add(mutationId);
+	let confirmed: CollectionEntry | null | undefined;
+	try {
+		const response = await synchronizeCollection(userId, sendCollectionSync);
+		const result = response?.results.find((candidate) => candidate.mutation_id === mutationId);
+		if (result?.status === 'rejected') throw new Error(result.error ?? 'Änderung abgelehnt');
+		confirmed = result?.entry;
+		return currentSessionResult(version, confirmed ?? entry);
+	} catch (error) {
+		if (isNetworkFailure(error)) return currentSessionResult(version, entry);
+		throw error;
+	} finally {
+		if (!confirmed) answeredChanges.delete(mutationId);
+	}
+}
+
 export async function addToCollection(body: AddCollectionEntryRequest): Promise<CollectionEntry> {
 	const version = offlineSessionVersion();
 	assertCollectionWriteSession(version);
@@ -321,18 +352,7 @@ export async function addToCollection(body: AddCollectionEntryRequest): Promise<
 	} catch (error) {
 		return saveOnlineInstead(error, version, profile.id, () => addToCollectionOnline(body));
 	}
-	assertCollectionWriteSession(version);
-	try {
-		const response = await synchronizeCollection(profile.id, sendCollectionSync);
-		const result = response?.results.find(
-			(candidate) => candidate.mutation_id === queued.mutation.mutation_id
-		);
-		if (result?.status === 'rejected') throw new Error(result.error ?? 'Änderung abgelehnt');
-		return currentSessionResult(version, result?.entry ?? queued.entry);
-	} catch (error) {
-		if (isNetworkFailure(error)) return currentSessionResult(version, queued.entry);
-		throw error;
-	}
+	return sendQueuedChange(version, profile.id, queued.entry, queued.mutation.mutation_id);
 }
 
 async function updateCollectionEntryOnline(
@@ -349,9 +369,10 @@ async function updateCollectionEntryOnline(
 }
 
 export async function updateCollectionEntry(
-	id: number,
+	knownId: number,
 	body: UpdateCollectionEntryRequest
 ): Promise<CollectionEntry> {
+	const id = confirmedEntryId(knownId);
 	const version = offlineSessionVersion();
 	assertCollectionWriteSession(version);
 	const profile = await getCachedProfile().catch(() => null);
@@ -378,18 +399,7 @@ export async function updateCollectionEntry(
 			updateCollectionEntryOnline(id, body)
 		);
 	}
-	assertCollectionWriteSession(version);
-	try {
-		const response = await synchronizeCollection(profile.id, sendCollectionSync);
-		const result = response?.results.find(
-			(candidate) => candidate.mutation_id === queued.mutation.mutation_id
-		);
-		if (result?.status === 'rejected') throw new Error(result.error ?? 'Änderung abgelehnt');
-		return currentSessionResult(version, result?.entry ?? queued.entry);
-	} catch (error) {
-		if (isNetworkFailure(error)) return currentSessionResult(version, queued.entry);
-		throw error;
-	}
+	return sendQueuedChange(version, profile.id, queued.entry, queued.mutation.mutation_id);
 }
 
 export async function deleteCollectionEntry(id: number): Promise<void> {
@@ -407,6 +417,9 @@ export async function deleteCollectionEntry(id: number): Promise<void> {
 				: 'An unexpected error occurred'
 		);
 	}
+	// Lists come from the local store as long as another change is waiting.
+	const profile = await getCachedProfile().catch(() => null);
+	if (profile) await deleteStoredCollectionEntry(profile.id, id).catch(() => undefined);
 }
 
 export async function fetchCollectionStats(): Promise<CollectionStats> {

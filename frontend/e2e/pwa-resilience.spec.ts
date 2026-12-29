@@ -107,6 +107,21 @@ test('retries a committed request after its response is lost without creating du
 	expect((await (await page.request.get('/api/v1/me/collection')).json()).total).toBe(2);
 });
 
+test('the collection shows a confirmed change without a reload', async ({ page, context }) => {
+	await context.setOffline(true);
+	const card = page.getByTestId('cover-card').first();
+	await card.click();
+	await page.getByTestId('notes-textarea').fill('changed offline');
+	await page.getByTestId('save-button').click();
+	await expect(page.getByTestId('issue-detail-sheet')).toBeHidden();
+	await expect(card.getByTestId('sync-state')).toHaveText('Ausstehend');
+
+	await context.setOffline(false);
+	await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert', { timeout: 15000 });
+	await expect(card.getByTestId('sync-state')).toHaveCount(0);
+	await expect(card).toBeVisible();
+});
+
 for (const decision of ['server', 'local'] as const) {
 	test(`keeps a conflict until the user explicitly chooses the ${decision} version`, async ({
 		page,

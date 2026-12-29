@@ -78,7 +78,9 @@
 	});
 
 	const isOpen = $derived(issue !== null);
-	const isEditing = $derived(collection_entry !== null && collection_entry.id > 0);
+	/** Missing issues have the ID 0, copies that wait for their first transfer a negative one. */
+	const isEditing = $derived(collection_entry !== null && collection_entry.id !== 0);
+	const isOnServer = $derived(collection_entry !== null && collection_entry.id > 0);
 	const needsCondition = $derived(status !== 'wanted' || collection_entry?.condition_grade != null);
 	const noteLength = $derived(countCollectionNoteCharacters(notes));
 	const savedEntry = $derived(isEditing ? collection_entry : null);
@@ -308,9 +310,9 @@
 					Leeren und speichern entfernt die Notiz. {noteLength}/{MAX_COLLECTION_NOTE_LENGTH}
 				</p>
 
-				{#if isEditing && collection_entry && collection_entry.status !== 'wanted' && status !== 'wanted'}
+				{#if isOnServer && collection_entry && collection_entry.status !== 'wanted' && status !== 'wanted'}
 					<PhotoUploader entryId={collection_entry.id} />
-				{:else if isEditing && (collection_entry?.status === 'wanted' || status === 'wanted')}
+				{:else if isOnServer && (collection_entry?.status === 'wanted' || status === 'wanted')}
 					<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
 						Eigene Fotos sind für vorhandene oder doppelte Exemplare verfügbar.
 					</p>
@@ -344,7 +346,7 @@
 				>
 					{isEditing ? 'Speichern' : 'Hinzufügen'}
 				</button>
-				{#if isEditing && ondelete}
+				{#if isOnServer && ondelete}
 					<button
 						type="button"
 						class="rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors"

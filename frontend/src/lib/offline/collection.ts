@@ -15,6 +15,8 @@ import { listStoredCollectionEntries, listStoredIssues, listStoredSeries } from 
 export { listConflicts, listMutations } from './database';
 export {
 	IncompleteCatalogueError,
+	answeredChanges,
+	confirmedEntryId,
 	queueCollectionCreate,
 	queueCollectionUpdate,
 	synchronizeCollection,
@@ -85,14 +87,19 @@ function compareEntries(
 	);
 }
 
+/** Text as the server's search compares it: without accents and regardless of case. */
+function searchKey(text: string): string {
+	return text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('de');
+}
+
 export function filterLocalCollection(
 	entries: CollectionEntry[],
 	params: CollectionQueryParams,
 	authorsByIssue: Map<number, string[]> = new Map()
 ): PaginatedCollection {
-	const normalizedSearch = params.q?.trim().toLocaleLowerCase('de');
-	const normalizedTitle = params.title?.trim().toLocaleLowerCase('de');
-	const normalizedAuthor = params.author?.trim().toLocaleLowerCase('de');
+	const search = searchKey(params.q?.trim() ?? '');
+	const searchedTitle = searchKey(params.title?.trim() ?? '');
+	const searchedAuthor = searchKey(params.author?.trim() ?? '');
 	let filtered = entries.filter((entry) => {
 		if (params.series_slug && entry.series_slug !== params.series_slug) return false;
 		if (params.issue_id && entry.issue_id !== params.issue_id) return false;
@@ -125,20 +132,15 @@ export function filterLocalCollection(
 		) {
 			return false;
 		}
-		if (normalizedTitle && !entry.title.toLocaleLowerCase('de').includes(normalizedTitle)) {
-			return false;
-		}
+		if (searchedTitle && !searchKey(entry.title).includes(searchedTitle)) return false;
 		const authors = authorsByIssue.get(entry.issue_id) ?? [];
-		if (
-			normalizedAuthor &&
-			!authors.some((author) => author.toLocaleLowerCase('de').includes(normalizedAuthor))
-		) {
+		if (searchedAuthor && !authors.some((author) => searchKey(author).includes(searchedAuthor))) {
 			return false;
 		}
 		if (
-			normalizedSearch &&
-			!entry.title.toLocaleLowerCase('de').includes(normalizedSearch) &&
-			!authors.some((author) => author.toLocaleLowerCase('de').includes(normalizedSearch))
+			search &&
+			!searchKey(entry.title).includes(search) &&
+			!authors.some((author) => searchKey(author).includes(search))
 		) {
 			return false;
 		}

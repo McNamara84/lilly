@@ -169,15 +169,18 @@ Alle Komponenten sind in `components.json` vollständig spezifiziert. Hier eine 
 
 Die CoverCard ist das visuelle Herzstück von LILLY. Sie zeigt ein Heftroman-Cover im Format 2:3 mit kontextuellen Overlays:
 
-- **Heftnummer** (oben links, Glass-Pill, Monospace-Font)
-- **Zustandsbadge** (oben rechts, farbig nach Z0–Z4)
-- **Statusindikator** (unten, farbig nach owned/duplicate/wanted/missing)
+- **Linke Spalte:** Heftnummer (Glass-Pill, Monospace-Font), darunter „✓ Gelesen“
+- **Rechte Spalte:** Zustand (farbig nach Z0–Z4), darunter „Doppelt“ oder „Gesucht“, darunter „Ausstehend“ oder „Konflikt“
+
+Alle Kennzeichen liegen auf dem Cover und überdecken weder Titel noch Auflage. Das gilt auch für Platzhalter, Ersatzcover und schmale Karten. Der Titel steht immer unter dem Cover.
 
 Hover-Effekt: 5% Scale-up mit Glow-Schatten (Cyan). Fehlende Hefte haben einen gestrichelten Rand, und ihr Coverbild erscheint mit 40% Opacity, was visuell sofort die Lücken in der Sammlung zeigt. Nummer, Titel und Auflage bleiben gut lesbar.
 
 ### 5.2 CoverGrid
 
-CSS-Grid mit `auto-fill` und `minmax(140px, 1fr)` für vollautomatische responsive Spaltenanzahl. Virtualisiertes Scrolling für Serien mit 500+ Heften. Lazy-Loading der Cover-Bilder via Intersection Observer.
+CSS-Grid mit `auto-fill` und `minmax(140px, 1fr)` für vollautomatische responsive Spaltenanzahl. Karten außerhalb des sichtbaren Bereichs überspringt der Browser beim Zeichnen (`content-visibility: auto`). Sie bleiben dabei für Tastatur, Vorlesen und die Suche im Browser erreichbar, anders als bei einer virtualisierten Liste. Cover laden erst in der Nähe des sichtbaren Bereichs (`loading="lazy"`).
+
+`LoadMore` steht unter dem Raster und nennt den Stand, zum Beispiel „400 von 2.529 Einträgen“. Beim Scrollen lädt die Liste dreimal je 100 Einträge nach. Danach wartet sie auf den Knopf „Weitere laden“, damit die Fußzeile erreichbar bleibt; ein Klick erlaubt drei weitere automatische Schritte. Wer den Knopf benutzt, landet mit dem Fokus auf dem ersten neuen Heft. Scheitert das Nachladen, bleiben die Einträge stehen, und der Knopf heißt „Erneut versuchen“.
 
 ### 5.3 ConditionChips
 
@@ -260,7 +263,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Dashboard (`/`):** Vier StatsCards als Übersichts-KPIs, Fortschrittsbalken pro Serie, Top-3-Tauschvorschläge, Aktivitäts-Timeline. Zwei-Spalten-Layout auf Desktop. Am Seitenende steht zurückhaltend das Modul „Neuigkeiten“ mit der neuesten Version; weitere Einzelheiten und ältere Versionen sind eingeklappt.
 
-**Sammlung (`/collection`):** FilterBar (sticky) + CoverGrid mit Infinite Scroll. Floating Action Button zum Hinzufügen. Long-Press für Multi-Select und Batch-Operationen. Bei einer Serie mit mehreren Auflagen ergänzt die FilterBar das Auswahlfeld „Auflage“, das auch fehlende Hefte begrenzt.
+**Sammlung (`/collection`):** FilterBar (sticky) + CoverGrid mit Nachladen beim Scrollen (siehe 5.2). Eine neue Suche beginnt am Anfang der Liste. Nach dem Speichern, Entfernen oder Synchronisieren bleiben Liste und Position erhalten. Floating Action Button zum Hinzufügen. Long-Press für Multi-Select und Batch-Operationen. Bei einer Serie mit mehreren Auflagen ergänzt die FilterBar das Auswahlfeld „Auflage“, das auch fehlende Hefte begrenzt.
 
 **Hefte verwalten (`/collection/add`):** Serienauswahl, dann responsives Nummern-Grid mit den vier farblich und textlich gekennzeichneten Zuständen „Vorhanden“, „Doppelt/Tauschbar“, „Gesucht“ und „Fehlend“. Ein Tap beziehungsweise Tastendruck öffnet die Heftdetails; Status, Zustand und persönliche Notiz werden dort bewusst gespeichert. Ein Rasterklick fügt nichts unmittelbar hinzu und löscht nichts unmittelbar. Bei mehreren Auflagen schaltet der `EditionSwitch` das Raster um; Romane, die nur in einer anderen oder unbekannten Auflage vorhanden sind, zeigen das eigene Kennzeichen „A“. Serie und Auflage stehen in der Adresse.
 
@@ -322,7 +325,7 @@ SvelteKit Page Transitions mit Crossfade: ausgehende Seite fadet aus (200ms), ei
 
 - **Skeleton Loading:** CoverGrid zeigt 12 Platzhalter-Karten mit Shimmer-Animation (linearer Gradient, der von links nach rechts wandert, 1.5s Loop)
 - **Pull to Refresh:** Auf Mobil, Cyan-farbiger Spinner im TopBar-Bereich
-- **Infinite Scroll:** Subtle pulsierender Ladeindikator am unteren Rand des Grids
+- **Nachladen:** Der Knopf unter dem Grid zeigt „Lädt …“. Die geladenen Einträge bleiben sichtbar
 
 ---
 
@@ -332,11 +335,13 @@ SvelteKit Page Transitions mit Crossfade: ausgehende Seite fadet aus (200ms), ei
 
 | Breakpoint             | Breite         | Layout-Änderungen                                                                  |
 | ---------------------- | -------------- | ---------------------------------------------------------------------------------- |
-| **< 640px** (sm)       | Telefon        | 2–3 Cover-Spalten, kompakte Stats, einzeilige FilterBar mit horizontalem Scroll    |
-| **640–767px** (sm–md)  | Großes Telefon | 3–4 Cover-Spalten                                                                  |
+| **< 640px** (sm)       | Telefon        | 2–3 Cover-Spalten, kompakte Stats, zweizeilige FilterBar ohne horizontales Scrollen |
+| **640–767px** (sm–md)  | Großes Telefon | 3–4 Cover-Spalten, FilterBar mit allen Feldern ab 500px Fensterhöhe                |
 | **768–1023px** (md–lg) | Tablet         | 4–5 Cover-Spalten, erweiterte FilterBar                                            |
 | **≥ 1024px** (lg)      | Desktop        | Sidebar erscheint, BottomNav verschwindet (derzeit schon ab `md`, siehe 4.2), 5–8 Cover-Spalten, Zwei-Spalten-Layouts |
 | **≥ 1280px** (xl)      | Großer Desktop | Max-Width-Container greift (1280px), zentrierter Content                           |
+
+Auf dem Telefon und in niedrigen Fenstern zeigt die FilterBar zwei Zeilen: Serie und „Filter“ mit der Zahl der aktiven, gerade verborgenen Filter, darunter die Status-Chips, die sich nur auf sehr schmalen Geräten seitlich verschieben lassen. Die übrigen Felder, die Sortierung und „Zurücksetzen“ liegen in einem Feld über der Liste. „Ergebnisse anzeigen“ und Escape schließen es und setzen den Fokus zurück auf „Filter“.
 
 ### 8.2 Touch vs. Pointer
 

@@ -46,12 +46,6 @@ export function normalizeCollectionQuery(params: CollectionQueryParams): Collect
 	const author = trimmed(params.author);
 	let sort = isOneOf(params.sort, COLLECTION_SORTS) ? params.sort : undefined;
 	const sort_dir = params.sort_dir === 'desc' ? 'desc' : undefined;
-	const page =
-		params.page && Number.isSafeInteger(params.page) && params.page > 1 ? params.page : undefined;
-	const per_page =
-		params.per_page && Number.isSafeInteger(params.per_page) && params.per_page > 0
-			? Math.min(params.per_page, 100)
-			: undefined;
 
 	if (status === 'missing' && !series_slug) status = undefined;
 	if (missingRequested) {
@@ -68,9 +62,7 @@ export function normalizeCollectionQuery(params: CollectionQueryParams): Collect
 		...(title ? { title } : {}),
 		...(author ? { author } : {}),
 		...(sort && sort !== 'issue_number' ? { sort } : {}),
-		...(sort_dir ? { sort_dir } : {}),
-		...(page ? { page } : {}),
-		...(per_page ? { per_page } : {})
+		...(sort_dir ? { sort_dir } : {})
 	};
 }
 
@@ -86,9 +78,7 @@ export function parseCollectionQuery(
 		title: searchParams.get('title') ?? undefined,
 		author: searchParams.get('author') ?? undefined,
 		sort: searchParams.get('sort') ?? undefined,
-		sort_dir: searchParams.get('sort_dir') ?? undefined,
-		page: positiveInteger(searchParams.get('page')),
-		per_page: positiveInteger(searchParams.get('per_page'))
+		sort_dir: searchParams.get('sort_dir') ?? undefined
 	});
 }
 
@@ -105,9 +95,7 @@ export function serializeCollectionQuery(params: CollectionQueryParams): URLSear
 		'title',
 		'author',
 		'sort',
-		'sort_dir',
-		'page',
-		'per_page'
+		'sort_dir'
 	] as const) {
 		const value = normalized[key];
 		if (value !== undefined) searchParams.set(key, String(value));
@@ -119,17 +107,4 @@ export function serializeCollectionQuery(params: CollectionQueryParams): URLSear
 export function collectionQueryHref(params: CollectionQueryParams): string {
 	const query = serializeCollectionQuery(params).toString();
 	return query ? `/collection?${query}` : '/collection';
-}
-
-export function countActiveCollectionFilters(params: CollectionQueryParams): number {
-	const normalized = normalizeCollectionQuery(params);
-	return [
-		'series_slug',
-		'edition',
-		'status',
-		'issue_number',
-		'condition',
-		'title',
-		'author'
-	].filter((key) => normalized[key as keyof CollectionQueryParams] !== undefined).length;
 }

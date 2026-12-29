@@ -157,17 +157,18 @@ orderingTest(
 			);
 
 			for (const direction of ['asc', 'desc']) {
+				const query = `sort=author&sort_dir=${direction}`;
+				await page.goto(`/collection?${query}`);
+				const expectedIds: number[] = [];
 				for (const pageNumber of [1, 2]) {
-					const params = new URLSearchParams({
-						sort: 'author',
-						sort_dir: direction,
-						page: String(pageNumber),
-						per_page: '3'
-					});
-					const response = await page.request.get(`/api/v1/me/collection?${params}`);
+					const response = await page.request.get(
+						`/api/v1/me/collection?${query}&per_page=100&page=${pageNumber}`
+					);
 					expect(response.ok()).toBe(true);
-					const expected: PaginatedCollection = await response.json();
-					await page.goto(`/collection?${params}`);
+					const { data }: PaginatedCollection = await response.json();
+					if (!data.length) break;
+					expectedIds.push(...data.map(({ id }) => id));
+					if (pageNumber > 1) await page.getByTestId('collection-count').scrollIntoViewIfNeeded();
 					await expect
 						.poll(
 							() =>
@@ -178,7 +179,7 @@ orderingTest(
 									),
 							{ timeout: 15_000 }
 						)
-						.toEqual(expected.data.map(({ id }) => id));
+						.toEqual(expectedIds);
 				}
 			}
 			const retained = await page.evaluate(

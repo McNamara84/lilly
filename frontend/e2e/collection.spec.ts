@@ -1,3 +1,4 @@
+import { openFilters } from './collection-helpers';
 import { expect, test, unauthenticatedTest } from './fixtures';
 import { waitForOfflineData } from './pwa-helpers';
 
@@ -50,6 +51,7 @@ test.describe('Collection Overview', () => {
 
 	test('sort direction toggle is interactive', async ({ page }) => {
 		await page.goto('/collection');
+		await openFilters(page);
 		const toggle = page.getByTestId('sort-dir-toggle');
 		await expect(toggle).toBeVisible();
 		const textBefore = await toggle.textContent();
@@ -103,8 +105,7 @@ test.describe('Collection Overview', () => {
 			try {
 				await page.goto('/collection');
 				await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden();
-				const advanced = page.getByTestId('advanced-filter-toggle');
-				if (await advanced.isVisible()) await advanced.click();
+				await openFilters(page);
 				const title = page.getByTestId('title-filter');
 				await title.fill('Previous query');
 				await oldStarted.promise;
@@ -133,8 +134,7 @@ test.describe('Collection Overview', () => {
 
 	test('combined metadata filters survive reload and can be reset', async ({ page }) => {
 		await page.goto('/collection');
-		const advancedToggle = page.getByTestId('advanced-filter-toggle');
-		if (await advancedToggle.isVisible()) await advancedToggle.click();
+		await openFilters(page);
 
 		await page.getByLabel('Serie').selectOption('maddrax');
 		await page.getByTestId('issue-number-filter').fill('1');
@@ -157,6 +157,7 @@ test.describe('Collection Overview', () => {
 			});
 
 		await page.reload();
+		await openFilters(page);
 		await expect(page.getByLabel('Serie')).toHaveValue('maddrax');
 		await expect(page.getByTestId('issue-number-filter')).toHaveValue('1');
 		await expect(page.getByTestId('condition-filter')).toHaveValue('Z1');
@@ -171,6 +172,68 @@ test.describe('Collection Overview', () => {
 		await expect(page.getByTestId('title-filter')).toHaveValue('');
 		await expect(page.getByTestId('author-filter')).toHaveValue('');
 	});
+
+	test('typing with a pause keeps the text and adds one history entry', async ({ page }) => {
+		await page.goto('/collection');
+		await openFilters(page);
+		const title = page.getByTestId('title-filter');
+
+		await title.pressSequentially('Der ');
+		await expect(page).toHaveURL(/title=Der$/);
+		await page.waitForTimeout(500);
+		await title.pressSequentially('Flug');
+
+		await expect(page).toHaveURL(/title=Der\+Flug$/);
+		await expect(title).toHaveValue('Der Flug');
+		await page.goBack();
+		await expect(page).toHaveURL(/\/collection$/);
+		await expect(title).toHaveValue('');
+	});
+
+	for (const [width, height] of [
+		[320, 568],
+		[375, 812],
+		[667, 375]
+	]) {
+		test(`the filter bar leaves room for the covers at ${width} × ${height}`, async ({ page }) => {
+			await page.setViewportSize({ width, height });
+			await page.goto('/collection?series_slug=maddrax&title=Gott');
+			const bar = page.getByTestId('collection-filter-bar');
+			await expect(bar).toBeVisible();
+			await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden();
+			await expect(page.getByTestId('metadata-filters')).toBeHidden();
+
+			expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(120);
+			const widths = await page.evaluate(() => {
+				const { scrollWidth, clientWidth } = document.documentElement;
+				return { scrollWidth, clientWidth };
+			});
+			expect(widths.scrollWidth).toBe(widths.clientWidth);
+			const add = (await page.getByTestId('collection-fab').boundingBox())!;
+			expect(Math.round(add.x + add.width)).toBeLessThanOrEqual(width - 16);
+
+			await page.getByTestId('status-filter-owned').click();
+			await expect(page).toHaveURL(/status=owned/);
+			await expect(page.getByTestId('metadata-filters')).toBeHidden();
+
+			// The floating synchronisation status must not cover the panel and its last button.
+			await openFilters(page);
+			const status = (await page.getByTestId('offline-status').boundingBox())!;
+			const onTop = await page.evaluate(
+				({ x, y, width, height }) =>
+					document
+						.elementFromPoint(x + width / 2, y + height / 2)
+						?.closest('[data-testid="offline-status"], [data-testid="collection-filter-bar"]')
+						?.getAttribute('data-testid'),
+				status
+			);
+			const panel = (await page.getByTestId('metadata-filters').boundingBox())!;
+			const overlaps = status.y + status.height / 2 < panel.y + panel.height;
+			expect(onTop).toBe(overlaps ? 'collection-filter-bar' : 'offline-status');
+			await page.getByTestId('close-filters').click();
+			await expect(page.getByTestId('metadata-filters')).toBeHidden();
+		});
+	}
 
 	test('browser back restores the previous filter state', async ({ page }) => {
 		await page.goto('/collection');

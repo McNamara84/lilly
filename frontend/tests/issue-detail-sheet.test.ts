@@ -214,6 +214,26 @@ describe('IssueDetailSheet', () => {
 		expect(screen.getByTestId('save-button')).toHaveTextContent('Speichern');
 	});
 
+	it('edits a copy that was added offline and is not sent yet', async () => {
+		render(IssueDetailSheet, {
+			props: {
+				issue: firstSkulls,
+				collection_entry: sinclairEntry(-5, firstSkulls, { edition_specified: false }),
+				onclose,
+				onsave,
+				ondelete
+			}
+		});
+
+		expect(screen.getByTestId('edition-select')).toHaveDisplayValue('Auflage unbekannt');
+		// The server does not know the copy yet.
+		expect(screen.queryByTestId('delete-button')).not.toBeInTheDocument();
+		expect(screen.getByText(/^Speichere das Exemplar zuerst/)).toBeInTheDocument();
+		expect(screen.getByTestId('save-button')).toHaveTextContent('Speichern');
+		await userEvent.setup().click(screen.getByTestId('save-button'));
+		expect(onsave).toHaveBeenCalledWith({ condition_grade: 'Z2', status: 'owned', notes: '' });
+	});
+
 	it('shows delete button when editing with ondelete', () => {
 		render(IssueDetailSheet, {
 			props: { issue: sampleIssue, collection_entry: sampleEntry, onclose, onsave, ondelete }

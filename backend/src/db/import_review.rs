@@ -3,6 +3,7 @@
 use chrono::{NaiveDate, NaiveDateTime};
 use sqlx::{Executor, MySql, MySqlPool, QueryBuilder};
 
+use crate::db::search::escape_like;
 use crate::models::import_review::{PublicationEvent, ReviewItem, ReviewOutcomeCounts};
 
 const REVIEW_RESULT_COLUMNS: &str = "result.id, result.job_id, result.edition_key, \
@@ -262,7 +263,7 @@ fn push_filters(query: &mut QueryBuilder<MySql>, filter: &ReviewItemFilter) {
         .map(str::trim)
         .filter(|q| !q.is_empty())
     {
-        let pattern = format!("%{search}%");
+        let pattern = format!("%{}%", escape_like(search));
         query
             .push(" AND (CAST(result.issue_number AS CHAR) LIKE ")
             .push_bind(pattern.clone())
@@ -765,6 +766,23 @@ mod tests {
                 .unwrap(),
             1
         );
+        for wildcard in ["%", "_"] {
+            let filter = ReviewItemFilter {
+                query: Some(wildcard.into()),
+                ..Default::default()
+            };
+            assert_eq!(
+                count_review_items(&pool, first_job_id, &filter)
+                    .await
+                    .unwrap(),
+                0,
+                "count for {wildcard}"
+            );
+            let items = find_review_items(&pool, first_job_id, &filter, 1, 50)
+                .await
+                .unwrap();
+            assert!(items.is_empty(), "items for {wildcard}");
+        }
         let combined_filter = ReviewItemFilter {
             query: Some("  needle  ".to_string()),
             outcome: Some("created".to_string()),
