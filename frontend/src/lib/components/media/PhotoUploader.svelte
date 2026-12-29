@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import {
 		DEFAULT_PHOTO_POLICY,
 		deleteCollectionPhoto,
@@ -9,25 +9,31 @@
 		type CollectionPhoto,
 		type PhotoPolicy
 	} from '#lib/api/media.js';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 
 	interface Props {
 		entryId: number;
+		/** Reports null while the number of photos is unknown. */
+		onphotoschange?: (count: number | null) => void;
 	}
 
-	let { entryId }: Props = $props();
+	let { entryId, onphotoschange }: Props = $props();
 	let photos = $state<CollectionPhoto[]>([]);
 	let policy = $state<PhotoPolicy>(DEFAULT_PHOTO_POLICY);
 	let loading = $state(true);
+	/** False after a failure, because then photos may exist that are not shown. */
+	let complete = $state(false);
 	let uploading = $state(false);
-	let deletingId = $state<number | null>(null);
 	let progress = $state(0);
 	let currentFileName = $state('');
 	let pendingPreviewUrl = $state<string | null>(null);
 	let message = $state<string | null>(null);
 	let messageKind = $state<'status' | 'error'>('status');
 	let selectedPhoto = $state<CollectionPhoto | null>(null);
+	let photoToDelete = $state<CollectionPhoto | null>(null);
 	let fileInput = $state<HTMLInputElement>();
+	let dropzone = $state<HTMLButtonElement>();
 	let photoDialog = $state<HTMLDialogElement>();
 	let uploadController: AbortController | null = null;
 	let deleteController: AbortController | null = null;
@@ -44,8 +50,9 @@
 		uploadController?.abort();
 		deleteController?.abort();
 		photos = [];
+		complete = false;
 		selectedPhoto = null;
-		deletingId = null;
+		photoToDelete = null;
 		pendingPreviewUrl = null;
 		uploading = false;
 		progress = 0;
@@ -65,6 +72,7 @@
 				if (controller.signal.aborted) return;
 				policy = loadedPolicy;
 				photos = sortPhotos(loadedPhotos);
+				complete = true;
 			})
 			.catch((error: unknown) => {
 				if (controller.signal.aborted) return;
@@ -74,6 +82,11 @@
 				if (!controller.signal.aborted) loading = false;
 			});
 		return () => controller.abort();
+	});
+
+	$effect(() => {
+		const count = complete ? photos.length : null;
+		untrack(() => onphotoschange?.(count));
 	});
 
 	function openFilePicker() {
@@ -158,34 +171,31 @@
 		return null;
 	}
 
-	async function removePhoto(photo: CollectionPhoto) {
-		if (
-			!offline.online ||
-			deletingId !== null ||
-			!window.confirm('Dieses Foto wirklich löschen?')
-		) {
-			return;
-		}
+	async function removePhoto() {
+		const photo = photoToDelete;
+		if (!photo) return;
 		const deleteEntryId = entryId;
 		const controller = new AbortController();
 		deleteController = controller;
-		deletingId = photo.id;
 		message = null;
 		try {
 			await deleteCollectionPhoto(deleteEntryId, photo.id, controller.signal);
 			if (entryId === deleteEntryId) {
 				photos = photos.filter((candidate) => candidate.id !== photo.id);
-				if (selectedPhoto?.id === photo.id) photoDialog?.close();
 				showMessage('Foto wurde gelöscht.', 'status');
 			}
 		} catch (error) {
-			if (entryId === deleteEntryId) {
-				showMessage(errorMessage(error, 'Foto konnte nicht gelöscht werden.'), 'error');
-			}
+			throw new Error(errorMessage(error, 'Foto konnte nicht gelöscht werden.'), { cause: error });
 		} finally {
 			if (deleteController === controller) deleteController = null;
-			if (entryId === deleteEntryId && deletingId === photo.id) deletingId = null;
 		}
+	}
+
+	function handleDeleteAnswered() {
+		const deleted = !photos.some((photo) => photo.id === photoToDelete?.id);
+		photoToDelete = null;
+		// The button that opened the question is gone with its photo.
+		if (deleted) dropzone?.focus();
 	}
 
 	function showMessage(text: string, kind: 'status' | 'error') {
@@ -254,12 +264,12 @@
 							type="button"
 							class="absolute right-1 top-1 rounded-md px-2 py-1 text-xs font-semibold cursor-pointer"
 							style="background: rgb(0 0 0 / 75%); color: white;"
-							disabled={!offline.online || deletingId !== null}
-							onclick={() => removePhoto(photo)}
+							disabled={!offline.online}
+							onclick={() => (photoToDelete = photo)}
 							aria-label="Foto {photo.sort_order + 1} löschen"
 							data-testid="delete-photo-{photo.id}"
 						>
-							{deletingId === photo.id ? '…' : 'Löschen'}
+							Löschen
 						</button>
 					</article>
 				{/each}
@@ -299,6 +309,7 @@
 		/>
 
 		<button
+			bind:this={dropzone}
 			type="button"
 			class="w-full rounded-lg border-2 border-dashed p-4 text-center transition-colors"
 			style="border-color: var(--glass-border); background: var(--glass); color: var(--text-secondary);"
@@ -348,6 +359,17 @@
 		</p>
 	{/if}
 </section>
+
+{#if photoToDelete}
+	<ConfirmDialog
+		heading="Foto löschen?"
+		confirm_label="Foto löschen"
+		onconfirm={removePhoto}
+		onclose={handleDeleteAnswered}
+	>
+		<p>Foto {photoToDelete.sort_order + 1} wird endgültig gelöscht.</p>
+	</ConfirmDialog>
+{/if}
 
 {#if selectedPhoto}
 	<dialog

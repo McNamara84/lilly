@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import IssueDetailSheet from '../src/lib/components/collection/IssueDetailSheet.svelte';
 import type { Issue } from '#lib/api/series.js';
 import type { CollectionEntry, CollectionEntryForm } from '#lib/api/collection.js';
+import { DEFAULT_PHOTO_POLICY } from '#lib/api/media.js';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
 import { clickBeside, pressEscape } from './fixtures/dialog';
 import { pressBack, setTestURL, testPage } from '../test-support/navigation.svelte.js';
@@ -57,6 +58,14 @@ vi.mock('$app/navigation', async () => {
 	return { goto: testGoto };
 });
 
+const mockFetchCollectionPhotos = vi.hoisted(() => vi.fn());
+
+vi.mock('#lib/api/media.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/api/media.js')>()),
+	fetchPhotoPolicy: async () => DEFAULT_PHOTO_POLICY,
+	fetchCollectionPhotos: mockFetchCollectionPhotos
+}));
+
 describe('IssueDetailSheet', () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
@@ -100,8 +109,7 @@ describe('IssueDetailSheet', () => {
 		expect(update.postMessage).not.toHaveBeenCalled();
 		expect(screen.getByTestId('notes-textarea')).toHaveValue('Unsaved note');
 		await view.rerender({
-			collection_entry: { ...sampleEntry, notes: 'Unsaved note' },
-			error: null
+			collection_entry: { ...sampleEntry, notes: 'Unsaved note' }
 		});
 		await activateWaitingServiceWorker();
 		expect(update.confirm).toHaveBeenCalledOnce();
@@ -152,13 +160,14 @@ describe('IssueDetailSheet', () => {
 		expect(update.postMessage).toHaveBeenCalledWith('SKIP_WAITING');
 	});
 	let onclose: () => void;
-	let onsave: (data: CollectionEntryForm) => void;
-	let ondelete: () => void;
+	let onsave: (data: CollectionEntryForm) => Promise<void>;
+	let ondelete: () => Promise<void>;
 
 	beforeEach(() => {
 		onclose = vi.fn();
-		onsave = vi.fn();
-		ondelete = vi.fn();
+		onsave = vi.fn(async () => {});
+		ondelete = vi.fn(async () => {});
+		mockFetchCollectionPhotos.mockResolvedValue([]);
 	});
 
 	it('does not render when issue is null', () => {
@@ -405,15 +414,223 @@ describe('IssueDetailSheet', () => {
 		expect(screen.queryByTestId('delete-button')).not.toBeInTheDocument();
 	});
 
-	it('calls ondelete when delete button is clicked', async () => {
-		render(IssueDetailSheet, {
-			props: { issue: sampleIssue, collection_entry: sampleEntry, onclose, onsave, ondelete }
+	describe('saving', () => {
+		const button = () => screen.getByTestId('save-button');
+
+		function open(collection_entry: CollectionEntry | null = null) {
+			return render(IssueDetailSheet, {
+				props: {
+					issue: sampleIssue,
+					collection_entry,
+					collection_entries: [sampleEntry],
+					onselectentry: vi.fn(),
+					onaddcopy: vi.fn(),
+					onclose,
+					onsave,
+					ondelete
+				}
+			});
+		}
+
+		afterEach(() => {
+			vi.useRealTimers();
 		});
-		const user = userEvent.setup();
 
-		await user.click(screen.getByTestId('delete-button'));
+		it.each([
+			['a double click', () => userEvent.dblClick(button())],
+			[
+				'pressing Enter twice',
+				() => {
+					button().focus();
+					return userEvent.keyboard('{Enter}{Enter}');
+				}
+			]
+		])('adds one copy on %s', async (_name, act) => {
+			const saving = Promise.withResolvers<void>();
+			onsave = vi.fn(() => saving.promise);
+			open();
+			await act();
+			expect(onsave).toHaveBeenCalledOnce();
+			expect(button()).toBeDisabled();
+			expect(button()).toHaveTextContent('Wird gespeichert …');
+			saving.resolve();
+			await waitFor(() => expect(onclose).toHaveBeenCalledOnce());
+		});
 
-		expect(ondelete).toHaveBeenCalledOnce();
+		// Otherwise the second click of a double click would open the issue behind the sheet.
+		it('stays closed for input until a double click is over', async () => {
+			vi.useFakeTimers();
+			open(sampleEntry);
+			const notes = screen.getByTestId('notes-textarea');
+			await fireEvent.input(notes, { target: { value: 'New note' } });
+			await fireEvent.click(button());
+			await vi.advanceTimersByTimeAsync(299);
+			for (const id of ['delete-button', 'edition-entry-option', 'add-copy-button']) {
+				expect(screen.getByTestId(id)).toBeDisabled();
+			}
+			expect(notes).toBeDisabled();
+			await pressEscape(screen.getByTestId('issue-detail-sheet'));
+			screen.getByTestId<HTMLDialogElement>('issue-detail-sheet').close();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(screen.getByTestId<HTMLDialogElement>('issue-detail-sheet').open).toBe(true);
+			expect(onclose).not.toHaveBeenCalled();
+
+			// Saved input is no unsaved change.
+			await vi.advanceTimersByTimeAsync(1);
+			expect(onclose).toHaveBeenCalledOnce();
+			expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument();
+		});
+
+		it('stays open when the user goes back in the meantime', async () => {
+			setTestURL('/collection');
+			const saving = Promise.withResolvers<void>();
+			onsave = vi.fn(() => saving.promise);
+			open();
+			await waitFor(() => expect(testPage.state.layer).toBeTruthy());
+			await userEvent.click(button());
+			await pressBack();
+			await waitFor(() => expect(testPage.state.layer).toBeTruthy());
+			expect(onclose).not.toHaveBeenCalled();
+			saving.resolve();
+			await waitFor(() => expect(onclose).toHaveBeenCalledOnce());
+		});
+
+		it.each([
+			[new Error('Heft nicht gefunden'), 'Heft nicht gefunden'],
+			['untyped failure', 'Eintrag konnte nicht gespeichert werden.']
+		])('keeps the input after a failure', async (cause, message) => {
+			onsave = vi.fn().mockRejectedValueOnce(cause).mockResolvedValueOnce(undefined);
+			open(sampleEntry);
+			const notes = screen.getByTestId('notes-textarea');
+			await userEvent.type(notes, ' and more');
+			await userEvent.click(button());
+			expect(await screen.findByTestId('sheet-error')).toHaveTextContent(message);
+			expect(notes).toHaveValue(`${sampleEntry.notes ?? ''} and more`);
+			expect(button()).toBeEnabled();
+			await waitFor(() => expect(button()).toHaveFocus());
+			expect(onclose).not.toHaveBeenCalled();
+
+			await userEvent.click(button());
+			expect(screen.queryByTestId('sheet-error')).not.toBeInTheDocument();
+			await waitFor(() => expect(onclose).toHaveBeenCalledOnce());
+		});
+
+		it('adds a second copy on request', async () => {
+			const view = open(sampleEntry);
+			await userEvent.click(button());
+			await waitFor(() => expect(onclose).toHaveBeenCalledOnce());
+			await view.rerender({ collection_entry: null });
+			await userEvent.click(button());
+			expect(onsave).toHaveBeenCalledTimes(2);
+		});
+
+		it('leaves a sheet alone that was opened later', async () => {
+			const saving = Promise.withResolvers<void>();
+			onsave = vi.fn(() => saving.promise);
+			const view = open();
+			await userEvent.click(button());
+			await view.rerender({ issue: null });
+			saving.resolve();
+			await view.rerender({ issue: { ...sampleIssue, id: 43 } });
+			await waitFor(() => expect(button()).toBeEnabled());
+			expect(onclose).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('removal', () => {
+		const photos = [{ id: 1 }, { id: 2 }];
+		const question = () => screen.getByRole('alertdialog');
+
+		async function open(entry: Partial<CollectionEntry> = {}) {
+			const collection_entry = {
+				...sampleEntry,
+				series_name: 'Maddrax',
+				copy_number: 2,
+				notes: 'Saved note',
+				...entry
+			};
+			render(IssueDetailSheet, {
+				props: { issue: sampleIssue, collection_entry, onclose, onsave, ondelete }
+			});
+			await fireEvent.input(screen.getByTestId('notes-textarea'), { target: { value: '' } });
+		}
+
+		const photosAreKnown = () =>
+			waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('2/'));
+
+		it('asks and names what is lost', async () => {
+			mockFetchCollectionPhotos.mockResolvedValue(photos);
+			await open();
+			await photosAreKnown();
+			await userEvent.click(screen.getByTestId('delete-button'));
+			expect(question()).toHaveAccessibleName('Eintrag entfernen?');
+			expect(question()).toHaveAccessibleDescription(
+				'Maddrax #42, Exemplar 2, wird aus deiner Sammlung entfernt. ' +
+					'Damit gehen die Notiz und 2 Fotos verloren.'
+			);
+			await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+			expect(ondelete).not.toHaveBeenCalled();
+
+			await userEvent.click(screen.getByTestId('delete-button'));
+			await userEvent.dblClick(screen.getByRole('button', { name: 'Eintrag entfernen' }));
+			expect(ondelete).toHaveBeenCalledOnce();
+			expect(onclose).not.toHaveBeenCalled();
+			await waitFor(() => expect(onclose).toHaveBeenCalledOnce());
+			expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+		});
+
+		it('also asks while the photos are loading', async () => {
+			mockFetchCollectionPhotos.mockReturnValue(new Promise(() => {}));
+			await open();
+			await userEvent.click(screen.getByTestId('delete-button'));
+			expect(question()).toHaveAccessibleDescription(/eigene Fotos, falls vorhanden, verloren/);
+		});
+
+		it('knows that a wanted issue has no photos', async () => {
+			await open({ status: 'wanted', copy_number: null, notes: null });
+			await userEvent.click(screen.getByTestId('delete-button'));
+			expect(question()).toHaveAccessibleDescription(
+				'Maddrax #42 wird aus deiner Sammlung entfernt. ' +
+					'Der Eintrag hat keine Notiz und keine Fotos.'
+			);
+		});
+
+		it('explains a failure in the question', async () => {
+			ondelete = vi.fn().mockRejectedValue(new Error('Delete failed'));
+			await open();
+			await userEvent.click(screen.getByTestId('delete-button'));
+			await userEvent.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
+			expect(await screen.findByTestId('confirm-error')).toHaveTextContent('Delete failed');
+			await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+			expect(screen.getByTestId('save-button')).toBeEnabled();
+			expect(onclose).not.toHaveBeenCalled();
+		});
+
+		it('asks before a wanted issue loses its photos', async () => {
+			mockFetchCollectionPhotos.mockResolvedValue(photos);
+			await open();
+			await photosAreKnown();
+			await userEvent.click(screen.getByTestId('status-wanted'));
+			await userEvent.click(screen.getByTestId('save-button'));
+			expect(question()).toHaveAccessibleName('Fotos löschen?');
+			expect(question()).toHaveAccessibleDescription(/2 Fotos werden gelöscht\./);
+			await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+			expect(onsave).not.toHaveBeenCalled();
+
+			await userEvent.click(screen.getByTestId('save-button'));
+			await userEvent.click(screen.getByRole('button', { name: 'Speichern und Fotos löschen' }));
+			expect(onsave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'wanted' }));
+			await waitFor(() => expect(onclose).toHaveBeenCalledOnce());
+		});
+
+		it('does not ask for photos that do not exist', async () => {
+			await open();
+			await waitFor(() => expect(screen.getByTestId('photo-dropzone')).toBeInTheDocument());
+			await userEvent.click(screen.getByTestId('status-wanted'));
+			await userEvent.click(screen.getByTestId('save-button'));
+			expect(onsave).toHaveBeenCalledOnce();
+			expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+		});
 	});
 
 	it('calls onsave with correct data when save button is clicked', async () => {
@@ -536,6 +753,7 @@ describe('IssueDetailSheet', () => {
 			expect(onsave).toHaveBeenLastCalledWith(
 				expect.objectContaining({ issue_id: firstSkulls.id, edition_specified: false })
 			);
+			await waitFor(() => expect(screen.getByTestId('save-button')).toBeEnabled());
 
 			await user.selectOptions(screen.getByTestId('edition-select'), '1. Auflage, Band 58');
 			await user.click(screen.getByTestId('save-button'));
@@ -562,6 +780,7 @@ describe('IssueDetailSheet', () => {
 				status: 'owned',
 				notes: ''
 			});
+			await waitFor(() => expect(screen.getByTestId('save-button')).toBeEnabled());
 
 			await user.selectOptions(
 				screen.getByTestId('edition-select'),

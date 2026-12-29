@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
 import { pressEscape } from './fixtures/dialog';
+import { settle } from './fixtures/reading';
 
 const mocks = vi.hoisted(() => ({
 	fetchPhotoPolicy: vi.fn(),
@@ -62,7 +63,6 @@ describe('PhotoUploader', () => {
 			}
 		);
 		mocks.deleteCollectionPhoto.mockResolvedValue(undefined);
-		vi.spyOn(window, 'confirm').mockReturnValue(true);
 	});
 
 	it('loads policy and photos and exposes camera-compatible input', async () => {
@@ -201,10 +201,40 @@ describe('PhotoUploader', () => {
 		expect(screen.getByText('Alle vier Foto-Slots sind belegt')).toBeInTheDocument();
 
 		await userEvent.click(screen.getByTestId('delete-photo-1'));
-		expect(window.confirm).toHaveBeenCalledWith('Dieses Foto wirklich löschen?');
+		expect(screen.getByRole('alertdialog', { name: 'Foto löschen?' })).toBeInTheDocument();
+		await userEvent.click(screen.getByRole('button', { name: 'Foto löschen' }));
 		expect(mocks.deleteCollectionPhoto).toHaveBeenCalledWith(17, 1, expect.any(AbortSignal));
 		await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('3/4'));
 		expect(screen.getByTestId('photo-dropzone')).not.toBeDisabled();
+		expect(screen.getByRole('status')).toHaveTextContent('Foto wurde gelöscht.');
+		// The button that opened the question is gone.
+		await waitFor(() => expect(screen.getByTestId('photo-dropzone')).toHaveFocus());
+	});
+
+	it('reports the number of photos, or null while it is unknown', async () => {
+		const loading = Promise.withResolvers<unknown>();
+		mocks.fetchCollectionPhotos.mockReturnValueOnce(loading.promise);
+		mocks.uploadCollectionPhoto.mockResolvedValue({ ...photos[1], id: 20 });
+		const onphotoschange = vi.fn();
+		const view = render(PhotoUploader, { props: { entryId: 17, onphotoschange } });
+		await settle();
+		expect(onphotoschange).toHaveBeenCalledExactlyOnceWith(null);
+
+		loading.resolve([photos[0]]);
+		await waitFor(() => expect(onphotoschange).toHaveBeenLastCalledWith(1));
+		await userEvent.upload(
+			screen.getByTestId('photo-file-input'),
+			new File(['photo'], 'heft.png', { type: 'image/png' })
+		);
+		await waitFor(() => expect(onphotoschange).toHaveBeenLastCalledWith(2));
+		await userEvent.click(screen.getByTestId('delete-photo-1'));
+		await userEvent.click(screen.getByRole('button', { name: 'Foto löschen' }));
+		await waitFor(() => expect(onphotoschange).toHaveBeenLastCalledWith(1));
+
+		mocks.fetchCollectionPhotos.mockRejectedValueOnce(new Error('Unavailable'));
+		await view.rerender({ entryId: 18 });
+		await screen.findByText('Unavailable');
+		expect(onphotoschange).toHaveBeenLastCalledWith(null);
 	});
 
 	it('aborts an in-flight deletion when the entry changes', async () => {
@@ -219,12 +249,14 @@ describe('PhotoUploader', () => {
 		);
 		const view = render(PhotoUploader, { props: { entryId: 17 } });
 		await userEvent.click(await screen.findByTestId('delete-photo-1'));
+		await userEvent.click(screen.getByRole('button', { name: 'Foto löschen' }));
 
 		await view.rerender({ entryId: 18 });
 
 		expect(deleteSignal?.aborted).toBe(true);
 		await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('0/4'));
 		expect(screen.queryByTestId('delete-photo-1')).not.toBeInTheDocument();
+		expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 	});
 
 	it('supports drag and drop and reports backend failures without losing existing photos', async () => {
@@ -304,14 +336,15 @@ describe('PhotoUploader', () => {
 
 	it('preserves a photo when deletion is cancelled or fails', async () => {
 		mocks.fetchCollectionPhotos.mockResolvedValue([photos[0]]);
-		vi.mocked(window.confirm).mockReturnValueOnce(false).mockReturnValueOnce(true);
 		mocks.deleteCollectionPhoto.mockRejectedValueOnce('untyped failure');
 		render(PhotoUploader, { props: { entryId: 17 } });
 		const deleteButton = await screen.findByTestId('delete-photo-1');
 
 		await userEvent.click(deleteButton);
+		await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
 		expect(mocks.deleteCollectionPhoto).not.toHaveBeenCalled();
 		await userEvent.click(deleteButton);
+		await userEvent.click(screen.getByRole('button', { name: 'Foto löschen' }));
 		expect(await screen.findByRole('alert')).toHaveTextContent(
 			'Foto konnte nicht gelöscht werden.'
 		);

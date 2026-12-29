@@ -62,6 +62,17 @@ const mockReading = vi.hoisted(() => ({
 
 vi.mock('#lib/api/reading.js', () => mockReading);
 
+const mockFetchCollectionPhotos = vi.hoisted(() => vi.fn());
+
+vi.mock('#lib/api/media.js', async (importOriginal) => {
+	const original = await importOriginal<typeof import('#lib/api/media.js')>();
+	return {
+		...original,
+		fetchPhotoPolicy: async () => original.DEFAULT_PHOTO_POLICY,
+		fetchCollectionPhotos: mockFetchCollectionPhotos
+	};
+});
+
 const mockReviews = vi.hoisted(() => ({
 	fetchNovelRating: vi.fn(),
 	fetchNovelComments: vi.fn()
@@ -137,6 +148,7 @@ function unauthState() {
 describe('Issue Detail Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		mockFetchCollectionPhotos.mockResolvedValue([]);
 		mockPage.set({ params: { id: '42' } });
 		mockFetchCollectionEntryByIssue.mockResolvedValue(null);
 		mockFetchSeries.mockResolvedValue([{ id: 1, name: 'Maddrax' }]);
@@ -579,19 +591,51 @@ describe('Issue Detail Page', () => {
 		);
 	});
 
+	it('asks before a wanted issue loses its photos', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockFetchCollectionEntryByIssue.mockResolvedValue(sampleEntry);
+		mockUpdateCollectionEntry
+			.mockRejectedValueOnce(new Error('Update failed'))
+			.mockResolvedValueOnce({ ...sampleEntry, status: 'wanted' });
+		mockFetchCollectionPhotos.mockResolvedValue([{ id: 1 }]);
+		render(IssueDetailPage);
+		const user = userEvent.setup();
+		await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('1/'));
+
+		await user.click(screen.getByRole('radio', { name: 'Gesucht' }));
+		await user.click(screen.getByRole('button', { name: 'Speichern' }));
+		expect(screen.getByRole('alertdialog', { name: 'Fotos löschen?' })).toHaveTextContent(
+			'1 Foto wird gelöscht.'
+		);
+		expect(mockUpdateCollectionEntry).not.toHaveBeenCalled();
+		await user.click(screen.getByRole('button', { name: 'Speichern und Fotos löschen' }));
+		expect(await screen.findByTestId('confirm-error')).toHaveTextContent('Update failed');
+		await user.click(screen.getByRole('button', { name: 'Speichern und Fotos löschen' }));
+		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+		// There is nothing left to lose.
+		await user.click(screen.getByRole('button', { name: 'Speichern' }));
+		expect(mockUpdateCollectionEntry).toHaveBeenCalledTimes(3);
+	});
+
 	it('calls deleteCollectionEntry when remove button is clicked', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchIssue.mockResolvedValue(sampleIssue);
 		mockFetchCollectionEntryByIssue.mockResolvedValue(sampleEntry);
 		mockDeleteCollectionEntry.mockResolvedValue(undefined);
+		mockFetchCollectionPhotos.mockResolvedValue([{ id: 1 }, { id: 2 }]);
 		render(IssueDetailPage);
 		const user = userEvent.setup();
 
-		await waitFor(() => {
-			expect(screen.getByRole('button', { name: 'Entfernen' })).toBeInTheDocument();
-		});
+		await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('2/'));
 
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));
+		expect(mockDeleteCollectionEntry).not.toHaveBeenCalled();
+		expect(screen.getByRole('alertdialog', { name: 'Eintrag entfernen?' })).toHaveTextContent(
+			'Damit gehen die Notiz und 2 Fotos verloren.'
+		);
+		await user.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
 
 		await waitFor(() => {
 			expect(mockDeleteCollectionEntry).toHaveBeenCalledOnce();
@@ -679,6 +723,7 @@ describe('Issue Detail Page', () => {
 		});
 
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));
+		await user.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
 
 		await waitFor(() => {
 			expect(screen.getByText('Delete failed')).toBeInTheDocument();
@@ -697,8 +742,15 @@ describe('Issue Detail Page', () => {
 			expect(screen.getByRole('button', { name: 'Entfernen' })).toBeInTheDocument()
 		);
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));
+		await user.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
 
-		await waitFor(() => expect(screen.getByText('Fehler beim Entfernen')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
+				'Das hat gerade nicht funktioniert'
+			)
+		);
+		// The issue stays visible behind the question.
+		expect(screen.getByTestId('issue-detail-header')).toBeInTheDocument();
 	});
 
 	it('renders issue without optional fields', async () => {
@@ -797,6 +849,7 @@ describe('Issue Detail Page', () => {
 		});
 
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));
+		await user.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
 
 		await waitFor(() => {
 			// After delete, heading should switch back to "Zur Sammlung hinzufügen"

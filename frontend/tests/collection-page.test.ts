@@ -447,6 +447,7 @@ describe('Collection Page', () => {
 
 		// Click delete button in the sheet
 		await screen.getByTestId('delete-button').click();
+		await fireEvent.click(await screen.findByTestId('confirm-button'));
 
 		await waitFor(() => {
 			expect(mockDeleteCollectionEntry).toHaveBeenCalledWith(1);
@@ -498,8 +499,9 @@ describe('Collection Page', () => {
 			await openEntry(stock, index);
 			stock.current = stock.current.toSpliced(index, 1);
 			await fireEvent.click(screen.getByTestId('delete-button'));
-			await waitFor(() => expect(document.activeElement).toHaveTextContent(title));
-			expect(cards()).toContain(document.activeElement);
+			await fireEvent.click(await screen.findByTestId('confirm-button'));
+			await waitFor(() => expect(cards()).toContain(document.activeElement));
+			expect(document.activeElement).toHaveTextContent(title);
 		});
 
 		it('goes to the heading when the list is empty', async () => {
@@ -507,6 +509,7 @@ describe('Collection Page', () => {
 			await openEntry(stock, 0);
 			stock.current = [];
 			await fireEvent.click(screen.getByTestId('delete-button'));
+			await fireEvent.click(await screen.findByTestId('confirm-button'));
 			await waitFor(() => expect(screen.getByTestId('collection-title')).toHaveFocus());
 		});
 
@@ -540,6 +543,24 @@ describe('Collection Page', () => {
 			await waitFor(() => expect(cards()).toHaveLength(2));
 			expect(screen.getByTestId('collection-fab')).toHaveFocus();
 		});
+	});
+
+	it('adds one copy on a double click', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		const missing = { ...sampleEntry, id: 0, status: 'missing', copy_number: null };
+		serveCollection({ current: [missing] });
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockFetchCollectionEntriesByIssue.mockResolvedValue([]);
+		// Offline, the entry exists at once.
+		mockAddToCollection.mockImplementation(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			return { ...sampleEntry, id: -1 };
+		});
+		render(CollectionPage);
+		await fireEvent.click(await screen.findByTestId('cover-card'));
+		await userEvent.dblClick(await screen.findByTestId('save-button'));
+		await waitFor(() => expect(screen.queryByTestId('issue-detail-sheet')).not.toBeInTheDocument());
+		expect(mockAddToCollection).toHaveBeenCalledOnce();
 	});
 
 	it('explains when the details cannot be opened', async () => {
@@ -735,6 +756,7 @@ describe('Collection Page', () => {
 		await fireEvent.click(screen.getAllByTestId('cover-card')[0]);
 		mockFetchCollection.mockReturnValueOnce(new Promise(() => {}));
 		await fireEvent.click(await screen.findByTestId('delete-button'));
+		await fireEvent.click(await screen.findByTestId('confirm-button'));
 		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(1));
 		expect(screen.queryByText('Heft 1')).not.toBeInTheDocument();
 	});

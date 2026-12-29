@@ -36,6 +36,8 @@
 		newEntryEdition,
 		type EditionChoice
 	} from '#lib/collection/editions.js';
+	import { entryName, losesPhotos, photoLoss, removalLoss } from '#lib/collection/removal.js';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { radioGroupKeys } from '#lib/utils/radio-group.js';
 
 	const auth = getAuthState();
@@ -46,6 +48,9 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let saving = $state(false);
+	/** The last known number, null means unknown. */
+	let photoCount = $state<number | null>(null);
+	let question = $state.raw<{ kind: 'remove' | 'photos'; entry: CollectionEntry } | null>(null);
 	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
 	let seriesName = $state<string | null>(null);
 
@@ -178,18 +183,26 @@
 		}
 	}
 
-	async function handleUpdate() {
+	async function storeChanges() {
 		if (!issue || !entry || entry.id <= 0) return;
+		const updated = await updateCollectionEntry(entry.id, {
+			...changedEntryEdition(issue, entry, edition),
+			condition_grade: needsCondition ? conditionGrade : undefined,
+			status,
+			notes
+		});
+		entries = entries.map((candidate) => (candidate.id === updated.id ? updated : candidate));
+		selectEntry(updated);
+	}
+
+	async function handleUpdate() {
+		if (entry && losesPhotos(entry, status, photoCount)) {
+			question = { kind: 'photos', entry };
+			return;
+		}
 		saving = true;
 		try {
-			const updated = await updateCollectionEntry(entry.id, {
-				...changedEntryEdition(issue, entry, edition),
-				condition_grade: needsCondition ? conditionGrade : undefined,
-				status,
-				notes
-			});
-			entries = entries.map((candidate) => (candidate.id === updated.id ? updated : candidate));
-			selectEntry(updated);
+			await storeChanges();
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Fehler beim Speichern';
 		} finally {
@@ -197,18 +210,12 @@
 		}
 	}
 
-	async function handleRemove() {
-		if (!entry || entry.id <= 0) return;
-		saving = true;
-		try {
-			await deleteCollectionEntry(entry.id);
-			entries = entries.filter((candidate) => candidate.id !== entry?.id);
-			selectEntry(entries[0] ?? null);
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Fehler beim Entfernen';
-		} finally {
-			saving = false;
-		}
+	async function removeEntry() {
+		const removed = question?.entry;
+		if (!removed) return;
+		await deleteCollectionEntry(removed.id);
+		entries = entries.filter((candidate) => candidate.id !== removed.id);
+		selectEntry(entries[0] ?? null);
 	}
 
 	function handleNotesInput(event: Event) {
@@ -477,7 +484,9 @@
 								class="rounded-lg px-4 py-2.5 text-sm cursor-pointer"
 								style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error-foreground);"
 								disabled={saving}
-								onclick={handleRemove}
+								onclick={() => {
+									if (entry) question = { kind: 'remove', entry };
+								}}
 							>
 								Entfernen
 							</button>
@@ -495,7 +504,7 @@
 					</div>
 
 					{#if isInCollection && entry && entry.status !== 'wanted' && status !== 'wanted'}
-						<PhotoUploader entryId={entry.id} />
+						<PhotoUploader entryId={entry.id} onphotoschange={(count) => (photoCount = count)} />
 					{:else if isInCollection && (entry?.status === 'wanted' || status === 'wanted')}
 						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
 							Eigene Fotos sind für vorhandene oder doppelte Exemplare verfügbar.
@@ -540,3 +549,26 @@
 		</div>
 	{/if}
 </div>
+
+{#if question?.kind === 'remove'}
+	<ConfirmDialog
+		heading="Eintrag entfernen?"
+		confirm_label="Eintrag entfernen"
+		onconfirm={removeEntry}
+		onclose={() => (question = null)}
+	>
+		<p>{entryName(question.entry)} wird aus deiner Sammlung entfernt.</p>
+		<p>
+			{removalLoss(question.entry.notes, question.entry.status === 'wanted' ? 0 : photoCount)}
+		</p>
+	</ConfirmDialog>
+{:else if question?.kind === 'photos'}
+	<ConfirmDialog
+		heading="Fotos löschen?"
+		confirm_label="Speichern und Fotos löschen"
+		onconfirm={storeChanges}
+		onclose={() => (question = null)}
+	>
+		<p>Gesuchte Hefte haben keine Fotos. {photoLoss(photoCount)}</p>
+	</ConfirmDialog>
+{/if}

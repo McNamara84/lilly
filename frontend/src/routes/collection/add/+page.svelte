@@ -56,8 +56,9 @@
 	let refreshingEntries = false;
 	let shownRevision = offline.collectionRevision;
 	let error = $state<string | null>(null);
-	let sheetError = $state<string | null>(null);
 	let toast = $state<string | null>(null);
+	/** Nobody would hear the message while the sheet covers the page. */
+	let nextToast: string | null = null;
 	let toastTimeoutId: ReturnType<typeof setTimeout> | null = null;
 	let detailTrigger: HTMLButtonElement | null = null;
 	let seriesRequested = false;
@@ -217,7 +218,6 @@
 	}
 
 	function openDetails(issue: Issue, entry: CollectionEntry | null, trigger: HTMLButtonElement) {
-		sheetError = null;
 		selectedIssue = issue;
 		selectedEntries = entriesForNovels(entries, issue);
 		selectedEntry = entry;
@@ -228,7 +228,8 @@
 		selectedIssue = null;
 		selectedEntry = null;
 		selectedEntries = [];
-		sheetError = null;
+		if (nextToast) showToast(nextToast);
+		nextToast = null;
 		if (restoreFocus && detailTrigger) {
 			const trigger = detailTrigger;
 			queueMicrotask(() => trigger.focus());
@@ -246,38 +247,25 @@
 	}
 
 	async function handleSave(data: CollectionEntryForm) {
-		sheetError = null;
-		try {
-			if (selectedEntry) {
-				const updated = await updateCollectionEntry(selectedEntry.id, data);
-				showChangedEntries(
-					entries.map((entry) => (confirmedEntryId(entry.id) === updated.id ? updated : entry))
-				);
-				showToast(`Heft #${issueNumberLabel(updated)} aktualisiert`);
-			} else if (selectedIssue) {
-				const created = await addToCollection({ issue_id: selectedIssue.id, ...data });
-				showChangedEntries([...entries, created]);
-				showToast(`Heft #${issueNumberLabel(created)} hinzugefügt`);
-			}
-			closeSheet();
-		} catch (cause) {
-			sheetError =
-				cause instanceof Error ? cause.message : 'Eintrag konnte nicht gespeichert werden.';
+		if (selectedEntry) {
+			const updated = await updateCollectionEntry(selectedEntry.id, data);
+			showChangedEntries(
+				entries.map((entry) => (confirmedEntryId(entry.id) === updated.id ? updated : entry))
+			);
+			nextToast = `Heft #${issueNumberLabel(updated)} aktualisiert`;
+		} else if (selectedIssue) {
+			const created = await addToCollection({ issue_id: selectedIssue.id, ...data });
+			showChangedEntries([...entries, created]);
+			nextToast = `Heft #${issueNumberLabel(created)} hinzugefügt`;
 		}
 	}
 
 	async function handleDelete() {
 		if (!selectedEntry) return;
-		sheetError = null;
-		try {
-			await deleteCollectionEntry(selectedEntry.id);
-			const removedIssueNumber = issueNumberLabel(selectedEntry);
-			showChangedEntries(entries.filter((entry) => entry.id !== selectedEntry?.id));
-			closeSheet();
-			showToast(`Heft #${removedIssueNumber} entfernt`);
-		} catch (cause) {
-			sheetError = cause instanceof Error ? cause.message : 'Eintrag konnte nicht entfernt werden.';
-		}
+		const removed = selectedEntry;
+		await deleteCollectionEntry(removed.id);
+		showChangedEntries(entries.filter((entry) => entry.id !== removed.id));
+		nextToast = `Heft #${issueNumberLabel(removed)} entfernt`;
 	}
 </script>
 
@@ -393,7 +381,6 @@
 	onclose={closeSheet}
 	onsave={handleSave}
 	ondelete={handleDelete}
-	error={sheetError}
 />
 
 {#if toast}

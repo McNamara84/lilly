@@ -35,7 +35,6 @@
 	let listStart = $state<HTMLElement>();
 	let heading = $state<HTMLElement>();
 	let grid = $state<CoverGrid>();
-	let sheetError = $state<string | null>(null);
 	let openError = $state<string | null>(null);
 	let seriesOptions = $state.raw<Series[]>([]);
 	let currentParams = $state<CollectionQueryParams>({});
@@ -185,7 +184,6 @@
 		selectedIssue = null;
 		selectedEntry = null;
 		selectedEntries = [];
-		sheetError = null;
 		await tick();
 		if (row) focusNear(row, openedIndex);
 	}
@@ -200,32 +198,20 @@
 	}
 
 	async function handleSave(data: CollectionEntryForm) {
-		sheetError = null;
-		try {
-			if (selectedEntry) {
-				list.replaceRow(selectedEntry, await updateCollectionEntry(selectedEntry.id, data));
-			} else if (selectedIssue) {
-				await addToCollection({ issue_id: selectedIssue.id, ...data });
-				if (openedRow?.status === 'missing') list.replaceRow(openedRow, null);
-			}
-			void closeSheet();
-			void refreshList();
-		} catch (e) {
-			sheetError = e instanceof Error ? e.message : 'Fehler beim Speichern';
+		if (selectedEntry) {
+			list.replaceRow(selectedEntry, await updateCollectionEntry(selectedEntry.id, data));
+		} else if (selectedIssue) {
+			await addToCollection({ issue_id: selectedIssue.id, ...data });
+			if (openedRow?.status === 'missing') list.replaceRow(openedRow, null);
 		}
+		void refreshList();
 	}
 
 	async function handleDelete() {
 		if (!selectedEntry || selectedEntry.id <= 0) return;
-		sheetError = null;
-		try {
-			await deleteCollectionEntry(selectedEntry.id);
-			list.replaceRow(selectedEntry, null);
-			void closeSheet();
-			void refreshList();
-		} catch (e) {
-			sheetError = e instanceof Error ? e.message : 'Fehler beim Entfernen';
-		}
+		await deleteCollectionEntry(selectedEntry.id);
+		list.replaceRow(selectedEntry, null);
+		void refreshList();
 	}
 </script>
 
@@ -341,5 +327,4 @@
 	onclose={closeSheet}
 	onsave={handleSave}
 	ondelete={handleDelete}
-	error={sheetError}
 />

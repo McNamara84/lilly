@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type {
 		CollectionEntry,
 		CollectionEntryForm,
@@ -21,6 +22,7 @@
 		newEntryEdition,
 		type EditionChoice
 	} from '#lib/collection/editions.js';
+	import { entryName, losesPhotos, photoLoss, removalLoss } from '#lib/collection/removal.js';
 	import ConditionChips from './ConditionChips.svelte';
 	import EditionSelect from './EditionSelect.svelte';
 	import IssueCover from './IssueCover.svelte';
@@ -40,12 +42,15 @@
 		collection_entry: CollectionEntry | null;
 		collection_entries?: CollectionEntry[];
 		onclose: () => void;
-		/** A new entry names its issue, an existing one only a changed edition. */
-		onsave: (data: CollectionEntryForm) => void;
-		ondelete?: () => void;
+		/**
+		 * A new entry names its issue, an existing one only a changed edition. Rejects if nothing was
+		 * stored, otherwise `onclose` follows.
+		 */
+		onsave: (data: CollectionEntryForm) => Promise<void>;
+		/** Rejects if nothing was removed, otherwise `onclose` follows. */
+		ondelete?: () => Promise<void>;
 		onselectentry?: (entry: CollectionEntry) => void;
 		onaddcopy?: () => void;
-		error?: string | null;
 	}
 
 	let {
@@ -59,8 +64,7 @@
 		onsave,
 		ondelete,
 		onselectentry,
-		onaddcopy,
-		error = null
+		onaddcopy
 	}: Props = $props();
 
 	let conditionGrade = $state<ConditionGrade>('Z2');
@@ -69,10 +73,19 @@
 	/** Null until the user chooses, because the default for a new entry follows its status. */
 	let chosenEdition = $state<EditionChoice | null>(null);
 	const ENTRY_STATUSES = ['owned', 'duplicate', 'wanted'] as const;
+	/** Lets the second click of a double click end here and not on the page behind. */
+	const MIN_PENDING_MS = 300;
 	let pressedBeside = false;
-	/** Waits for the answer whether the changes may be lost. */
-	let discardingAction = $state.raw<(() => void) | null>(null);
-	let discardConfirmed = false;
+	let pending = $state<'save' | 'delete' | null>(null);
+	let saveError = $state<string | null>(null);
+	let saveButton = $state<HTMLButtonElement>();
+	/** The last known number stays while the photos are hidden, null means unknown. */
+	let photoCount = $state<number | null>(null);
+	/** `then` follows a confirmed question once it is gone, so that it can move the focus. */
+	let question = $state.raw<{ kind: 'discard' | 'remove' | 'photos'; then: () => void } | null>(
+		null
+	);
+	let confirmed = false;
 	const layer = createHistoryLayer(handleBack);
 
 	// Sync state when props change
@@ -83,6 +96,7 @@
 			collection_entry && collection_entry.status !== 'missing' ? collection_entry.status : 'owned';
 		notes = collection_entry?.notes ?? '';
 		chosenEdition = null;
+		saveError = null;
 	});
 
 	const isOpen = $derived(issue !== null);
@@ -109,28 +123,61 @@
 		if (!isOpen) return;
 		void layer.enter();
 		return () => {
-			discardingAction = null;
+			question = null;
 			void layer.leave();
 		};
 	});
 
+	function ask(kind: 'discard' | 'remove' | 'photos', then: () => void) {
+		confirmed = false;
+		question = { kind, then };
+	}
+
+	function handleAnswer() {
+		const answered = question;
+		question = null;
+		if (confirmed) answered?.then();
+	}
+
 	/** Runs the action at once, or after the user agreed to lose the changes. */
 	function guard(action: () => void) {
-		if (!unsavedChanges) return action();
-		discardConfirmed = false;
-		discardingAction = action;
+		if (unsavedChanges) ask('discard', action);
+		else action();
 	}
 
-	// The action waits until the question is gone, so that it can move the focus.
-	function handleAnswer() {
-		const action = discardingAction;
-		discardingAction = null;
-		if (discardConfirmed) action?.();
+	/** Locks the sheet until the change is stored. */
+	async function run(kind: 'save' | 'delete', action: () => Promise<void> | undefined) {
+		pending = kind;
+		try {
+			await Promise.all([action(), new Promise((resolve) => setTimeout(resolve, MIN_PENDING_MS))]);
+			confirmed = true;
+		} finally {
+			pending = null;
+		}
 	}
 
-	function handleSave() {
+	async function handleSave() {
+		if (pending || !issue) return;
+		if (savedEntry && losesPhotos(savedEntry, status, photoCount)) return ask('photos', onclose);
+		const saved = issue;
+		saveError = null;
+		try {
+			await run('save', store);
+			// The page may have closed the sheet in the meantime.
+			if (issue === saved) onclose();
+		} catch (cause) {
+			saveError =
+				cause instanceof Error && cause.message
+					? cause.message
+					: 'Eintrag konnte nicht gespeichert werden.';
+			await tick();
+			saveButton?.focus();
+		}
+	}
+
+	async function store() {
 		if (!issue) return;
-		onsave({
+		await onsave({
 			condition_grade: needsCondition ? conditionGrade : undefined,
 			status,
 			notes,
@@ -142,18 +189,18 @@
 
 	/** Every way to close the sheet ends here. */
 	function requestClose() {
-		guard(onclose);
+		if (!pending) guard(onclose);
 	}
 
 	function handleBack() {
-		// The entry is already gone, but the sheet stays open for the question.
-		if (unsavedChanges) void layer.enter();
+		// The entry is already gone, but the sheet stays open.
+		if (pending || unsavedChanges) void layer.enter();
 		requestClose();
 	}
 
 	function handleClosed(event: Event & { currentTarget: HTMLDialogElement }) {
 		// Browsers ignore the page when Escape is pressed again and again.
-		if (unsavedChanges) event.currentTarget.showModal();
+		if (pending || unsavedChanges) event.currentTarget.showModal();
 		requestClose();
 	}
 
@@ -205,6 +252,7 @@
 					style="background: var(--surface-raised); color: var(--text-primary);"
 					aria-label="Heftdetails schließen"
 					onclick={requestClose}
+					disabled={pending !== null}
 					data-testid="sheet-close-button"
 				>
 					<span aria-hidden="true">✕</span>
@@ -269,180 +317,186 @@
 				{/if}
 
 				<!-- Collection actions -->
-				<section class="mb-6">
-					{#if collection_entries.length > 0}
-						<div class="mb-5" data-testid="edition-entry-list">
-							<h3 class="mb-2 text-sm font-semibold" style="color: var(--text-primary);">
-								Deine Exemplare
-							</h3>
-							<div class="flex flex-wrap gap-2">
-								{#each collection_entries as entry (entry.id)}
-									<button
-										type="button"
-										aria-pressed={collection_entry?.id === entry.id}
-										onclick={() => {
-											if (collection_entry?.id !== entry.id) guard(() => onselectentry?.(entry));
-										}}
-										class="cursor-pointer rounded-lg px-3 py-2 text-left text-xs"
-										style={collection_entry?.id === entry.id
-											? 'background: var(--color-brand-500); color: #000;'
-											: 'background: var(--glass); color: var(--text-secondary);'}
-										data-testid="edition-entry-option"
-									>
-										{#if editionLabel(entry, entry.status)}
-											<span class="block font-semibold">{editionLabel(entry, entry.status)}</span>
-										{/if}
-										<span class="block">
-											{entry.issue_id === issue.id
-												? ''
-												: `Band ${issueNumberLabel(entry)} · `}Exemplar {entry.copy_number ?? '–'}
-										</span>
-									</button>
-								{/each}
-								{#if onaddcopy}
-									<button
-										type="button"
-										onclick={() => {
-											if (collection_entry) guard(onaddcopy);
-										}}
-										class="cursor-pointer rounded-lg px-3 py-2 text-xs"
-										style="border: 1px dashed var(--glass-border); color: var(--text-secondary);"
-										data-testid="add-copy-button"
-									>
-										+ Weiteres Exemplar
-									</button>
-								{/if}
+				<fieldset class="min-w-0" disabled={pending !== null}>
+					<section class="mb-6">
+						{#if collection_entries.length > 0}
+							<div class="mb-5" data-testid="edition-entry-list">
+								<h3 class="mb-2 text-sm font-semibold" style="color: var(--text-primary);">
+									Deine Exemplare
+								</h3>
+								<div class="flex flex-wrap gap-2">
+									{#each collection_entries as entry (entry.id)}
+										<button
+											type="button"
+											aria-pressed={collection_entry?.id === entry.id}
+											onclick={() => {
+												if (collection_entry?.id !== entry.id) guard(() => onselectentry?.(entry));
+											}}
+											class="cursor-pointer rounded-lg px-3 py-2 text-left text-xs"
+											style={collection_entry?.id === entry.id
+												? 'background: var(--color-brand-500); color: #000;'
+												: 'background: var(--glass); color: var(--text-secondary);'}
+											data-testid="edition-entry-option"
+										>
+											{#if editionLabel(entry, entry.status)}
+												<span class="block font-semibold">{editionLabel(entry, entry.status)}</span>
+											{/if}
+											<span class="block">
+												{entry.issue_id === issue.id
+													? ''
+													: `Band ${issueNumberLabel(entry)} · `}Exemplar {entry.copy_number ?? '–'}
+											</span>
+										</button>
+									{/each}
+									{#if onaddcopy}
+										<button
+											type="button"
+											onclick={() => {
+												if (collection_entry) guard(onaddcopy);
+											}}
+											class="cursor-pointer rounded-lg px-3 py-2 text-xs"
+											style="border: 1px dashed var(--glass-border); color: var(--text-secondary);"
+											data-testid="add-copy-button"
+										>
+											+ Weiteres Exemplar
+										</button>
+									{/if}
+								</div>
 							</div>
+						{/if}
+
+						<h3 class="text-sm font-semibold mb-3" style="color: var(--text-primary);">
+							Sammlungsstatus
+						</h3>
+
+						<!-- Status toggle -->
+						<div
+							class="flex gap-2 mb-4"
+							role="radiogroup"
+							aria-label="Status"
+							{@attach radioGroupKeys}
+						>
+							{#each ENTRY_STATUSES as s (s)}
+								{@const isActive = status === s}
+								{@const label =
+									s === 'owned' ? 'Vorhanden' : s === 'duplicate' ? 'Doppelt' : 'Gesucht'}
+								{@const color = `var(--color-status-${s})`}
+								<button
+									type="button"
+									class="flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer"
+									style={isActive
+										? `background-color: ${color}; color: #000;`
+										: `background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);`}
+									role="radio"
+									aria-checked={isActive}
+									tabindex={isActive ? 0 : -1}
+									onclick={() => (status = s)}
+									data-testid={`status-${s}`}
+								>
+									{label}
+								</button>
+							{/each}
+						</div>
+
+						<!-- Condition -->
+						{#if needsCondition}
+							<p class="text-xs mb-2" style="color: var(--text-tertiary);">Zustand</p>
+							<ConditionChips value={conditionGrade} onchange={(g) => (conditionGrade = g)} />
+						{:else}
+							<p
+								class="text-xs"
+								style="color: var(--text-tertiary);"
+								data-testid="wanted-condition-hint"
+							>
+								Ein Zustand wird erst benötigt, sobald du ein Exemplar besitzt oder anbietest.
+							</p>
+						{/if}
+
+						{#if editions.length > 0}
+							<EditionSelect
+								id="entry-edition"
+								options={editions}
+								value={edition}
+								{status}
+								onchange={(choice) => (chosenEdition = choice)}
+							/>
+						{/if}
+
+						<!-- Notes -->
+						<label
+							for="entry-notes"
+							class="block text-xs mt-4 mb-1"
+							style="color: var(--text-tertiary);"
+						>
+							Notizen
+						</label>
+						<textarea
+							id="entry-notes"
+							value={notes}
+							oninput={handleNotesInput}
+							rows="3"
+							aria-describedby="entry-notes-hint"
+							class="w-full rounded-lg p-2 text-sm resize-none"
+							style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+							placeholder="Optional, z. B. Variantcover oder Aufkleber"
+							data-testid="notes-textarea"></textarea>
+						<p id="entry-notes-hint" class="mt-1 text-[10px]" style="color: var(--text-tertiary);">
+							Leeren und speichern entfernt die Notiz. {noteLength}/{MAX_COLLECTION_NOTE_LENGTH}
+						</p>
+
+						{#if isOnServer && collection_entry && collection_entry.status !== 'wanted' && status !== 'wanted'}
+							<PhotoUploader
+								entryId={collection_entry.id}
+								onphotoschange={(count) => (photoCount = count)}
+							/>
+						{:else if isOnServer && (collection_entry?.status === 'wanted' || status === 'wanted')}
+							<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
+								Eigene Fotos sind für vorhandene oder doppelte Exemplare verfügbar.
+							</p>
+						{:else}
+							<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
+								Speichere das Exemplar zuerst, um eigene Fotos hinzuzufügen.
+							</p>
+						{/if}
+					</section>
+
+					<!-- Error message -->
+					{#if saveError}
+						<div
+							class="rounded-lg p-3 mb-3 text-sm"
+							role="alert"
+							style="border: 1px solid var(--color-error); color: var(--color-error);"
+							data-testid="sheet-error"
+						>
+							{saveError}
 						</div>
 					{/if}
 
-					<h3 class="text-sm font-semibold mb-3" style="color: var(--text-primary);">
-						Sammlungsstatus
-					</h3>
-
-					<!-- Status toggle -->
-					<div
-						class="flex gap-2 mb-4"
-						role="radiogroup"
-						aria-label="Status"
-						{@attach radioGroupKeys}
-					>
-						{#each ENTRY_STATUSES as s (s)}
-							{@const isActive = status === s}
-							{@const label =
-								s === 'owned' ? 'Vorhanden' : s === 'duplicate' ? 'Doppelt' : 'Gesucht'}
-							{@const color = `var(--color-status-${s})`}
+					<!-- Actions -->
+					<div class="flex gap-3">
+						<button
+							bind:this={saveButton}
+							type="button"
+							class="flex-1 cursor-pointer rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-wait disabled:opacity-60"
+							style="background: var(--color-brand-500); color: #000;"
+							onclick={handleSave}
+							data-testid="save-button"
+						>
+							{pending === 'save' ? 'Wird gespeichert …' : isEditing ? 'Speichern' : 'Hinzufügen'}
+						</button>
+						{#if isOnServer && ondelete}
 							<button
 								type="button"
-								class="flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer"
-								style={isActive
-									? `background-color: ${color}; color: #000;`
-									: `background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);`}
-								role="radio"
-								aria-checked={isActive}
-								tabindex={isActive ? 0 : -1}
-								onclick={() => (status = s)}
-								data-testid={`status-${s}`}
+								class="rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors"
+								style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error);"
+								onclick={() => ask('remove', onclose)}
+								data-testid="delete-button"
 							>
-								{label}
+								Entfernen
 							</button>
-						{/each}
+						{/if}
 					</div>
-
-					<!-- Condition -->
-					{#if needsCondition}
-						<p class="text-xs mb-2" style="color: var(--text-tertiary);">Zustand</p>
-						<ConditionChips value={conditionGrade} onchange={(g) => (conditionGrade = g)} />
-					{:else}
-						<p
-							class="text-xs"
-							style="color: var(--text-tertiary);"
-							data-testid="wanted-condition-hint"
-						>
-							Ein Zustand wird erst benötigt, sobald du ein Exemplar besitzt oder anbietest.
-						</p>
-					{/if}
-
-					{#if editions.length > 0}
-						<EditionSelect
-							id="entry-edition"
-							options={editions}
-							value={edition}
-							{status}
-							onchange={(choice) => (chosenEdition = choice)}
-						/>
-					{/if}
-
-					<!-- Notes -->
-					<label
-						for="entry-notes"
-						class="block text-xs mt-4 mb-1"
-						style="color: var(--text-tertiary);"
-					>
-						Notizen
-					</label>
-					<textarea
-						id="entry-notes"
-						value={notes}
-						oninput={handleNotesInput}
-						rows="3"
-						aria-describedby="entry-notes-hint"
-						class="w-full rounded-lg p-2 text-sm resize-none"
-						style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
-						placeholder="Optional, z. B. Variantcover oder Aufkleber"
-						data-testid="notes-textarea"></textarea>
-					<p id="entry-notes-hint" class="mt-1 text-[10px]" style="color: var(--text-tertiary);">
-						Leeren und speichern entfernt die Notiz. {noteLength}/{MAX_COLLECTION_NOTE_LENGTH}
-					</p>
-
-					{#if isOnServer && collection_entry && collection_entry.status !== 'wanted' && status !== 'wanted'}
-						<PhotoUploader entryId={collection_entry.id} />
-					{:else if isOnServer && (collection_entry?.status === 'wanted' || status === 'wanted')}
-						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
-							Eigene Fotos sind für vorhandene oder doppelte Exemplare verfügbar.
-						</p>
-					{:else}
-						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
-							Speichere das Exemplar zuerst, um eigene Fotos hinzuzufügen.
-						</p>
-					{/if}
-				</section>
-
-				<!-- Error message -->
-				{#if error}
-					<div
-						class="rounded-lg p-3 mb-3 text-sm"
-						role="alert"
-						style="border: 1px solid var(--color-error); color: var(--color-error);"
-						data-testid="sheet-error"
-					>
-						{error}
-					</div>
-				{/if}
-
-				<!-- Actions -->
-				<div class="flex gap-3">
-					<button
-						type="button"
-						class="flex-1 rounded-lg px-4 py-2.5 text-sm font-semibold cursor-pointer transition-colors"
-						style="background: var(--color-brand-500); color: #000;"
-						onclick={handleSave}
-						data-testid="save-button"
-					>
-						{isEditing ? 'Speichern' : 'Hinzufügen'}
-					</button>
-					{#if isOnServer && ondelete}
-						<button
-							type="button"
-							class="rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors"
-							style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error);"
-							onclick={ondelete}
-							data-testid="delete-button"
-						>
-							Entfernen
-						</button>
-					{/if}
-				</div>
+				</fieldset>
 
 				<!-- Wiki link -->
 				{#if issue.source_wiki_url}
@@ -462,17 +516,36 @@
 		</div>
 	</dialog>
 
-	{#if discardingAction}
+	{#if question?.kind === 'discard'}
 		<ConfirmDialog
 			heading="Änderungen verwerfen?"
 			confirm_label="Verwerfen"
 			cancel_label="Weiter bearbeiten"
 			onconfirm={() => {
-				discardConfirmed = true;
+				confirmed = true;
 			}}
 			onclose={handleAnswer}
 		>
 			<p>Deine Änderungen an diesem Heft sind noch nicht gespeichert.</p>
+		</ConfirmDialog>
+	{:else if question?.kind === 'remove' && savedEntry}
+		<ConfirmDialog
+			heading="Eintrag entfernen?"
+			confirm_label="Eintrag entfernen"
+			onconfirm={() => run('delete', () => ondelete?.())}
+			onclose={handleAnswer}
+		>
+			<p>{entryName(savedEntry)} wird aus deiner Sammlung entfernt.</p>
+			<p>{removalLoss(savedEntry.notes, savedEntry.status === 'wanted' ? 0 : photoCount)}</p>
+		</ConfirmDialog>
+	{:else if question?.kind === 'photos'}
+		<ConfirmDialog
+			heading="Fotos löschen?"
+			confirm_label="Speichern und Fotos löschen"
+			onconfirm={() => run('save', store)}
+			onclose={handleAnswer}
+		>
+			<p>Gesuchte Hefte haben keine Fotos. {photoLoss(photoCount)}</p>
 		</ConfirmDialog>
 	{/if}
 {/if}
