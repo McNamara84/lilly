@@ -473,6 +473,19 @@ describe('Questions before a trade changes for good', () => {
 		expect(screen.queryByTestId('cancel-trade-button')).not.toBeInTheDocument();
 	});
 
+	it.each([
+		['cancelling', 'cancel-trade-button'],
+		['confirming the receipt', 'complete-trade-button']
+	])('does not ask about %s on the next trade', async (_, testid) => {
+		await open(acceptedTrade, testid);
+		expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+		mocks.fetchTrade.mockResolvedValueOnce({ ...acceptedTrade, id: 9 });
+		mockPage.set({ params: { id: '9' } });
+		await waitFor(() => expect(mocks.fetchTrade).toHaveBeenLastCalledWith(9));
+		expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+	});
+
 	it('shows no such hint for other trades', async () => {
 		mocks.fetchTrade.mockResolvedValue({ ...confirmedByMira, status: 'completed' });
 		render(TradeDetailPage);

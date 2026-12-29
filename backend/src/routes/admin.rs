@@ -1099,6 +1099,8 @@ pub(crate) mod tests {
             (Method::GET, "/api/v1/admin/import/1/review/items"),
             (Method::POST, "/api/v1/admin/import/1/activate"),
             (Method::GET, "/api/v1/admin/import/1/series-issues"),
+            (Method::GET, "/api/v1/admin/trades"),
+            (Method::POST, "/api/v1/admin/trades/1/cancel"),
         ]
     }
 
@@ -1121,6 +1123,7 @@ pub(crate) mod tests {
             let app = Router::new()
                 .merge(router())
                 .merge(crate::routes::account_erasure::router())
+                .merge(crate::routes::trades::router())
                 .with_state(test_state());
             let anonymous = app
                 .clone()
