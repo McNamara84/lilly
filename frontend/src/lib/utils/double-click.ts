@@ -7,10 +7,12 @@ let last: { x: number; y: number; time: number } | null = null;
 let dialogChanged = false;
 
 function handleClick(event: MouseEvent) {
+	// The time of the click itself, because a busy page may handle the second one much later.
+	const time = event.timeStamp;
 	if (
 		dialogChanged &&
 		last &&
-		performance.now() - last.time < DOUBLE_CLICK_MS &&
+		time - last.time < DOUBLE_CLICK_MS &&
 		Math.hypot(event.clientX - last.x, event.clientY - last.y) < DOUBLE_CLICK_PX
 	) {
 		event.preventDefault();
@@ -19,7 +21,7 @@ function handleClick(event: MouseEvent) {
 		dialogChanged = false;
 		// Clicks of the keyboard have no position. They follow the focus and hit what the user expects.
 		const { clientX: x, clientY: y } = event;
-		last = event.detail > 0 && (x || y) ? { x, y, time: performance.now() } : null;
+		last = event.detail > 0 && (x || y) ? { x, y, time } : null;
 	}
 }
 

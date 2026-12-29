@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
 	clickBesideSheet,
 	deleteOpenCopy,
@@ -399,47 +399,56 @@ for (const viewport of [
 			expect(page.url()).toBe(address);
 		});
 
-		test('a double click that closes it does not reach the page behind', async ({ page }) => {
-			await page.goto('/collection/add?series=maddrax');
-			const cell = page.getByTestId('series-status-cell').nth(3);
-			const sheet = page.getByTestId('issue-detail-sheet');
-			await expect(cell).toBeVisible();
-			const theme = await page.locator('html').getAttribute('data-theme');
-			const address = page.url();
-			const clickTwice = async (x: number, y: number) => {
-				await page.mouse.click(x, y);
-				await page.waitForTimeout(120);
-				await page.mouse.click(x, y);
-			};
-			const clickTwiceOn = async (button: Locator) => {
-				const box = (await button.boundingBox())!;
-				await clickTwice(box.x + box.width / 2, box.y + box.height / 2);
-			};
-			const expectClosed = async () => {
+		for (const way of ['the close button', 'Verwerfen', 'the page beside it'] as const) {
+			test(`a double click on ${way} does not reach what lies behind`, async ({ page }) => {
+				const sheet = page.getByTestId('issue-detail-sheet');
+				const theme = () => page.locator('html').getAttribute('data-theme');
+				let themeBefore: string | null = null;
+				await page.addInitScript(() => {
+					const clicks: number[] = [];
+					window.addEventListener('click', (event) => clicks.push(event.timeStamp), true);
+					Object.assign(window, { clicks });
+				});
+
+				// An overloaded computer may leave too much time between the clicks.
+				await expect(async () => {
+					await page.goto('/collection/add?series=maddrax');
+					const cell = page.getByTestId('series-status-cell').nth(3);
+					await expect(cell).toBeVisible();
+					themeBefore = await theme();
+					// The sheet covers the cell on a narrow screen.
+					const box = (await cell.boundingBox())!;
+					let spot = viewport.width === 1280 ? { x: box.x + 5, y: box.y + 5 } : { x: 10, y: 10 };
+					await cell.click();
+					let button = sheet.getByTestId('sheet-close-button');
+					if (way === 'Verwerfen') {
+						await sheet.getByTestId('notes-textarea').fill('Nicht gespeichert');
+						await page.keyboard.press('Escape');
+						button = page.getByRole('button', { name: 'Verwerfen' });
+					}
+					if (way !== 'the page beside it') {
+						const { x, y, width, height } = (await button.boundingBox())!;
+						spot = { x: x + width / 2, y: y + height / 2 };
+					}
+
+					// Users do not wait until the page has handled the first click.
+					const first = page.mouse.click(spot.x, spot.y);
+					await page.waitForTimeout(120);
+					await Promise.all([first, page.mouse.click(spot.x, spot.y)]);
+					const [one, two] = await page.evaluate(() =>
+						(window as unknown as { clicks: number[] }).clicks.slice(-2)
+					);
+					expect(two - one).toBeLessThan(DOUBLE_CLICK_MS);
+				}).toPass();
+
 				await expectSheetClosed(page);
 				// Opening another issue would take a moment.
 				await page.waitForTimeout(DOUBLE_CLICK_MS);
 				await expect(sheet).toBeHidden();
-				await expect(page.locator('html')).toHaveAttribute('data-theme', theme!);
-				expect(page.url()).toBe(address);
-			};
-
-			await cell.click();
-			await clickTwiceOn(sheet.getByTestId('sheet-close-button'));
-			await expectClosed();
-
-			await cell.click();
-			await sheet.getByTestId('notes-textarea').fill('Nicht gespeichert');
-			await page.keyboard.press('Escape');
-			await clickTwiceOn(page.getByRole('button', { name: 'Verwerfen' }));
-			await expectClosed();
-
-			// The sheet covers the cell on a narrow screen.
-			const spot = viewport.width === 1280 ? (await cell.boundingBox())! : { x: 5, y: 5 };
-			await cell.click();
-			await clickTwice(spot.x + 5, spot.y + 5);
-			await expectClosed();
-		});
+				expect(await theme()).toBe(themeBefore);
+				await expect(page).toHaveURL('/collection/add?series=maddrax');
+			});
+		}
 
 		for (const colorScheme of ['light', 'dark'] as const) {
 			test(`has no accessibility violations in the ${colorScheme} theme`, async ({ page }) => {

@@ -163,6 +163,8 @@ test.describe('Trade lists', () => {
 		browser,
 		playwright
 	}, testInfo) => {
+		// Two members and an administrator take part. After a timeout the fixtures would be used up.
+		test.slow();
 		let tradeId: number | undefined;
 		let completed = false;
 		let partner: APIRequestContext | undefined;
