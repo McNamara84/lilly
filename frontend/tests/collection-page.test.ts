@@ -3,10 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { userEvent } from '@testing-library/user-event';
 import CollectionPage from '../src/routes/collection/+page.svelte';
 import { activateWaitingServiceWorker } from '#lib/offline/pwa.svelte.js';
+import { clickBeside } from './fixtures/dialog';
 import { mockWaitingUpdate } from './fixtures/pwa-update';
 import { secondSkulls, sinclair, sinclairEntry } from './fixtures/editions';
 import { novelsOf, readingStatus } from './fixtures/reading';
-import { setTestURL } from '../test-support/navigation.svelte.js';
+import { pressBack, setTestURL, testPage } from '../test-support/navigation.svelte.js';
 import { testOfflineStatus } from '../test-support/offline-status.svelte.js';
 
 vi.mock('$app/state', async () => {
@@ -56,9 +57,10 @@ const mockReading = vi.hoisted(() => ({
 
 vi.mock('#lib/api/reading.js', () => mockReading);
 
-vi.mock('$app/navigation', () => ({
-	goto: vi.fn()
-}));
+vi.mock('$app/navigation', async () => {
+	const { testGoto } = await import('../test-support/navigation.svelte.js');
+	return { goto: vi.fn(testGoto) };
+});
 
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
@@ -445,13 +447,138 @@ describe('Collection Page', () => {
 
 		// Click delete button in the sheet
 		await screen.getByTestId('delete-button').click();
+		await fireEvent.click(await screen.findByTestId('confirm-button'));
 
 		await waitFor(() => {
 			expect(mockDeleteCollectionEntry).toHaveBeenCalledWith(1);
 		});
 	});
 
-	it('closes detail sheet when backdrop is clicked', async () => {
+	it('keeps the loaded entries when going back closes the details', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(3) });
+		mockFetchIssue.mockResolvedValue({ ...sampleIssue, id: 2 });
+		render(CollectionPage);
+		await fireEvent.click((await screen.findAllByTestId('cover-card'))[1]);
+		await screen.findByTestId('issue-detail-sheet');
+		await waitFor(() => expect(testPage.state.layer).toBeTruthy());
+		const requests = mockFetchCollection.mock.calls.length;
+
+		await pressBack();
+		await waitFor(() => expect(screen.queryByTestId('issue-detail-sheet')).not.toBeInTheDocument());
+		expect(mockFetchCollection).toHaveBeenCalledTimes(requests);
+		await waitFor(() => expect(screen.getAllByTestId('cover-card')[1]).toHaveFocus());
+	});
+
+	describe('focus after the details are closed', () => {
+		const cards = () => screen.getAllByTestId('cover-card');
+
+		/** Opens an entry of the list and answers the next requests from `stock`. */
+		async function openEntry(stock: { current: object[] }, index: number) {
+			mockGetAuthState.mockReturnValue(authedState());
+			serveCollection(stock);
+			mockFetchIssue.mockResolvedValue({ ...sampleIssue, id: index + 1 });
+			mockFetchCollectionEntriesByIssue.mockResolvedValue([stock.current[index]]);
+			mockDeleteCollectionEntry.mockResolvedValue(undefined);
+			render(CollectionPage);
+			await fireEvent.click((await screen.findAllByTestId('cover-card'))[index]);
+			await screen.findByTestId('issue-detail-sheet');
+		}
+
+		it('returns to the opened entry', async () => {
+			await openEntry({ current: sampleEntries(3) }, 1);
+			await fireEvent.click(screen.getByTestId('sheet-close-button'));
+			await waitFor(() => expect(cards()[1]).toHaveFocus());
+		});
+
+		it.each([
+			['the next entry after a removal', 3, 1, 'Heft 3'],
+			['the previous entry after the last one is removed', 3, 2, 'Heft 2']
+		])('goes to %s', async (_name, count, index, title) => {
+			const stock = { current: sampleEntries(count) };
+			await openEntry(stock, index);
+			stock.current = stock.current.toSpliced(index, 1);
+			await fireEvent.click(screen.getByTestId('delete-button'));
+			await fireEvent.click(await screen.findByTestId('confirm-button'));
+			await waitFor(() => expect(cards()).toContain(document.activeElement));
+			expect(document.activeElement).toHaveTextContent(title);
+		});
+
+		it('goes to the heading when the list is empty', async () => {
+			const stock = { current: sampleEntries(1) };
+			await openEntry(stock, 0);
+			stock.current = [];
+			await fireEvent.click(screen.getByTestId('delete-button'));
+			await fireEvent.click(await screen.findByTestId('confirm-button'));
+			await waitFor(() => expect(screen.getByTestId('collection-title')).toHaveFocus());
+		});
+
+		it('goes to a neighbour when the refreshed list no longer has the entry', async () => {
+			const stock = { current: sampleEntries(3) };
+			await openEntry(stock, 1);
+			mockUpdateCollectionEntry.mockResolvedValue({ ...stock.current[1], status: 'wanted' });
+			const refreshed = Promise.withResolvers<unknown>();
+			mockFetchCollection.mockReturnValueOnce(refreshed.promise);
+			await fireEvent.click(screen.getByTestId('save-button'));
+			await waitFor(() => expect(cards()[1]).toHaveFocus());
+
+			const data = stock.current.toSpliced(1, 1);
+			refreshed.resolve({ data, page: 1, per_page: 100, total: 2 });
+			await waitFor(() => expect(cards()).toHaveLength(2));
+			await waitFor(() => expect(cards()[1]).toHaveFocus());
+		});
+
+		it('does not take the focus away after the user has gone on', async () => {
+			const stock = { current: sampleEntries(3) };
+			await openEntry(stock, 1);
+			mockUpdateCollectionEntry.mockResolvedValue(stock.current[1]);
+			const refreshed = Promise.withResolvers<unknown>();
+			mockFetchCollection.mockReturnValueOnce(refreshed.promise);
+			await fireEvent.click(screen.getByTestId('save-button'));
+			await waitFor(() => expect(cards()[1]).toHaveFocus());
+
+			screen.getByTestId('collection-fab').focus();
+			const data = stock.current.toSpliced(1, 1);
+			refreshed.resolve({ data, page: 1, per_page: 100, total: 2 });
+			await waitFor(() => expect(cards()).toHaveLength(2));
+			expect(screen.getByTestId('collection-fab')).toHaveFocus();
+		});
+	});
+
+	it('adds one copy on a double click', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		const missing = { ...sampleEntry, id: 0, status: 'missing', copy_number: null };
+		serveCollection({ current: [missing] });
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockFetchCollectionEntriesByIssue.mockResolvedValue([]);
+		// Offline, the entry exists at once.
+		mockAddToCollection.mockImplementation(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			return { ...sampleEntry, id: -1 };
+		});
+		render(CollectionPage);
+		await fireEvent.click(await screen.findByTestId('cover-card'));
+		await userEvent.dblClick(await screen.findByTestId('save-button'));
+		await waitFor(() => expect(screen.queryByTestId('issue-detail-sheet')).not.toBeInTheDocument());
+		expect(mockAddToCollection).toHaveBeenCalledOnce();
+	});
+
+	it('explains when the details cannot be opened', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		serveCollection({ current: sampleEntries(1) });
+		mockFetchIssue.mockRejectedValueOnce(new Error('Heft ist offline nicht verfügbar'));
+		render(CollectionPage);
+		await fireEvent.click(await screen.findByTestId('cover-card'));
+		expect(await screen.findByTestId('collection-error')).toHaveTextContent(
+			'Heft ist offline nicht verfügbar'
+		);
+		expect(screen.getByTestId('cover-card')).toBeInTheDocument();
+
+		setTestURL('/collection?status=owned');
+		await waitFor(() => expect(screen.queryByTestId('collection-error')).not.toBeInTheDocument());
+	});
+
+	it('closes the details with a click beside them', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchCollection.mockResolvedValue({
 			data: [sampleEntry],
@@ -468,11 +595,7 @@ describe('Collection Page', () => {
 
 		await screen.getByTestId('cover-card').click();
 
-		await waitFor(() => {
-			expect(screen.getByTestId('detail-sheet-backdrop')).toBeInTheDocument();
-		});
-
-		await screen.getByTestId('detail-sheet-backdrop').click();
+		await clickBeside(await screen.findByTestId('issue-detail-sheet'));
 
 		await waitFor(() => {
 			expect(screen.queryByTestId('issue-detail-sheet')).not.toBeInTheDocument();
@@ -633,6 +756,7 @@ describe('Collection Page', () => {
 		await fireEvent.click(screen.getAllByTestId('cover-card')[0]);
 		mockFetchCollection.mockReturnValueOnce(new Promise(() => {}));
 		await fireEvent.click(await screen.findByTestId('delete-button'));
+		await fireEvent.click(await screen.findByTestId('confirm-button'));
 		await waitFor(() => expect(screen.getAllByTestId('cover-card')).toHaveLength(1));
 		expect(screen.queryByText('Heft 1')).not.toBeInTheDocument();
 	});

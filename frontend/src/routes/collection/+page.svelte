@@ -15,7 +15,10 @@
 	} from '#lib/api/collection.js';
 	import { fetchReadNovelIds, type NovelReadingStatus } from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
-	import { createCollectionList } from '#lib/collection/collection-list.svelte.js';
+	import {
+		collectionRowKey,
+		createCollectionList
+	} from '#lib/collection/collection-list.svelte.js';
 	import CollectionFilterBar from '#lib/components/collection/CollectionFilterBar.svelte';
 	import CoverGrid from '#lib/components/collection/CoverGrid.svelte';
 	import IssueDetailSheet from '#lib/components/collection/IssueDetailSheet.svelte';
@@ -30,8 +33,9 @@
 
 	const list = createCollectionList();
 	let listStart = $state<HTMLElement>();
+	let heading = $state<HTMLElement>();
 	let grid = $state<CoverGrid>();
-	let sheetError = $state<string | null>(null);
+	let openError = $state<string | null>(null);
 	let seriesOptions = $state.raw<Series[]>([]);
 	let currentParams = $state<CollectionQueryParams>({});
 	const currentQuery = $derived(serializeCollectionQuery(currentParams).toString());
@@ -41,6 +45,8 @@
 		const series = seriesOptions.find((option) => option.slug === series_slug);
 		return series && edition ? findEdition(series, edition) : undefined;
 	});
+	/** Closing the details brings a new URL object, but the same content must not load again. */
+	const search = $derived(page.url.search);
 	let seriesLoaded = false;
 	let shownRevision = offline.collectionRevision;
 	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
@@ -48,6 +54,7 @@
 	// Detail sheet state
 	/** The row of the list that was opened. The sheet can also switch to another copy. */
 	let openedRow: CollectionEntry | null = null;
+	let openedIndex = 0;
 	let selectedIssue = $state<Issue | null>(null);
 	let selectedEntry = $state<CollectionEntry | null>(null);
 	let selectedEntries = $state<CollectionEntry[]>([]);
@@ -66,10 +73,10 @@
 				loadSeries();
 				loadReadNovels();
 			}
-			const currentUrl = page.url ?? new URL('http://localhost/collection');
-			const params = parseCollectionQuery(currentUrl.searchParams);
+			const searchParams = new URLSearchParams(search);
+			const params = parseCollectionQuery(searchParams);
 			const canonicalQuery = serializeCollectionQuery(params).toString();
-			if (canonicalQuery !== currentUrl.searchParams.toString()) {
+			if (canonicalQuery !== searchParams.toString()) {
 				void navigateToCollection(params, true);
 			} else {
 				untrack(() => showQuery(params));
@@ -117,6 +124,7 @@
 	function showQuery(params: CollectionQueryParams) {
 		const changed = serializeCollectionQuery(params).toString() !== currentQuery;
 		currentParams = params;
+		openError = null;
 		void list.load(params);
 		// Only scrolls when the start of the list lies above the visible area.
 		if (changed) listStart?.scrollIntoView({ block: 'nearest' });
@@ -141,8 +149,20 @@
 		void navigateToCollection(params, replace);
 	}
 
+	function indexOf(row: CollectionEntry): number {
+		const key = collectionRowKey(row);
+		return list.entries.findIndex((entry) => collectionRowKey(entry) === key);
+	}
+
+	/** Focuses the entry, or its neighbour at the same position if it is gone. */
+	function focusNear(row: CollectionEntry, index: number) {
+		if (list.entries.length === 0) return heading?.focus();
+		const current = indexOf(row);
+		grid?.focusItem(current === -1 ? Math.min(index, list.entries.length - 1) : current);
+	}
+
 	async function handleSelect(entry: CollectionEntry) {
-		sheetError = null;
+		openError = null;
 		try {
 			const [issue, issueEntries] = await Promise.all([
 				fetchIssue(entry.issue_id),
@@ -153,45 +173,45 @@
 			selectedEntries = issueEntries;
 			selectedEntry = entry.id !== 0 ? entry : null;
 			openedRow = entry;
+			openedIndex = indexOf(entry);
 		} catch (e) {
-			sheetError = e instanceof Error ? e.message : 'Heftdetails konnten nicht geladen werden';
+			openError = e instanceof Error ? e.message : 'Heftdetails konnten nicht geladen werden';
 		}
 	}
 
-	function closeSheet() {
+	async function closeSheet() {
+		const row = openedRow;
 		selectedIssue = null;
 		selectedEntry = null;
 		selectedEntries = [];
-		sheetError = null;
+		await tick();
+		if (row) focusNear(row, openedIndex);
+	}
+
+	/** An entry that no longer matches the filter disappears, and the focus with it. */
+	async function refreshList() {
+		const row = openedRow;
+		const index = openedIndex;
+		await list.refresh();
+		await tick();
+		if (row && document.activeElement === document.body) focusNear(row, index);
 	}
 
 	async function handleSave(data: CollectionEntryForm) {
-		sheetError = null;
-		try {
-			if (selectedEntry) {
-				list.replaceRow(selectedEntry, await updateCollectionEntry(selectedEntry.id, data));
-			} else if (selectedIssue) {
-				await addToCollection({ issue_id: selectedIssue.id, ...data });
-				if (openedRow?.status === 'missing') list.replaceRow(openedRow, null);
-			}
-			closeSheet();
-			void list.refresh();
-		} catch (e) {
-			sheetError = e instanceof Error ? e.message : 'Fehler beim Speichern';
+		if (selectedEntry) {
+			list.replaceRow(selectedEntry, await updateCollectionEntry(selectedEntry.id, data));
+		} else if (selectedIssue) {
+			await addToCollection({ issue_id: selectedIssue.id, ...data });
+			if (openedRow?.status === 'missing') list.replaceRow(openedRow, null);
 		}
+		void refreshList();
 	}
 
 	async function handleDelete() {
 		if (!selectedEntry || selectedEntry.id <= 0) return;
-		sheetError = null;
-		try {
-			await deleteCollectionEntry(selectedEntry.id);
-			list.replaceRow(selectedEntry, null);
-			closeSheet();
-			void list.refresh();
-		} catch (e) {
-			sheetError = e instanceof Error ? e.message : 'Fehler beim Entfernen';
-		}
+		await deleteCollectionEntry(selectedEntry.id);
+		list.replaceRow(selectedEntry, null);
+		void refreshList();
 	}
 </script>
 
@@ -203,6 +223,8 @@
 	<div class="px-4 py-8 sm:px-6 lg:px-8">
 		<div class="flex items-center justify-between gap-y-2 mb-6 max-[22.5rem]:flex-wrap">
 			<h1
+				bind:this={heading}
+				tabindex="-1"
 				class="text-2xl font-bold"
 				style="color: var(--text-primary);"
 				data-testid="collection-title"
@@ -241,14 +263,14 @@
 					Alle Auflagen anzeigen
 				</button>
 			</p>
-		{:else if list.error}
+		{:else if openError || list.error}
 			<div
 				class="glass-elevated p-4 rounded-lg mb-4"
 				role="alert"
 				style="border-color: var(--color-error);"
 				data-testid="collection-error"
 			>
-				<p style="color: var(--color-error-foreground);">{list.error}</p>
+				<p style="color: var(--color-error-foreground);">{openError ?? list.error}</p>
 			</div>
 		{/if}
 	</div>
@@ -305,5 +327,4 @@
 	onclose={closeSheet}
 	onsave={handleSave}
 	ondelete={handleDelete}
-	error={sheetError}
 />

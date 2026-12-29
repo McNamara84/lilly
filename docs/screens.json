@@ -109,7 +109,7 @@
           "data_source": "GET /api/v1/me/collection?series_slug={slug}&edition={edition_key}&status={status}&condition_min={condition_min}&condition_max={condition_max}&sort={field}&q={search}&page={n}&per_page=100",
           "pagination": "LoadMore: three automatic loads while scrolling, then a button. A changed query starts at the first entry. Saving, deleting and synchronising keep the loaded entries and the position",
           "interactions": {
-            "tap_card": "Opens IssueDetailSheet for the tapped issue",
+            "tap_card": "Opens IssueDetailSheet for the tapped issue. The back button closes it and keeps the address and the position",
             "long_press": "Enters multi-select mode for batch operations (mobile)",
             "batch_actions": [
               "Mark as duplicate",
@@ -158,7 +158,8 @@
           "interactions": {
             "tap": "Opens IssueDetailSheet for creating or editing the collection entry.",
             "keyboard": "Tab focuses a cell; Enter or Space opens IssueDetailSheet.",
-            "status_update": "Saving or deleting updates the affected cell without reloading the grid."
+            "status_update": "Saving or deleting updates the affected cell without reloading the grid.",
+            "copies": "The sheet stays locked while saving, so that a double click stores a copy once."
           }
         }
       ]
@@ -171,6 +172,10 @@
       "auth_required": false,
       "description": "Public series overview page. Shows all issues of a series with the user's collection status overlaid (if logged in).",
       "sections": [
+        {
+          "id": "explore_navigation",
+          "component": "ExploreNavigation"
+        },
         {
           "id": "series_header",
           "component": null,
@@ -192,7 +197,10 @@
           "id": "issues_grid",
           "component": "CoverGrid",
           "data_source": "GET /api/v1/series/{slug}/issues?page={n}&edition={edition_key}",
-          "description": "All issues in the series. If user is logged in, overlays show owned/wanted/duplicate status."
+          "description": "All issues in the series. If user is logged in, overlays show owned/wanted/duplicate status.",
+          "interactions": {
+            "tap_card": "Navigates to /issues/{id}"
+          }
         }
       ]
     },
@@ -207,7 +215,13 @@
         {
           "id": "issue_header",
           "component": null,
-          "description": "Large cover image (left on desktop, top on mobile), issue metadata (number, title, author, date, cycle), series breadcrumb link"
+          "description": "Large cover image (left on desktop, top on mobile), issue metadata (number, title, author, date, cycle)"
+        },
+        {
+          "id": "series_navigation",
+          "component": null,
+          "description": "Links to the series with the edition of the issue selected, and to the previous and next issue of the same edition. The first and last issue lack one of them.",
+          "data_source": "GET /api/v1/issues/{id} (previous, next)"
         },
         {
           "id": "other_editions",
@@ -219,7 +233,7 @@
           "component": "ConditionChips",
           "includes": ["ConditionChips", "EditionSelect", "PhotoUploader"],
           "auth_required": true,
-          "description": "Copies of the novel in all editions, status toggle, condition selector, edition selector for series with several editions, notes, photos. Glass card container."
+          "description": "Copies of the novel in all editions, status toggle, condition selector, edition selector for series with several editions, notes, photos. Asks the same questions as IssueDetailSheet before copies or photos are lost, but not before unsaved changes are. Glass card container."
         },
         {
           "id": "trade_availability",
@@ -266,6 +280,7 @@
           },
           "interactions": {
             "select_items": "Selects one or more currently matching entries in both directions.",
+            "open_issue": "'Details' beside an entry navigates to /issues/{id}.",
             "propose": "POST /api/v1/me/matches/{id}/proposals, then switches to the active-trades view."
           }
         },
@@ -293,6 +308,7 @@
       "data_source": "GET /api/v1/me/trade-offers?page={n}",
       "interactions": {
         "deactivate": "PATCH /api/v1/me/collection/{entry_id} changes the entry to owned.",
+        "open_issue": "The title navigates to /issues/{id}.",
         "share": "PUT /api/v1/me/list-shares/trade enables or disables the public link and selects edition and condition."
       }
     },
@@ -366,14 +382,20 @@
         {
           "id": "trade_actions",
           "component": null,
-          "description": "Action buttons based on current status and user role (initiator vs responder)",
+          "description": "Action buttons based on current status and user role (initiator vs responder). Confirming and cancelling ask first and name the consequence.",
           "actions": {
             "proposed_responder": [
               "Annehmen (primary)",
               "Abbrechen (destructive)"
             ],
             "proposed_initiator": ["Abbrechen (destructive)"],
-            "accepted_both": ["Abbrechen (destructive)"],
+            "accepted_both": [
+              "Tausch als erhalten bestätigen (primary)",
+              "Abbrechen (destructive)"
+            ],
+            "accepted_after_first_receipt": [
+              "Tausch als erhalten bestätigen (primary, only for the member who has not confirmed)"
+            ],
             "cancelled_or_completed": []
           }
         },
@@ -621,6 +643,10 @@
       "description": "Public overview of all active series. Shows series cards with cover, name, genre, issue count.",
       "sections": [
         {
+          "id": "explore_navigation",
+          "component": "ExploreNavigation"
+        },
+        {
           "id": "series_grid",
           "component": null,
           "description": "Responsive grid of series cards. Each card shows the cover of issue #1, series name, genre badge, total issue count, and status badge (laufend/abgeschlossen).",
@@ -646,8 +672,8 @@
           "description": "Table of all series (including inactive). Columns: Name, Status (running/completed/cancelled), Active badge (yes/no), and issue count. Active rows can be deactivated; inactive rows link to the latest import review or to import creation when no reviewable job exists. Further editions follow their series as rows of their own.",
           "data_source": "GET /api/v1/admin/series",
           "interactions": {
-            "deactivate_active_series": "POST /api/v1/admin/series/{slug}/deactivate and reload the table.",
-            "deactivate_edition": "POST /api/v1/admin/series/{slug}/editions/{edition_key}/deactivate and reload the table.",
+            "deactivate_active_series": "Asks first, then POST /api/v1/admin/series/{slug}/deactivate and reload the table.",
+            "deactivate_edition": "Asks first, then POST /api/v1/admin/series/{slug}/editions/{edition_key}/deactivate and reload the table.",
             "review_inactive_series": "Navigates to /admin/import/{latest_import_job_id}; if no import job exists, navigates to /admin/import."
           }
         }
@@ -712,6 +738,26 @@
           "component": null,
           "description": "Paginated job-specific review list with issue number, outcome, severity, metadata snapshot, cover result, and source link. Supports search plus outcome, severity, cover, and pinned-sample filters. With further editions, every row names its edition, and a filter selects one.",
           "data_source": "GET /api/v1/admin/import/{id}/review/items?page={n}&q={search}&edition={edition_key}&outcome={outcome}&severity={severity}&cover_status={cover_status}&sample={boolean}"
+        }
+      ]
+    },
+
+    "admin_trades": {
+      "route": "/admin/trades",
+      "file": "src/routes/admin/trades/+page.svelte",
+      "title": "Tausche",
+      "auth_required": true,
+      "admin_required": true,
+      "description": "Accepted trades in which only one member has confirmed the receipt, oldest first. Shows both names, who has confirmed, the number of issues and the dates, but no messages.",
+      "sections": [
+        {
+          "id": "one_sided_trades",
+          "component": null,
+          "description": "One entry per trade, at most 100 with a note about the others.",
+          "data_source": "GET /api/v1/admin/trades",
+          "interactions": {
+            "end_trade": "Asks first, then POST /api/v1/admin/trades/{id}/cancel. Both members are notified and their copies are free again. Admins cannot complete a trade."
+          }
         }
       ]
     },

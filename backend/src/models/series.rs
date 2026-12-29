@@ -225,6 +225,29 @@ pub struct IssueResponse {
     pub source_wiki_url: Option<String>,
 }
 
+/// Enough to name another issue and to link to it.
+#[derive(Debug, PartialEq, Eq, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = series::IssueNeighbour)]
+pub struct IssueNeighbour {
+    pub id: u32,
+    #[allow(clippy::struct_field_names)]
+    pub issue_number: u32,
+    #[allow(clippy::struct_field_names)]
+    pub issue_number_end: Option<u32>,
+}
+
+/// Only for the single issue, so that lists and the offline copy stay as they are.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = series::IssueDetailResponse)]
+pub struct IssueDetailResponse {
+    #[serde(flatten)]
+    pub issue: IssueResponse,
+    /// The issue before this one in the same edition; null for the first one.
+    pub previous: Option<IssueNeighbour>,
+    /// The issue after this one in the same edition; null for the last one.
+    pub next: Option<IssueNeighbour>,
+}
+
 #[derive(Debug, sqlx::FromRow)]
 #[allow(dead_code)]
 pub struct ImportJob {

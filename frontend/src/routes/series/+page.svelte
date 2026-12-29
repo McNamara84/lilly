@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { fetchSeries, type Series } from '#lib/api/series.js';
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
+	import ExploreNavigation from '#lib/components/navigation/ExploreNavigation.svelte';
 	import { resolve } from '$app/paths';
 
 	let seriesList = $state<Series[]>([]);
@@ -28,6 +29,7 @@
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
+	<ExploreNavigation />
 	<h1
 		class="text-2xl font-bold mb-6"
 		style="color: var(--text-primary);"

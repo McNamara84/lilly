@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
 import ExploreLayout from '../src/routes/explore/+layout.svelte';
+import ExploreNavigation from '#lib/components/navigation/ExploreNavigation.svelte';
 import ExplorePage from '../src/routes/explore/+page.svelte';
 import StatisticsPage from '../src/routes/explore/statistics/+page.svelte';
 import { noRatings } from './fixtures/ratings';
@@ -46,15 +47,29 @@ function collectors(overrides: Record<string, unknown> = {}) {
 describe('explore navigation', () => {
 	it.each([
 		['/explore', 'Sammlungen'],
-		['/explore/statistics/', 'Statistik']
+		['/explore/statistics/', 'Statistik'],
+		['/series', 'Serien'],
+		['/series/maddrax', 'Serien']
 	])('marks the current page for %s', (path, label) => {
 		mocks.setUrl(path);
+		render(ExploreNavigation);
+
+		expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent(label);
+		const links = screen.getAllByRole('link');
+		expect(links.map((link) => [link.textContent?.trim(), link.getAttribute('href')])).toEqual([
+			['Sammlungen', '/explore'],
+			['Serien', '/series'],
+			['Statistik', '/explore/statistics']
+		]);
+	});
+
+	it('is part of the explore pages', () => {
+		mocks.setUrl('/explore');
 		render(ExploreLayout, {
 			props: { children: createRawSnippet(() => ({ render: () => '<p>Inhalt</p>' })) }
 		});
 
-		expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent(label);
-		expect(screen.getAllByRole('link')).toHaveLength(2);
+		expect(screen.getByRole('navigation', { name: 'Entdecken' })).toBeInTheDocument();
 		expect(screen.getByText('Inhalt')).toBeInTheDocument();
 	});
 });

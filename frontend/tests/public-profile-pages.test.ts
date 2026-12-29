@@ -327,6 +327,10 @@ describe('Public Collection Page', () => {
 		await waitFor(() => expect(screen.getAllByTestId('public-collection-entry')).toHaveLength(2));
 		expect(screen.getByText('Exemplar 1')).toBeInTheDocument();
 		expect(screen.getByText('Exemplar 2')).toBeInTheDocument();
+		for (const link of screen.getAllByRole('link', { name: 'Dunkle Zukunft' })) {
+			expect(link).toHaveAttribute('href', '/issues/42');
+		}
+		expect(screen.getAllByRole('link', { name: 'Dunkle Zukunft' })).toHaveLength(2);
 	});
 
 	it('loads a large collection page by page', async () => {

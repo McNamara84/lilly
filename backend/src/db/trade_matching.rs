@@ -2203,6 +2203,267 @@ mod tests {
         )
     }
 
+    async fn entry_is_reserved(pool: &MySqlPool, entry_id: u32) -> bool {
+        let mut connection = pool.acquire().await.unwrap();
+        crate::db::trade_workflow::entry_is_reserved(&mut connection, entry_id)
+            .await
+            .unwrap()
+    }
+
+    fn conflict_code<T>(result: Result<T, AppError>) -> Option<String> {
+        match result {
+            Err(AppError::ConflictWithCode { code, .. }) => Some(code),
+            _ => None,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn confirmed_receipt_blocks_cancelling_for_both_sides() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = MySqlPoolOptions::new()
+            .connect(&database_url)
+            .await
+            .unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let _database_guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+        let trade = accepted_trade(&pool, &mut cleanup).await;
+        trades::complete_trade(&pool, trade.partner, trade.id)
+            .await
+            .unwrap();
+
+        for user in [trade.owner, trade.partner] {
+            assert_eq!(
+                conflict_code(trades::cancel_trade(&pool, user, trade.id).await).as_deref(),
+                Some("trade_receipt_confirmed")
+            );
+            assert_eq!(
+                trade_notification_count(&pool, user, trade.id, "trade_cancelled").await,
+                0
+            );
+        }
+        assert_eq!(trade_status(&pool, trade.id).await, "accepted");
+
+        trades::complete_trade(&pool, trade.owner, trade.id)
+            .await
+            .unwrap();
+        assert_transferred_once(&pool, &trade).await;
+
+        cleanup.finish().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelling_and_confirming_at_once_leaves_one_outcome() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = MySqlPoolOptions::new()
+            .connect(&database_url)
+            .await
+            .unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let _database_guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        for _ in 0..10 {
+            let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+            let trade = accepted_trade(&pool, &mut cleanup).await;
+            let (cancelled, confirmed) = tokio::join!(
+                trades::cancel_trade(&pool, trade.owner, trade.id),
+                trades::complete_trade(&pool, trade.partner, trade.id)
+            );
+            let status = trade_status(&pool, trade.id).await;
+            let confirmations = completion_confirmation_count(&pool, trade.id).await;
+            if cancelled.is_ok() {
+                assert_eq!((status.as_str(), confirmations), ("cancelled", 0));
+                assert_eq!(
+                    conflict_code(confirmed).as_deref(),
+                    Some("invalid_trade_transition")
+                );
+            } else {
+                assert_eq!((status.as_str(), confirmations), ("accepted", 1));
+                assert_eq!(
+                    conflict_code(cancelled).as_deref(),
+                    Some("trade_receipt_confirmed")
+                );
+                confirmed.expect("one of both requests must succeed");
+            }
+            cleanup.finish().await.unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn admin_ends_a_one_sided_trade_and_frees_the_copies() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = MySqlPoolOptions::new()
+            .connect(&database_url)
+            .await
+            .unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let _database_guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+        let trade = accepted_trade(&pool, &mut cleanup).await;
+        trades::complete_trade(&pool, trade.owner, trade.id)
+            .await
+            .unwrap();
+        let entries = [
+            trade.offer,
+            trade.partner_offer,
+            trade.wish,
+            trade.partner_wish,
+        ];
+        let mut before = Vec::new();
+        for entry in entries {
+            before.push(collection_entry_state(&pool, entry).await);
+        }
+        assert!(entry_is_reserved(&pool, trade.offer).await);
+
+        // The second attempt changes nothing and tells nobody again.
+        for _ in 0..2 {
+            trades::cancel_one_sided(&pool, trade.id).await.unwrap();
+        }
+
+        let reason: (String, Option<String>) =
+            sqlx::query_as("SELECT status, cancellation_reason FROM trades WHERE id = ?")
+                .bind(trade.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            reason,
+            ("cancelled".into(), Some("cancelled_by_admin".into()))
+        );
+        for user in [trade.owner, trade.partner] {
+            let actors: Vec<Option<u32>> = sqlx::query_scalar(
+                "SELECT actor_user_id FROM notifications
+                 WHERE user_id = ? AND trade_id = ? AND kind = 'trade_cancelled'",
+            )
+            .bind(user)
+            .bind(trade.id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            assert_eq!(actors, vec![None]);
+        }
+        for (entry, state) in entries.into_iter().zip(before) {
+            assert_eq!(collection_entry_state(&pool, entry).await, state);
+            assert!(!entry_is_reserved(&pool, entry).await);
+        }
+
+        cleanup.finish().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn admin_cannot_end_other_trades() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = MySqlPoolOptions::new()
+            .connect(&database_url)
+            .await
+            .unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let _database_guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+
+        let unconfirmed = accepted_trade(&pool, &mut cleanup).await;
+        let completed = accepted_trade(&pool, &mut cleanup).await;
+        for user in [completed.owner, completed.partner] {
+            trades::complete_trade(&pool, user, completed.id)
+                .await
+                .unwrap();
+        }
+        let withdrawn = accepted_trade(&pool, &mut cleanup).await;
+        trades::cancel_trade(&pool, withdrawn.owner, withdrawn.id)
+            .await
+            .unwrap();
+        for (trade, status) in [
+            (&unconfirmed, "accepted"),
+            (&completed, "completed"),
+            (&withdrawn, "cancelled"),
+        ] {
+            assert_eq!(
+                conflict_code(trades::cancel_one_sided(&pool, trade.id).await).as_deref(),
+                Some("trade_not_one_sided")
+            );
+            assert_eq!(trade_status(&pool, trade.id).await, status);
+        }
+        assert!(matches!(
+            trades::cancel_one_sided(&pool, u32::MAX).await,
+            Err(AppError::NotFound(_))
+        ));
+
+        cleanup.finish().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn one_sided_trades_are_listed_oldest_first() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = MySqlPoolOptions::new()
+            .connect(&database_url)
+            .await
+            .unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let _database_guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+        let before = trades::list_one_sided(&pool).await.unwrap().total;
+
+        let newer = accepted_trade(&pool, &mut cleanup).await;
+        let older = accepted_trade(&pool, &mut cleanup).await;
+        let unconfirmed = accepted_trade(&pool, &mut cleanup).await;
+        let completed = accepted_trade(&pool, &mut cleanup).await;
+        let ended = accepted_trade(&pool, &mut cleanup).await;
+        for (trade, user) in [
+            (&newer, newer.owner),
+            (&older, older.partner),
+            (&completed, completed.owner),
+            (&completed, completed.partner),
+            (&ended, ended.owner),
+        ] {
+            trades::complete_trade(&pool, user, trade.id).await.unwrap();
+        }
+        trades::cancel_one_sided(&pool, ended.id).await.unwrap();
+        sqlx::query(
+            "UPDATE trade_completion_confirmations
+             SET confirmed_at = confirmed_at - INTERVAL 30 YEAR WHERE trade_id = ?",
+        )
+        .bind(older.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let listed = trades::list_one_sided(&pool).await.unwrap();
+        assert_eq!(listed.total, before + 2);
+        let known = [&newer, &older, &unconfirmed, &completed, &ended].map(|trade| trade.id);
+        let rows = listed
+            .trades
+            .iter()
+            .filter(|trade| known.contains(&trade.id))
+            .map(|trade| {
+                (
+                    trade.id,
+                    trade.confirmed_by.as_str(),
+                    trade.waiting_for.as_str(),
+                    trade.issue_count,
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rows,
+            vec![
+                (older.id, "partner", "owner", 2),
+                (newer.id, "owner", "partner", 2),
+            ]
+        );
+        assert!(listed.trades[0].confirmed_at < listed.trades[0].accepted_at);
+
+        cleanup.finish().await.unwrap();
+    }
+
     async fn notification_count(pool: &MySqlPool, user_id: u32) -> i64 {
         sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ?")
             .bind(user_id)

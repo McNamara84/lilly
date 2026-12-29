@@ -184,7 +184,7 @@ CSS-Grid mit `auto-fill` und `minmax(140px, 1fr)` für vollautomatische responsi
 
 ### 5.3 ConditionChips
 
-Horizontale Chip-Gruppe für die Zustandsauswahl Z0–Z4. Jeder Chip ist in der jeweiligen Zustandsfarbe gehalten (von Grün bis Rot). Ausgewählter Chip: gefüllt mit Glow. Nicht ausgewählt: Glass-Hintergrund, gedämpfter Text.
+Horizontale Chip-Gruppe für die Zustandsauswahl Z0–Z4. Jeder Chip ist in der jeweiligen Zustandsfarbe gehalten (von Grün bis Rot). Ausgewählter Chip: gefüllt mit Glow. Nicht ausgewählt: Glass-Hintergrund, gedämpfter Text. Die Gruppe ist ein Tab-Stopp; Pfeiltasten, `Pos1` und `Ende` wechseln den Zustand. Dasselbe gilt für Status und Statusfilter.
 
 ### 5.4 SeriesProgressBar
 
@@ -208,11 +208,15 @@ Die Serienauswahl zeigt je Serie eine `SeriesCard`. Oben steht das Logo auf eine
 
 ### 5.5 TradeMatchCard
 
-Glassmorphism-Karte mit Zwei-Spalten-Layout: "Du bietest" (links) und "Du erhältst" (rechts), getrennt durch einen vertikalen Glass-Divider mit ArrowLeftRight-Icon. Kreisförmige Match-Score-Anzeige.
+Glassmorphism-Karte mit Zwei-Spalten-Layout: "Du bietest" (links) und "Du erhältst" (rechts), getrennt durch einen vertikalen Glass-Divider mit ArrowLeftRight-Icon. Kreisförmige Match-Score-Anzeige. Neben jedem Heft führt der Link „Details“ zur Heftseite, ohne die Auswahl zu ändern.
 
 ### 5.6 IssueDetailSheet
 
-Kontextabhängiges Detail-Panel: auf Mobil als Bottom Sheet (von unten hochziehbar, max 85% Viewport-Höhe), auf Desktop als Seitenpanel (von rechts einfahrend, 420px breit). Enthält alle Informationen und Aktionen zu einem einzelnen Heft.
+Kontextabhängiges Detail-Panel: auf Mobil als Bottom Sheet (von unten hochziehbar, max 85% Viewport-Höhe), auf Desktop als Seitenpanel (von rechts einfahrend, 420px breit). Enthält alle Informationen und Aktionen zu einem einzelnen Heft. Der Link „Bewertungen und Kommentare“ führt zur Heftseite.
+
+Das Fenster ist ein modales `<dialog>`: Fokus und Bildlauf bleiben darin, und der Schließen-Knopf bleibt auch bei langem Inhalt sichtbar. `Escape`, die Zurück-Taste, ein Klick daneben und der Wechsel zu einem anderen Exemplar schließen oder wechseln sofort, solange nichts geändert ist. Mit ungespeicherten Änderungen fragt es zuerst „Änderungen verwerfen?“.
+
+Beim Speichern und Entfernen ist das Fenster gesperrt, damit ein Doppelklick nichts zweimal auslöst. Schließt schon der erste Klick das Fenster oder eine Rückfrage, trifft der zweite nichts, was dahinter liegt. „Entfernen“ fragt immer nach und nennt, was verloren geht, zum Beispiel Notiz und Fotos. Auch der Wechsel zu „Gesucht“ fragt nach, wenn er Fotos löscht. Fehler erscheinen im Fenster neben dem Knopf.
 
 Erschien ein Roman in mehreren Auflagen, zeigt der Editor hier und auf der Heftseite das Auswahlfeld „Auflage“ (`EditionSelect`), zum Beispiel „2. Auflage, Band 58, grüner Rand“. Dazu kommt „Auflage unbekannt“ oder bei Wünschen „Jede Auflage“, womit neue Wünsche beginnen. Bei nur einer Auflage erscheinen weder Auswahl noch Auflagenname. Die Liste der eigenen Exemplare umfasst alle Auflagen des Romans. Variantcover und Aufkleber gehören in die Notiz.
 
@@ -253,6 +257,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 /admin/series             Serien-Verwaltung: alle Serien inkl. inaktive (admin)
 /admin/import             Import starten + Import-Historie (admin)
 /admin/import/[id]        Import-Detail: Fortschritt + Prüfansicht (admin)
+/admin/trades             Tausche mit nur einer Bestätigung (admin)
 /admin/warnings           Hinweise: Feedback-Zustellung + unvollständige Serien (admin)
 /login                    Anmeldung
 /register                 Registrierung
@@ -279,11 +284,15 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Konto wiederherstellen (`/recover-account`):** Ziel des Links aus der E-Mail. Neuer Passkey als erster Weg, ein Passwort als zweiter. Danach folgt die normale Anmeldung.
 
+**Entdecken:** „Sammlungen“, „Serien“ und „Statistik“ teilen sich die Navigation `ExploreNavigation`. Sie steht auch über der Serienübersicht und den Seriendetails, damit Besucher ohne Anmeldung von der Startseite bis zu den Kommentaren eines Hefts finden.
+
 **Serien-Übersicht (`/series`):** Cards pro aktive Serie mit Cover des ersten Hefts, Name, Genre, Heftanzahl und Status-Badge. Öffentlich zugänglich, keine Auth nötig.
 
-**Serien-Detail (`/series/[slug]`):** Header mit Serien-Metadaten (Name, Verlag, Genre, Frequency, Status). Darunter paginiertes CoverGrid aller Hefte der Serie, bei mehreren Auflagen mit `EditionSwitch`.
+**Serien-Detail (`/series/[slug]`):** Header mit Serien-Metadaten (Name, Verlag, Genre, Frequency, Status). Darunter paginiertes CoverGrid aller Hefte der Serie, bei mehreren Auflagen mit `EditionSwitch`. Jedes Heft verlinkt seine Heftseite.
 
-**Heftdetail (`/issues/[id]`):** „Auch erschienen als“ verlinkt die Hefte der anderen Auflagen mit Nummer und Erkennungsmerkmal. Enthält ein Heft mehrere Romane, steht dabei, welcher gemeint ist.
+**Heftdetail (`/issues/[id]`):** Oben stehen der Link zur Serie, in deren Heftliste die Auflage des Hefts gewählt ist, und Links zum vorherigen und nächsten Heft derselben Auflage. „Auch erschienen als“ verlinkt die Hefte der anderen Auflagen mit Nummer und Erkennungsmerkmal. Enthält ein Heft mehrere Romane, steht dabei, welcher gemeint ist.
+
+**Tausch (`/trades/[id]`):** Bestätigen und Abbrechen fragen vorher nach und nennen die Folge. Hat eine Seite den Erhalt bestätigt, entfällt „Tausch abbrechen“ auf beiden Seiten; ein Hinweis verweist auf „Feedback“, falls die andere Seite nicht antwortet.
 
 **Wünsche hinzufügen (`/trades/wanted/add`):** Serie wählen, Kandidaten suchen und gesammelt ankreuzen. Bei mehreren Auflagen beginnt der `EditionSwitch` mit „Jede Auflage“. Eine gewählte Auflage zeigt deren fehlende Hefte und legt Wünsche nur für sie an.
 
@@ -293,7 +302,7 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 Der Admin-Bereich ist unter `/admin/` als eigener Routenpräfix vom Nutzer-Bereich getrennt. Zugang nur für authentifizierte Nutzer mit Rolle `admin`. Das Layout enthält eine dedizierte Admin-Navigation (Sidebar-Eintrag oder TopBar-Link, nur für Admins sichtbar).
 
-**Serien-Verwaltung (`/admin/series`):** Tabelle aller Serien (inkl. inaktive) mit Spalten: Name, Status (running/completed/cancelled), Aktiv-Badge (ja/nein), Anzahl importierte Hefte, letzter Import. Pro Serie: Toggle-Button zum Aktivieren/Deaktivieren. Weitere Auflagen stehen als eigene Zeilen unter ihrer Serie und lassen sich einzeln ausblenden.
+**Serien-Verwaltung (`/admin/series`):** Tabelle aller Serien (inkl. inaktive) mit Spalten: Name, Status (running/completed/cancelled), Aktiv-Badge (ja/nein), Anzahl importierte Hefte, letzter Import. Pro Serie: Toggle-Button zum Aktivieren/Deaktivieren. Weitere Auflagen stehen als eigene Zeilen unter ihrer Serie und lassen sich einzeln ausblenden. Das Deaktivieren fragt vorher nach.
 
 **Import starten (`/admin/import`):** Dropdown zur Auswahl des Import-Adapters (aus API: Name + Version). Button „Import starten". Darunter: Import-Historie als Tabelle (Datum, Adapter, Status, Dauer, importierte Hefte, gestartet von).
 
@@ -302,6 +311,8 @@ Der Admin-Bereich ist unter `/admin/` als eigener Routenpräfix vom Nutzer-Berei
 - _Während Import läuft:_ Fortschrittsbalken mit „243 / 620 Hefte importiert", Status-Badge (pending → running → completed/failed). Automatisches Polling alle 3 Sekunden.
 - _Nach Abschluss:_ Zusammenfassung (Gesamtzahl, Dauer, Fehler). Paginierte Liste der importierten Hefte (Nummer, Titel, Autor, Datum). Klick auf ein Heft öffnet Detail mit Cover-Vorschau, allen Metadaten und Link zum Wiki-Quelleneintrag. Button „Serie aktivieren" (wenn Serie noch inaktiv).
 - _Bei weiteren Auflagen:_ je Auflage eine Karte (`ReleaseCard`) mit Merkmal, Quelle, Ergebnis, Hindernissen und eigenem Button „2. Auflage freigeben“. Heftliste und Fehlerliste nennen die Auflage, weil Nummern mehrfach vorkommen; die Heftliste lässt sich danach filtern.
+
+**Tausche (`/admin/trades`):** Tausche mit nur einer Bestätigung, die ältesten zuerst: wer bestätigt hat, auf wen gewartet wird, Zahl der Hefte und Zeitpunkte. „Tausch beenden“ fragt nach und nennt die Folgen für beide Seiten. Nachrichten sind nicht einsehbar.
 
 **Hinweise (`/admin/warnings`):** Feedback-E-Mails, die nicht zugestellt wurden, mit Fehlerart und „Erneut senden“, dazu freigegebene Serien mit fehlgeschlagener oder unvollständiger Prüfung und Link zum Import. Die Admin-Navigation zeigt die Zahl der offenen Hinweise.
 
@@ -354,7 +365,9 @@ Auf dem Telefon und in niedrigen Fenstern zeigt die FilterBar zwei Zeilen: Serie
 
 - **WCAG 2.1 Level AA** als Mindestziel
 - **Farbkontrast:** Alle Text-auf-Glass-Kombinationen erfüllen ein Kontrastverhältnis von mindestens 4.5:1. Glassmorphism-Hintergründe müssen ausreichend opak sein.
-- **Fokus-Management:** Sichtbarer Fokusring (2px brand.primary, offset 2px) auf allen interaktiven Elementen. Focus-Trap in Modalen/Sheets.
+- **Fokus-Management:** Sichtbarer Fokusring (2px brand.primary, offset 2px) auf allen interaktiven Elementen. Focus-Trap in Modalen/Sheets über das native `<dialog>`. Nach dem Schließen steht der Fokus wieder auf dem Auslöser oder, wenn es ihn nicht mehr gibt, auf dem nächsten sinnvollen Element.
+- **Rückfragen:** Vor endgültigen Aktionen fragt der `ConfirmDialog` mit `role="alertdialog"`. Überschrift und Knopf nennen die Aktion, der Text die Folge. Der Fokus beginnt auf dem Knopf, der nichts verändert.
+- **Zurück-Taste:** Sie schließt das Detailfenster, statt die Seite zu verlassen.
 - **Semantisches HTML:** Korrekte Heading-Hierarchie, ARIA-Labels für Icon-Buttons, role="navigation" für Nav-Bereiche.
 - **Screenreader:** Cover-Bilder erhalten alt-Text: "Cover von {Serienname} #{Nummer}: {Titel}". Status-Overlays werden als aria-label kommuniziert.
 - **Reduzierte Bewegung:** Bei `prefers-reduced-motion: reduce` werden alle Animationen auf sofortige Zustandswechsel reduziert.

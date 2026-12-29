@@ -351,7 +351,7 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 GITHUB_OAUTH_CLIENT_ID=
 GITHUB_OAUTH_CLIENT_SECRET=
-PRIVACY_POLICY_VERSION=2026-12-31
+PRIVACY_POLICY_VERSION=2027-01-01
 ```
 
 Google uses `openid email profile`; GitHub uses `read:user user:email`. LILLY accepts only a
@@ -666,6 +666,7 @@ Detailed planning documents are located in the [`docs/`](docs/) folder:
 | [mvp-import-acceptance.md](docs/mvp-import-acceptance.md)     | Reproducible live import acceptance in an isolated local Docker environment |
 | [mvp-acceptance.md](docs/mvp-acceptance.md)                   | Implementation evidence, test coverage, and live acceptance results for issues #44, #19, and #74 |
 | [pwa-performance-acceptance.md](docs/pwa-performance-acceptance.md) | PWA resilience, browser coverage, cold performance gates, and deferred device checks for #111, #56, and #58 |
+| [photo-upload-acceptance.md](docs/photo-upload-acceptance.md) | Checklist for photo uploads on real Android and iOS devices (#204), results pending |
 | [operations-acceptance.md](docs/operations-acceptance.md)   | Verified installation, backup, and restore, and open operational points                |
 | [quality-acceptance.md](docs/quality-acceptance.md)         | Evidence for test coverage, CI/CD, and documentation (#75, #76, #77)                   |
 | [alpha-release-acceptance.md](docs/alpha-release-acceptance.md) | Evidence for single-host operation, import modules, and the changelog (#59, #73, #124) |

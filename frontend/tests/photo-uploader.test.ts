@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
+import { pressEscape } from './fixtures/dialog';
+import { photoFile, stubImageDecoder } from './fixtures/image';
+import { settle } from './fixtures/reading';
 
 const mocks = vi.hoisted(() => ({
 	fetchPhotoPolicy: vi.fn(),
@@ -61,19 +64,145 @@ describe('PhotoUploader', () => {
 			}
 		);
 		mocks.deleteCollectionPhoto.mockResolvedValue(undefined);
-		vi.spyOn(window, 'confirm').mockReturnValue(true);
 	});
 
-	it('loads policy and photos and exposes camera-compatible input', async () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it('loads policy and photos and opens the gallery', async () => {
 		render(PhotoUploader, { props: { entryId: 17 } });
 		const input = (await screen.findByTestId('photo-file-input')) as HTMLInputElement;
 
 		expect(mocks.fetchPhotoPolicy).toHaveBeenCalledOnce();
 		expect(mocks.fetchCollectionPhotos).toHaveBeenCalledWith(17, expect.any(AbortSignal));
 		expect(input).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
-		expect(input).toHaveAttribute('capture', 'environment');
+		expect(input).not.toHaveAttribute('capture');
 		expect(input).toHaveAttribute('multiple');
-		expect(screen.getByText(/JPEG, PNG oder WebP bis 5 MiB/)).toBeInTheDocument();
+		expect(screen.getByTestId('photo-dropzone')).toHaveTextContent(
+			/^Fotos auswählen JPEG, PNG oder WebP · große Fotos werden verkleinert · noch 4 Plätze$/
+		);
+	});
+
+	it('offers the camera on touch devices', async () => {
+		render(PhotoUploader, { props: { entryId: 17 } });
+		const camera = await screen.findByTestId('photo-camera-input');
+		const button = screen.getByTestId('photo-camera-button');
+
+		expect(camera).toHaveAttribute('capture', 'environment');
+		expect(camera).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+		expect(camera).not.toHaveAttribute('multiple');
+		expect(button).toHaveTextContent('Foto aufnehmen');
+		for (const element of [camera, button]) {
+			expect(element.closest('.hidden')).toHaveClass('pointer-coarse:block');
+		}
+
+		const click = vi.spyOn(camera, 'click');
+		await userEvent.click(button);
+		expect(click).toHaveBeenCalledOnce();
+		await userEvent.upload(camera, photoFile('IMG_1.jpg', 'image/jpeg', 1));
+		expect(await screen.findByRole('status')).toHaveTextContent('„IMG_1.jpg“ wurde hochgeladen.');
+	});
+
+	it('shrinks a large photo first and ignores further selections until then', async () => {
+		const { decode, bitmap } = stubImageDecoder(4080, 3072);
+		const decoding = Promise.withResolvers<typeof bitmap>();
+		decode.mockReturnValueOnce(decoding.promise);
+		render(PhotoUploader, { props: { entryId: 17 } });
+		await userEvent.upload(
+			await screen.findByTestId('photo-file-input'),
+			photoFile('IMG_1.jpg', 'image/jpeg', 7)
+		);
+
+		const dropzone = screen.getByTestId('photo-dropzone');
+		expect(dropzone).toHaveTextContent('IMG_1.jpg wird vorbereitet …');
+		expect(dropzone).toBeDisabled();
+		expect(screen.getByTestId('photo-file-input')).toBeDisabled();
+		expect(screen.getByTestId('photo-camera-input')).toBeDisabled();
+		expect(screen.getByTestId('photo-camera-button')).toBeDisabled();
+		await fireEvent.drop(dropzone, {
+			dataTransfer: { files: [photoFile('IMG_2.jpg', 'image/jpeg', 1)] }
+		});
+		expect(decode).toHaveBeenCalledOnce();
+
+		decoding.resolve(bitmap);
+		expect(await screen.findByRole('status')).toHaveTextContent('„IMG_1.jpg“ wurde hochgeladen.');
+		expect(mocks.uploadCollectionPhoto).toHaveBeenCalledOnce();
+		const [, uploaded] = mocks.uploadCollectionPhoto.mock.lastCall!;
+		expect(uploaded.size).toBeLessThan(policy.max_upload_bytes);
+		expect(objectUrlMocks.create).toHaveBeenCalledWith(uploaded);
+	});
+
+	it('uploads nothing if the entry changes while a photo is prepared', async () => {
+		const { decode, bitmap } = stubImageDecoder(4080, 3072);
+		const decoding = Promise.withResolvers<typeof bitmap>();
+		decode.mockReturnValueOnce(decoding.promise);
+		const view = render(PhotoUploader, { props: { entryId: 17 } });
+		await userEvent.upload(await screen.findByTestId('photo-file-input'), [
+			photoFile('IMG_1.jpg', 'image/jpeg', 7),
+			photoFile('IMG_2.jpg', 'image/jpeg', 7)
+		]);
+
+		await view.rerender({ entryId: 18 });
+		decoding.resolve(bitmap);
+		await settle();
+		expect(mocks.uploadCollectionPhoto).not.toHaveBeenCalled();
+		expect(decode).toHaveBeenCalledOnce();
+		expect(screen.getByTestId('photo-dropzone')).toBeEnabled();
+		expect(screen.queryByTestId('photo-message')).not.toBeInTheDocument();
+	});
+
+	describe('several photos at once', () => {
+		const names = (count: number) =>
+			Array.from({ length: count }, (_, index) =>
+				photoFile(`IMG_${index + 1}.jpg`, 'image/jpeg', 1)
+			);
+
+		beforeEach(() => {
+			let id = 10;
+			mocks.uploadCollectionPhoto.mockImplementation(async () => ({ ...photos[0], id: id++ }));
+		});
+
+		it('sums them up in one message', async () => {
+			render(PhotoUploader, { props: { entryId: 17 } });
+			await userEvent.upload(await screen.findByTestId('photo-file-input'), names(3));
+			expect(await screen.findByRole('status')).toHaveTextContent(/^3 Fotos wurden hochgeladen\.$/);
+			expect(screen.getByTestId('photo-count')).toHaveTextContent('3/4');
+			expect(screen.getByTestId('photo-dropzone')).toHaveTextContent('noch 1 Platz');
+		});
+
+		it.each([
+			[
+				2,
+				5,
+				/^2 Fotos wurden hochgeladen\. 3 Fotos wurden nicht übernommen, weil nur 2 Plätze frei waren\.$/
+			],
+			[
+				3,
+				2,
+				/^1 Foto wurde hochgeladen\. 1 Foto wurde nicht übernommen, weil nur 1 Platz frei war\.$/
+			]
+		])('with %i photos stored tells what became of %i more', async (stored, count, text) => {
+			mocks.fetchCollectionPhotos.mockResolvedValue(photos.slice(0, stored));
+			render(PhotoUploader, { props: { entryId: 17 } });
+			await userEvent.upload(await screen.findByTestId('photo-file-input'), names(count));
+			expect(await screen.findByRole('alert')).toHaveTextContent(text);
+			expect(mocks.uploadCollectionPhoto).toHaveBeenCalledTimes(4 - stored);
+		});
+
+		it('still names the error of one after the others were stored', async () => {
+			mocks.uploadCollectionPhoto.mockImplementation(async (_entryId: number, file: File) => {
+				if (file.name === 'IMG_2.jpg') throw new Error('Invalid or malformed image');
+				return { ...photos[0], id: Number(file.name.at(4)) };
+			});
+			render(PhotoUploader, { props: { entryId: 17 } });
+			await userEvent.upload(await screen.findByTestId('photo-file-input'), names(3));
+			expect(await screen.findByRole('alert')).toHaveTextContent(
+				/^2 Fotos wurden hochgeladen\. „IMG_2\.jpg“: Invalid or malformed image$/
+			);
+			expect(screen.getByTestId('photo-count')).toHaveTextContent('2/4');
+		});
 	});
 
 	it('uploads a valid file and adds the returned preview', async () => {
@@ -197,13 +326,43 @@ describe('PhotoUploader', () => {
 
 		await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('4/4'));
 		expect(screen.getByTestId('photo-dropzone')).toBeDisabled();
-		expect(screen.getByText('Alle vier Foto-Slots sind belegt')).toBeInTheDocument();
+		expect(screen.getByText('Alle vier Plätze sind belegt')).toBeInTheDocument();
 
 		await userEvent.click(screen.getByTestId('delete-photo-1'));
-		expect(window.confirm).toHaveBeenCalledWith('Dieses Foto wirklich löschen?');
+		expect(screen.getByRole('alertdialog', { name: 'Foto löschen?' })).toBeInTheDocument();
+		await userEvent.click(screen.getByRole('button', { name: 'Foto löschen' }));
 		expect(mocks.deleteCollectionPhoto).toHaveBeenCalledWith(17, 1, expect.any(AbortSignal));
 		await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('3/4'));
 		expect(screen.getByTestId('photo-dropzone')).not.toBeDisabled();
+		expect(screen.getByRole('status')).toHaveTextContent('Foto wurde gelöscht.');
+		// The button that opened the question is gone.
+		await waitFor(() => expect(screen.getByTestId('photo-dropzone')).toHaveFocus());
+	});
+
+	it('reports the number of photos, or null while it is unknown', async () => {
+		const loading = Promise.withResolvers<unknown>();
+		mocks.fetchCollectionPhotos.mockReturnValueOnce(loading.promise);
+		mocks.uploadCollectionPhoto.mockResolvedValue({ ...photos[1], id: 20 });
+		const onphotoschange = vi.fn();
+		const view = render(PhotoUploader, { props: { entryId: 17, onphotoschange } });
+		await settle();
+		expect(onphotoschange).toHaveBeenCalledExactlyOnceWith(null);
+
+		loading.resolve([photos[0]]);
+		await waitFor(() => expect(onphotoschange).toHaveBeenLastCalledWith(1));
+		await userEvent.upload(
+			screen.getByTestId('photo-file-input'),
+			new File(['photo'], 'heft.png', { type: 'image/png' })
+		);
+		await waitFor(() => expect(onphotoschange).toHaveBeenLastCalledWith(2));
+		await userEvent.click(screen.getByTestId('delete-photo-1'));
+		await userEvent.click(screen.getByRole('button', { name: 'Foto löschen' }));
+		await waitFor(() => expect(onphotoschange).toHaveBeenLastCalledWith(1));
+
+		mocks.fetchCollectionPhotos.mockRejectedValueOnce(new Error('Unavailable'));
+		await view.rerender({ entryId: 18 });
+		await screen.findByText('Unavailable');
+		expect(onphotoschange).toHaveBeenLastCalledWith(null);
 	});
 
 	it('aborts an in-flight deletion when the entry changes', async () => {
@@ -218,12 +377,14 @@ describe('PhotoUploader', () => {
 		);
 		const view = render(PhotoUploader, { props: { entryId: 17 } });
 		await userEvent.click(await screen.findByTestId('delete-photo-1'));
+		await userEvent.click(screen.getByRole('button', { name: 'Foto löschen' }));
 
 		await view.rerender({ entryId: 18 });
 
 		expect(deleteSignal?.aborted).toBe(true);
 		await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('0/4'));
 		expect(screen.queryByTestId('delete-photo-1')).not.toBeInTheDocument();
+		expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 	});
 
 	it('supports drag and drop and reports backend failures without losing existing photos', async () => {
@@ -278,44 +439,40 @@ describe('PhotoUploader', () => {
 		expect(mocks.fetchCollectionPhotos).toHaveBeenLastCalledWith(18, expect.any(AbortSignal));
 	});
 
-	it('traps dialog focus, closes on Escape and restores the trigger focus', async () => {
+	it.each([
+		['Escape', () => pressEscape(screen.getByTestId('photo-dialog'))],
+		['its button', () => userEvent.click(screen.getByText('Schließen'))]
+	])('enlarges a photo and returns to it with %s', async (_name, close) => {
 		mocks.fetchCollectionPhotos.mockResolvedValue([photos[0]]);
 		render(PhotoUploader, { props: { entryId: 17 } });
 		const user = userEvent.setup();
 
 		const trigger = await screen.findByRole('button', { name: 'Foto 1 vergrößern' });
 		await user.click(trigger);
-		expect(screen.getByRole('dialog', { name: 'Fotoansicht' })).toBeInTheDocument();
+		const viewer = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Fotoansicht' });
+		expect(viewer.open).toBe(true);
 		expect(screen.getByAltText('Vergrößertes eigenes Foto des Sammlungsexemplars')).toHaveAttribute(
 			'src',
 			photos[0].content_url
 		);
-		const close = screen.getByRole('button', { name: 'Vergrößerte Fotoansicht schließen' });
-		await waitFor(() => expect(close).toHaveFocus());
-		const escapedToWindow = vi.fn();
-		window.addEventListener('keydown', escapedToWindow);
-		await user.tab();
-		expect(close).toHaveFocus();
-		await user.tab({ shift: true });
-		expect(close).toHaveFocus();
-		escapedToWindow.mockClear();
-		await user.keyboard('{Escape}');
-		window.removeEventListener('keydown', escapedToWindow);
-		expect(screen.queryByRole('dialog', { name: 'Fotoansicht' })).not.toBeInTheDocument();
-		expect(escapedToWindow).not.toHaveBeenCalled();
-		await waitFor(() => expect(trigger).toHaveFocus());
+		expect(screen.getByRole('button', { name: 'Vergrößerte Fotoansicht schließen' })).toHaveFocus();
+
+		await close();
+		await waitFor(() => expect(screen.queryByTestId('photo-dialog')).not.toBeInTheDocument());
+		expect(trigger).toHaveFocus();
 	});
 
 	it('preserves a photo when deletion is cancelled or fails', async () => {
 		mocks.fetchCollectionPhotos.mockResolvedValue([photos[0]]);
-		vi.mocked(window.confirm).mockReturnValueOnce(false).mockReturnValueOnce(true);
 		mocks.deleteCollectionPhoto.mockRejectedValueOnce('untyped failure');
 		render(PhotoUploader, { props: { entryId: 17 } });
 		const deleteButton = await screen.findByTestId('delete-photo-1');
 
 		await userEvent.click(deleteButton);
+		await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
 		expect(mocks.deleteCollectionPhoto).not.toHaveBeenCalled();
 		await userEvent.click(deleteButton);
+		await userEvent.click(screen.getByRole('button', { name: 'Foto löschen' }));
 		expect(await screen.findByRole('alert')).toHaveTextContent(
 			'Foto konnte nicht gelöscht werden.'
 		);

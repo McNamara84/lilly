@@ -17,7 +17,9 @@ import {
 	activateImportEdition,
 	AdminApiError,
 	fetchImportHistory,
-	fetchImportSchedule
+	fetchImportSchedule,
+	fetchOneSidedTrades,
+	cancelOneSidedTrade
 } from '../src/lib/api/admin';
 
 const mockFetch = vi.fn();
@@ -362,6 +364,35 @@ describe('Admin API', () => {
 				credentials: 'same-origin'
 			});
 			expect(result).toEqual(status);
+		});
+	});
+
+	describe('one-sided trades', () => {
+		it('fetches the trades with one confirmation', async () => {
+			const trades = { total: 0, trades: [] };
+			mockFetch.mockResolvedValue(jsonResponse(trades));
+
+			await expect(fetchOneSidedTrades()).resolves.toEqual(trades);
+			expect(mockFetch).toHaveBeenCalledWith('/api/v1/admin/trades', {
+				credentials: 'same-origin'
+			});
+		});
+
+		it('ends one of them and reports a conflict with its code', async () => {
+			mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+			await expect(cancelOneSidedTrade(17)).resolves.toBeUndefined();
+			expect(mockFetch).toHaveBeenCalledWith('/api/v1/admin/trades/17/cancel', {
+				method: 'POST',
+				credentials: 'same-origin'
+			});
+
+			mockFetch.mockResolvedValueOnce(
+				jsonResponse({ error: 'Changed', code: 'trade_not_one_sided' }, 409)
+			);
+			await expect(cancelOneSidedTrade(17)).rejects.toMatchObject({
+				status: 409,
+				code: 'trade_not_one_sided'
+			});
 		});
 	});
 

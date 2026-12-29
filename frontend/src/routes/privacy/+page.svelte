@@ -166,6 +166,11 @@
 				die Meldung kam.
 			</p>
 			<p class="mt-2">
+				Hat bei einem Tausch nur eine Seite den Erhalt bestätigt, sehen Administratoren die Namen
+				beider Beteiligten, die Zahl der Hefte und die Zeitpunkte von Annahme und Bestätigung. Sie
+				können den Tausch abbrechen. Nachrichten sehen sie nicht.
+			</p>
+			<p class="mt-2">
 				Wunschliste und Tauschliste können einzeln über einen zufälligen Link geteilt werden. Wer
 				den Link kennt, sieht ohne Anmeldung die Hefte der Liste sowie Auflage und Zustand, soweit
 				Sie diese Angaben freigeben. Ihr Anzeigename erscheint nur bei öffentlichem Profil. Notizen,

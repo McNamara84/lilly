@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import SeriesPage from '../src/routes/series/+page.svelte';
 
 vi.mock('#lib/api/series.js', () => ({
@@ -39,9 +39,22 @@ const mockSeries = [
 	}
 ];
 
+vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/series') } }));
+
 describe('Series Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('is part of the explore navigation', () => {
+		vi.mocked(fetchSeries).mockReturnValue(new Promise(() => {}));
+		render(SeriesPage);
+
+		const navigation = screen.getByRole('navigation', { name: 'Entdecken' });
+		expect(within(navigation).getByRole('link', { name: 'Serien' })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
 	});
 
 	it('shows loading state initially', () => {

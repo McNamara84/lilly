@@ -68,7 +68,9 @@
 					<p class="text-xs" style="color: var(--text-secondary);">
 						{entry.series_name} #{issueNumberLabel(entry)}
 					</p>
-					<h2 class="font-semibold">{entry.title}</h2>
+					<h2 class="font-semibold">
+						<a href={resolve(`issues/${entry.issue_id}`)} class="underline">{entry.title}</a>
+					</h2>
 					{#if numberedEditionLabel(entry, 'wanted')}
 						<p class="mt-1 text-xs" style="color: var(--text-secondary);">
 							{numberedEditionLabel(entry, 'wanted')}

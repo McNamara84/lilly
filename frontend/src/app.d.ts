@@ -5,7 +5,10 @@ declare global {
 		// interface Error {}
 		// interface Locals {}
 		// interface PageData {}
-		// interface PageState {}
+		interface PageState {
+			/** Identifies the open layer that this history entry belongs to. */
+			layer?: string;
+		}
 		// interface Platform {}
 	}
 }

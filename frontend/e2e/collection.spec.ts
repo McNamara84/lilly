@@ -1,4 +1,4 @@
-import { openFilters } from './collection-helpers';
+import { clickBesideSheet, deleteOpenCopy, openFilters } from './collection-helpers';
 import { expect, test, unauthenticatedTest } from './fixtures';
 import { waitForOfflineData } from './pwa-helpers';
 
@@ -372,7 +372,7 @@ test.describe('Add to Collection', () => {
 			await firstCell.click();
 			await expect(page.getByTestId('issue-detail-sheet')).toBeVisible();
 			if (originalStatus === 'missing') {
-				await page.getByTestId('delete-button').click();
+				await deleteOpenCopy(page);
 				await expect(firstCell).toHaveAttribute('data-status', 'missing');
 			} else {
 				await page.getByTestId(`status-${originalStatus}`).click();
@@ -441,7 +441,7 @@ test.describe('Collection End-to-End Workflow', () => {
 			await expect(copy('Z3')).toHaveCount(1);
 
 			await copy('Z3').click();
-			await page.getByTestId('delete-button').click();
+			await deleteOpenCopy(page);
 			await expect(copy('Z3')).toHaveCount(0);
 			await expect(copy('Z0')).toHaveCount(1);
 		} finally {
@@ -465,6 +465,42 @@ test.describe('Collection End-to-End Workflow', () => {
 				}
 			});
 			expect(restored.ok()).toBe(true);
+		}
+	});
+
+	test('a double click stores a new copy once and opens no other issue', async ({ page }) => {
+		await page.goto('/collection/add?series=maddrax');
+		// Lies behind the sheet and its buttons, where a second click could open it.
+		const missing = page.locator('[data-testid="series-status-cell"][data-status="missing"]');
+		await expect(missing.first()).toBeVisible();
+		const index = await missing
+			.first()
+			.evaluate((element) => [...element.parentElement!.children].indexOf(element));
+		const cell = page.getByTestId('series-status-cell').nth(index);
+		const number = (await cell.getAttribute('aria-label'))!.match(/Heft #(\d+)/)![1];
+		const copies = async () => {
+			const response = await page.request.get(
+				`/api/v1/me/collection?series_slug=maddrax&issue_number=${number}&per_page=100`
+			);
+			expect(response.ok()).toBe(true);
+			return ((await response.json()) as { data: { id: number }[] }).data;
+		};
+		expect(await copies()).toEqual([]);
+
+		try {
+			await cell.click();
+			await page.getByTestId('save-button').dblclick();
+			await expect(page.getByTestId('issue-detail-sheet')).toBeHidden();
+			await expect(page.getByTestId('toast')).toContainText('hinzugefügt');
+			await expect(cell).toHaveAttribute('data-status', 'owned');
+			await expect(page.getByTestId('issue-detail-sheet')).toBeHidden();
+			await expect.poll(async () => (await copies()).length).toBe(1);
+			await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert');
+			expect(await copies()).toHaveLength(1);
+		} finally {
+			for (const { id } of await copies()) {
+				expect((await page.request.delete(`/api/v1/me/collection/${id}`)).ok()).toBe(true);
+			}
 		}
 	});
 
@@ -534,7 +570,7 @@ test.describe('Collection End-to-End Workflow', () => {
 		await expect(page.getByTestId('save-button')).toBeVisible();
 	});
 
-	test('detail sheet can be closed via backdrop', async ({ page }) => {
+	test('detail sheet can be closed with a click beside it', async ({ page }) => {
 		await page.goto('/collection');
 		await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden({ timeout: 10000 });
 
@@ -544,8 +580,12 @@ test.describe('Collection End-to-End Workflow', () => {
 		await firstCard.click();
 		await expect(page.getByTestId('issue-detail-sheet')).toBeVisible({ timeout: 5000 });
 
-		// Click backdrop to close
-		await page.getByTestId('detail-sheet-backdrop').click({ position: { x: 10, y: 10 } });
+		// The empty margin around the content belongs to the sheet.
+		const sheet = (await page.getByTestId('issue-detail-sheet').boundingBox())!;
+		await page.mouse.click(sheet.x + 4, sheet.y + sheet.height / 2);
+		await expect(page.getByTestId('issue-detail-sheet')).toBeVisible();
+
+		await clickBesideSheet(page);
 		await expect(page.getByTestId('issue-detail-sheet')).toBeHidden({ timeout: 3000 });
 	});
 

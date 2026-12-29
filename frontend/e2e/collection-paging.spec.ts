@@ -33,6 +33,8 @@ test('scrolling reaches the last entry and then the footer', async ({ page }) =>
 });
 
 test('the keyboard continues with the first new entry', async ({ page }) => {
+	// Otherwise the entries can load before the key press, which then opens the first new one.
+	await page.addInitScript(() => Reflect.deleteProperty(window, 'IntersectionObserver'));
 	await openCollection(page);
 
 	await page.getByTestId('collection-load-more').focus();
@@ -42,31 +44,36 @@ test('the keyboard continues with the first new entry', async ({ page }) => {
 	await expect(page.getByTestId('cover-card').nth(100)).toBeInViewport();
 });
 
-test('closing the details returns to the same position', async ({ page }) => {
-	await openCollection(page);
-	await scrollToLastEntry(page);
-	const card = page.getByTestId('cover-card').nth(149);
-	const position = () => card.evaluate((element) => element.getBoundingClientRect().top);
-	await card.evaluate((element) => element.scrollIntoView({ block: 'center' }));
-	await expect(card).toBeInViewport();
-	// Rows get their real height only near the visible area, which can move the others.
-	let before = NaN;
-	await expect
-		.poll(async () => {
-			const previous = before;
-			before = await position();
-			return before === previous;
-		})
-		.toBe(true);
+for (const [name, close] of [
+	['Escape', (page: Page) => page.keyboard.press('Escape')],
+	['the back button', (page: Page) => page.goBack()]
+] as const) {
+	test(`closing the details with ${name} returns to the same position`, async ({ page }) => {
+		await openCollection(page);
+		await scrollToLastEntry(page);
+		const card = page.getByTestId('cover-card').nth(149);
+		const position = () => card.evaluate((element) => element.getBoundingClientRect().top);
+		await card.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+		await expect(card).toBeInViewport();
+		// Rows get their real height only near the visible area, which can move the others.
+		let before = NaN;
+		await expect
+			.poll(async () => {
+				const previous = before;
+				before = await position();
+				return before === previous;
+			})
+			.toBe(true);
 
-	await card.click();
-	await expect(page.getByTestId('issue-detail-sheet')).toBeVisible();
-	await page.keyboard.press('Escape');
+		await card.click();
+		await expect(page.getByTestId('issue-detail-sheet')).toBeVisible();
+		await close(page);
 
-	await expect(page.getByTestId('issue-detail-sheet')).toBeHidden();
-	await expect(card).toBeInViewport();
-	expect(Math.abs((await position()) - before)).toBeLessThanOrEqual(2);
-});
+		await expect(page.getByTestId('issue-detail-sheet')).toBeHidden();
+		await expect(card).toBeInViewport();
+		expect(Math.abs((await position()) - before)).toBeLessThanOrEqual(2);
+	});
+}
 
 test('another order starts at its first entry', async ({ page }) => {
 	await openCollection(page);

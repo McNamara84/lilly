@@ -10,6 +10,7 @@ import {
 	firstSkulls,
 	secondDouble,
 	secondSkulls,
+	sinclair,
 	sinclairEntry,
 	thirdMurderer,
 	thirdSkulls
@@ -61,6 +62,17 @@ const mockReading = vi.hoisted(() => ({
 }));
 
 vi.mock('#lib/api/reading.js', () => mockReading);
+
+const mockFetchCollectionPhotos = vi.hoisted(() => vi.fn());
+
+vi.mock('#lib/api/media.js', async (importOriginal) => {
+	const original = await importOriginal<typeof import('#lib/api/media.js')>();
+	return {
+		...original,
+		fetchPhotoPolicy: async () => original.DEFAULT_PHOTO_POLICY,
+		fetchCollectionPhotos: mockFetchCollectionPhotos
+	};
+});
 
 const mockReviews = vi.hoisted(() => ({
 	fetchNovelRating: vi.fn(),
@@ -137,6 +149,7 @@ function unauthState() {
 describe('Issue Detail Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		mockFetchCollectionPhotos.mockResolvedValue([]);
 		mockPage.set({ params: { id: '42' } });
 		mockFetchCollectionEntryByIssue.mockResolvedValue(null);
 		mockFetchSeries.mockResolvedValue([{ id: 1, name: 'Maddrax' }]);
@@ -420,12 +433,16 @@ describe('Issue Detail Page', () => {
 		render(IssueDetailPage);
 
 		await waitFor(() => expect(screen.getByText('In deiner Sammlung')).toBeInTheDocument());
-		expect(screen.getByTestId('condition-chip-Z2')).toHaveAttribute('aria-pressed', 'true');
-		expect(screen.getByRole('radio', { name: 'Vorhanden' })).toHaveAttribute(
-			'aria-checked',
-			'true'
-		);
+		expect(screen.getByTestId('condition-chip-Z2')).toHaveAttribute('aria-checked', 'true');
+		const owned = screen.getByRole('radio', { name: 'Vorhanden' });
+		expect(owned).toHaveAttribute('aria-checked', 'true');
 		expect(screen.getByLabelText('Notizen')).toHaveValue('');
+
+		owned.focus();
+		await userEvent.keyboard('{ArrowRight}');
+		expect(screen.getByRole('radio', { name: 'Doppelt' })).toHaveFocus();
+		expect(owned).toHaveAttribute('aria-checked', 'false');
+		expect(owned).toHaveAttribute('tabindex', '-1');
 	});
 
 	it('still renders the issue when the optional collection lookup fails', async () => {
@@ -575,19 +592,51 @@ describe('Issue Detail Page', () => {
 		);
 	});
 
+	it('asks before a wanted issue loses its photos', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockFetchCollectionEntryByIssue.mockResolvedValue(sampleEntry);
+		mockUpdateCollectionEntry
+			.mockRejectedValueOnce(new Error('Update failed'))
+			.mockResolvedValueOnce({ ...sampleEntry, status: 'wanted' });
+		mockFetchCollectionPhotos.mockResolvedValue([{ id: 1 }]);
+		render(IssueDetailPage);
+		const user = userEvent.setup();
+		await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('1/'));
+
+		await user.click(screen.getByRole('radio', { name: 'Gesucht' }));
+		await user.click(screen.getByRole('button', { name: 'Speichern' }));
+		expect(screen.getByRole('alertdialog', { name: 'Fotos löschen?' })).toHaveTextContent(
+			'1 Foto wird gelöscht.'
+		);
+		expect(mockUpdateCollectionEntry).not.toHaveBeenCalled();
+		await user.click(screen.getByRole('button', { name: 'Speichern und Fotos löschen' }));
+		expect(await screen.findByTestId('confirm-error')).toHaveTextContent('Update failed');
+		await user.click(screen.getByRole('button', { name: 'Speichern und Fotos löschen' }));
+		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+		// There is nothing left to lose.
+		await user.click(screen.getByRole('button', { name: 'Speichern' }));
+		expect(mockUpdateCollectionEntry).toHaveBeenCalledTimes(3);
+	});
+
 	it('calls deleteCollectionEntry when remove button is clicked', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchIssue.mockResolvedValue(sampleIssue);
 		mockFetchCollectionEntryByIssue.mockResolvedValue(sampleEntry);
 		mockDeleteCollectionEntry.mockResolvedValue(undefined);
+		mockFetchCollectionPhotos.mockResolvedValue([{ id: 1 }, { id: 2 }]);
 		render(IssueDetailPage);
 		const user = userEvent.setup();
 
-		await waitFor(() => {
-			expect(screen.getByRole('button', { name: 'Entfernen' })).toBeInTheDocument();
-		});
+		await waitFor(() => expect(screen.getByTestId('photo-count')).toHaveTextContent('2/'));
 
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));
+		expect(mockDeleteCollectionEntry).not.toHaveBeenCalled();
+		expect(screen.getByRole('alertdialog', { name: 'Eintrag entfernen?' })).toHaveTextContent(
+			'Damit gehen die Notiz und 2 Fotos verloren.'
+		);
+		await user.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
 
 		await waitFor(() => {
 			expect(mockDeleteCollectionEntry).toHaveBeenCalledOnce();
@@ -675,6 +724,7 @@ describe('Issue Detail Page', () => {
 		});
 
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));
+		await user.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
 
 		await waitFor(() => {
 			expect(screen.getByText('Delete failed')).toBeInTheDocument();
@@ -693,8 +743,15 @@ describe('Issue Detail Page', () => {
 			expect(screen.getByRole('button', { name: 'Entfernen' })).toBeInTheDocument()
 		);
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));
+		await user.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
 
-		await waitFor(() => expect(screen.getByText('Fehler beim Entfernen')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
+				'Das hat gerade nicht funktioniert'
+			)
+		);
+		// The issue stays visible behind the question.
+		expect(screen.getByTestId('issue-detail-header')).toBeInTheDocument();
 	});
 
 	it('renders issue without optional fields', async () => {
@@ -793,11 +850,29 @@ describe('Issue Detail Page', () => {
 		});
 
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));
+		await user.click(screen.getByRole('button', { name: 'Eintrag entfernen' }));
 
 		await waitFor(() => {
 			// After delete, heading should switch back to "Zur Sammlung hinzufügen"
 			expect(screen.getByRole('heading', { name: 'Zur Sammlung hinzufügen' })).toBeInTheDocument();
 		});
+		// The button that opened the question is gone.
+		await waitFor(() =>
+			expect(screen.getByRole('heading', { name: 'Zur Sammlung hinzufügen' })).toHaveFocus()
+		);
+	});
+
+	it('returns the focus to the button if the entry stays', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		mockFetchCollectionEntryByIssue.mockResolvedValue(sampleEntry);
+		render(IssueDetailPage);
+		const button = await screen.findByRole('button', { name: 'Entfernen' });
+
+		await userEvent.click(button);
+		await userEvent.click(screen.getByTestId('cancel-button'));
+		await settle();
+		expect(button).toHaveFocus();
 	});
 
 	it('describes the reference cover with series and issue', async () => {
@@ -866,6 +941,70 @@ describe('Issue Detail Page', () => {
 		expect(toggle).not.toBeChecked();
 		expect(screen.getByAltText('Cover von Perry Rhodan #42: Anderes Heft')).toBeInTheDocument();
 	});
+
+	it('ignores an issue that arrives after another one was opened', async () => {
+		const late = Promise.withResolvers<typeof sampleIssue>();
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockImplementation((id: number) =>
+			id === 42 ? late.promise : Promise.resolve({ ...sampleIssue, id, title: 'Anderes Heft' })
+		);
+		render(IssueDetailPage);
+		await waitFor(() => expect(mockFetchIssue).toHaveBeenCalledWith(42));
+
+		mockPage.set({ params: { id: '43' } });
+		await screen.findByRole('heading', { level: 1, name: 'Anderes Heft' });
+		late.resolve(sampleIssue);
+		await settle();
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Anderes Heft');
+	});
+
+	it('ignores a failure that arrives after another issue was opened', async () => {
+		const late = Promise.withResolvers<typeof sampleIssue>();
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchIssue.mockImplementation((id: number) =>
+			id === 42 ? late.promise : Promise.resolve({ ...sampleIssue, id, title: 'Anderes Heft' })
+		);
+		render(IssueDetailPage);
+		await waitFor(() => expect(mockFetchIssue).toHaveBeenCalledWith(42));
+
+		mockPage.set({ params: { id: '43' } });
+		await screen.findByRole('heading', { level: 1, name: 'Anderes Heft' });
+		late.reject(new Error('Kein Netz'));
+		await settle();
+		expect(screen.queryByText('Kein Netz')).not.toBeInTheDocument();
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Anderes Heft');
+	});
+
+	it.each([
+		['added', null, mockAddToCollection],
+		['changed', sampleEntry, mockUpdateCollectionEntry]
+	])(
+		'keeps an entry %s late away from the issue opened in the meantime',
+		async (_name, existing, request) => {
+			const late = Promise.withResolvers<typeof sampleEntry>();
+			mockGetAuthState.mockReturnValue(authedState());
+			mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
+			mockFetchCollectionEntryByIssue.mockImplementation(async (id: number) =>
+				id === 42 ? existing : null
+			);
+			request.mockReturnValue(late.promise);
+			render(IssueDetailPage);
+			await userEvent.click(
+				await screen.findByRole('button', {
+					name: existing ? 'Speichern' : 'Zur Sammlung hinzufügen'
+				})
+			);
+			expect(request).toHaveBeenCalledOnce();
+
+			mockPage.set({ params: { id: '43' } });
+			await waitFor(() => expect(mockFetchCollectionEntryByIssue).toHaveBeenCalledWith(43));
+			await screen.findByRole('heading', { name: 'Zur Sammlung hinzufügen' });
+			late.resolve({ ...sampleEntry, notes: 'Zu Heft 42' });
+			await settle();
+			expect(screen.getByRole('heading', { name: 'Zur Sammlung hinzufügen' })).toBeInTheDocument();
+			expect(screen.getByRole('textbox', { name: 'Notizen' })).toHaveValue('');
+		}
+	);
 
 	it('does not apply a late save to the issue opened in the meantime', async () => {
 		const lateSave = Promise.withResolvers<NovelReadingStatus>();
@@ -968,5 +1107,63 @@ describe('Issue Detail Page', () => {
 		render(IssueDetailPage);
 		await screen.findByTestId('issue-detail-header');
 		expect(screen.queryByTestId('other-editions')).not.toBeInTheDocument();
+	});
+
+	it('leads to the series and to the neighbours in the same edition', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchSeries.mockResolvedValue([{ id: 1, name: 'Maddrax', slug: 'maddrax' }]);
+		mockFetchIssue.mockResolvedValue({
+			...sampleIssue,
+			previous: { id: 141, issue_number: 41, issue_number_end: null },
+			next: { id: 143, issue_number: 43, issue_number_end: 44 }
+		});
+		render(IssueDetailPage);
+
+		const navigation = await screen.findByRole('navigation', { name: 'Hefte der Serie' });
+		await waitFor(() =>
+			expect(within(navigation).getByRole('link', { name: 'Maddrax' })).toHaveAttribute(
+				'href',
+				'/series/maddrax'
+			)
+		);
+		expect(within(navigation).getByRole('link', { name: '← Heft #41' })).toHaveAttribute(
+			'href',
+			'/issues/141'
+		);
+		expect(within(navigation).getByRole('link', { name: 'Heft #43/44 →' })).toHaveAttribute(
+			'href',
+			'/issues/143'
+		);
+	});
+
+	it('leads to the further edition of the issue', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchSeries.mockResolvedValue([sinclair]);
+		mockFetchIssue.mockResolvedValue({ ...secondSkulls, previous: null, next: null });
+		render(IssueDetailPage);
+
+		await waitFor(() =>
+			expect(screen.getByTestId('issue-series-link')).toHaveAttribute(
+				'href',
+				'/series/john-sinclair?edition=2'
+			)
+		);
+		expect(screen.queryByTestId('previous-issue-link')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('next-issue-link')).not.toBeInTheDocument();
+	});
+
+	it('leads to all series when its own is unknown', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchSeries.mockRejectedValue(new Error('offline'));
+		// The offline copy contains no neighbours.
+		mockFetchIssue.mockResolvedValue(sampleIssue);
+		render(IssueDetailPage);
+
+		const link = await screen.findByTestId('issue-series-link');
+		await settle();
+		expect(link).toHaveTextContent('Alle Serien');
+		expect(link).toHaveAttribute('href', '/series');
+		expect(screen.queryByTestId('previous-issue-link')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('next-issue-link')).not.toBeInTheDocument();
 	});
 });

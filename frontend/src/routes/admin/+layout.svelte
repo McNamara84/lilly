@@ -65,6 +65,14 @@
 			>
 				Meldungen{reports.count > 0 ? ` (${reports.count})` : ''}
 			</a>
+			<a
+				href={resolve('admin/trades')}
+				class="text-sm font-medium px-3 py-1.5 rounded-lg transition-colors"
+				style="color: var(--text-secondary); background-color: var(--surface-raised);"
+				data-testid="admin-nav-trades"
+			>
+				Tausche
+			</a>
 		</nav>
 		{@render children()}
 	</div>

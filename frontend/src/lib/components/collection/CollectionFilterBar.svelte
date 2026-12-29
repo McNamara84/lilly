@@ -8,6 +8,7 @@
 		normalizeCollectionQuery,
 		serializeCollectionQuery
 	} from '#lib/utils/collection-query.js';
+	import { radioGroupKeys } from '#lib/utils/radio-group.js';
 
 	type SeriesOption = Pick<Series, 'slug' | 'name' | 'active_editions'>;
 
@@ -223,7 +224,12 @@
 		</button>
 	</div>
 
-	<div class="flex items-center gap-1 overflow-x-auto" role="radiogroup" aria-label="Status-Filter">
+	<div
+		class="flex items-center gap-1 overflow-x-auto"
+		role="radiogroup"
+		aria-label="Status-Filter"
+		{@attach radioGroupKeys}
+	>
 		{#each STATUS_OPTIONS as option (option.value)}
 			{@const active = selectedStatus === option.value}
 			{@const disabled = option.value === 'missing' && !selectedSeries}
@@ -237,6 +243,7 @@
 					: `background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);`}
 				role="radio"
 				aria-checked={active}
+				tabindex={active ? 0 : -1}
 				aria-disabled={disabled}
 				onclick={() => {
 					if (disabled) return;

@@ -175,7 +175,7 @@ Changes to them always need tests, and these existing ones must stay:
 | Reports and moderation | `backend/src/services/reports_tests.rs`, `frontend/tests/report-dialog.test.ts`, `frontend/tests/admin-reports-page.test.ts`, `frontend/e2e/novel-reviews.spec.ts`, `frontend/e2e/trades.spec.ts` |
 | Own origin only, no tracking | `scripts/tests/test_outbound_connections.py`, `frontend/e2e/own-origin.spec.ts` |
 | No prices or payments | `scripts/tests/test_trade_only.py`, `monetary_fields_are_ignored_along_the_whole_trade_workflow` in `backend/src/routes/trades.rs` |
-| Trade completion | `matching_trade_and_messaging_lifecycle_works_against_mariadb`, `parallel_confirmations_transfer_the_copies_exactly_once`, and `failed_completion_leaves_the_accepted_trade_recoverable` in `backend/src/db/trade_matching.rs`, `frontend/e2e/trades.spec.ts` |
+| Trade completion | `matching_trade_and_messaging_lifecycle_works_against_mariadb`, `parallel_confirmations_transfer_the_copies_exactly_once`, `failed_completion_leaves_the_accepted_trade_recoverable`, `confirmed_receipt_blocks_cancelling_for_both_sides`, `cancelling_and_confirming_at_once_leaves_one_outcome`, and `admin_ends_a_one_sided_trade_and_frees_the_copies` in `backend/src/db/trade_matching.rs`, `frontend/tests/admin-trades-page.test.ts`, `frontend/e2e/trades.spec.ts` |
 | Backup, restore, and rollback | `scripts/tests/test_restore.py`, `scripts/tests/test_deploy_rollback.py`, `scripts/operations_acceptance.py` |
 
 ## Database changes

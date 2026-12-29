@@ -1,9 +1,15 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
-	import { fetchIssue, fetchSeries, type Issue, type IssueEdition } from '#lib/api/series.js';
+	import {
+		fetchIssue,
+		fetchSeries,
+		type Issue,
+		type IssueEdition,
+		type Series
+	} from '#lib/api/series.js';
 	import { fetchReadingStatus } from '#lib/api/reading.js';
 	import { applyReadingStatus } from '#lib/collection/reading.js';
 	import {
@@ -31,11 +37,15 @@
 		changedEntryEdition,
 		editionLabel,
 		editionOptions,
+		editionParameter,
 		initialEditionChoice,
 		issueNumberLabel,
 		newEntryEdition,
 		type EditionChoice
 	} from '#lib/collection/editions.js';
+	import { entryName, losesPhotos, photoLoss, removalLoss } from '#lib/collection/removal.js';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import { radioGroupKeys } from '#lib/utils/radio-group.js';
 
 	const auth = getAuthState();
 
@@ -45,8 +55,12 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let saving = $state(false);
+	/** The last known number, null means unknown. */
+	let photoCount = $state<number | null>(null);
+	let question = $state.raw<{ kind: 'remove' | 'photos'; entry: CollectionEntry } | null>(null);
 	let readNovelIds = $state.raw<ReadonlySet<number> | null>(null);
-	let seriesName = $state<string | null>(null);
+	/** Undefined while it is loading, null if it is unknown. */
+	let series = $state.raw<Series | null | undefined>(undefined);
 
 	// Editable fields
 	let conditionGrade = $state<ConditionGrade>('Z2');
@@ -56,7 +70,18 @@
 	let chosenEdition = $state<EditionChoice | null>(null);
 	const ENTRY_STATUSES = ['owned', 'duplicate', 'wanted'] as const;
 
+	let collectionHeading = $state<HTMLElement>();
+	/** Not reactive: only tells whether an answer still belongs to the open issue. */
+	let latestLoad = 0;
+
 	const issueId = $derived(Number(page.params.id));
+	/** Leads to the edition that the issue belongs to. */
+	const seriesPath = $derived.by((): 'series' | `series/${string}` => {
+		if (!series) return 'series';
+		const edition = issue?.edition && editionParameter(issue.edition);
+		const query = edition ? `?${new URLSearchParams({ edition })}` : '';
+		return `series/${series.slug}${query}`;
+	});
 	const severalNovels = $derived((issue?.novels?.length ?? 0) > 1);
 	const otherEditions = $derived(
 		(issue?.editions ?? [])
@@ -110,15 +135,16 @@
 		);
 	}
 
-	// The name only completes the cover description, so a failure is not reported.
-	async function loadSeriesName(loadedIssue: Issue) {
+	// Without its series the page still leads to all series, so a failure is not reported.
+	async function loadSeries(loadedIssue: Issue) {
 		const allSeries = await fetchSeries().catch(() => []);
 		if (issue?.id === loadedIssue.id) {
-			seriesName = allSeries.find((series) => series.id === loadedIssue.series_id)?.name ?? null;
+			series = allSeries.find((candidate) => candidate.id === loadedIssue.series_id) ?? null;
 		}
 	}
 
 	async function loadIssue(currentIssueId: number, authenticated: boolean) {
+		const load = ++latestLoad;
 		if (!currentIssueId || isNaN(currentIssueId)) {
 			issue = null;
 			entry = null;
@@ -136,30 +162,36 @@
 		status = 'owned';
 		notes = '';
 		chosenEdition = null;
-		seriesName = null;
+		series = undefined;
 		try {
-			issue = await fetchIssue(currentIssueId);
-			void loadSeriesName(issue);
+			const loadedIssue = await fetchIssue(currentIssueId);
+			// The user may have gone on to a neighbour in the meantime.
+			if (load !== latestLoad) return;
+			issue = loadedIssue;
+			void loadSeries(issue);
 			if (authenticated) void loadReadingStatus(issue);
 
 			// Try to load collection entry for this issue (if authenticated)
 			if (authenticated) {
 				try {
-					entries = await fetchCollectionEntriesByIssue(currentIssueId);
+					const loadedEntries = await fetchCollectionEntriesByIssue(currentIssueId);
+					if (load !== latestLoad) return;
+					entries = loadedEntries;
 					selectEntry(entries[0] ?? null);
 				} catch {
 					// Not critical if collection lookup fails
 				}
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Heft nicht gefunden';
+			if (load === latestLoad) error = e instanceof Error ? e.message : 'Heft nicht gefunden';
 		} finally {
-			loading = false;
+			if (load === latestLoad) loading = false;
 		}
 	}
 
 	async function handleAdd() {
 		if (!issue) return;
+		const shown = issue;
 		saving = true;
 		try {
 			const created = await addToCollection({
@@ -168,46 +200,61 @@
 				status,
 				notes
 			});
+			if (issue !== shown) return;
 			entries = [...entries, created];
 			selectEntry(created);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Fehler beim Hinzufügen';
+			if (issue === shown) error = e instanceof Error ? e.message : 'Fehler beim Hinzufügen';
 		} finally {
 			saving = false;
 		}
+	}
+
+	async function storeChanges() {
+		if (!issue || !entry || entry.id <= 0) return;
+		const shown = issue;
+		const updated = await updateCollectionEntry(entry.id, {
+			...changedEntryEdition(issue, entry, edition),
+			condition_grade: needsCondition ? conditionGrade : undefined,
+			status,
+			notes
+		});
+		if (issue !== shown) return;
+		entries = entries.map((candidate) => (candidate.id === updated.id ? updated : candidate));
+		selectEntry(updated);
 	}
 
 	async function handleUpdate() {
-		if (!issue || !entry || entry.id <= 0) return;
+		if (entry && losesPhotos(entry, status, photoCount)) {
+			question = { kind: 'photos', entry };
+			return;
+		}
+		const shown = issue;
 		saving = true;
 		try {
-			const updated = await updateCollectionEntry(entry.id, {
-				...changedEntryEdition(issue, entry, edition),
-				condition_grade: needsCondition ? conditionGrade : undefined,
-				status,
-				notes
-			});
-			entries = entries.map((candidate) => (candidate.id === updated.id ? updated : candidate));
-			selectEntry(updated);
+			await storeChanges();
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Fehler beim Speichern';
+			if (issue === shown) error = e instanceof Error ? e.message : 'Fehler beim Speichern';
 		} finally {
 			saving = false;
 		}
 	}
 
-	async function handleRemove() {
-		if (!entry || entry.id <= 0) return;
-		saving = true;
-		try {
-			await deleteCollectionEntry(entry.id);
-			entries = entries.filter((candidate) => candidate.id !== entry?.id);
-			selectEntry(entries[0] ?? null);
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Fehler beim Entfernen';
-		} finally {
-			saving = false;
-		}
+	async function removeEntry() {
+		const removed = question?.entry;
+		if (!removed) return;
+		const shown = issue;
+		await deleteCollectionEntry(removed.id);
+		if (issue !== shown) return;
+		entries = entries.filter((candidate) => candidate.id !== removed.id);
+		selectEntry(entries[0] ?? null);
+	}
+
+	async function closeQuestion() {
+		question = null;
+		await tick();
+		// The button that opened the question disappears with the last copy.
+		if (document.activeElement === document.body) collectionHeading?.focus();
 	}
 
 	function handleNotesInput(event: Event) {
@@ -230,6 +277,38 @@
 		</div>
 	{:else if issue}
 		<div class="max-w-4xl mx-auto">
+			<nav
+				class="mb-6 flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm"
+				style="color: var(--text-secondary);"
+				aria-label="Hefte der Serie"
+			>
+				{#if series !== undefined}
+					<a href={resolve(seriesPath)} class="py-1 underline" data-testid="issue-series-link">
+						{series ? series.name : 'Alle Serien'}
+					</a>
+				{/if}
+				<div class="ml-auto flex flex-wrap gap-x-6">
+					{#if issue.previous}
+						<a
+							href={resolve(`issues/${issue.previous.id}`)}
+							class="py-1 underline"
+							data-testid="previous-issue-link"
+						>
+							← Heft #{issueNumberLabel(issue.previous)}
+						</a>
+					{/if}
+					{#if issue.next}
+						<a
+							href={resolve(`issues/${issue.next.id}`)}
+							class="py-1 underline"
+							data-testid="next-issue-link"
+						>
+							Heft #{issueNumberLabel(issue.next)} →
+						</a>
+					{/if}
+				</div>
+			</nav>
+
 			<!-- Header -->
 			<header class="flex flex-col sm:flex-row gap-6 mb-8" data-testid="issue-detail-header">
 				<IssueCover
@@ -238,7 +317,7 @@
 					issue_number={issue.issue_number}
 					issue_number_end={issue.issue_number_end}
 					title={issue.title}
-					series_name={seriesName}
+					series_name={series?.name}
 					class="w-48 h-72 rounded-lg flex-shrink-0"
 					priority
 					testid="issue-detail-cover"
@@ -338,7 +417,12 @@
 					class="glass-elevated rounded-lg p-6 mb-6"
 					data-testid="issue-detail-collection-panel"
 				>
-					<h2 class="text-lg font-semibold mb-4" style="color: var(--text-primary);">
+					<h2
+						bind:this={collectionHeading}
+						tabindex="-1"
+						class="text-lg font-semibold mb-4"
+						style="color: var(--text-primary);"
+					>
 						{isInCollection ? 'In deiner Sammlung' : 'Zur Sammlung hinzufügen'}
 					</h2>
 
@@ -382,7 +466,12 @@
 					{/if}
 
 					<!-- Status toggle -->
-					<div class="flex gap-2 mb-4" role="radiogroup" aria-label="Status">
+					<div
+						class="flex gap-2 mb-4"
+						role="radiogroup"
+						aria-label="Status"
+						{@attach radioGroupKeys}
+					>
 						{#each ENTRY_STATUSES as s (s)}
 							{@const isActive = status === s}
 							{@const label =
@@ -396,6 +485,7 @@
 									: `background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);`}
 								role="radio"
 								aria-checked={isActive}
+								tabindex={isActive ? 0 : -1}
 								onclick={() => (status = s)}
 							>
 								{label}
@@ -470,7 +560,9 @@
 								class="rounded-lg px-4 py-2.5 text-sm cursor-pointer"
 								style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error-foreground);"
 								disabled={saving}
-								onclick={handleRemove}
+								onclick={() => {
+									if (entry) question = { kind: 'remove', entry };
+								}}
 							>
 								Entfernen
 							</button>
@@ -488,7 +580,7 @@
 					</div>
 
 					{#if isInCollection && entry && entry.status !== 'wanted' && status !== 'wanted'}
-						<PhotoUploader entryId={entry.id} />
+						<PhotoUploader entryId={entry.id} onphotoschange={(count) => (photoCount = count)} />
 					{:else if isInCollection && (entry?.status === 'wanted' || status === 'wanted')}
 						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
 							Eigene Fotos sind für vorhandene oder doppelte Exemplare verfügbar.
@@ -533,3 +625,26 @@
 		</div>
 	{/if}
 </div>
+
+{#if question?.kind === 'remove'}
+	<ConfirmDialog
+		heading="Eintrag entfernen?"
+		confirm_label="Eintrag entfernen"
+		onconfirm={removeEntry}
+		onclose={closeQuestion}
+	>
+		<p>{entryName(question.entry)} wird aus deiner Sammlung entfernt.</p>
+		<p>
+			{removalLoss(question.entry.notes, question.entry.status === 'wanted' ? 0 : photoCount)}
+		</p>
+	</ConfirmDialog>
+{:else if question?.kind === 'photos'}
+	<ConfirmDialog
+		heading="Fotos löschen?"
+		confirm_label="Speichern und Fotos löschen"
+		onconfirm={storeChanges}
+		onclose={closeQuestion}
+	>
+		<p>Gesuchte Hefte haben keine Fotos. {photoLoss(photoCount)}</p>
+	</ConfirmDialog>
+{/if}

@@ -10,7 +10,6 @@ import type {
 	PaginatedNovelComments
 } from '../src/lib/api/novel-reviews';
 import { settle } from './fixtures/reading';
-import { stubDialogs } from './fixtures/dialog';
 import { commentPage, novelComment, novelRating } from './fixtures/reviews';
 
 const api = vi.hoisted(() => ({
@@ -315,7 +314,6 @@ describe('NovelComments', () => {
 	});
 
 	it('reports the comment of another member and returns the focus', async () => {
-		stubDialogs();
 		api.fetchNovelComments.mockResolvedValue(
 			commentPage([novelComment({ id: 2, is_mine: true }), novelComment({ id: 1 })])
 		);

@@ -11,6 +11,7 @@ import {
 	issue as offlineIssue,
 	snapshot as offlineSnapshot
 } from './fixtures/offline';
+import { clickBeside } from './fixtures/dialog';
 import { setTestURL } from '../test-support/navigation.svelte.js';
 import { testOfflineStatus } from '../test-support/offline-status.svelte.js';
 import { novelsOf, readingProgress, readingStatus, settle } from './fixtures/reading';
@@ -69,7 +70,10 @@ vi.mock('$app/state', async () => {
 	return { page: testPage };
 });
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn((path: string) => setTestURL(path)) }));
+vi.mock('$app/navigation', async () => {
+	const { testGoto } = await import('../test-support/navigation.svelte.js');
+	return { goto: vi.fn(testGoto) };
+});
 
 vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
@@ -285,7 +289,7 @@ describe('Collection Add Page', () => {
 			});
 		});
 		expect(firstCell).toHaveAttribute('data-status', 'owned');
-		expect(screen.getByTestId('toast')).toHaveTextContent('Heft #1 hinzugefügt');
+		expect(await screen.findByTestId('toast')).toHaveTextContent('Heft #1 hinzugefügt');
 	});
 
 	it('edits an existing entry from the grid', async () => {
@@ -304,6 +308,7 @@ describe('Collection Add Page', () => {
 		await user.clear(screen.getByTestId('notes-textarea'));
 		await user.type(screen.getByTestId('notes-textarea'), 'Neu');
 		await user.click(screen.getByTestId('save-button'));
+		await user.click(screen.getByRole('button', { name: 'Speichern und Fotos löschen' }));
 
 		await waitFor(() =>
 			expect(mockUpdateCollectionEntry).toHaveBeenCalledWith(10, {
@@ -612,10 +617,29 @@ describe('Collection Add Page', () => {
 		await user.click(firstCell);
 		expect(mockDeleteCollectionEntry).not.toHaveBeenCalled();
 		await user.click(screen.getByTestId('delete-button'));
+		await user.click(screen.getByTestId('confirm-button'));
 
 		await waitFor(() => expect(mockDeleteCollectionEntry).toHaveBeenCalledWith(10));
 		expect(firstCell).toHaveAttribute('data-status', 'missing');
-		expect(screen.getByTestId('toast')).toHaveTextContent('Heft #1 entfernt');
+		expect(await screen.findByTestId('toast')).toHaveTextContent('Heft #1 entfernt');
+	});
+
+	it('adds one copy on a double click', async () => {
+		mockAddToCollection.mockImplementation(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			return makeEntry({ id: -1 });
+		});
+		render(AddPage);
+		const user = userEvent.setup();
+		await selectMaddrax(user);
+
+		await user.click(screen.getAllByTestId('series-status-cell')[0]);
+		await user.dblClick(screen.getByTestId('save-button'));
+
+		await waitFor(() => expect(screen.queryByTestId('issue-detail-sheet')).not.toBeInTheDocument());
+		expect(mockAddToCollection).toHaveBeenCalledOnce();
+		// A hidden page does not announce anything, so the message waits for the sheet.
+		expect(screen.getByTestId('toast')).toHaveTextContent('Heft #1 hinzugefügt');
 	});
 
 	it('keeps the detail sheet open and reports save failures', async () => {
@@ -656,9 +680,10 @@ describe('Collection Add Page', () => {
 
 		await user.click(screen.getAllByTestId('series-status-cell')[0]);
 		await user.click(screen.getByTestId('delete-button'));
+		await user.click(screen.getByTestId('confirm-button'));
 
 		await waitFor(() =>
-			expect(screen.getByTestId('sheet-error')).toHaveTextContent('Delete failed')
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent('Delete failed')
 		);
 		expect(screen.getAllByTestId('series-status-cell')[0]).toHaveAttribute('data-status', 'owned');
 	});
@@ -672,10 +697,11 @@ describe('Collection Add Page', () => {
 
 		await user.click(screen.getAllByTestId('series-status-cell')[0]);
 		await user.click(screen.getByTestId('delete-button'));
+		await user.click(screen.getByTestId('confirm-button'));
 
 		await waitFor(() =>
-			expect(screen.getByTestId('sheet-error')).toHaveTextContent(
-				'Eintrag konnte nicht entfernt werden.'
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
+				'Das hat gerade nicht funktioniert'
 			)
 		);
 	});
@@ -687,7 +713,8 @@ describe('Collection Add Page', () => {
 
 		const firstCell = screen.getAllByTestId('series-status-cell')[0];
 		await user.click(firstCell);
-		await user.click(screen.getByTestId('detail-sheet-backdrop'));
+		expect(firstCell).not.toHaveFocus();
+		await clickBeside(screen.getByTestId('issue-detail-sheet'));
 
 		await waitFor(() => expect(firstCell).toHaveFocus());
 	});

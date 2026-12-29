@@ -501,6 +501,25 @@ describe('CollectionFilterBar', () => {
 		expect(missingChip).toHaveAttribute('aria-disabled', 'true');
 	});
 
+	it('changes the status with the arrow keys and skips "Fehlend" without a series', async () => {
+		render(CollectionFilterBar, {
+			props: { series_options: seriesOptions, value: { status: 'wanted' }, onfilterchange }
+		});
+		const wanted = screen.getByTestId('status-filter-wanted');
+		expect(screen.getAllByRole('radio').filter((radio) => radio.tabIndex === 0)).toEqual([wanted]);
+
+		wanted.focus();
+		await userEvent.keyboard('{ArrowRight}');
+		expect(screen.getByTestId('status-filter-all')).toHaveFocus();
+		expect(screen.getByTestId('status-filter-all')).toHaveAttribute('aria-checked', 'true');
+		expect(onfilterchange).toHaveBeenCalledOnce();
+		expect(vi.mocked(onfilterchange).mock.lastCall?.[0]).not.toHaveProperty('status', 'wanted');
+
+		await fireEvent.change(screen.getByLabelText('Serie'), { target: { value: 'maddrax' } });
+		await fireEvent.keyDown(screen.getByTestId('status-filter-all'), { key: 'ArrowLeft' });
+		expect(screen.getByTestId('status-filter-missing')).toHaveFocus();
+	});
+
 	it('enables "Fehlend" chip when a series is selected', async () => {
 		render(CollectionFilterBar, {
 			props: { series_options: seriesOptions, onfilterchange }

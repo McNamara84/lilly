@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SharedListPage from '../src/routes/shared/[token]/+page.svelte';
 import { secondSkulls } from './fixtures/editions';
@@ -73,6 +73,10 @@ describe('shared list page', () => {
 			'Tauschliste von Sammlerin'
 		);
 		expect(item).toHaveTextContent('Maddrax #42');
+		expect(within(item).getByRole('link', { name: 'Dunkle Zukunft' })).toHaveAttribute(
+			'href',
+			'/issues/42'
+		);
 		expect(item).toHaveTextContent('2. Auflage');
 		expect(item).toHaveTextContent('Zustand: Z2 – Gut erhalten');
 		expect(item).toHaveTextContent('2 Exemplare');

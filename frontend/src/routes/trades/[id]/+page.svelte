@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -15,6 +16,7 @@
 	import MessageThread from '#lib/components/messages/MessageThread.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import TradeRating from '#lib/components/trade/TradeRating.svelte';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	const auth = getAuthState();
@@ -23,6 +25,13 @@
 	let loading = $state(true);
 	let actionPending = $state(false);
 	let error = $state<string | null>(null);
+	let question = $state<'cancel' | 'complete' | null>(null);
+	let heading = $state<HTMLHeadingElement>();
+	// The parcel has arrived, so nobody can withdraw any more.
+	const locked = $derived(
+		trade?.status === 'accepted' &&
+			Boolean(trade.my_completion_confirmed_at || trade.partner_completion_confirmed_at)
+	);
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) void goto(resolve('login'));
@@ -44,43 +53,60 @@
 		}
 	}
 
+	/** Explains a change by the partner or an administrator and shows the new state. */
+	async function explainChange(cause: unknown): Promise<boolean> {
+		const code = (cause as { code?: string } | null)?.code;
+		if (code !== 'trade_receipt_confirmed' && code !== 'invalid_trade_transition') return false;
+		try {
+			trade = await fetchTrade(tradeId);
+		} catch {
+			// The message below is still true.
+		}
+		error =
+			code === 'trade_receipt_confirmed'
+				? `${trade?.partner.display_name} hat den Erhalt gerade bestätigt. Der Tausch lässt sich nicht mehr abbrechen.`
+				: 'Der Tausch hat sich inzwischen geändert.';
+		return true;
+	}
+
 	async function accept() {
 		actionPending = true;
 		try {
 			trade = await acceptTrade(tradeId);
 			error = null;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Tausch konnte nicht angenommen werden.';
+			if (!(await explainChange(cause)))
+				error = cause instanceof Error ? cause.message : 'Tausch konnte nicht angenommen werden.';
 		} finally {
 			actionPending = false;
 		}
 	}
 
 	async function cancel() {
-		actionPending = true;
 		try {
 			await cancelTrade(tradeId);
 			if (trade)
 				trade = { ...trade, status: 'cancelled', cancellation_reason: 'cancelled_by_participant' };
 			error = null;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Tausch konnte nicht abgebrochen werden.';
-		} finally {
-			actionPending = false;
+			if (!(await explainChange(cause))) throw cause;
 		}
 	}
 
 	async function complete() {
-		actionPending = true;
 		try {
 			trade = await completeTrade(tradeId);
 			error = null;
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Tauschabschluss konnte nicht bestätigt werden.';
-		} finally {
-			actionPending = false;
+			if (!(await explainChange(cause))) throw cause;
 		}
+	}
+
+	async function closeQuestion() {
+		question = null;
+		await tick();
+		// The button that opened the question may have disappeared.
+		if (document.activeElement === document.body) heading?.focus();
 	}
 
 	function statusLabel(status: Trade['status']): string {
@@ -92,16 +118,16 @@
 		}[status];
 	}
 
-	function itemLabel(item: TradeItem): string {
-		return [
-			`${item.series_name} #${issueNumberLabel(item)}: ${item.title}`,
-			item.condition_grade,
-			numberedEditionLabel(item, 'duplicate')
-		]
-			.filter(Boolean)
-			.join(' · ');
-	}
+	const itemDetails = (item: TradeItem) =>
+		[item.condition_grade, numberedEditionLabel(item, 'duplicate')].filter(Boolean).join(' · ');
 </script>
+
+{#snippet itemLabel(item: TradeItem)}
+	<a href={resolve(`issues/${item.issue_id}`)} class="underline">
+		{item.series_name} #{issueNumberLabel(item)}: {item.title}
+	</a>
+	· {itemDetails(item)}
+{/snippet}
 
 <svelte:head><title>Tausch-Details – LILLY</title></svelte:head>
 <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
@@ -113,7 +139,9 @@
 	{:else if trade}
 		<header class="mt-5 flex flex-wrap items-start justify-between gap-4">
 			<div>
-				<h1 class="text-2xl font-bold">Tausch mit {trade.partner.display_name}</h1>
+				<h1 bind:this={heading} tabindex="-1" class="text-2xl font-bold">
+					Tausch mit {trade.partner.display_name}
+				</h1>
 				<p class="mt-1 text-sm" style="color: var(--text-secondary);">
 					Vorgeschlagen am {parseApiTimestamp(trade.proposed_at).toLocaleString('de-DE')}
 				</p>
@@ -131,7 +159,7 @@
 				<h2 class="mb-3 font-semibold">Du bietest</h2>
 				<ul class="space-y-2 text-sm">
 					{#each trade.my_offers as item (item.issue_id + ':' + item.copy_number)}
-						<li>{itemLabel(item)}</li>
+						<li>{@render itemLabel(item)}</li>
 					{/each}
 				</ul>
 			</section>
@@ -139,11 +167,18 @@
 				<h2 class="mb-3 font-semibold">Du erhältst</h2>
 				<ul class="space-y-2 text-sm">
 					{#each trade.partner_offers as item (item.issue_id + ':' + item.copy_number)}
-						<li>{itemLabel(item)}</li>
+						<li>{@render itemLabel(item)}</li>
 					{/each}
 				</ul>
 			</section>
 		</div>
+
+		{#if trade.cancellation_reason === 'cancelled_by_admin'}
+			<p class="glass-elevated mt-5 rounded-xl p-5 text-sm" data-testid="trade-ended-by-admin">
+				Die Administration hat diesen Tausch beendet. Eure Sammlungen wurden nicht angepasst. Trage
+				erhaltene und abgegebene Hefte bitte selbst ein.
+			</p>
+		{/if}
 
 		{#if trade.status === 'accepted' || trade.status === 'completed'}
 			<section
@@ -173,8 +208,7 @@
 				{#if trade.status === 'accepted' && !trade.my_completion_confirmed_at}
 					<button
 						type="button"
-						onclick={complete}
-						disabled={actionPending}
+						onclick={() => (question = 'complete')}
 						class="mt-4 cursor-pointer rounded-lg px-4 py-2 font-semibold disabled:opacity-50"
 						style="background: var(--color-brand-500); color: #000;"
 						data-testid="complete-trade-button"
@@ -190,6 +224,17 @@
 						Abgeschlossen am {parseApiTimestamp(trade.completed_at).toLocaleString('de-DE')}.
 					</p>
 				{/if}
+				{#if locked}
+					<p
+						class="mt-3 text-sm"
+						style="color: var(--text-secondary);"
+						data-testid="trade-locked-hint"
+					>
+						Der Erhalt ist schon bestätigt, deshalb lässt sich der Tausch nicht mehr abbrechen.
+						Kommt ihr nicht weiter, schreib über „Feedback“ an die Administration und nenne Tausch
+						Nr. {trade.id}.
+					</p>
+				{/if}
 			</section>
 		{/if}
 
@@ -202,7 +247,7 @@
 		{#if error}<p class="mt-4" role="alert" style="color: var(--color-error-foreground);">
 				{error}
 			</p>{/if}
-		{#if trade.status === 'proposed' || trade.status === 'accepted'}
+		{#if (trade.status === 'proposed' || trade.status === 'accepted') && !locked}
 			<div class="mt-5 flex flex-wrap gap-3">
 				{#if trade.status === 'proposed' && trade.role === 'responder'}
 					<button
@@ -217,10 +262,11 @@
 				{/if}
 				<button
 					type="button"
-					onclick={cancel}
+					onclick={() => (question = 'cancel')}
 					disabled={actionPending}
 					class="cursor-pointer rounded-lg px-4 py-2 font-semibold disabled:opacity-50"
 					style="background: var(--glass); color: var(--color-error-foreground);"
+					data-testid="cancel-trade-button"
 				>
 					Tausch abbrechen
 				</button>
@@ -231,5 +277,44 @@
 			<h2 class="mb-3 text-xl font-semibold">Nachrichten</h2>
 			<MessageThread threadId={trade.thread_id} />
 		</section>
+
+		{#if question === 'cancel'}
+			<ConfirmDialog
+				heading="Tausch abbrechen?"
+				confirm_label="Tausch abbrechen"
+				cancel_label="Tausch behalten"
+				onconfirm={cancel}
+				onclose={closeQuestion}
+			>
+				<p>
+					Der Tausch endet für euch beide, und ihr könnt euch dazu nicht mehr schreiben. Eure
+					Sammlungen bleiben unverändert.
+				</p>
+				{#if trade.status === 'accepted'}
+					<p>Falls schon Hefte unterwegs sind, sprecht euch vorher ab.</p>
+				{/if}
+			</ConfirmDialog>
+		{:else if question === 'complete'}
+			<ConfirmDialog
+				heading="Erhalt bestätigen?"
+				confirm_label="Erhalt bestätigen"
+				onconfirm={complete}
+				onclose={closeQuestion}
+			>
+				{#if trade.partner_completion_confirmed_at}
+					<p>
+						Das lässt sich nicht zurücknehmen. {trade.partner.display_name} hat schon bestätigt, deshalb
+						ändern sich jetzt beide Sammlungen. Deine abgegebenen Exemplare werden samt Notizen und Fotos
+						entfernt.
+					</p>
+				{:else}
+					<p>
+						Das lässt sich nicht zurücknehmen. Danach kann keine Seite den Tausch mehr abbrechen.
+						Sobald auch {trade.partner.display_name} bestätigt hat, ändern sich beide Sammlungen. Deine
+						abgegebenen Exemplare werden dann samt Notizen und Fotos entfernt.
+					</p>
+				{/if}
+			</ConfirmDialog>
+		{/if}
 	{/if}
 </div>

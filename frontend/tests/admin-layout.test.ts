@@ -72,6 +72,8 @@ describe('Admin Layout', () => {
 
 		expect(screen.getByTestId('admin-nav-series')).toHaveAttribute('href', '/admin/series');
 		expect(screen.getByTestId('admin-nav-import')).toHaveAttribute('href', '/admin/import');
+		expect(screen.getByRole('link', { name: 'Tausche' })).toHaveAttribute('href', '/admin/trades');
+		expect(screen.getByTestId('admin-nav-trades')).toBeInTheDocument();
 	});
 
 	it.each([

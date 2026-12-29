@@ -47,18 +47,30 @@ Aus einem aktiven Match kann ein Teilnehmer ausgewählte Items beider Richtungen
 | ----------- | ------------------------------------------------------------------------------------- |
 | `proposed`  | Der Initiator hat einen unveränderlichen Item-Snapshot vorgeschlagen.                 |
 | `accepted`  | Der Empfänger hat angenommen; die referenzierten Einträge sind reserviert.            |
-| `cancelled` | Ein Teilnehmer hat abgebrochen oder ein vorgeschlagenes Item wurde relevant geändert. |
+| `cancelled` | Ein Teilnehmer oder ein Admin hat abgebrochen, ein vorgeschlagenes Item wurde relevant geändert oder ein Konto wird gelöscht. |
 | `completed` | Beide Teilnehmer haben den Erhalt bestätigt; die Sammlungen wurden atomar übertragen. |
 
-Nur der Empfänger darf `proposed` annehmen. Annahmen sind idempotent. Beide Teilnehmer dürfen einen vorgeschlagenen oder angenommenen Tausch abbrechen. Ein Eintrag darf nicht gleichzeitig durch zwei angenommene Tausche reserviert sein. Status-, Zustands-, Auflagen- oder Löschmutationen an reservierten Einträgen liefern `409 entry_reserved_by_trade`. Ein vorgeschlagener Tausch wird bei einer relevanten Mutation stattdessen mit `items_changed` abgebrochen; sein Thread bleibt bestehen.
+Nur der Empfänger darf `proposed` annehmen. Annahmen sind idempotent. Beide Teilnehmer dürfen einen vorgeschlagenen oder angenommenen Tausch abbrechen, solange niemand den Erhalt bestätigt hat. Ein Eintrag darf nicht gleichzeitig durch zwei angenommene Tausche reserviert sein. Status-, Zustands-, Auflagen- oder Löschmutationen an reservierten Einträgen liefern `409 entry_reserved_by_trade`. Ein vorgeschlagener Tausch wird bei einer relevanten Mutation stattdessen mit `items_changed` abgebrochen; sein Thread bleibt bestehen.
 
 ## Abschluss und Sammlungsübertragung
 
-Nach der Annahme bestätigt jeder Teilnehmer den Erhalt über `POST /api/v1/me/trades/{trade_id}/complete`. Die erste Bestätigung ist idempotent, hält den Tausch im Status `accepted` und verändert noch keine Sammlung. Erst die zweite Bestätigung führt die Übertragung in einer einzigen Datenbanktransaktion aus und setzt den Tausch auf `completed`. Ein Abbruch bleibt bis zu diesem Zeitpunkt möglich.
+Nach der Annahme bestätigt jeder Teilnehmer den Erhalt über `POST /api/v1/me/trades/{trade_id}/complete`. Die erste Bestätigung ist idempotent, hält den Tausch im Status `accepted` und verändert noch keine Sammlung. Erst die zweite Bestätigung führt die Übertragung in einer einzigen Datenbanktransaktion aus und setzt den Tausch auf `completed`.
+
+Mit der ersten Bestätigung endet das Recht zum Abbruch für beide Seiten: `POST /api/v1/me/trades/{trade_id}/cancel` antwortet mit `409 trade_receipt_confirmed`. Sonst könnte jemand die Hefte erhalten und den Tausch danach abbrechen, während die andere Seite ihre Exemplare schon abgegeben hat. Die Oberfläche fragt vor jeder Bestätigung und jedem Abbruch nach und nennt die Folgen.
 
 Vor der Übertragung werden Eigentümer, Status, Heft, Zustand und die Angabe zur Auflage aller reservierten Einträge, Angebote wie Wünsche, gegen den unveränderlichen Tausch-Snapshot geprüft. Bei einer Abweichung liefert die API `409 trade_items_changed`; auch die zweite Bestätigung wird dann zurückgerollt. Parallele Wiederholungen werden über die gesperrte Tauschzeile serialisiert und erzeugen keine doppelten Exemplare.
 
 Abgegebene `duplicate`-Einträge werden entfernt. Der jeweilige Wunscheintrag des Empfängers wird zu `owned` und übernimmt Heft, Auflage und Zustand aus dem Snapshot. Weicht das erhaltene Heft vom gesuchten ab, erhält der Eintrag dort die kleinste freie `copy_number`. Weitere Wünsche, die ein Doppelband nebenbei erfüllt, bleiben bestehen. Eine eigene Notiz am Wunscheintrag bleibt bestehen. Persönliche Notizen und Fotos des Absenders werden nicht übertragen. Die Fotos werden über die persistente Medien-Löschwarteschlange entfernt.
+
+## Wenn die zweite Bestätigung ausbleibt
+
+Bestätigt eine Seite den Erhalt und die andere meldet sich nicht mehr, bleiben die Hefte beider Seiten reserviert. Mitglieder wenden sich dann über „Feedback“ an die Admins.
+
+`/admin/trades` zeigt alle angenommenen Tausche mit nur einer Bestätigung, die ältesten zuerst und höchstens 100. Admins sehen die Namen beider Beteiligten, wer bestätigt hat, die Zahl der Hefte und die Zeitpunkte von Annahme und Bestätigung. Nachrichten und Hefttitel sehen sie nicht.
+
+Admins können einen solchen Tausch abbrechen, aber nicht abschließen, weil sie den Erhalt nicht prüfen können. Danach steht als Grund `cancelled_by_admin`, beide Seiten erhalten eine Benachrichtigung, und ihre Hefte sind wieder frei. An den Sammlungen ändert sich nichts. Das gilt auch für eigene Tausche von Admins. Hat inzwischen die zweite Seite bestätigt oder ist der Tausch schon beendet, antwortet `POST /api/v1/admin/trades/{trade_id}/cancel` mit `409 trade_not_one_sided`.
+
+Eine Kontolöschung bricht offene Tausche unabhängig davon ab, siehe [Nachrichten und Aufbewahrung](#nachrichten-und-aufbewahrung).
 
 ## Bewertung nach dem Abschluss
 
@@ -78,7 +90,8 @@ Threads und Nachrichten bleiben nach Annahme, Abschluss oder Abbruch erhalten. F
 - `/trades/offers`: eigene tauschbare Exemplare und Freigabe der Tauschliste;
 - `/trades/wanted`: eigene Wunschliste und ihre Freigabe;
 - `/shared/[token]`: öffentliche Ansicht einer geteilten Liste ohne Anmeldung;
-- `/trades/[id]`: Tausch-Snapshot, Aktionen, Bewertung nach dem Abschluss mit Meldung und Thread;
+- `/trades/[id]`: Tausch-Snapshot, Aktionen mit Rückfrage, Bewertung nach dem Abschluss mit Meldung und Thread;
+- `/admin/trades`: Tausche mit nur einer Bestätigung (nur Admins);
 - `/messages`: zentrale Inbox;
 - `/messages/[id]`: einzelner Thread;
 - globale Benachrichtigungsglocke: Match-, Tausch- und Nachrichtenereignisse sowie Ergebnisse gemeldeter Bewertungen.

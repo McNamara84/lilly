@@ -106,6 +106,15 @@ export interface Issue {
 	source_key?: string | null;
 	source_record_id?: string | null;
 	source_wiki_url: string | null;
+	/** Issues before and after this one in its edition. Only sent with a single issue. */
+	previous?: IssueNeighbour | null;
+	next?: IssueNeighbour | null;
+}
+
+export interface IssueNeighbour {
+	id: number;
+	issue_number: number;
+	issue_number_end: number | null;
 }
 
 export interface PaginatedIssues {

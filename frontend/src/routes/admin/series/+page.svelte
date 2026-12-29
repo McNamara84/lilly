@@ -1,16 +1,23 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import {
 		deactivateEdition,
 		deactivateSeries,
 		fetchAllSeries,
+		type EditionAdmin,
 		type SeriesAdmin
 	} from '#lib/api/admin.js';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 
 	let seriesList = $state<SeriesAdmin[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	/** What the open question is about: a series, or one of its further editions. */
+	let target = $state<{ series: SeriesAdmin; edition?: EditionAdmin } | null>(null);
+	let heading: HTMLHeadingElement;
+	const kind = $derived(target?.edition ? 'Auflage' : 'Serie');
 
 	async function loadSeries() {
 		loading = true;
@@ -24,16 +31,18 @@
 		}
 	}
 
-	/** Hides a series, or one of its further editions. */
-	async function deactivate(series: SeriesAdmin, editionKey?: string) {
-		try {
-			await (editionKey
-				? deactivateEdition(series.slug, editionKey)
-				: deactivateSeries(series.slug));
-			await loadSeries();
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Operation failed';
-		}
+	async function deactivate() {
+		if (!target) return;
+		const { series, edition } = target;
+		await (edition ? deactivateEdition(series.slug, edition.key) : deactivateSeries(series.slug));
+		await loadSeries();
+	}
+
+	async function closeQuestion() {
+		target = null;
+		await tick();
+		// The button that opened the question may have disappeared.
+		if (document.activeElement === document.body) heading.focus();
 	}
 
 	$effect(() => {
@@ -55,6 +64,8 @@
 </svelte:head>
 
 <h1
+	bind:this={heading}
+	tabindex="-1"
 	class="text-2xl font-bold mb-6"
 	style="color: var(--text-primary);"
 	data-testid="admin-series-title"
@@ -112,7 +123,7 @@
 						<td class="py-3 px-2 text-right">
 							{#if series.active}
 								<button
-									onclick={() => deactivate(series)}
+									onclick={() => (target = { series })}
 									class="text-xs px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
 									style="background-color: var(--surface-raised); color: var(--text-secondary);"
 									data-testid="toggle-active-button"
@@ -152,7 +163,7 @@
 							<td class="py-3 px-2 text-right">
 								{#if edition.active}
 									<button
-										onclick={() => deactivate(series, edition.key)}
+										onclick={() => (target = { series, edition })}
 										class="text-xs px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
 										style="background-color: var(--surface-raised); color: var(--text-secondary);"
 										aria-label="Deaktivieren: {series.name}, {edition.name}"
@@ -178,4 +189,20 @@
 			</tbody>
 		</table>
 	</div>
+{/if}
+
+{#if target}
+	<ConfirmDialog
+		heading={target.edition
+			? `„${target.edition.name}“ von „${target.series.name}“ deaktivieren?`
+			: `„${target.series.name}“ deaktivieren?`}
+		confirm_label="{kind} deaktivieren"
+		onconfirm={deactivate}
+		onclose={closeQuestion}
+	>
+		<p>
+			Die {kind} verschwindet für alle Mitglieder aus Sammlung, Suche, Listen und Tausch. Ihre Einträge
+			bleiben gespeichert und erscheinen wieder, wenn du die {kind} nach einer Importprüfung erneut veröffentlichst.
+		</p>
+	</ConfirmDialog>
 {/if}
