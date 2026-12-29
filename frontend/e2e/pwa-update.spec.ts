@@ -174,7 +174,9 @@ test('protects same-tab edits and failed profile saves until persistence succeed
 	try {
 		await name.fill('Saved after update review');
 		await page.getByTestId('save-profile').click();
-		await expect(page.getByText('Test fixture: profile save failed')).toBeVisible();
+		await expect(page.getByTestId('profile-message')).toContainText(
+			'Die Profildaten konnten nicht gespeichert werden.'
+		);
 		await update.click();
 		expect(dialogs).toHaveLength(3);
 		await expect(name).toHaveValue('Saved after update review');
