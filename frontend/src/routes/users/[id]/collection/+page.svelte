@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { fetchPublicCollection, type PublicCollectionEntry } from '#lib/api/profile.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
@@ -105,7 +106,9 @@
 								<p class="text-xs" style="color: var(--text-tertiary);">
 									{entry.series_name} #{issueNumberLabel(entry)}
 								</p>
-								<h2 class="font-semibold">{entry.title}</h2>
+								<h2 class="font-semibold">
+									<a href={resolve(`issues/${entry.issue_id}`)} class="underline">{entry.title}</a>
+								</h2>
 								<p class="mt-2 text-xs">
 									{statusLabel(entry.status)}{entry.condition_grade
 										? ` · ${entry.condition_grade}`

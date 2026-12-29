@@ -18,6 +18,7 @@
 	import EditionSwitch from '#lib/components/collection/EditionSwitch.svelte';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
+	import ExploreNavigation from '#lib/components/navigation/ExploreNavigation.svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchSeriesIssues, fetchSeries, type Series, type Issue } from '#lib/api/series.js';
 
@@ -129,6 +130,7 @@
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
+	<ExploreNavigation />
 	{#if loading}
 		<p style="color: var(--text-secondary);" data-testid="loading-indicator">Lade Serie...</p>
 	{/if}
@@ -198,7 +200,11 @@
 				data-testid="issues-grid"
 			>
 				{#each issues as issue (issue.id)}
-					<div class="glass-elevated rounded-lg p-3 text-center" data-testid="issue-card">
+					<a
+						href={resolve(`issues/${issue.id}`)}
+						class="glass-elevated rounded-lg p-3 text-center"
+						data-testid="issue-card"
+					>
 						<IssueCover
 							src={issue.cover_local_path}
 							cover_edition={issue.cover_edition}
@@ -225,7 +231,7 @@
 								<span aria-hidden="true">✓</span> Gelesen
 							</p>
 						{/if}
-					</div>
+					</a>
 				{/each}
 			</div>
 

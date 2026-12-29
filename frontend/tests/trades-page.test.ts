@@ -448,6 +448,22 @@ describe('Trade cards', () => {
 		view.unmount();
 	});
 
+	it('links the details of an issue without changing the selection', async () => {
+		render(TradeMatchCard, { match });
+		const own = screen.getByRole('link', { name: 'Details zu Heft #42: Dunkle Zukunft' });
+		expect(own).toHaveAttribute('href', '/issues/42');
+		expect(own).toHaveTextContent('Details');
+		const boxes = screen.getAllByRole('checkbox');
+		expect(screen.getAllByRole('link', { name: /^Details zu Heft #/ })).toHaveLength(boxes.length);
+		expect(own.closest('label')).toBeNull();
+
+		// jsdom cannot open the page.
+		window.addEventListener('click', (event) => event.preventDefault(), { once: true });
+		const before = boxes.map((box) => (box as HTMLInputElement).checked);
+		await userEvent.click(own);
+		expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual(before);
+	});
+
 	it('shows local covers of the partner and never remote ones of the own offers', () => {
 		render(TradeMatchCard, {
 			match: {
@@ -600,6 +616,10 @@ describe('Trade list management pages', () => {
 		await waitFor(() =>
 			expect(screen.getByTestId('offer-card')).toHaveTextContent('Dunkle Zukunft')
 		);
+		expect(screen.getByRole('link', { name: 'Dunkle Zukunft' })).toHaveAttribute(
+			'href',
+			'/issues/42'
+		);
 		expect(mocks.fetchTradeOffers).toHaveBeenCalledWith({ per_page: 100 });
 		await user.click(screen.getByRole('button', { name: 'Nicht mehr tauschbar' }));
 
@@ -615,6 +635,10 @@ describe('Trade list management pages', () => {
 
 		await waitFor(() =>
 			expect(screen.getByTestId('wanted-card')).toHaveTextContent('Gesuchtes Heft')
+		);
+		expect(screen.getByRole('link', { name: 'Gesuchtes Heft' })).toHaveAttribute(
+			'href',
+			`/issues/${wanted.issue_id}`
 		);
 		expect(mocks.fetchWantedEntries).toHaveBeenCalledWith({ per_page: 100 });
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));

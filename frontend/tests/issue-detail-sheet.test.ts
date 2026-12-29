@@ -1069,4 +1069,80 @@ describe('IssueDetailSheet', () => {
 
 		expect(screen.queryByText(/Zyklus/)).not.toBeInTheDocument();
 	});
+
+	describe('link to the issue page', () => {
+		const link = () => screen.getByTestId('issue-page-link');
+		const open = (overrides = {}) =>
+			render(IssueDetailSheet, {
+				props: {
+					issue: sampleIssue,
+					collection_entry: sampleEntry,
+					onclose,
+					onsave,
+					...overrides
+				}
+			});
+
+		it('replaces the history entry of the sheet', async () => {
+			setTestURL('/collection');
+			open();
+			await waitFor(() => expect(testPage.state.layer).toBeDefined());
+			expect(link()).toHaveTextContent('Bewertungen und Kommentare');
+			expect(link()).toHaveAttribute('href', '/issues/42');
+
+			await userEvent.click(link());
+			await waitFor(() => expect(testPage.url.pathname).toBe('/issues/42'));
+			expect(onclose).not.toHaveBeenCalled();
+			await pressBack();
+			expect(testPage.url.pathname).toBe('/collection');
+			expect(testPage.state.layer).toBeUndefined();
+		});
+
+		it('asks before it loses changes', async () => {
+			setTestURL('/collection');
+			open();
+			await waitFor(() => expect(testPage.state.layer).toBeDefined());
+			await userEvent.type(screen.getByTestId('notes-textarea'), ' unsaved');
+
+			await userEvent.click(link());
+			expect(screen.getByRole('alertdialog', { name: 'Änderungen verwerfen?' })).toBeVisible();
+			await userEvent.click(screen.getByRole('button', { name: 'Weiter bearbeiten' }));
+			expect(testPage.url.pathname).toBe('/collection');
+
+			await userEvent.click(link());
+			await userEvent.click(screen.getByRole('button', { name: 'Verwerfen' }));
+			await waitFor(() => expect(testPage.url.pathname).toBe('/issues/42'));
+		});
+
+		it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }])(
+			'leaves %o to the browser',
+			async (modifier) => {
+				setTestURL('/collection');
+				open();
+				await waitFor(() => expect(testPage.state.layer).toBeDefined());
+				let prevented: boolean | undefined;
+				// jsdom cannot open tabs.
+				window.addEventListener(
+					'click',
+					(event) => {
+						prevented = event.defaultPrevented;
+						event.preventDefault();
+					},
+					{ once: true }
+				);
+				await fireEvent.click(link(), modifier);
+				expect(prevented).toBe(false);
+				expect(testPage.url.pathname).toBe('/collection');
+			}
+		);
+
+		it('waits for a running save', async () => {
+			setTestURL('/collection');
+			open({ onsave: () => new Promise(() => {}) });
+			await waitFor(() => expect(testPage.state.layer).toBeDefined());
+			await userEvent.click(screen.getByTestId('save-button'));
+			await userEvent.click(link());
+			expect(testPage.url.pathname).toBe('/collection');
+		});
+	});
 });

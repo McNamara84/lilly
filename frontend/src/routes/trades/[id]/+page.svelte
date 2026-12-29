@@ -118,16 +118,16 @@
 		}[status];
 	}
 
-	function itemLabel(item: TradeItem): string {
-		return [
-			`${item.series_name} #${issueNumberLabel(item)}: ${item.title}`,
-			item.condition_grade,
-			numberedEditionLabel(item, 'duplicate')
-		]
-			.filter(Boolean)
-			.join(' · ');
-	}
+	const itemDetails = (item: TradeItem) =>
+		[item.condition_grade, numberedEditionLabel(item, 'duplicate')].filter(Boolean).join(' · ');
 </script>
+
+{#snippet itemLabel(item: TradeItem)}
+	<a href={resolve(`issues/${item.issue_id}`)} class="underline">
+		{item.series_name} #{issueNumberLabel(item)}: {item.title}
+	</a>
+	· {itemDetails(item)}
+{/snippet}
 
 <svelte:head><title>Tausch-Details – LILLY</title></svelte:head>
 <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
@@ -159,7 +159,7 @@
 				<h2 class="mb-3 font-semibold">Du bietest</h2>
 				<ul class="space-y-2 text-sm">
 					{#each trade.my_offers as item (item.issue_id + ':' + item.copy_number)}
-						<li>{itemLabel(item)}</li>
+						<li>{@render itemLabel(item)}</li>
 					{/each}
 				</ul>
 			</section>
@@ -167,7 +167,7 @@
 				<h2 class="mb-3 font-semibold">Du erhältst</h2>
 				<ul class="space-y-2 text-sm">
 					{#each trade.partner_offers as item (item.issue_id + ':' + item.copy_number)}
-						<li>{itemLabel(item)}</li>
+						<li>{@render itemLabel(item)}</li>
 					{/each}
 				</ul>
 			</section>

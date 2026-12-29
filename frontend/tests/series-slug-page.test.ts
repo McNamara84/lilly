@@ -1,6 +1,6 @@
 import { fromStore, writable } from 'svelte/store';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SeriesSlugPage from '../src/routes/series/[slug]/+page.svelte';
 import { firstSkulls, secondDouble, secondSkulls, sinclair } from './fixtures/editions';
@@ -170,6 +170,16 @@ describe('Series Slug Page', () => {
 
 		const cards = screen.getAllByTestId('issue-card');
 		expect(cards).toHaveLength(2);
+		expect(cards.map((card) => [card.tagName, card.getAttribute('href')])).toEqual([
+			['A', '/issues/1'],
+			['A', '/issues/2']
+		]);
+		expect(cards[0]).toHaveAccessibleName(/Nr. 1 Der Gläserne Sarg/);
+		expect(
+			within(screen.getByRole('navigation', { name: 'Entdecken' })).getByRole('link', {
+				current: 'page'
+			})
+		).toHaveTextContent('Serien');
 		expect(screen.getByText('Nr. 1')).toBeInTheDocument();
 		expect(screen.getByText('Der Gläserne Sarg')).toBeInTheDocument();
 	});

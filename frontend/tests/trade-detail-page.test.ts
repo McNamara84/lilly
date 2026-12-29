@@ -141,8 +141,17 @@ describe('Trade detail page', () => {
 
 		await waitFor(() => expect(screen.getByText('Tausch mit Mira')).toBeInTheDocument());
 		expect(mocks.fetchTrade).toHaveBeenCalledWith(8);
-		expect(screen.getByText('Maddrax #42: Dunkle Zukunft · Z2 · 2. Auflage')).toBeInTheDocument();
-		expect(screen.getByText('Maddrax #7: Die Gruft · Z2')).toBeInTheDocument();
+		const items = screen.getAllByRole('listitem');
+		expect(items[0]).toHaveTextContent('Maddrax #42: Dunkle Zukunft · Z2 · 2. Auflage');
+		expect(items[1]).toHaveTextContent('Maddrax #7: Die Gruft · Z2');
+		expect(screen.getByRole('link', { name: 'Maddrax #42: Dunkle Zukunft' })).toHaveAttribute(
+			'href',
+			'/issues/42'
+		);
+		expect(screen.getByRole('link', { name: 'Maddrax #7: Die Gruft' })).toHaveAttribute(
+			'href',
+			'/issues/7'
+		);
 		expect(screen.getByTestId('message-thread')).toBeInTheDocument();
 		expect(screen.getByText('Vorgeschlagen am 10.8.2026, 10:00:00')).toBeInTheDocument();
 		view.unmount();

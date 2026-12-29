@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import type {
 		CollectionEntry,
 		CollectionEntryForm,
@@ -192,6 +194,16 @@
 		if (!pending) guard(onclose);
 	}
 
+	function openIssuePage(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+		if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+			return;
+		event.preventDefault();
+		if (pending || !issue) return;
+		const { id } = issue;
+		// Takes the place of the sheet in the history, so that one step back leads to the page behind.
+		guard(() => void goto(resolve(`issues/${id}`), { replace: true }));
+	}
+
 	function handleBack() {
 		// The entry is already gone, but the sheet stays open.
 		if (pending || unsavedChanges) void layer.enter();
@@ -300,6 +312,15 @@
 								Zyklus: {issue.cycle}
 							</p>
 						{/if}
+						<a
+							href={resolve(`issues/${issue.id}`)}
+							onclick={openIssuePage}
+							class="mt-2 inline-block py-1 text-sm underline"
+							style="color: var(--text-primary);"
+							data-testid="issue-page-link"
+						>
+							Bewertungen und Kommentare
+						</a>
 					</div>
 				</div>
 

@@ -61,7 +61,9 @@
 					<p class="text-xs" style="color: var(--text-secondary);">
 						{offer.series_name} #{issueNumberLabel(offer)}
 					</p>
-					<h2 class="font-semibold">{offer.title}</h2>
+					<h2 class="font-semibold">
+						<a href={resolve(`issues/${offer.issue_id}`)} class="underline">{offer.title}</a>
+					</h2>
 					<p class="mt-1 text-sm">Zustand {offer.condition_grade}</p>
 					<p class="mt-1 text-xs" style="color: var(--text-secondary);">
 						{[numberedEditionLabel(offer, 'duplicate'), `Exemplar ${offer.copy_number}`]
