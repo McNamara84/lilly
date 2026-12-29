@@ -86,7 +86,9 @@ describe('Admin Series Page', () => {
 		render(AdminSeriesPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Connection refused');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Serien konnten nicht geladen werden.'
+			);
 		});
 	});
 

@@ -1,11 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import {
-		dismissReport,
-		removeReportedContent,
-		type ReportError,
-		type ReportedEntry
-	} from '#lib/api/reports.js';
+	import { dismissReport, removeReportedContent, type ReportedEntry } from '#lib/api/reports.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { reasonLabel } from '#lib/reports/reasons.js';
 	import { getAdminReports, loadAdminReports } from '#lib/stores/admin-reports.svelte.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
@@ -46,8 +42,7 @@
 				: 'Die Meldung wurde abgeschlossen.';
 		} catch (cause) {
 			failed = true;
-			// The API client throws nothing else.
-			message = (cause as ReportError).message;
+			message = errorMessage(cause, 'Die Meldung konnte nicht bearbeitet werden.');
 		}
 		await loadAdminReports();
 		pending = false;

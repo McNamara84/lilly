@@ -10,6 +10,7 @@
 		type SeriesAdmin
 	} from '#lib/api/admin.js';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 
 	let seriesList = $state<SeriesAdmin[]>([]);
 	let loading = $state(true);
@@ -25,7 +26,7 @@
 		try {
 			seriesList = await fetchAllSeries();
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load series';
+			error = errorMessage(e, 'Die Serien konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}

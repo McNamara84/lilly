@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import AdminImportPage from '../src/routes/admin/import/+page.svelte';
@@ -118,7 +119,9 @@ describe('Admin Import Page', () => {
 		render(AdminImportPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Network error');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Importe konnten nicht geladen werden.'
+			);
 		});
 	});
 
@@ -128,7 +131,9 @@ describe('Admin Import Page', () => {
 		render(AdminImportPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Failed to load data');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Importe konnten nicht geladen werden.'
+			);
 		});
 	});
 
@@ -170,7 +175,7 @@ describe('Admin Import Page', () => {
 	it('shows import error message', async () => {
 		vi.mocked(fetchAdapters).mockResolvedValue(mockAdapters);
 		vi.mocked(fetchImportHistory).mockResolvedValue([]);
-		vi.mocked(startImport).mockRejectedValue(new Error('Import already running'));
+		vi.mocked(startImport).mockRejectedValue(new ApiError(409, { code: 'import_in_progress' }));
 
 		const user = userEvent.setup();
 		render(AdminImportPage);
@@ -182,7 +187,9 @@ describe('Admin Import Page', () => {
 		await user.click(screen.getByTestId('start-import-button'));
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Import already running');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Für diese Serie läuft bereits ein Import.'
+			);
 		});
 	});
 
@@ -201,7 +208,9 @@ describe('Admin Import Page', () => {
 		await user.click(screen.getByTestId('start-import-button'));
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Import failed');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Der Import konnte nicht gestartet werden.'
+			);
 		});
 	});
 

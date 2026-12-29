@@ -10,6 +10,7 @@
 	} from '#lib/api/admin.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let adapters = $state<Adapter[]>([]);
@@ -36,7 +37,7 @@
 				selectedAdapter = adapterList[0].name;
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load data';
+			error = errorMessage(e, 'Die Importe konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -58,7 +59,7 @@
 			const job = await startImport(selectedAdapter);
 			await goto(resolve(`admin/import/${job.id}`));
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Import failed';
+			error = errorMessage(e, 'Der Import konnte nicht gestartet werden.');
 			importing = false;
 		}
 	}

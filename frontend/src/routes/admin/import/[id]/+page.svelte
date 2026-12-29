@@ -21,6 +21,8 @@
 	} from '#lib/api/admin.js';
 	import { issueNumberLabel, MAIN_EDITION_KEY } from '#lib/collection/editions.js';
 	import ReleaseCard from '#lib/components/admin/ReleaseCard.svelte';
+	import TechnicalDetails from '#lib/components/admin/TechnicalDetails.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let job = $state<ImportJob | null>(null);
@@ -78,7 +80,7 @@
 
 	async function loadJob() {
 		if (invalidJobId) {
-			error = 'Invalid import job ID';
+			error = 'Diesen Import gibt es nicht.';
 			loading = false;
 			return;
 		}
@@ -93,7 +95,7 @@
 				await Promise.all(tasks);
 			}
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Failed to load import job';
+			error = errorMessage(caught, 'Der Import konnte nicht geladen werden.');
 			stopPolling();
 		} finally {
 			loading = false;
@@ -106,7 +108,7 @@
 			jobErrors = result.data;
 			jobErrorsTotal = result.total;
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Failed to load import errors';
+			error = errorMessage(caught, 'Die Fehlerliste konnte nicht geladen werden.');
 		}
 	}
 
@@ -131,7 +133,7 @@
 			reviewTotal = items.total;
 			reviewSummary = summary;
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Failed to load review results';
+			error = errorMessage(caught, 'Die Prüfergebnisse konnten nicht geladen werden.');
 		} finally {
 			reviewLoading = false;
 		}
@@ -172,7 +174,7 @@
 					? await fetchImportReviewSummary(jobId)
 					: { ...currentSummary, series_active: true };
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Activation failed';
+			error = errorMessage(caught, 'Die Freigabe hat nicht geklappt.');
 		} finally {
 			actionPending = false;
 		}
@@ -184,7 +186,7 @@
 		try {
 			job = await cancelImport(currentJob.id);
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Cancellation failed';
+			error = errorMessage(caught, 'Der Abbruch konnte nicht angefordert werden.');
 		} finally {
 			actionPending = false;
 		}
@@ -197,7 +199,7 @@
 			const retry = await retryImport(currentJob.id);
 			await goto(resolve(`admin/import/${retry.id}`));
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Retry failed';
+			error = errorMessage(caught, 'Der Import konnte nicht erneut gestartet werden.');
 		} finally {
 			actionPending = false;
 		}
@@ -249,6 +251,19 @@
 		if (item.issue_number === null) return isMain ? 'Lauf' : item.edition_name;
 		const issue = `Heft #${item.issue_number}`;
 		return isMain && !hasFurtherEditions ? issue : `${item.edition_name}, ${issue}`;
+	}
+
+	function failureText(status: ImportJob['status']): string {
+		switch (status) {
+			case 'completed_with_errors':
+				return 'Der Import hatte Fehler.';
+			case 'interrupted':
+				return 'Der Import wurde unterbrochen.';
+			case 'cancelled':
+				return 'Der Import wurde abgebrochen.';
+			default:
+				return 'Der Import ist fehlgeschlagen.';
+		}
 	}
 
 	function coverLabel(status: CoverStatus): string {
@@ -344,13 +359,12 @@
 			></div>
 		</div>
 		{#if job.error_message}
-			<p
-				class="mt-3 text-sm"
-				style="color: var(--color-error-foreground);"
-				data-testid="error-detail"
-			>
-				Fehler: {job.error_message}
-			</p>
+			<div class="mt-3 space-y-1 text-sm">
+				<p style="color: var(--color-error-foreground);">{failureText(job.status)}</p>
+				<p style="color: var(--text-secondary);">
+					<TechnicalDetails text={job.error_message} testid="error-detail" />
+				</p>
+			</div>
 		{/if}
 		<div class="mt-4 flex gap-3">
 			{#if job.status === 'pending' || job.status === 'running'}
@@ -389,8 +403,11 @@
 				{#each jobErrors as item (item.id)}
 					<li style="color: var(--color-error-foreground);">
 						{errorSubject(item)}
-						({item.source_key}{item.source_record_id ? `:${item.source_record_id}` : ''}) [{item.stage}]:
-						{item.message} ({item.severity ?? 'blocking'})
+						({item.source_key}{item.source_record_id ? `:${item.source_record_id}` : ''}) [{item.stage}]
+						({item.severity ?? 'blocking'})
+						<div style="color: var(--text-secondary);">
+							<TechnicalDetails text={item.message} />
+						</div>
 					</li>
 				{/each}
 			</ul>
@@ -617,7 +634,7 @@
 									</td>
 									<td class="py-3 px-2">
 										<strong>{item.outcome}</strong><br /><small>{item.severity}</small>
-										{#if item.message}<div>{item.message}</div>{/if}
+										{#if item.message}<div><TechnicalDetails text={item.message} /></div>{/if}
 									</td>
 									<td class="py-3 px-2">
 										{item.title ?? '–'}<br /><small>{item.authors.join(', ') || '–'}</small>
@@ -638,9 +655,10 @@
 											/>
 										{/if}
 										<small>
-											{coverLabel(item.cover_status)}{item.cover_reason
-												? `: ${item.cover_reason}`
-												: ''}
+											{coverLabel(item.cover_status)}
+											{#if item.cover_reason}
+												<br /><TechnicalDetails text={item.cover_reason} />
+											{/if}
 										</small>
 									</td>
 									<td class="py-3 px-2">

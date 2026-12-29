@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { retryFeedbackDelivery, type FailedFeedbackDelivery } from '#lib/api/admin.js';
+	import TechnicalDetails from '#lib/components/admin/TechnicalDetails.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAdminWarnings, loadAdminWarnings } from '#lib/stores/admin-warnings.svelte.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
@@ -44,9 +46,12 @@
 			await retryFeedbackDelivery(delivery.id);
 			retryFailed = false;
 			message = `Die Mail an ${delivery.recipient_name} wird erneut gesendet. Schlägt sie wieder fehl, erscheint sie hier noch einmal.`;
-		} catch {
+		} catch (cause) {
 			retryFailed = true;
-			message = `Die Mail an ${delivery.recipient_name} konnte nicht erneut gesendet werden.`;
+			message = errorMessage(
+				cause,
+				`Die Mail an ${delivery.recipient_name} konnte nicht erneut gesendet werden.`
+			);
 		}
 		await loadAdminWarnings();
 		pending = null;
@@ -147,16 +152,17 @@
 						<ul class="mt-2 list-disc space-y-1 pl-5 text-sm">
 							{#if series.import_failed}
 								<li>
-									Der letzte Import ist fehlgeschlagen{series.error_message
-										? `: ${series.error_message}`
-										: '.'}
+									Der letzte Import ist fehlgeschlagen.
+									{#if series.error_message}
+										<TechnicalDetails text={series.error_message} />
+									{/if}
 								</li>
 							{/if}
 							{#each series.findings as finding, index (index)}
 								<li>
 									{finding.edition_name ? `${finding.edition_name}, ` : ''}{FINDINGS[
 										finding.code
-									] ?? finding.code}: {finding.message}
+									] ?? finding.code}. <TechnicalDetails text={finding.message} />
 								</li>
 							{/each}
 						</ul>
