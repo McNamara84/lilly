@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		fetchAuthOptions,
 		register,
@@ -17,7 +17,14 @@
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { registerWithPasskey } from '#lib/passkeys/ceremonies.js';
 	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
+	import {
+		rememberOAuthReturn,
+		safeReturnPath,
+		takeOAuthReturn,
+		withReturnPath
+	} from '#lib/utils/sign-in-return.js';
 
 	let displayName = $state('');
 	// Keep server-rendered controls inactive until client event handlers are attached.
@@ -36,6 +43,7 @@
 	let passkeyLoading = $state(false);
 	let passkeyNotice = $state('');
 	const offline = getOfflineStatus();
+	const auth = getAuthState();
 	let authOptions = $state<AuthOptionsResponse | null>(null);
 	let serverFieldErrors = $state<Record<string, string>>({});
 
@@ -50,6 +58,29 @@
 	let trimmedDisplayName = $derived(displayName.trim());
 	let trimmedEmail = $derived(email.trim());
 	let privacyPolicyVersion = $derived(authOptions?.privacy_policy.version ?? '');
+
+	/** Google and GitHub lose the address of this page when they report an error. */
+	let rememberedTarget = $state<string | null>(null);
+	let target = $derived(safeReturnPath(page.url.searchParams.get('return_to')) ?? rememberedTarget);
+	let signInAddress = $derived(withReturnPath('login', target));
+	onMount(() => {
+		if (page.url.searchParams.has('oauth_error')) rememberedTarget = takeOAuthReturn();
+	});
+
+	$effect(() => {
+		if (auth.isLoading || !auth.isAuthenticated) return;
+		// The address changes on the way out, which must not start another navigation.
+		untrack(() => {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- safeReturnPath allows only paths within LILLY
+			void goto(target ?? resolve('/'), { replace: true });
+		});
+	});
+
+	async function openSignIn() {
+		const returnTo = target ? `&return_to=${encodeURIComponent(target)}` : '';
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- query params appended to resolved route
+		await goto(`${resolve('login')}?registered=true${returnTo}`);
+	}
 
 	$effect(() => {
 		void loadAuthOptions();
@@ -149,8 +180,7 @@
 				privacy_consent: privacyConsent,
 				privacy_policy_version: await requirePolicyVersion()
 			});
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- query params appended to resolved route
-			await goto(`${resolve('login')}?registered=true`);
+			await openSignIn();
 		} catch (err) {
 			const apiError = err as Error & { code?: string; fields?: Record<string, string> };
 			if (apiError.code === 'PRIVACY_POLICY_CHANGED') {
@@ -195,8 +225,7 @@
 				privacy_consent: true,
 				privacy_policy_version: privacyPolicyVersion
 			});
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- query params appended to resolved route
-			await goto(`${resolve('login')}?registered=true`);
+			await openSignIn();
 		} catch (cause) {
 			if (cause instanceof PasskeyCancelled) {
 				passkeyNotice =
@@ -225,6 +254,7 @@
 				privacy_consent: true,
 				privacy_policy_version: privacyPolicyVersion
 			});
+			rememberOAuthReturn(target);
 			window.location.assign(authorizationUrl);
 		} catch (cause) {
 			if ((cause as Error & { code?: string }).code === 'PRIVACY_POLICY_CHANGED') {
@@ -512,7 +542,8 @@
 			<p class="text-sm" style="color: var(--text-secondary);">
 				Bereits ein Konto?
 
-				<a href={resolve('login')} style="color: var(--color-brand-500);" class="font-medium">
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
+				<a href={signInAddress} style="color: var(--color-brand-500);" class="font-medium">
 					Anmelden
 				</a>
 			</p>

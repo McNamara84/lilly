@@ -14,7 +14,7 @@
 	import { isCurrentOfflineSession, offlineSessionVersion } from '#lib/offline/session.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import type { CachedDashboardStats } from '#lib/offline/types.js';
-	import { requireSignIn } from '#lib/utils/sign-in-return.js';
+	import { requireSignIn, takeOAuthReturn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
@@ -34,6 +34,16 @@
 		if (!auth.isLoading && !auth.isAuthenticated) {
 			requireSignIn();
 		}
+	});
+
+	$effect(() => {
+		// `initAuth` reads the address to release a device that was signed out before.
+		if (auth.isLoading || !auth.isAuthenticated) return;
+		// Google and GitHub always lead to this page.
+		if (!/[?&]oauth=(?:success|registered)(?:&|$)/.test(window.location.search)) return;
+		const target = takeOAuthReturn();
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- takeOAuthReturn allows only paths within LILLY
+		if (target) void goto(target, { replace: true });
 	});
 
 	$effect(() => {

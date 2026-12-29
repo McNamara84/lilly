@@ -1,8 +1,25 @@
+import { tick } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import RegisterPage from '../src/routes/register/+page.svelte';
 import { PasskeyCancelled, PasskeyError } from '#lib/passkeys/errors.js';
+import { rememberOAuthReturn, takeOAuthReturn } from '#lib/utils/sign-in-return.js';
+
+/** Reactive like the real store, so that the pages notice a new session. */
+const session = new SvelteMap([
+	['isLoading', false],
+	['isAuthenticated', false]
+]);
+const authState = {
+	get isLoading() {
+		return session.get('isLoading');
+	},
+	get isAuthenticated() {
+		return session.get('isAuthenticated');
+	}
+};
 
 const pageState = vi.hoisted(() => ({
 	url: new URL('http://localhost/register')
@@ -22,6 +39,8 @@ vi.mock('$app/navigation', () => ({
 
 vi.mock('$app/state', () => ({ page: pageState }));
 
+vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: () => authState }));
+
 const passkeys = vi.hoisted(() => ({ supported: vi.fn(), register: vi.fn() }));
 vi.mock('#lib/passkeys/browser.js', () => ({ passkeysSupported: passkeys.supported }));
 vi.mock('#lib/passkeys/ceremonies.js', () => ({ registerWithPasskey: passkeys.register }));
@@ -40,6 +59,9 @@ describe('Register Page', () => {
 		passkeys.supported.mockReturnValue(true);
 		pageState.url = new URL('http://localhost/register');
 		window.history.replaceState({}, '', '/register');
+		sessionStorage.clear();
+		session.set('isLoading', false);
+		session.set('isAuthenticated', false);
 		const { fetchAuthOptions } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
@@ -465,6 +487,61 @@ describe('Register Page', () => {
 		// Wait for the async operation to complete
 		await vi.waitFor(() => {
 			expect(mockGoto).toHaveBeenCalledWith('/login?registered=true');
+		});
+	});
+
+	describe('keeps the requested page', () => {
+		const target = 'http://localhost/register?return_to=%2Ftrades%2F5';
+
+		it('on the way back to the sign-in', async () => {
+			const { goto } = await import('$app/navigation');
+			const { register } = await import('#lib/api/auth.js');
+			vi.mocked(register).mockResolvedValue({ message: 'ok' });
+			pageState.url = new URL(target);
+			render(RegisterPage);
+			expect(screen.getByRole('link', { name: 'Anmelden' })).toHaveAttribute(
+				'href',
+				'/login?return_to=%2Ftrades%2F5'
+			);
+			await fillAllFields();
+			await userEvent.click(screen.getByTestId('privacy-consent-checkbox'));
+			await userEvent.click(screen.getByTestId('submit-button'));
+			await vi.waitFor(() =>
+				expect(goto).toHaveBeenCalledWith('/login?registered=true&return_to=%2Ftrades%2F5')
+			);
+		});
+
+		it.each([
+			['http://localhost/register?oauth_error=OAUTH_PROVIDER_DENIED', '/trades/5'],
+			[target, '/older'],
+			['http://localhost/register', '/older']
+		])('while Google registers the account (%s)', async (address, remembered) => {
+			const { startOAuth } = await import('#lib/api/auth.js');
+			vi.mocked(startOAuth).mockResolvedValue('#google-authorization');
+			rememberOAuthReturn(remembered);
+			pageState.url = new URL(address);
+			render(RegisterPage);
+			await userEvent.click(screen.getByTestId('privacy-consent-checkbox'));
+			await userEvent.click(await screen.findByTestId('oauth-google'));
+			await vi.waitFor(() => expect(window.location.hash).toBe('#google-authorization'));
+			expect(takeOAuthReturn()).toBe(address.includes('?') ? '/trades/5' : null);
+		});
+
+		it.each([
+			[target, '/trades/5'],
+			['http://localhost/register', '/']
+		])('for members with a session (%s)', async (address, expected) => {
+			const { goto } = await import('$app/navigation');
+			pageState.url = new URL(address);
+			session.set('isLoading', true);
+			session.set('isAuthenticated', true);
+			render(RegisterPage);
+			await tick();
+			expect(goto).not.toHaveBeenCalled();
+			session.set('isLoading', false);
+			await vi.waitFor(() =>
+				expect(vi.mocked(goto).mock.calls).toEqual([[expected, { replace: true }]])
+			);
 		});
 	});
 

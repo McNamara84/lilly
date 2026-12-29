@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import {
 		fetchAuthOptions,
 		login,
@@ -9,7 +9,7 @@
 		type LoginResponse,
 		type OAuthProvider
 	} from '#lib/api/auth.js';
-	import { deactivateAccountLocally, initAuth } from '#lib/stores/auth.svelte.js';
+	import { deactivateAccountLocally, getAuthState, initAuth } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -21,6 +21,12 @@
 	import { offerPasskeyAutofill, signInWithPasskey } from '#lib/passkeys/ceremonies.js';
 	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
+	import {
+		rememberOAuthReturn,
+		safeReturnPath,
+		takeOAuthReturn,
+		withReturnPath
+	} from '#lib/utils/sign-in-return.js';
 
 	// Keep server-rendered controls inactive until client event handlers are attached.
 	let ready = $state(false);
@@ -54,11 +60,37 @@
 	// Browsers allow only one passkey request at a time, so the autofill offer ends before a dialog.
 	let passkeyOffer: AbortController | undefined;
 	let disposed = false;
+	/** Set by `completeSignIn`, so that the new session does not leave the page a second time. */
+	let signingIn = false;
 	const offline = getOfflineStatus();
+	const auth = getAuthState();
 
 	let trimmedEmail = $derived(email.trim());
 	let oauthErrorCode = $derived(page.url.searchParams.get('oauth_error'));
 	let oauthError = $derived(oauthErrorMessage(oauthErrorCode));
+
+	/** Google and GitHub lose the address of this page when they report an error. */
+	let rememberedTarget = $state<string | null>(null);
+	let target = $derived(safeReturnPath(page.url.searchParams.get('return_to')) ?? rememberedTarget);
+	let registerAddress = $derived(withReturnPath('register', target));
+	onMount(() => {
+		if (oauthErrorCode) rememberedTarget = takeOAuthReturn();
+	});
+
+	$effect(() => {
+		if (auth.isLoading || !auth.isAuthenticated || signingIn) return;
+		// The address changes on the way out, which must not start another navigation.
+		untrack(() => {
+			// These ended every session. This tab has not noticed yet.
+			const sessionEnded = ['reset', 'recovered'].some((key) => page.url.searchParams.has(key));
+			if (!sessionEnded) void leave();
+		});
+	});
+
+	async function leave() {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- safeReturnPath allows only paths within LILLY
+		await goto(target ?? resolve('/'), { replace: true });
+	}
 
 	$effect(() => {
 		void loadAuthOptions();
@@ -163,14 +195,14 @@
 
 	async function completeSignIn(result: LoginResponse) {
 		passkeyOffer?.abort();
+		signingIn = true;
 		if (result.account_state === 'pending_deletion') {
 			await deactivateAccountLocally();
 			await goto(resolve('account/deletion'));
 			return;
 		}
 		await initAuth(true);
-		const returnTo = page.url.searchParams.get('return_to');
-		await goto(resolve(returnTo === '/oauth/link' ? '/oauth/link' : '/'));
+		await leave();
 	}
 
 	function showPasskeyFailure(cause: unknown) {
@@ -215,6 +247,7 @@
 		clearMessages();
 		try {
 			const authorizationUrl = await startOAuth(provider, 'login');
+			rememberOAuthReturn(target);
 			window.location.assign(authorizationUrl);
 		} catch (cause) {
 			errorMessage =
@@ -317,7 +350,8 @@
 					>
 						{oauthError}
 						{#if oauthErrorCode === 'OAUTH_REGISTRATION_REQUIRED'}
-							<a class="ml-1 underline" href={resolve('register')}>Jetzt registrieren</a>
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
+							<a class="ml-1 underline" href={registerAddress}>Jetzt registrieren</a>
 						{/if}
 					</div>
 				{/if}
@@ -472,7 +506,8 @@
 				<p class="text-sm" style="color: var(--text-secondary);">
 					Noch kein Konto?
 
-					<a href={resolve('register')} style="color: var(--color-brand-500);" class="font-medium">
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
+					<a href={registerAddress} style="color: var(--color-brand-500);" class="font-medium">
 						Registrieren
 					</a>
 				</p>

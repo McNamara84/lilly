@@ -1,9 +1,26 @@
+import { tick } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import LoginPage from '../src/routes/login/+page.svelte';
 import { PasskeyCancelled, PasskeyError } from '#lib/passkeys/errors.js';
 import { TwoFactorError } from '#lib/two-factor/errors.js';
+import { rememberOAuthReturn, takeOAuthReturn } from '#lib/utils/sign-in-return.js';
+
+/** Reactive like the real store, so that the pages notice a new session. */
+const session = new SvelteMap([
+	['isLoading', false],
+	['isAuthenticated', false]
+]);
+const authState = {
+	get isLoading() {
+		return session.get('isLoading');
+	},
+	get isAuthenticated() {
+		return session.get('isAuthenticated');
+	}
+};
 
 const pageState = vi.hoisted(() => ({
 	url: new URL('http://localhost/login')
@@ -29,7 +46,8 @@ vi.mock('$app/state', () => ({
 
 // Mock auth store
 vi.mock('#lib/stores/auth.svelte.js', () => ({
-	initAuth: vi.fn().mockResolvedValue(undefined),
+	getAuthState: () => authState,
+	initAuth: vi.fn(),
 	deactivateAccountLocally: vi.fn().mockResolvedValue(undefined)
 }));
 
@@ -64,6 +82,13 @@ describe('Login Page', () => {
 		passkeys.offer.mockResolvedValue(null);
 		pageState.url = new URL('http://localhost/login');
 		window.history.replaceState({}, '', '/login');
+		sessionStorage.clear();
+		session.set('isLoading', false);
+		session.set('isAuthenticated', false);
+		const { initAuth } = await import('#lib/stores/auth.svelte.js');
+		vi.mocked(initAuth).mockImplementation(async () => {
+			session.set('isAuthenticated', true);
+		});
 		const { fetchAuthOptions } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue({
 			privacy_policy: { version: 'test-v1', url: '/privacy' },
@@ -310,22 +335,116 @@ describe('Login Page', () => {
 		});
 	});
 
-	it('returns to account linking after a successful login', async () => {
-		pageState.url = new URL('http://localhost/login?return_to=%2Foauth%2Flink');
-		const { login } = await import('#lib/api/auth.js');
-		const { goto } = await import('$app/navigation');
-		vi.mocked(login).mockResolvedValue({
-			message: 'Login successful',
-			two_factor_required: false
+	describe('returns to the requested page', () => {
+		const target = 'http://localhost/login?return_to=%2Ftrades%2F5';
+
+		async function signInWithPassword(result: { two_factor_required: boolean }) {
+			const { login } = await import('#lib/api/auth.js');
+			vi.mocked(login).mockResolvedValue({ message: 'ok', ...result });
+			render(LoginPage);
+			await userEvent.type(screen.getByLabelText(/e-mail/i), 'demo@lilly.app');
+			await userEvent.type(screen.getByLabelText(/passwort/i), 'demo1234{Enter}');
+		}
+
+		async function expectOnly(address: string) {
+			const { goto } = await import('$app/navigation');
+			await vi.waitFor(() => expect(goto).toHaveBeenCalled());
+			await tick();
+			expect(vi.mocked(goto).mock.calls).toEqual([[address, { replace: true }]]);
+		}
+
+		it.each([
+			['/trades/5', '/trades/5'],
+			['/oauth/link', '/oauth/link'],
+			['//evil.example', '/'],
+			['/login', '/']
+		])('after the password (%s)', async (returnTo, expected) => {
+			pageState.url = new URL(`http://localhost/login?return_to=${encodeURIComponent(returnTo)}`);
+			await signInWithPassword({ two_factor_required: false });
+			await expectOnly(expected);
 		});
-		render(LoginPage);
-		const user = userEvent.setup();
 
-		await user.type(screen.getByLabelText(/e-mail/i), 'demo@lilly.app');
-		await user.type(screen.getByLabelText(/passwort/i), 'demo1234');
-		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
+		it('after the code of the second factor', async () => {
+			pageState.url = new URL(target);
+			twoFactor.finishTwoFactorLogin.mockResolvedValue({
+				message: 'ok',
+				two_factor_required: false
+			});
+			await signInWithPassword({ two_factor_required: true });
+			await userEvent.type(await screen.findByTestId('two-factor-code'), '123456{Enter}');
+			await expectOnly('/trades/5');
+		});
 
-		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/oauth/link'));
+		it.each(['button', 'autofill'])('after a passkey (%s)', async (way) => {
+			const { fetchAuthOptions } = await import('#lib/api/auth.js');
+			vi.mocked(fetchAuthOptions).mockResolvedValue(options({ passkeys: true }));
+			pageState.url = new URL(target);
+			if (way === 'autofill') passkeys.offer.mockResolvedValue({ message: 'ok' });
+			else passkeys.signIn.mockResolvedValue({ message: 'ok' });
+			render(LoginPage);
+			if (way === 'button') await userEvent.click(await screen.findByTestId('passkey-login'));
+			await expectOnly('/trades/5');
+		});
+
+		it.each([
+			[target, '/trades/5'],
+			['http://localhost/login', null]
+		])('after Google, which loses the address (%s)', async (address, expected) => {
+			const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
+			vi.mocked(fetchAuthOptions).mockResolvedValue(options({ google: true }));
+			vi.mocked(startOAuth).mockResolvedValue('#google-authorization');
+			rememberOAuthReturn('/older');
+			pageState.url = new URL(address);
+			render(LoginPage);
+			await userEvent.click(await screen.findByTestId('oauth-google'));
+			await vi.waitFor(() => expect(window.location.hash).toBe('#google-authorization'));
+			expect(takeOAuthReturn()).toBe(expected);
+		});
+
+		it('after another attempt when Google was cancelled', async () => {
+			rememberOAuthReturn('/trades/5');
+			pageState.url = new URL('http://localhost/login?oauth_error=OAUTH_REGISTRATION_REQUIRED');
+			await signInWithPassword({ two_factor_required: false });
+			expect(screen.getByRole('link', { name: 'Jetzt registrieren' })).toHaveAttribute(
+				'href',
+				'/register?return_to=%2Ftrades%2F5'
+			);
+			await expectOnly('/trades/5');
+		});
+
+		it('after registering first', () => {
+			pageState.url = new URL(target);
+			render(LoginPage);
+			expect(screen.getByRole('link', { name: 'Registrieren' })).toHaveAttribute(
+				'href',
+				'/register?return_to=%2Ftrades%2F5'
+			);
+		});
+
+		it.each([
+			[target, '/trades/5'],
+			['http://localhost/login', '/']
+		])('at once with a session, which is checked first (%s)', async (address, expected) => {
+			const { goto } = await import('$app/navigation');
+			pageState.url = new URL(address);
+			session.set('isLoading', true);
+			session.set('isAuthenticated', true);
+			render(LoginPage);
+			await tick();
+			expect(goto).not.toHaveBeenCalled();
+			session.set('isLoading', false);
+			await expectOnly(expected);
+		});
+
+		it.each(['reset', 'recovered'])('not with a session that %s has ended', async (parameter) => {
+			const { goto } = await import('$app/navigation');
+			pageState.url = new URL(`http://localhost/login?${parameter}=true`);
+			session.set('isAuthenticated', true);
+			render(LoginPage);
+			await screen.findByTestId('release-notes');
+			expect(screen.getByTestId('login-success')).toBeInTheDocument();
+			expect(goto).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('with a second factor', () => {
@@ -360,7 +479,7 @@ describe('Login Page', () => {
 			expect(code).toHaveValue('');
 			expect(code).toHaveFocus();
 			await userEvent.type(code, '123456{Enter}');
-			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/'));
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
 			expect(twoFactor.finishTwoFactorLogin).toHaveBeenLastCalledWith('123456');
 			expect(initAuth).toHaveBeenCalledWith(true);
 		});
@@ -569,18 +688,9 @@ describe('Login Page', () => {
 			passkeys.signIn.mockResolvedValue({ message: 'ok' });
 			await renderWithPasskeys();
 			await userEvent.click(screen.getByTestId('passkey-login'));
-			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/'));
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
 			expect(initAuth).toHaveBeenCalledWith(true);
 			expect(passkeys.offer.mock.calls[0][0].aborted).toBe(true);
-		});
-
-		it('returns to a pending provider link', async () => {
-			const { goto } = await import('$app/navigation');
-			pageState.url = new URL('http://localhost/login?return_to=/oauth/link');
-			passkeys.signIn.mockResolvedValue({ message: 'ok' });
-			await renderWithPasskeys();
-			await userEvent.click(screen.getByTestId('passkey-login'));
-			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/oauth/link'));
 		});
 
 		it('leads accounts scheduled for deletion to the withdrawal page', async () => {
@@ -629,7 +739,7 @@ describe('Login Page', () => {
 			const { goto } = await import('$app/navigation');
 			passkeys.offer.mockResolvedValue({ message: 'ok' });
 			await renderWithPasskeys();
-			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/'));
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
 			expect(screen.getByTestId('email-input')).toHaveAttribute(
 				'autocomplete',
 				'username webauthn'

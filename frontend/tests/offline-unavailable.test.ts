@@ -33,6 +33,7 @@ vi.mock('#lib/api/auth.js', () => ({
 	startOAuth: vi.fn()
 }));
 vi.mock('#lib/stores/auth.svelte.js', () => ({
+	getAuthState: () => ({ isLoading: false, isAuthenticated: false }),
 	initAuth: vi.fn().mockResolvedValue(undefined),
 	deactivateAccountLocally: vi.fn().mockResolvedValue(undefined)
 }));

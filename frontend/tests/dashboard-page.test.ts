@@ -13,6 +13,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import DashboardPage from '../src/routes/+page.svelte';
 import { readingProgress } from './fixtures/reading';
+import { rememberOAuthReturn, takeOAuthReturn } from '#lib/utils/sign-in-return.js';
 
 const mockGetAuthState = vi.fn();
 const mockPerformLogout = vi.fn();
@@ -740,6 +741,57 @@ describe('Dashboard Page', () => {
 
 		await waitFor(() => {
 			expect(goto).toHaveBeenCalledWith('/login', { replace: true });
+		});
+	});
+
+	describe('after Google or GitHub', () => {
+		const session = new SvelteMap([['loading', true]]);
+
+		beforeEach(() => {
+			sessionStorage.clear();
+			session.set('loading', true);
+			mockGetAuthState.mockReturnValue({
+				user: { id: 1, display_name: 'Collector' },
+				get isLoading() {
+					return session.get('loading');
+				},
+				get isAuthenticated() {
+					return !session.get('loading');
+				}
+			});
+		});
+		afterEach(() => window.history.replaceState({}, '', '/'));
+
+		it.each(['success', 'registered'])(
+			'returns to the requested page once the session is confirmed (%s)',
+			async (outcome) => {
+				const { goto } = await import('$app/navigation');
+				window.history.replaceState({}, '', `/?oauth=${outcome}`);
+				rememberOAuthReturn('/trades/5');
+				render(DashboardPage);
+				await tick();
+				// The store still needs the address to release a device that was signed out.
+				expect(goto).not.toHaveBeenCalled();
+
+				session.set('loading', false);
+				await waitFor(() =>
+					expect(vi.mocked(goto).mock.calls).toEqual([['/trades/5', { replace: true }]])
+				);
+				expect(takeOAuthReturn()).toBeNull();
+			}
+		);
+
+		it.each([
+			['/?oauth=success', null],
+			['/', '/trades/5']
+		])('stays here without a target or without a new sign-in (%s)', async (address, target) => {
+			const { goto } = await import('$app/navigation');
+			window.history.replaceState({}, '', address);
+			rememberOAuthReturn(target);
+			session.set('loading', false);
+			render(DashboardPage);
+			await tick();
+			expect(goto).not.toHaveBeenCalled();
 		});
 	});
 

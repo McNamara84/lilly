@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import OAuthLinkPage from '../src/routes/oauth/link/+page.svelte';
+import { rememberOAuthReturn } from '#lib/utils/sign-in-return.js';
 
 const authState = vi.hoisted(() => ({
 	user: null as null | { display_name: string },
@@ -24,6 +25,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 describe('OAuth link page', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		sessionStorage.clear();
 		authState.user = null;
 		authState.isLoading = false;
 		authState.isAuthenticated = false;
@@ -76,19 +78,26 @@ describe('OAuth link page', () => {
 		expect(await screen.findByText(new RegExp(`${label}-Adresse`))).toBeInTheDocument();
 	});
 
-	it('links only after explicit confirmation by an authenticated user', async () => {
-		authState.user = { display_name: 'Collector' };
-		authState.isAuthenticated = true;
-		const { confirmOAuthLink } = await import('#lib/api/auth.js');
-		const { goto } = await import('$app/navigation');
-		vi.mocked(confirmOAuthLink).mockResolvedValue(undefined);
-		render(OAuthLinkPage);
+	it.each([
+		[null, '/profile'],
+		['/trades/5', '/trades/5']
+	])(
+		'links only after explicit confirmation by an authenticated user (%s)',
+		async (target, next) => {
+			rememberOAuthReturn(target);
+			authState.user = { display_name: 'Collector' };
+			authState.isAuthenticated = true;
+			const { confirmOAuthLink } = await import('#lib/api/auth.js');
+			const { goto } = await import('$app/navigation');
+			vi.mocked(confirmOAuthLink).mockResolvedValue(undefined);
+			render(OAuthLinkPage);
 
-		await userEvent.setup().click(await screen.findByTestId('oauth-link-confirm'));
+			await userEvent.setup().click(await screen.findByTestId('oauth-link-confirm'));
 
-		expect(confirmOAuthLink).toHaveBeenCalledWith('one-time-confirmation');
-		expect(goto).toHaveBeenCalledWith('/profile');
-	});
+			expect(confirmOAuthLink).toHaveBeenCalledWith('one-time-confirmation');
+			expect(goto).toHaveBeenCalledWith(next);
+		}
+	);
 
 	it('shows a confirmation failure without navigating', async () => {
 		authState.user = { display_name: 'Wrong Collector' };
@@ -133,7 +142,11 @@ describe('OAuth link page', () => {
 		expect(await screen.findByRole('alert')).toHaveTextContent(/abgelaufen oder nicht vorhanden/i);
 	});
 
-	it('allows an unauthenticated pending link to be cancelled', async () => {
+	it.each([
+		[null, '/login'],
+		['/trades/5', '/login?return_to=%2Ftrades%2F5']
+	])('allows an unauthenticated pending link to be cancelled (%s)', async (target, next) => {
+		rememberOAuthReturn(target);
 		const { cancelOAuthLink } = await import('#lib/api/auth.js');
 		const { goto } = await import('$app/navigation');
 		vi.mocked(cancelOAuthLink).mockResolvedValue(undefined);
@@ -142,7 +155,7 @@ describe('OAuth link page', () => {
 		await userEvent.setup().click(await screen.findByTestId('oauth-link-cancel'));
 
 		expect(cancelOAuthLink).toHaveBeenCalledOnce();
-		expect(goto).toHaveBeenCalledWith('/login');
+		expect(goto).toHaveBeenCalledWith(next);
 	});
 
 	it('returns an authenticated user to the profile after cancelling', async () => {

@@ -8,6 +8,7 @@
 		type PendingOAuthLink
 	} from '#lib/api/auth.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
+	import { takeOAuthReturn, withReturnPath } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
 	let pending = $state<PendingOAuthLink | null>(null);
@@ -42,7 +43,8 @@
 		error = '';
 		try {
 			await confirmOAuthLink(confirmationToken);
-			await goto(resolve('profile'));
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- takeOAuthReturn allows only paths within LILLY
+			await goto(takeOAuthReturn() ?? resolve('profile'));
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : 'Verknüpfung ist fehlgeschlagen.';
 		} finally {
@@ -54,7 +56,10 @@
 		saving = true;
 		try {
 			await cancelOAuthLink();
-			await goto(resolve(auth.isAuthenticated ? '/profile' : '/login'));
+			await goto(
+				// eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route
+				auth.isAuthenticated ? resolve('profile') : withReturnPath('login', takeOAuthReturn())
+			);
 		} catch (cause) {
 			error =
 				cause instanceof Error ? cause.message : 'Verknüpfung konnte nicht abgebrochen werden.';
