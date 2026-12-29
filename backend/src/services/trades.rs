@@ -10,10 +10,13 @@ use crate::db::{
 use crate::error::AppError;
 use crate::models::reports::RatingModeration;
 use crate::models::trade_matching::{
-    CreateTradeProposalRequest, PaginatedTradesResponse, TradeItemResponse, TradeListRow,
-    TradePageParams, TradePartnerResponse, TradeResponse,
+    CreateTradeProposalRequest, OneSidedTrades, PaginatedTradesResponse, TradeItemResponse,
+    TradeListRow, TradePageParams, TradePartnerResponse, TradeResponse,
 };
 use crate::models::trade_ratings::{RatingSummary, TradeRatingResponse, TradeRatingRow};
+
+const MAX_ONE_SIDED_TRADES: u32 = 100;
+const CANCELLED_BY_ADMIN: &str = "cancelled_by_admin";
 
 pub async fn create_proposal(
     pool: &MySqlPool,
@@ -211,6 +214,14 @@ async fn cancel_trade_once(pool: &MySqlPool, user_id: u32, trade_id: u32) -> Res
             "invalid_trade_transition",
         ));
     }
+    // The parcel has arrived, so the other side must be able to complete the trade. A proposed
+    // trade has no confirmations.
+    if trade_workflow::count_completion_confirmations(&mut transaction, trade_id).await? > 0 {
+        return Err(conflict(
+            "The receipt was already confirmed, so the trade can no longer be cancelled",
+            "trade_receipt_confirmed",
+        ));
+    }
     trade_workflow::cancel_trade(&mut transaction, trade_id, "cancelled_by_participant").await?;
     let recipient_id = if trade.initiator_id == Some(user_id) {
         trade.responder_id
@@ -230,6 +241,61 @@ async fn cancel_trade_once(pool: &MySqlPool, user_id: u32, trade_id: u32) -> Res
         &json!({ "trade_id": trade_id }),
     )
     .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Trades that hang because one member never confirms the receipt.
+pub async fn list_one_sided(pool: &MySqlPool) -> Result<OneSidedTrades, AppError> {
+    Ok(OneSidedTrades {
+        total: trade_workflow::count_one_sided_trades(pool).await?,
+        trades: trade_workflow::find_one_sided_trades(pool, MAX_ONE_SIDED_TRADES).await?,
+    })
+}
+
+/// Ends such a trade for both members. Their collections stay as they are.
+pub async fn cancel_one_sided(pool: &MySqlPool, trade_id: u32) -> Result<(), AppError> {
+    retry_transaction("cancel one-sided trade", || {
+        cancel_one_sided_once(pool, trade_id)
+    })
+    .await
+}
+
+async fn cancel_one_sided_once(pool: &MySqlPool, trade_id: u32) -> Result<(), AppError> {
+    let mut transaction = pool.begin().await?;
+    let trade = trade_workflow::lock_trade(&mut transaction, trade_id)
+        .await?
+        .ok_or_else(resource_not_found)?;
+    if trade.cancellation_reason.as_deref() == Some(CANCELLED_BY_ADMIN) {
+        transaction.commit().await?;
+        return Ok(());
+    }
+    if trade.status != "accepted"
+        || trade_workflow::count_completion_confirmations(&mut transaction, trade_id).await? != 1
+    {
+        return Err(conflict(
+            "Only an accepted trade with exactly one confirmation can be ended",
+            "trade_not_one_sided",
+        ));
+    }
+    trade_workflow::cancel_trade(&mut transaction, trade_id, CANCELLED_BY_ADMIN).await?;
+    for participant_id in [trade.initiator_id, trade.responder_id]
+        .into_iter()
+        .flatten()
+    {
+        notifications::insert_notification(
+            &mut transaction,
+            participant_id,
+            None,
+            "trade_cancelled",
+            trade.match_id,
+            Some(trade_id),
+            None,
+            &format!("trade:{trade_id}:cancelled"),
+            &json!({ "trade_id": trade_id }),
+        )
+        .await?;
+    }
     transaction.commit().await?;
     Ok(())
 }

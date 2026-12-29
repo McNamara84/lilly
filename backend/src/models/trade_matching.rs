@@ -445,6 +445,33 @@ pub struct TradeResponse {
     pub updated_at: NaiveDateTime,
 }
 
+/// Accepted trades in which only one member has confirmed the receipt.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = trade_matching::OneSidedTrades)]
+pub struct OneSidedTrades {
+    /// Number of all such trades, also of those beyond the returned ones.
+    pub total: u32,
+    /// Oldest confirmation first, at most 100.
+    pub trades: Vec<OneSidedTrade>,
+}
+
+/// A trade as administrators see it, without its messages.
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = trade_matching::OneSidedTrade)]
+pub struct OneSidedTrade {
+    pub id: u32,
+    /// Name of the member who has confirmed the receipt.
+    pub confirmed_by: String,
+    /// Name of the member whose confirmation is missing.
+    pub waiting_for: String,
+    /// Number of copies of both sides.
+    pub issue_count: u32,
+    #[schema(format = "local-date-time")]
+    pub accepted_at: NaiveDateTime,
+    #[schema(format = "local-date-time")]
+    pub confirmed_at: NaiveDateTime,
+}
+
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = trade_matching::PaginatedTradesResponse)]
 pub struct PaginatedTradesResponse {

@@ -3,7 +3,9 @@ use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder, Transaction};
 
 use crate::db::editions::{EntryTarget, cover_columns, edition_columns, join_substitute_cover};
 use crate::db::notifications;
-use crate::models::trade_matching::{TradeItemViewRow, TradeListRow, TradePageParams, TradeRecord};
+use crate::models::trade_matching::{
+    OneSidedTrade, TradeItemViewRow, TradeListRow, TradePageParams, TradeRecord,
+};
 
 #[derive(Debug, sqlx::FromRow)]
 #[allow(dead_code)]
@@ -192,6 +194,22 @@ pub async fn lock_trade_for_participant(
     .bind(trade_id)
     .bind(user_id)
     .bind(user_id)
+    .fetch_optional(&mut **transaction)
+    .await
+}
+
+/// Without a check of the participants, only for administrators.
+pub async fn lock_trade(
+    transaction: &mut Transaction<'_, MySql>,
+    trade_id: u32,
+) -> Result<Option<TradeRecord>, sqlx::Error> {
+    sqlx::query_as::<_, TradeRecord>(
+        "SELECT id, match_id, initiator_id, responder_id, status,
+                cancellation_reason, proposed_at, accepted_at, cancelled_at,
+                completed_at, created_at, updated_at
+         FROM trades WHERE id = ? FOR UPDATE",
+    )
+    .bind(trade_id)
     .fetch_optional(&mut **transaction)
     .await
 }
@@ -404,6 +422,41 @@ pub async fn cancel_trade(
     .execute(connection)
     .await?;
     Ok(())
+}
+
+/// The second confirmation completes a trade in the same transaction, so every confirmation of an
+/// accepted trade is the only one.
+pub async fn count_one_sided_trades(pool: &MySqlPool) -> Result<u32, sqlx::Error> {
+    let count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM trades t
+         JOIN trade_completion_confirmations c ON c.trade_id = t.id
+         WHERE t.status = 'accepted'",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+}
+
+pub async fn find_one_sided_trades(
+    pool: &MySqlPool,
+    limit: u32,
+) -> Result<Vec<OneSidedTrade>, sqlx::Error> {
+    sqlx::query_as::<_, OneSidedTrade>(
+        "SELECT t.id, confirmed.display_name AS confirmed_by, waiting.display_name AS waiting_for,
+                (SELECT CAST(COUNT(*) AS UNSIGNED) FROM trade_items ti
+                 WHERE ti.trade_id = t.id) AS issue_count,
+                t.accepted_at, c.confirmed_at
+         FROM trades t
+         JOIN trade_completion_confirmations c ON c.trade_id = t.id
+         JOIN users confirmed ON confirmed.id = c.user_id
+         JOIN users waiting ON waiting.id = IF(t.initiator_id = c.user_id, t.responder_id,
+                                               t.initiator_id)
+         WHERE t.status = 'accepted'
+         ORDER BY c.confirmed_at, t.id LIMIT ?",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await
 }
 
 pub async fn count_trades(

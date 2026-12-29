@@ -5,12 +5,12 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 
 use super::AppState;
-use crate::auth::middleware::AuthUser;
+use crate::auth::middleware::{AdminUser, AuthUser};
 use crate::db::trades;
 use crate::error::AppError;
 use crate::models::trade_matching::{
-    CreateTradeProposalRequest, PageParams, PaginatedMatchesResponse, PaginatedTradesResponse,
-    TradeMatchResponse, TradePageParams, TradeResponse,
+    CreateTradeProposalRequest, OneSidedTrades, PageParams, PaginatedMatchesResponse,
+    PaginatedTradesResponse, TradeMatchResponse, TradePageParams, TradeResponse,
 };
 use crate::models::trade_ratings::RateTradeRequest;
 use crate::models::trades::{
@@ -19,6 +19,7 @@ use crate::models::trades::{
     TradeOfferResponse, WantedCandidateEditionParams, WantedCandidateResponse, WantedEntryResponse,
     normalize_bulk_issue_ids,
 };
+use crate::services::transaction_retry::retry_transaction;
 use crate::services::{
     trade_matching as matching_service, trade_ratings as rating_service, trades as trade_service,
 };
@@ -45,6 +46,8 @@ pub fn openapi_router() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(cancel_trade))
         .routes(utoipa_axum::routes!(complete_trade))
         .routes(utoipa_axum::routes!(rate_trade, withdraw_trade_rating))
+        .routes(utoipa_axum::routes!(list_one_sided_trades))
+        .routes(utoipa_axum::routes!(cancel_one_sided_trade))
 }
 
 #[utoipa::path(
@@ -232,7 +235,7 @@ async fn accept_trade(
     operation_id = "trades_cancel_trade",
     tag = "trades",
     summary = "Cancel trade",
-    description = "Cancel trade. Requires an active account; resource ownership and visibility are checked by the backend.",
+    description = "Cancel a proposed or accepted trade. Once a participant has confirmed the receipt, neither side can cancel it any more; an administrator can still end it. Requires an active account; resource ownership and visibility are checked by the backend.",
     security(("accessCookie" = [])),
     params(("trade_id" = u32, Path, description = "trade id", minimum = 1)),
     responses(
@@ -572,31 +575,10 @@ async fn delete_wanted_entry(
         return Err(wanted_entry_not_found());
     }
 
-    let wanted =
-        crate::db::collection::find_entry_by_id_and_user(&state.inner.pool, entry_id, auth.user_id)
-            .await?;
-    if wanted.as_ref().is_none_or(|entry| entry.status != "wanted") {
-        return Err(wanted_entry_not_found());
-    }
-    let mut transaction = state.inner.pool.begin().await?;
-    matching_service::prepare_entry_mutation_in_transaction(
-        &mut transaction,
-        auth.user_id,
-        entry_id,
-        None,
-    )
+    let photo_storage_keys = retry_transaction("delete wanted entry", || {
+        delete_wanted_entry_once(&state.inner.pool, auth.user_id, entry_id)
+    })
     .await?;
-    let photo_storage_keys =
-        crate::db::media::enqueue_entry_photo_deletions(&mut transaction, entry_id, auth.user_id)
-            .await?;
-    let deleted =
-        trades::delete_wanted_entry_on_connection(&mut transaction, auth.user_id, entry_id).await?;
-    if !deleted {
-        return Err(wanted_entry_not_found());
-    }
-
-    crate::db::trade_matching::reconcile_user_matches(&mut transaction, auth.user_id).await?;
-    transaction.commit().await?;
 
     for storage_key in photo_storage_keys {
         if let Err(error) = crate::services::media::process_deletion_key(
@@ -613,8 +595,91 @@ async fn delete_wanted_entry(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Returns the storage keys of the photos whose files have to be deleted after the commit.
+async fn delete_wanted_entry_once(
+    pool: &sqlx::MySqlPool,
+    user_id: u32,
+    entry_id: u32,
+) -> Result<Vec<String>, AppError> {
+    let wanted = crate::db::collection::find_entry_by_id_and_user(pool, entry_id, user_id).await?;
+    if wanted.as_ref().is_none_or(|entry| entry.status != "wanted") {
+        return Err(wanted_entry_not_found());
+    }
+    let mut transaction = pool.begin().await?;
+    matching_service::prepare_entry_mutation_in_transaction(
+        &mut transaction,
+        user_id,
+        entry_id,
+        None,
+    )
+    .await?;
+    let photo_storage_keys =
+        crate::db::media::enqueue_entry_photo_deletions(&mut transaction, entry_id, user_id)
+            .await?;
+    if !trades::delete_wanted_entry_on_connection(&mut transaction, user_id, entry_id).await? {
+        return Err(wanted_entry_not_found());
+    }
+    crate::db::trade_matching::reconcile_user_matches(&mut transaction, user_id).await?;
+    transaction.commit().await?;
+    Ok(photo_storage_keys)
+}
+
 fn wanted_entry_not_found() -> AppError {
     AppError::NotFound("Wanted entry not found".to_string())
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/trades",
+    operation_id = "trades_list_one_sided",
+    tag = "admin",
+    summary = "List one-sided trades",
+    description = "Accepted trades in which only one member has confirmed the receipt, the oldest confirmation first. The members can no longer cancel them. At most 100 trades are returned, without their messages; total counts all of them. Requires the Admin role.",
+    security(("accessCookie" = [])),
+    responses(
+        (status = 200, description = "One-sided trades", body = OneSidedTrades),
+        (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
+        (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
+        (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
+        (status = 500, description = "Internal server error", body = crate::openapi::ApiError)
+    )
+)]
+async fn list_one_sided_trades(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+) -> Result<Json<OneSidedTrades>, AppError> {
+    Ok(Json(
+        trade_service::list_one_sided(&state.inner.pool).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/trades/{id}/cancel",
+    operation_id = "trades_cancel_one_sided",
+    tag = "admin",
+    summary = "End one-sided trade",
+    description = "Cancel an accepted trade in which only one member has confirmed the receipt. The collections of both members stay unchanged, their copies are free again and both are notified. A retry succeeds without effect. Requires the Admin role.",
+    security(("accessCookie" = [])),
+    params(("id" = u32, Path, description = "trade id", minimum = 1)),
+    responses(
+        (status = 204, description = "Trade ended"),
+        (status = 400, description = "Invalid request", body = crate::openapi::ApiError),
+        (status = 401, description = "Authentication required", body = crate::openapi::ApiError),
+        (status = 403, description = "Operation forbidden", body = crate::openapi::ApiError),
+        (status = 404, description = "Trade not found", body = crate::openapi::ApiError),
+        (status = 409, description = "The trade is not accepted or does not have exactly one confirmation", body = crate::openapi::ApiError),
+        (status = 429, description = "Rate limit exceeded", body = crate::openapi::ApiError, headers(("Retry-After" = u64, description = "Seconds until retry"))),
+        (status = 500, description = "Internal server error", body = crate::openapi::ApiError)
+    )
+)]
+async fn cancel_one_sided_trade(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<u32>,
+) -> Result<StatusCode, AppError> {
+    trade_service::cancel_one_sided(&state.inner.pool, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -1030,6 +1095,72 @@ mod tests {
             .await
             .expect("series fixture must be deleted");
         let _ = tokio::fs::remove_dir_all(media_root).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn deleting_a_wish_survives_a_rolled_back_transaction() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        // Session variables survive the rollback and keep the fault away from other tests.
+        let pool = MySqlPoolOptions::new()
+            .max_connections(1)
+            .connect(&database_url)
+            .await
+            .unwrap();
+        crate::db::migrate_test_database(&pool).await.unwrap();
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let mut cleanup = crate::db::test_cleanup::DatabaseTestCleanup::new(pool.clone());
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let owner = insert_user(&pool, &format!("wish-retry-{suffix}@example.test")).await;
+        cleanup.defer("DELETE FROM users WHERE id = ?", &[owner]);
+        let series = insert_series(&pool, &format!("wish-retry-{suffix}")).await;
+        cleanup.defer("DELETE FROM series WHERE id = ?", &[series]);
+        let issue = insert_issue(&pool, series, 1, "Wish Retry").await;
+        let wish = insert_entry(&pool, owner, issue, "wanted", None).await;
+        cleanup.defer("DROP TRIGGER IF EXISTS lilly_test_wish_retry", &[]);
+        sqlx::query("DROP TRIGGER IF EXISTS lilly_test_wish_retry")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TRIGGER lilly_test_wish_retry AFTER DELETE ON collection_entries FOR EACH ROW
+             BEGIN
+               IF @lilly_wish_remaining > 0 THEN
+                 SET @lilly_wish_remaining = @lilly_wish_remaining - 1;
+                 SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1020, MESSAGE_TEXT = 'Injected change';
+               END IF;
+             END",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("SET @lilly_wish_remaining = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let deleted = test_router(pool.clone(), std::env::temp_dir().join("lilly-wish-retry"))
+            .oneshot(request(
+                Method::DELETE,
+                &format!("/api/v1/me/wanted/{wish}"),
+                "",
+                Some(owner),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+        assert_eq!(entry_count(&pool, wish).await, 0);
+        let remaining: i64 = sqlx::query_scalar("SELECT @lilly_wish_remaining")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(remaining, 0);
+
+        cleanup.finish().await.unwrap();
     }
 
     fn lazy_pool() -> MySqlPool {

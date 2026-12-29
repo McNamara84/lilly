@@ -5440,6 +5440,70 @@
         ],
         "type": "object"
       },
+      "trade_matching.OneSidedTrade": {
+        "description": "A trade as administrators see it, without its messages.",
+        "properties": {
+          "accepted_at": {
+            "format": "local-date-time",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "format": "local-date-time",
+            "type": "string"
+          },
+          "confirmed_by": {
+            "description": "Name of the member who has confirmed the receipt.",
+            "type": "string"
+          },
+          "id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "issue_count": {
+            "description": "Number of copies of both sides.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting_for": {
+            "description": "Name of the member whose confirmation is missing.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "confirmed_by",
+          "waiting_for",
+          "issue_count",
+          "accepted_at",
+          "confirmed_at"
+        ],
+        "type": "object"
+      },
+      "trade_matching.OneSidedTrades": {
+        "description": "Accepted trades in which only one member has confirmed the receipt.",
+        "properties": {
+          "total": {
+            "description": "Number of all such trades, also of those beyond the returned ones.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trades": {
+            "description": "Oldest confirmation first, at most 100.",
+            "items": {
+              "$ref": "#/components/schemas/trade_matching.OneSidedTrade"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "total",
+          "trades"
+        ],
+        "type": "object"
+      },
       "trade_matching.PaginatedMatchesResponse": {
         "properties": {
           "data": {
@@ -9358,6 +9422,196 @@
           }
         ],
         "summary": "Deactivate edition",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/trades": {
+      "get": {
+        "description": "Accepted trades in which only one member has confirmed the receipt, the oldest confirmation first. The members can no longer cancel them. At most 100 trades are returned, without their messages; total counts all of them. Requires the Admin role.",
+        "operationId": "trades_list_one_sided",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/trade_matching.OneSidedTrades"
+                }
+              }
+            },
+            "description": "One-sided trades"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "List one-sided trades",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/trades/{id}/cancel": {
+      "post": {
+        "description": "Cancel an accepted trade in which only one member has confirmed the receipt. The collections of both members stay unchanged, their copies are free again and both are notified. A retry succeeds without effect. Requires the Admin role.",
+        "operationId": "trades_cancel_one_sided",
+        "parameters": [
+          {
+            "description": "trade id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Trade ended"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Trade not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The trade is not accepted or does not have exactly one confirmation"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "accessCookie": []
+          }
+        ],
+        "summary": "End one-sided trade",
         "tags": [
           "admin"
         ]
@@ -19603,7 +19857,7 @@
     },
     "/api/v1/me/trades/{trade_id}/cancel": {
       "post": {
-        "description": "Cancel trade. Requires an active account; resource ownership and visibility are checked by the backend.",
+        "description": "Cancel a proposed or accepted trade. Once a participant has confirmed the receipt, neither side can cancel it any more; an administrator can still end it. Requires an active account; resource ownership and visibility are checked by the backend.",
         "operationId": "trades_cancel_trade",
         "parameters": [
           {
