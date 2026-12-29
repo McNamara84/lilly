@@ -239,7 +239,9 @@ describe('Public Profile Page', () => {
 		render(PublicProfilePage);
 
 		await waitFor(() => expect(screen.getByTestId('private-profile')).toBeInTheDocument());
-		expect(screen.getByText(/existiert nicht oder ist privat/)).toBeInTheDocument();
+		expect(screen.getByText('Dieses Profil existiert nicht oder ist privat.')).toBeInTheDocument();
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Profil nicht gefunden');
+		expect(document.title).toBe('Profil nicht gefunden – LILLY');
 	});
 
 	it('rejects invalid user ids locally', async () => {
@@ -251,8 +253,8 @@ describe('Public Profile Page', () => {
 		expect(mocks.fetchPublicProfile).not.toHaveBeenCalled();
 	});
 
-	it('rejects unsafe numeric user ids locally', async () => {
-		mocks.page.params.id = '9007199254740992';
+	it('rejects user ids that nobody can have locally', async () => {
+		mocks.page.params.id = '4294967296';
 
 		render(PublicProfilePage);
 
@@ -261,11 +263,14 @@ describe('Public Profile Page', () => {
 	});
 
 	it('reports unexpected public-profile failures', async () => {
-		mocks.fetchPublicProfile.mockRejectedValue(new UserError('Netzwerkfehler'));
+		mocks.fetchPublicProfile.mockRejectedValueOnce(new UserError('Netzwerkfehler'));
 
 		render(PublicProfilePage);
 
 		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Netzwerkfehler'));
+		await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+		expect(await screen.findByTestId('public-profile')).toBeInTheDocument();
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 
 	it('uses the fallback message for an untyped public-profile failure', async () => {
@@ -481,20 +486,43 @@ describe('Public Collection Page', () => {
 		render(PublicCollectionPage);
 
 		await waitFor(() => expect(screen.getByTestId('private-collection')).toBeInTheDocument());
-		expect(screen.getByText(/existiert nicht oder ist privat/)).toBeInTheDocument();
+		expect(screen.getByText('Diese Sammlung existiert nicht oder ist privat.')).toBeInTheDocument();
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sammlung nicht gefunden');
+		expect(document.title).toBe('Sammlung nicht gefunden – LILLY');
 	});
 
-	it('rejects invalid ids locally and reports unexpected failures', async () => {
-		mocks.page.params.id = '0';
-		const invalidView = render(PublicCollectionPage);
+	it.each(['0', 'abc', '4294967296'])('rejects the invalid id "%s" locally', async (id) => {
+		mocks.page.params.id = id;
+		render(PublicCollectionPage);
 		await waitFor(() => expect(screen.getByTestId('private-collection')).toBeInTheDocument());
 		expect(mocks.fetchPublicCollection).not.toHaveBeenCalled();
-		invalidView.unmount();
+	});
 
-		mocks.page.params.id = '7';
+	it('asks for the same page again after a failure', async () => {
+		mocks.fetchPublicCollection
+			.mockResolvedValueOnce({ data: [collectionEntry()], page: 1, per_page: 60, total: 61 })
+			.mockRejectedValueOnce(new UserError('Netzwerkfehler'))
+			.mockResolvedValueOnce({ data: [collectionEntry()], page: 2, per_page: 60, total: 61 });
+		render(PublicCollectionPage);
+		await userEvent.click(await screen.findByRole('button', { name: 'Weiter' }));
+		await userEvent.click(await screen.findByRole('button', { name: 'Erneut versuchen' }));
+		expect(await screen.findByText('Seite 2 von 2')).toBeInTheDocument();
+		expect(mocks.fetchPublicCollection).toHaveBeenLastCalledWith(7, 2, 60);
+	});
+
+	it('reports unexpected failures', async () => {
 		mocks.fetchPublicCollection.mockRejectedValueOnce(new UserError('Netzwerkfehler'));
 		render(PublicCollectionPage);
 		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Netzwerkfehler'));
+		mocks.fetchPublicCollection.mockResolvedValueOnce({
+			data: [collectionEntry()],
+			page: 1,
+			per_page: 60,
+			total: 1
+		});
+		await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+		expect(await screen.findByTestId('public-collection-entry')).toBeInTheDocument();
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Öffentliche Sammlung');
 	});
 
 	it('uses the fallback message for an untyped public-collection failure', async () => {

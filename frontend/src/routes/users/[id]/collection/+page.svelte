@@ -6,7 +6,9 @@
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import CollectionNote from '#lib/components/collection/CollectionNote.svelte';
 	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
-	import { errorMessage } from '#lib/errors/index.js';
+	import { errorMessage, isNotFound } from '#lib/errors/index.js';
+	import PageNotice from '#lib/components/ui/PageNotice.svelte';
+	import { isPossibleId } from '#lib/utils/route-id.js';
 
 	const PER_PAGE = 60;
 
@@ -31,7 +33,7 @@
 		loading = true;
 		notFound = false;
 		error = null;
-		if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+		if (!isPossibleId(targetUserId)) {
 			notFound = true;
 			loading = false;
 			return;
@@ -50,7 +52,9 @@
 		} catch (cause) {
 			if (request !== latestRequest) return;
 			entries = [];
-			if ((cause as Error & { status?: number }).status === 404) notFound = true;
+			// The next attempt asks for the same page.
+			currentPage = targetPage;
+			if (isNotFound(cause)) notFound = true;
 			else error = errorMessage(cause, 'Die Sammlung konnte nicht geladen werden.');
 		} finally {
 			if (request === latestRequest) loading = false;
@@ -65,24 +69,30 @@
 </script>
 
 <svelte:head>
-	<title>Öffentliche Sammlung – LILLY</title>
+	<title>{notFound ? 'Sammlung nicht gefunden' : 'Öffentliche Sammlung'} – LILLY</title>
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
 	<div class="mx-auto max-w-6xl">
-		<h1 class="mb-6 text-2xl font-bold">Öffentliche Sammlung</h1>
+		{#if !notFound && !error}
+			<h1 class="mb-6 text-2xl font-bold">Öffentliche Sammlung</h1>
+		{/if}
 
 		{#if loading && entries.length === 0}
 			<p data-testid="public-collection-loading">Sammlung wird geladen …</p>
 		{:else if notFound}
-			<section class="glass-elevated rounded-lg p-8 text-center" data-testid="private-collection">
-				<h2 class="text-xl font-semibold">Sammlung nicht gefunden</h2>
-				<p class="mt-2 text-sm" style="color: var(--text-secondary);">
-					Diese Sammlung existiert nicht oder ist privat.
-				</p>
-			</section>
+			<PageNotice
+				heading="Sammlung nicht gefunden"
+				text="Diese Sammlung existiert nicht oder ist privat."
+				testid="private-collection"
+			/>
 		{:else if error}
-			<p role="alert" style="color: var(--color-error-foreground);">{error}</p>
+			<PageNotice
+				heading="Da ist etwas schiefgegangen"
+				text={error}
+				onretry={() => loadCollection(userId, currentPage)}
+				testid="error-message"
+			/>
 		{:else if entries.length === 0}
 			<p data-testid="public-collection-empty">Diese öffentliche Sammlung ist noch leer.</p>
 		{:else}

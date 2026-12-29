@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { errorMessage } from '#lib/errors/index.js';
+	import { errorMessage, isNotFound } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
 		acceptTrade,
@@ -16,8 +16,10 @@
 	import MessageThread from '#lib/components/messages/MessageThread.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import TradeRating from '#lib/components/trade/TradeRating.svelte';
+	import PageNotice from '#lib/components/ui/PageNotice.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
+	import { isPossibleId } from '#lib/utils/route-id.js';
 	import { requireSignIn } from '#lib/utils/sign-in-return.js';
 
 	const auth = getAuthState();
@@ -25,6 +27,8 @@
 	let trade = $state<Trade | null>(null);
 	let loading = $state(true);
 	let actionPending = $state(false);
+	let notFound = $state(false);
+	let loadError = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let question = $state<'cancel' | 'complete' | null>(null);
 	let heading = $state<HTMLHeadingElement>();
@@ -36,23 +40,29 @@
 
 	$effect(() => {
 		if (!auth.isLoading && !auth.isAuthenticated) requireSignIn();
-		else if (auth.isAuthenticated) void load();
+		else if (auth.isAuthenticated) {
+			const id = tradeId;
+			untrack(() => void load(id));
+		}
 	});
 
-	async function load() {
+	async function load(id: number) {
 		// It was about the trade that is left now. Answers go to the one in the address.
 		question = null;
-		if (!Number.isInteger(tradeId) || tradeId < 1) {
-			error = 'Ungültige Tausch-ID.';
-			loading = false;
-			return;
-		}
+		error = loadError = null;
+		if (trade?.id !== id) trade = null;
+		notFound = !isPossibleId(id);
+		loading = !notFound && trade === null;
+		if (notFound) return;
 		try {
-			trade = await fetchTrade(tradeId);
+			const loaded = await fetchTrade(id);
+			if (id === tradeId) trade = loaded;
 		} catch (cause) {
-			error = errorMessage(cause, 'Der Tausch konnte nicht geladen werden.');
+			if (id !== tradeId) return;
+			notFound = isNotFound(cause);
+			if (!notFound) loadError = errorMessage(cause, 'Der Tausch konnte nicht geladen werden.');
 		} finally {
-			loading = false;
+			if (id === tradeId) loading = false;
 		}
 	}
 
@@ -132,13 +142,30 @@
 	· {itemDetails(item)}
 {/snippet}
 
-<svelte:head><title>Tausch-Details – LILLY</title></svelte:head>
+<svelte:head>
+	<title>{notFound ? 'Tausch nicht gefunden' : 'Tausch-Details'} – LILLY</title>
+</svelte:head>
 <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
 	<a href={resolve('trades')} class="link text-sm">← Zurück zum Tausch</a>
 	{#if loading}
 		<p class="mt-6">Tausch wird geladen …</p>
-	{:else if error && !trade}
-		<p class="mt-6" role="alert" style="color: var(--color-error-foreground);">{error}</p>
+	{:else if notFound}
+		<div class="mt-6">
+			<PageNotice
+				heading="Tausch nicht gefunden"
+				text="Diesen Tausch gibt es nicht, oder du bist nicht daran beteiligt."
+				testid="trade-not-found"
+			/>
+		</div>
+	{:else if loadError}
+		<div class="mt-6">
+			<PageNotice
+				heading="Da ist etwas schiefgegangen"
+				text={loadError}
+				onretry={() => load(tradeId)}
+				testid="error-message"
+			/>
+		</div>
 	{:else if trade}
 		<header class="mt-5 flex flex-wrap items-start justify-between gap-4">
 			<div>
@@ -278,7 +305,9 @@
 
 		<section class="mt-8">
 			<h2 class="mb-3 text-xl font-semibold">Nachrichten</h2>
-			<MessageThread threadId={trade.thread_id} />
+			{#key trade.thread_id}
+				<MessageThread threadId={trade.thread_id} />
+			{/key}
 		</section>
 
 		{#if question === 'cancel'}

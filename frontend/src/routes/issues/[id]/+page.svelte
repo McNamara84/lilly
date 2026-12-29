@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
-	import { errorMessage } from '#lib/errors/index.js';
+	import { errorMessage, isNotFound } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
 		fetchIssue,
@@ -45,9 +45,11 @@
 		type EditionChoice
 	} from '#lib/collection/editions.js';
 	import { entryName, losesPhotos, photoLoss, removalLoss } from '#lib/collection/removal.js';
+	import PageNotice from '#lib/components/ui/PageNotice.svelte';
 	import ActionMessage, { type ActionResult } from '#lib/components/ui/ActionMessage.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { radioGroupKeys } from '#lib/utils/radio-group.js';
+	import { isPossibleId } from '#lib/utils/route-id.js';
 
 	const auth = getAuthState();
 
@@ -55,6 +57,7 @@
 	let entry = $state<CollectionEntry | null>(null);
 	let entries = $state<CollectionEntry[]>([]);
 	let loading = $state(true);
+	let notFound = $state(false);
 	let loadError = $state<string | null>(null);
 	/** The result of the last action on the shown copy. */
 	let entryMessage = $state.raw<ActionResult | null>(null);
@@ -152,20 +155,15 @@
 		const load = ++latestLoad;
 		// It was about the issue that is left now.
 		question = null;
-		if (!currentIssueId || isNaN(currentIssueId)) {
-			issue = null;
-			entry = null;
-			loadError = 'Ungültige Heft-ID';
-			loading = false;
-			return;
-		}
-		loading = true;
+		notFound = !isPossibleId(currentIssueId);
+		loading = !notFound;
 		loadError = null;
 		issue = null;
 		// Reset collection state before lookup to avoid stale data
 		entries = [];
 		selectEntry(null);
 		series = undefined;
+		if (notFound) return;
 		try {
 			const loadedIssue = await fetchIssue(currentIssueId);
 			// The user may have gone on to a neighbour in the meantime.
@@ -186,7 +184,9 @@
 				}
 			}
 		} catch (e) {
-			if (load === latestLoad) loadError = errorMessage(e, 'Das Heft konnte nicht geladen werden.');
+			if (load !== latestLoad) return;
+			notFound = isNotFound(e);
+			if (!notFound) loadError = errorMessage(e, 'Das Heft konnte nicht geladen werden.');
 		} finally {
 			if (load === latestLoad) loading = false;
 		}
@@ -281,16 +281,25 @@
 </script>
 
 <svelte:head>
-	<title>{issue ? `${issue.title} – LILLY` : 'Heft – LILLY'}</title>
+	<title>{issue?.title ?? (notFound ? 'Heft nicht gefunden' : 'Heft')} – LILLY</title>
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
 	{#if loading}
 		<p data-testid="loading-indicator">Lade Heft...</p>
+	{:else if notFound}
+		<PageNotice
+			heading="Heft nicht gefunden"
+			text="Dieses Heft gibt es nicht, oder seine Serie ist noch nicht freigegeben."
+			testid="issue-not-found"
+		/>
 	{:else if loadError}
-		<div role="alert" data-testid="error-message">
-			<p style="color: var(--color-error-foreground);">{loadError}</p>
-		</div>
+		<PageNotice
+			heading="Da ist etwas schiefgegangen"
+			text={loadError}
+			onretry={() => loadIssue(issueId, auth.isAuthenticated)}
+			testid="error-message"
+		/>
 	{:else if issue}
 		<div class="max-w-4xl mx-auto">
 			<nav

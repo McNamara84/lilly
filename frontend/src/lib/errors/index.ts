@@ -95,3 +95,8 @@ function nextStep(status: number): string {
 				: 'Bitte versuche es erneut.';
 	}
 }
+
+/** Whether the server says that there is nothing, or nothing for this user. */
+export function isNotFound(cause: unknown): boolean {
+	return (cause as { status?: number } | null)?.status === 404;
+}

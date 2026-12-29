@@ -10,8 +10,10 @@
 	import SeriesProgressBar from '#lib/components/collection/SeriesProgressBar.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import { initials } from '#lib/community/initials.js';
-	import { errorMessage } from '#lib/errors/index.js';
+	import { errorMessage, isNotFound } from '#lib/errors/index.js';
+	import PageNotice from '#lib/components/ui/PageNotice.svelte';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
+	import { isPossibleId } from '#lib/utils/route-id.js';
 
 	let profile = $state<PublicProfile | null>(null);
 	let stats = $state<CollectionStats | null>(null);
@@ -36,7 +38,7 @@
 		statsError = null;
 		profile = null;
 		stats = null;
-		if (!Number.isSafeInteger(userId) || userId <= 0) {
+		if (!isPossibleId(userId)) {
 			notFound = true;
 			loading = false;
 			return;
@@ -46,14 +48,14 @@
 			try {
 				stats = await fetchPublicCollectionStats(userId);
 			} catch (cause) {
-				if ((cause as Error & { status?: number }).status === 404) {
+				if (isNotFound(cause)) {
 					collectionPrivate = true;
 				} else {
 					statsError = errorMessage(cause, 'Die Sammlungsstatistik konnte nicht geladen werden.');
 				}
 			}
 		} catch (cause) {
-			if ((cause as Error & { status?: number }).status === 404) notFound = true;
+			if (isNotFound(cause)) notFound = true;
 			else error = errorMessage(cause, 'Das Profil konnte nicht geladen werden.');
 		} finally {
 			loading = false;
@@ -62,7 +64,9 @@
 </script>
 
 <svelte:head>
-	<title>{profile ? `${profile.display_name} – LILLY` : 'Sammlerprofil – LILLY'}</title>
+	<title>
+		{profile?.display_name ?? (notFound ? 'Profil nicht gefunden' : 'Sammlerprofil')} – LILLY
+	</title>
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
@@ -70,14 +74,18 @@
 		{#if loading}
 			<p data-testid="public-profile-loading">Profil wird geladen …</p>
 		{:else if notFound}
-			<section class="glass-elevated rounded-lg p-8 text-center" data-testid="private-profile">
-				<h1 class="text-2xl font-bold">Profil nicht gefunden</h1>
-				<p class="mt-2 text-sm" style="color: var(--text-secondary);">
-					Dieses Profil existiert nicht oder ist privat.
-				</p>
-			</section>
+			<PageNotice
+				heading="Profil nicht gefunden"
+				text="Dieses Profil existiert nicht oder ist privat."
+				testid="private-profile"
+			/>
 		{:else if error}
-			<p role="alert" style="color: var(--color-error-foreground);">{error}</p>
+			<PageNotice
+				heading="Da ist etwas schiefgegangen"
+				text={error}
+				onretry={loadProfile}
+				testid="error-message"
+			/>
 		{:else if profile}
 			<header
 				class="glass-elevated mb-6 flex items-center gap-5 rounded-lg p-6"

@@ -20,6 +20,7 @@
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import ExploreNavigation from '#lib/components/navigation/ExploreNavigation.svelte';
 	import { errorMessage } from '#lib/errors/index.js';
+	import PageNotice from '#lib/components/ui/PageNotice.svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchSeriesIssues, fetchSeries, type Series, type Issue } from '#lib/api/series.js';
 
@@ -29,7 +30,9 @@
 	let currentPage = $state(1);
 	let loading = $state(true);
 	let loadingIssues = $state(false);
-	let error = $state<string | null>(null);
+	let notFound = $state(false);
+	let loadError = $state<string | null>(null);
+	let issuesError = $state.raw<{ page: number; text: string } | null>(null);
 	let latestIssueRequest = 0;
 
 	const auth = getAuthState();
@@ -56,21 +59,17 @@
 
 	async function loadSeries(currentSlug: string) {
 		series = null;
-		if (!currentSlug) {
-			error = 'Serie nicht gefunden';
-			loading = false;
-			return;
-		}
+		notFound = false;
+		loadError = null;
 		loading = true;
-		error = null;
 		try {
 			const found = (await fetchSeries()).find((candidate) => candidate.slug === currentSlug);
 			if (slug !== currentSlug) return;
 			if (found) series = found;
-			else error = 'Serie nicht gefunden';
+			else notFound = true;
 		} catch (e) {
 			if (slug !== currentSlug) return;
-			error = errorMessage(e, 'Die Serie konnte nicht geladen werden.');
+			loadError = errorMessage(e, 'Die Serie konnte nicht geladen werden.');
 		} finally {
 			if (slug === currentSlug) loading = false;
 		}
@@ -80,16 +79,16 @@
 		if (!series || !edition) return;
 		const request = ++latestIssueRequest;
 		loadingIssues = true;
-		error = null;
-		currentPage = p;
+		issuesError = null;
 		try {
 			const result = await fetchSeriesIssues(series.slug, p, undefined, editionParameter(edition));
 			if (request !== latestIssueRequest) return;
 			issues = result.data;
 			total = result.total;
+			currentPage = p;
 		} catch (e) {
 			if (request !== latestIssueRequest) return;
-			error = errorMessage(e, 'Die Hefte konnten nicht geladen werden.');
+			issuesError = { page: p, text: errorMessage(e, 'Die Hefte konnten nicht geladen werden.') };
 		} finally {
 			if (request === latestIssueRequest) loadingIssues = false;
 		}
@@ -112,6 +111,7 @@
 		void edition;
 		issues = [];
 		total = 0;
+		currentPage = 1;
 		untrack(() => void loadIssues(1));
 	});
 
@@ -124,7 +124,10 @@
 
 <svelte:head>
 	<title>
-		{[series?.name ?? 'Serie', edition?.is_main === false && edition.name]
+		{[
+			series?.name ?? (notFound ? 'Serie nicht gefunden' : 'Serie'),
+			edition?.is_main === false && edition.name
+		]
 			.filter(Boolean)
 			.join(', ')} – LILLY
 	</title>
@@ -134,18 +137,20 @@
 	<ExploreNavigation />
 	{#if loading}
 		<p style="color: var(--text-secondary);" data-testid="loading-indicator">Lade Serie...</p>
-	{/if}
-	{#if error}
-		<div
-			class="glass-elevated mb-4 rounded-lg p-4"
-			style="border-color: var(--color-error); color: var(--color-error-foreground);"
-			role="alert"
-			data-testid="error-message"
-		>
-			{error}
-		</div>
-	{/if}
-	{#if series}
+	{:else if notFound}
+		<PageNotice
+			heading="Serie nicht gefunden"
+			text="Diese Serie gibt es nicht, oder sie ist noch nicht freigegeben."
+			testid="series-not-found"
+		/>
+	{:else if loadError}
+		<PageNotice
+			heading="Da ist etwas schiefgegangen"
+			text={loadError}
+			onretry={() => loadSeries(slug)}
+			testid="error-message"
+		/>
+	{:else if series}
 		<!-- Series Header -->
 		<header class="mb-8" data-testid="series-header">
 			<h1 class="text-2xl font-bold mb-2" style="color: var(--text-primary);">
@@ -189,7 +194,7 @@
 		<!-- Issue Grid -->
 		{#if loadingIssues && issues.length === 0}
 			<p style="color: var(--text-secondary);" data-testid="loading-indicator">Lade Hefte …</p>
-		{:else if edition && !error && issues.length === 0}
+		{:else if edition && !issuesError && issues.length === 0}
 			<p style="color: var(--text-secondary);" data-testid="empty-issues">
 				{edition.is_main
 					? 'Noch keine Hefte verfügbar.'
@@ -257,6 +262,23 @@
 					{/each}
 				</nav>
 			{/if}
+		{/if}
+		{#if issuesError}
+			{@const failedPage = issuesError.page}
+			<div
+				class="notice-error mt-4 rounded-lg p-4 text-sm"
+				role="alert"
+				data-testid="error-message"
+			>
+				<p>{issuesError.text}</p>
+				<button
+					type="button"
+					class="mt-2 cursor-pointer underline"
+					onclick={() => loadIssues(failedPage)}
+				>
+					Erneut versuchen
+				</button>
+			</div>
 		{/if}
 	{/if}
 </div>

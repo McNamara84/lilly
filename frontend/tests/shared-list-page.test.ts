@@ -140,8 +140,10 @@ describe('shared list page', () => {
 		mocks.fetchSharedList.mockResolvedValueOnce(null);
 		render(SharedListPage);
 		expect(await screen.findByTestId('shared-list-not-found')).toHaveTextContent(
-			'nicht mehr geteilt'
+			'Dieser Link ist ungültig oder die Liste wird nicht mehr geteilt.'
 		);
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Liste nicht gefunden');
+		expect(document.title).toBe('Liste nicht gefunden – LILLY');
 	});
 
 	it.each([
@@ -173,6 +175,18 @@ describe('shared list page', () => {
 
 		await user.click(screen.getByRole('button', { name: 'Zurück' }));
 		expect(await screen.findByText('Heft auf Seite 1')).toBeInTheDocument();
+	});
+
+	it('asks for the same page again after a failure', async () => {
+		mocks.fetchSharedList
+			.mockResolvedValueOnce(sharedList({ total: 61 }))
+			.mockRejectedValueOnce(new UserError('Zu viele Anfragen'))
+			.mockResolvedValueOnce(sharedList({ total: 61, page: 2 }));
+		render(SharedListPage);
+		await userEvent.click(await screen.findByRole('button', { name: 'Weiter' }));
+		await userEvent.click(await screen.findByRole('button', { name: 'Erneut versuchen' }));
+		expect(await screen.findByText('Seite 2 von 2')).toBeInTheDocument();
+		expect(mocks.fetchSharedList).toHaveBeenLastCalledWith('secret', 2, 60);
 	});
 
 	it('returns to the previous page when the last one disappeared', async () => {

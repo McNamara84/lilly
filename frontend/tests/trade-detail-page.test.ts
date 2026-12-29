@@ -281,13 +281,42 @@ describe('Trade detail page', () => {
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent('Der Tausch konnte nicht geladen werden.')
 		);
+		await user.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Tausch mit Mira');
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 		loadFailure.unmount();
+	});
 
-		mockPage.set({ params: { id: 'invalid' } });
+	it.each(['8', 'invalid', '4294967296'])('explains that there is no trade "%s"', async (id) => {
+		mocks.fetchTrade.mockRejectedValue(new ApiError(404, { code: 'not_found' }));
+		mockPage.set({ params: { id } });
 		render(TradeDetailPage);
-		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Ungültige Tausch-ID.')
+		expect(await screen.findByTestId('trade-not-found')).toHaveTextContent(
+			'Diesen Tausch gibt es nicht, oder du bist nicht daran beteiligt.'
 		);
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Tausch nicht gefunden');
+		expect(document.title).toBe('Tausch nicht gefunden – LILLY');
+		expect(screen.queryByTestId('message-thread')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+		expect(mocks.fetchTrade).toHaveBeenCalledTimes(id === '8' ? 1 : 0);
+	});
+
+	it('does not keep a trade on the page of another one', async () => {
+		render(TradeDetailPage);
+		await screen.findByRole('heading', { name: 'Tausch mit Mira' });
+		const late = Promise.withResolvers<unknown>();
+		mocks.fetchTrade
+			.mockReturnValueOnce(late.promise)
+			.mockRejectedValueOnce(new ApiError(404, { code: 'not_found' }));
+		mockPage.set({ params: { id: '9' } });
+		expect(await screen.findByText('Tausch wird geladen …')).toBeInTheDocument();
+		mockPage.set({ params: { id: '10' } });
+		await screen.findByTestId('trade-not-found');
+
+		late.resolve({ ...proposedTrade, id: 9 });
+		await late.promise;
+		await Promise.resolve();
+		expect(screen.getByTestId('trade-not-found')).toBeInTheDocument();
 	});
 
 	it('redirects anonymous users and rejects zero as an id', async () => {
@@ -304,9 +333,7 @@ describe('Trade detail page', () => {
 		mocks.getAuthState.mockReturnValue(authState());
 		mockPage.set({ params: { id: '0' } });
 		const invalid = render(TradeDetailPage);
-		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Ungültige Tausch-ID.')
-		);
+		expect(await screen.findByTestId('trade-not-found')).toBeInTheDocument();
 		expect(mocks.fetchTrade).not.toHaveBeenCalled();
 		invalid.unmount();
 	});
@@ -327,11 +354,11 @@ describe('Trade detail page', () => {
 		expect(screen.getByText('Tausch wird geladen …')).toBeInTheDocument();
 		pending.unmount();
 
-		mocks.fetchTrade.mockRejectedValueOnce(new ApiError(404, { code: 'not_found' }));
+		mocks.fetchTrade.mockRejectedValueOnce(new ApiError(500, { code: 'internal_error' }));
 		const failed = render(TradeDetailPage);
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Der Tausch konnte nicht geladen werden. Das gibt es nicht mehr.'
+				'Der Tausch konnte nicht geladen werden. Bitte versuche es in ein paar Minuten erneut.'
 			)
 		);
 		failed.unmount();

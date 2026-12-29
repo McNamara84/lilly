@@ -1,6 +1,8 @@
 import { fromStore, writable } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
+import { userEvent } from '@testing-library/user-event';
+import { ApiError } from '#lib/errors/index.js';
 import MessageDetailPage from '../src/routes/messages/[id]/+page.svelte';
 
 const mockPage = writable({ params: { id: '12' } });
@@ -64,13 +66,36 @@ describe('Message detail page', () => {
 		view.unmount();
 	});
 
-	it('rejects malformed thread IDs before rendering a thread', async () => {
-		mockPage.set({ params: { id: 'invalid' } });
-		render(MessageDetailPage);
+	it.each(['999', 'invalid', '0', '1.5', '4294967296'])(
+		'explains that there is no thread "%s"',
+		async (id) => {
+			mocks.fetchMessages.mockRejectedValue(new ApiError(404, { code: 'not_found' }));
+			mockPage.set({ params: { id } });
+			render(MessageDetailPage);
 
-		expect(screen.getByRole('alert')).toHaveTextContent('Ungültige Thread-ID.');
-		expect(screen.queryByTestId('message-thread')).not.toBeInTheDocument();
-		expect(mocks.fetchMessages).not.toHaveBeenCalled();
+			expect(await screen.findByTestId('thread-not-found')).toHaveTextContent(
+				'Diese Unterhaltung gibt es nicht, oder du bist nicht daran beteiligt.'
+			);
+			expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+			expect(document.title).toBe('Unterhaltung nicht gefunden – LILLY');
+			expect(screen.queryByTestId('message-thread')).not.toBeInTheDocument();
+			expect(screen.queryByText(/Noch keine Nachrichten/)).not.toBeInTheDocument();
+			expect(mocks.fetchMessages).toHaveBeenCalledTimes(id === '999' ? 1 : 0);
+		}
+	);
+
+	it('starts over with another thread', async () => {
+		mocks.fetchMessages.mockRejectedValueOnce(new ApiError(404, { code: 'not_found' }));
+		mockPage.set({ params: { id: '999' } });
+		render(MessageDetailPage);
+		await screen.findByTestId('thread-not-found');
+		mockPage.set({ params: { id: '12' } });
+		await userEvent.type(await screen.findByLabelText('Nachricht'), 'Nur für 12');
+		expect(document.title).toBe('Unterhaltung – LILLY');
+
+		mockPage.set({ params: { id: '13' } });
+		await waitFor(() => expect(mocks.fetchMessages).toHaveBeenLastCalledWith(13, { limit: 100 }));
+		expect(await screen.findByLabelText('Nachricht')).toHaveValue('');
 	});
 
 	it('redirects unauthenticated users to login', async () => {

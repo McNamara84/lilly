@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserError } from '#lib/errors/index.js';
+import { ApiError, UserError } from '#lib/errors/index.js';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import MessageThread from '../src/lib/components/messages/MessageThread.svelte';
@@ -102,6 +102,78 @@ describe('MessageThread', () => {
 			)
 		);
 		view.unmount();
+	});
+
+	describe('when the first request fails', () => {
+		const composer = () => screen.queryByLabelText('Nachricht');
+
+		it('offers no input before a second attempt succeeds', async () => {
+			const onmissing = vi.fn();
+			mocks.fetchMessages.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+			const view = render(MessageThread, { threadId: 7, onmissing });
+			expect(await screen.findByRole('alert')).toHaveTextContent('nicht erreichbar');
+			expect(composer()).not.toBeInTheDocument();
+			expect(screen.queryByText(/Noch keine Nachrichten/)).not.toBeInTheDocument();
+
+			await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+			expect(await screen.findByText('<b>Hallo</b> & willkommen')).toBeInTheDocument();
+			expect(composer()).toBeInTheDocument();
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+			expect(onmissing).not.toHaveBeenCalled();
+			view.unmount();
+		});
+
+		it('recovers by the automatic refresh, including the older messages', async () => {
+			vi.useFakeTimers();
+			mocks.fetchMessages
+				.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+				.mockResolvedValueOnce({ data: [outgoing], next_before_id: 2 });
+			const view = render(MessageThread, { threadId: 7 });
+			try {
+				await act(() => vi.advanceTimersByTimeAsync(0));
+				expect(screen.getByRole('alert')).toBeInTheDocument();
+				await act(() => vi.advanceTimersByTimeAsync(10_000));
+				expect(screen.getByText('Gern!')).toBeInTheDocument();
+				expect(composer()).toBeInTheDocument();
+				expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+				expect(
+					screen.getByRole('button', { name: 'Ältere Nachrichten laden' })
+				).toBeInTheDocument();
+			} finally {
+				view.unmount();
+				vi.useRealTimers();
+			}
+		});
+
+		it('tells its page that the thread does not exist', async () => {
+			const onmissing = vi.fn();
+			mocks.fetchMessages.mockRejectedValue(new ApiError(404, { code: 'not_found' }));
+			const view = render(MessageThread, { threadId: 7, onmissing });
+			await waitFor(() => expect(onmissing).toHaveBeenCalledOnce());
+			expect(composer()).not.toBeInTheDocument();
+			view.unmount();
+		});
+	});
+
+	it('keeps history and draft when a later request fails', async () => {
+		vi.useFakeTimers();
+		const onmissing = vi.fn();
+		mocks.fetchMessages
+			.mockResolvedValueOnce({ data: [incoming], next_before_id: null })
+			.mockRejectedValue(new ApiError(404, { code: 'not_found' }));
+		const view = render(MessageThread, { threadId: 7, onmissing });
+		try {
+			await act(() => vi.advanceTimersByTimeAsync(0));
+			await fireEvent.input(screen.getByLabelText('Nachricht'), { target: { value: 'Entwurf' } });
+			await act(() => vi.advanceTimersByTimeAsync(10_000));
+			expect(mocks.fetchMessages).toHaveBeenCalledTimes(2);
+			expect(screen.getByText('<b>Hallo</b> & willkommen')).toBeInTheDocument();
+			expect(screen.getByLabelText('Nachricht')).toHaveValue('Entwurf');
+			expect(onmissing).not.toHaveBeenCalled();
+		} finally {
+			view.unmount();
+			vi.useRealTimers();
+		}
 	});
 
 	it('ignores an empty form submission', async () => {

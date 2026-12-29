@@ -5,6 +5,7 @@ import {
 	apiErrorFrom,
 	apiErrorFromBody,
 	errorMessage,
+	isNotFound,
 	rejectedFields,
 	UserError
 } from '#lib/errors/index.js';
@@ -109,6 +110,18 @@ describe('errorMessage', () => {
 		['nothing', null, `${SENTENCE} Bitte versuche es erneut.`]
 	])('explains: %s', (_, cause, expected) => {
 		expect(errorMessage(cause, SENTENCE)).toBe(expected);
+	});
+});
+
+describe('isNotFound', () => {
+	it.each([
+		[new ApiError(404, { code: 'not_found' }), true],
+		[new ApiError(500, { code: 'internal_error' }), false],
+		[new TypeError('Failed to fetch'), false],
+		['offline', false],
+		[null, false]
+	])('takes %s for a missing content: %s', (cause, expected) => {
+		expect(isNotFound(cause)).toBe(expected);
 	});
 });
 

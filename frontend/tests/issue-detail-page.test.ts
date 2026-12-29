@@ -288,14 +288,14 @@ describe('Issue Detail Page', () => {
 
 	it('shows error on fetch failure', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
-		mockFetchIssue.mockRejectedValue(new ApiError(404, { code: 'not_found' }));
+		mockFetchIssue.mockRejectedValue(new ApiError(500, { code: 'internal_error' }));
 		render(IssueDetailPage);
 
 		await waitFor(() => {
 			expect(screen.getByTestId('error-message')).toBeInTheDocument();
 		});
 		expect(screen.getByTestId('error-message')).toHaveTextContent(
-			'Das Heft konnte nicht geladen werden. Das gibt es nicht mehr.'
+			'Das Heft konnte nicht geladen werden. Bitte versuche es in ein paar Minuten erneut.'
 		);
 	});
 
@@ -312,16 +312,38 @@ describe('Issue Detail Page', () => {
 		);
 	});
 
-	it('shows error for invalid ID', async () => {
-		mockGetAuthState.mockReturnValue(authedState());
-		mockPage.set(pageOf('abc'));
+	it.each([
+		['42', 'an unknown issue'],
+		['abc', 'an invalid address'],
+		['1.5', 'a broken number'],
+		['4294967296', 'a number that no issue can have']
+	])('explains that %s is %s', async (id) => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchIssue.mockRejectedValue(new ApiError(404, { code: 'not_found' }));
+		mockPage.set(pageOf(id));
 		render(IssueDetailPage);
 
-		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toBeInTheDocument();
-		});
-		expect(screen.getByText('Ungültige Heft-ID')).toBeInTheDocument();
-		mockPage.set(pageOf('42'));
+		const notice = await screen.findByTestId('issue-not-found');
+		expect(notice).toHaveTextContent(
+			'Dieses Heft gibt es nicht, oder seine Serie ist noch nicht freigegeben.'
+		);
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Heft nicht gefunden');
+		expect(document.title).toBe('Heft nicht gefunden – LILLY');
+		expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+		expect(mockFetchIssue).toHaveBeenCalledTimes(id === '42' ? 1 : 0);
+	});
+
+	it('loads the issue again after a failure', async () => {
+		mockGetAuthState.mockReturnValue(unauthState());
+		mockFetchIssue
+			.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+			.mockResolvedValueOnce(sampleIssue);
+		render(IssueDetailPage);
+		expect(await screen.findByRole('alert')).toHaveTextContent('nicht erreichbar');
+		await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Dunkle Zukunft');
+		expect(screen.queryByTestId('error-message')).not.toBeInTheDocument();
+		expect(document.title).toBe('Dunkle Zukunft – LILLY');
 	});
 
 	it('shows collection panel for authenticated users', async () => {
