@@ -179,9 +179,8 @@ async fn persist_photo(
     )
     .await?
     .ok_or_else(photo_limit_reached)?;
-    let byte_size = u32::try_from(processed.bytes.len()).map_err(|_| {
-        AppError::PayloadTooLarge("Processed photo is too large to store".to_string())
-    })?;
+    let byte_size = u32::try_from(processed.bytes.len())
+        .map_err(|_| photo_too_large("Processed photo is too large to store".to_string()))?;
     let photo_id = media_db::insert_photo(
         &mut transaction,
         entry_id,
@@ -197,9 +196,7 @@ async fn persist_photo(
         if let sqlx::Error::Database(ref database_error) = error
             && database_error.kind() == sqlx::error::ErrorKind::UniqueViolation
         {
-            return AppError::Conflict(
-                "A concurrent upload filled the remaining photo slot".to_string(),
-            );
+            return photo_limit_reached();
         }
         AppError::from(error)
     })?;
@@ -338,7 +335,7 @@ pub(super) async fn read_single_photo(
                 .checked_add(chunk.len())
                 .is_none_or(|length| length > max_upload_bytes)
             {
-                return Err(AppError::PayloadTooLarge(format!(
+                return Err(photo_too_large(format!(
                     "Photo exceeds the {max_upload_bytes} byte upload limit"
                 )));
             }
@@ -351,8 +348,11 @@ pub(super) async fn read_single_photo(
 
 pub(super) fn map_media_error(error: MediaError) -> AppError {
     match error {
-        MediaError::TooLarge => AppError::PayloadTooLarge(error.to_string()),
-        MediaError::Unsupported | MediaError::Invalid => AppError::BadRequest(error.to_string()),
+        MediaError::TooLarge => photo_too_large(error.to_string()),
+        MediaError::Unsupported | MediaError::Invalid => AppError::BadRequestWithCode {
+            message: error.to_string(),
+            code: "photo_unsupported".to_string(),
+        },
         MediaError::Storage(_) => AppError::InternalError(error.into()),
     }
 }
@@ -361,8 +361,18 @@ fn photo_not_found() -> AppError {
     AppError::NotFound("Photo not found".to_string())
 }
 
+fn photo_too_large(message: String) -> AppError {
+    AppError::PayloadTooLargeWithCode {
+        message,
+        code: "photo_too_large".to_string(),
+    }
+}
+
 fn photo_limit_reached() -> AppError {
-    AppError::Conflict("This collection entry already has four photos".to_string())
+    AppError::ConflictWithCode {
+        message: "This collection entry already has four photos".to_string(),
+        code: "photo_limit_reached".to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -375,6 +385,7 @@ mod tests {
     use axum::Router;
     use axum::body::{Body, to_bytes};
     use axum::http::{Method, Request, header};
+    use axum::response::IntoResponse;
     use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
     use lilly_importer_core::AdapterRegistry;
     use serde_json::Value;
@@ -392,19 +403,28 @@ mod tests {
     const TEST_JWT_SECRET: &str = "media-route-test-secret-with-safe-length";
 
     #[test]
-    fn media_errors_map_to_stable_http_error_classes() {
-        assert!(matches!(
-            map_media_error(MediaError::TooLarge),
-            AppError::PayloadTooLarge(_)
-        ));
-        assert!(matches!(
-            map_media_error(MediaError::Unsupported),
-            AppError::BadRequest(_)
-        ));
-        assert!(matches!(
-            map_media_error(MediaError::Invalid),
-            AppError::BadRequest(_)
-        ));
+    fn media_errors_have_their_own_codes() {
+        for (error, status, code) in [
+            (
+                MediaError::TooLarge,
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "photo_too_large",
+            ),
+            (
+                MediaError::Unsupported,
+                StatusCode::BAD_REQUEST,
+                "photo_unsupported",
+            ),
+            (
+                MediaError::Invalid,
+                StatusCode::BAD_REQUEST,
+                "photo_unsupported",
+            ),
+        ] {
+            let error = map_media_error(error);
+            assert_eq!(error.code(), code);
+            assert_eq!(error.into_response().status(), status);
+        }
     }
 
     #[test]
@@ -537,6 +557,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(oversized_response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            response_json(oversized_response).await["code"],
+            "photo_too_large"
+        );
         assert_eq!(photo_count(&pool, entry_id).await, 0);
 
         let malformed = app
@@ -545,6 +569,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response_json(malformed).await["code"], "photo_unsupported");
         assert_eq!(photo_count(&pool, entry_id).await, 0);
 
         let mut photo_ids = Vec::new();
@@ -570,6 +595,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(fifth.status(), StatusCode::CONFLICT);
+        assert_eq!(response_json(fifth).await["code"], "photo_limit_reached");
 
         let private_content = app
             .clone()
@@ -660,16 +686,20 @@ mod tests {
         for _ in 0..5 {
             let app = app.clone();
             let request = multipart_request(concurrent_entry_id, &png, owner_id);
-            uploads.push(tokio::spawn(async move {
-                app.oneshot(request).await.unwrap().status()
-            }));
+            uploads.push(tokio::spawn(
+                async move { app.oneshot(request).await.unwrap() },
+            ));
         }
         let mut created = 0;
         let mut conflicts = 0;
         for upload in uploads {
-            match upload.await.unwrap() {
+            let response = upload.await.unwrap();
+            match response.status() {
                 StatusCode::CREATED => created += 1,
-                StatusCode::CONFLICT => conflicts += 1,
+                StatusCode::CONFLICT => {
+                    assert_eq!(response_json(response).await["code"], "photo_limit_reached");
+                    conflicts += 1;
+                }
                 status => panic!("unexpected concurrent upload status {status}"),
             }
         }

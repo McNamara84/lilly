@@ -357,7 +357,10 @@ fn recovery_required() -> AppError {
 }
 
 fn invalid_credentials() -> AppError {
-    AppError::Unauthorized("Invalid credentials".to_string())
+    AppError::UnauthorizedWithCode {
+        message: "Invalid credentials".to_string(),
+        code: "PASSWORD_INCORRECT".to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -557,16 +560,27 @@ mod tests {
             .await
             .unwrap();
 
-        for (user, password, status) in [
+        for (user, password, status, code) in [
             (
                 fixture.owner,
                 "wrong-test-password",
                 StatusCode::UNAUTHORIZED,
+                Some("PASSWORD_INCORRECT"),
             ),
-            (fixture.owner, "", StatusCode::UNAUTHORIZED),
+            (
+                fixture.owner,
+                "",
+                StatusCode::UNAUTHORIZED,
+                Some("PASSWORD_INCORRECT"),
+            ),
             // The other account signs in through OAuth and has no password.
-            (fixture.other, "correct-test-password", StatusCode::CONFLICT),
-            (fixture.owner, "correct-test-password", StatusCode::OK),
+            (
+                fixture.other,
+                "correct-test-password",
+                StatusCode::CONFLICT,
+                Some("REAUTH_METHOD_UNAVAILABLE"),
+            ),
+            (fixture.owner, "correct-test-password", StatusCode::OK, None),
         ] {
             let body = json!({ "password": password });
             let response = post(&fixture, Some(user), REAUTHENTICATION, body, true).await;
@@ -575,6 +589,11 @@ mod tests {
                 response.headers().contains_key("set-cookie"),
                 status == StatusCode::OK
             );
+            let body = axum::body::to_bytes(response.into_body(), 65_536)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["code"].as_str(), code, "{password}");
         }
         fixture.finish().await;
     }

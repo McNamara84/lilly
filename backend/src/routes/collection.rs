@@ -470,24 +470,20 @@ fn sync_result_from_error(
     mutation_id: &str,
     error: AppError,
 ) -> Result<CollectionSyncResult, AppError> {
-    let (status, message, code) = match error {
-        AppError::BadRequest(message)
-        | AppError::PayloadTooLarge(message)
-        | AppError::NotFound(message) => (CollectionSyncStatus::Rejected, message, None),
-        AppError::BadRequestWithCode { message, code } => {
-            (CollectionSyncStatus::Rejected, message, Some(code))
-        }
-        AppError::Validation { fields } => (
-            CollectionSyncStatus::Rejected,
-            format!("Validation failed: {fields:?}"),
-            None,
-        ),
-        AppError::Conflict(message) => (CollectionSyncStatus::Conflict, message, None),
-        AppError::ConflictWithCode { message, code } => {
-            (CollectionSyncStatus::Conflict, message, Some(code))
-        }
-        AppError::Forbidden { message, code } => (CollectionSyncStatus::Rejected, message, code),
-        other => return Err(other),
+    let status = match &error {
+        AppError::BadRequest(_)
+        | AppError::BadRequestWithCode { .. }
+        | AppError::Validation { .. }
+        | AppError::PayloadTooLarge(_)
+        | AppError::PayloadTooLargeWithCode { .. }
+        | AppError::NotFound(_)
+        | AppError::Forbidden { .. } => CollectionSyncStatus::Rejected,
+        AppError::Conflict(_) | AppError::ConflictWithCode { .. } => CollectionSyncStatus::Conflict,
+        _ => return Err(error),
+    };
+    let message = match &error {
+        AppError::Validation { fields } => format!("Validation failed: {fields:?}"),
+        _ => error.to_string(),
     };
 
     Ok(CollectionSyncResult {
@@ -495,7 +491,7 @@ fn sync_result_from_error(
         status,
         entry: None,
         error: Some(message),
-        code,
+        code: Some(error.code().to_string()),
     })
 }
 
@@ -692,9 +688,10 @@ pub(crate) async fn add_to_collection_in_transaction(
         if let sqlx::Error::Database(ref db_err) = e
             && db_err.kind() == sqlx::error::ErrorKind::UniqueViolation
         {
-            return AppError::BadRequest(
-                "Duplicate entry: this issue with the same copy number already exists in your collection".to_string(),
-            );
+            return AppError::BadRequestWithCode {
+                message: "Duplicate entry: this issue with the same copy number already exists in your collection".to_string(),
+                code: "copy_already_exists".to_string(),
+            };
         }
         AppError::InternalError(anyhow::Error::new(e).context("Inserting a collection copy"))
     })?;
@@ -1250,6 +1247,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use axum::response::IntoResponse;
     use lilly_importer_core::adapter::AdapterRegistry;
     use serde_json::json;
     use sqlx::mysql::MySqlPoolOptions;
@@ -1813,7 +1811,12 @@ mod tests {
             }),
         )
         .await;
-        assert!(matches!(duplicate_copy, Err(AppError::BadRequest(_))));
+        let duplicate_copy = duplicate_copy.unwrap_err();
+        assert_eq!(duplicate_copy.code(), "copy_already_exists");
+        assert_eq!(
+            duplicate_copy.into_response().status(),
+            StatusCode::BAD_REQUEST
+        );
 
         delete_entry(State(state.clone()), auth.clone(), Path(first.id))
             .await
@@ -2010,6 +2013,31 @@ mod tests {
             Some("mutation_id_reused")
         );
 
+        let Json(unknown_issue) = sync_collection(
+            State(state.clone()),
+            auth.clone(),
+            Json(CollectionSyncRequest {
+                mutations: vec![CollectionSyncMutation::Create {
+                    mutation_id: "5f0f4ab6-6c1c-4b2f-9a35-0f3a1d2f7c11".to_string(),
+                    entry: AddCollectionEntryRequest {
+                        issue_id: u32::MAX,
+                        condition_grade: Some("Z4".to_string()),
+                        status: Some("owned".to_string()),
+                        notes: None,
+                        copy_number: None,
+                        edition_specified: None,
+                    },
+                }],
+            }),
+        )
+        .await
+        .expect("an unknown issue must produce an item result");
+        assert_eq!(
+            unknown_issue.results[0].status,
+            CollectionSyncStatus::Rejected
+        );
+        assert_eq!(unknown_issue.results[0].code.as_deref(), Some("not_found"));
+
         let Json(conflict) = sync_collection(
             State(state.clone()),
             auth.clone(),
@@ -2032,6 +2060,10 @@ mod tests {
         .await
         .expect("stale update must produce a conflict result");
         assert_eq!(conflict.results[0].status, CollectionSyncStatus::Conflict);
+        assert_eq!(
+            conflict.results[0].code.as_deref(),
+            Some("collection_revision_conflict")
+        );
         assert_eq!(
             conflict.results[0]
                 .entry
