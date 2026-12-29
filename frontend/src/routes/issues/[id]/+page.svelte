@@ -145,6 +145,8 @@
 
 	async function loadIssue(currentIssueId: number, authenticated: boolean) {
 		const load = ++latestLoad;
+		// It was about the issue that is left now.
+		question = null;
 		if (!currentIssueId || isNaN(currentIssueId)) {
 			issue = null;
 			entry = null;

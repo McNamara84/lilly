@@ -1006,6 +1006,75 @@ describe('Issue Detail Page', () => {
 		}
 	);
 
+	it.each([
+		['adding', null, mockAddToCollection],
+		['changing', sampleEntry, mockUpdateCollectionEntry]
+	])(
+		'keeps a late failure of %s an entry away from the issue opened in the meantime',
+		async (_name, existing, request) => {
+			const late = Promise.withResolvers<typeof sampleEntry>();
+			mockGetAuthState.mockReturnValue(authedState());
+			mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
+			mockFetchCollectionEntryByIssue.mockImplementation(async (id: number) =>
+				id === 42 ? existing : null
+			);
+			request.mockReturnValue(late.promise);
+			render(IssueDetailPage);
+			await userEvent.click(
+				await screen.findByRole('button', {
+					name: existing ? 'Speichern' : 'Zur Sammlung hinzufügen'
+				})
+			);
+			expect(request).toHaveBeenCalledOnce();
+
+			mockPage.set({ params: { id: '43' } });
+			await waitFor(() => expect(mockFetchCollectionEntryByIssue).toHaveBeenCalledWith(43));
+			await screen.findByRole('heading', { name: 'Zur Sammlung hinzufügen' });
+			late.reject(new Error('Kein Netz'));
+			await settle();
+			expect(screen.queryByText('Kein Netz')).not.toBeInTheDocument();
+		}
+	);
+
+	describe('with a question about another issue', () => {
+		const notes = () => screen.getByRole('textbox', { name: 'Notizen' });
+
+		async function askToRemoveAndGoOn(confirm: boolean) {
+			mockGetAuthState.mockReturnValue(authedState());
+			mockFetchIssue.mockImplementation(async (id: number) => ({ ...sampleIssue, id }));
+			mockFetchCollectionEntryByIssue.mockImplementation(async (id: number) => ({
+				...sampleEntry,
+				id,
+				issue_id: id,
+				notes: `Zu Heft ${id}`
+			}));
+			render(IssueDetailPage);
+			await userEvent.click(await screen.findByRole('button', { name: 'Entfernen' }));
+			const remove = screen.getByRole('button', { name: 'Eintrag entfernen' });
+			if (confirm) await userEvent.click(remove);
+			mockPage.set({ params: { id: '43' } });
+			await waitFor(() => expect(notes()).toHaveValue('Zu Heft 43'));
+		}
+
+		it('does not ask it on the next issue', async () => {
+			await askToRemoveAndGoOn(false);
+			expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+			expect(mockDeleteCollectionEntry).not.toHaveBeenCalled();
+		});
+
+		it('keeps what was typed on the next issue when the removal ends late', async () => {
+			const late = Promise.withResolvers<void>();
+			mockDeleteCollectionEntry.mockReturnValue(late.promise);
+			await askToRemoveAndGoOn(true);
+			expect(mockDeleteCollectionEntry).toHaveBeenCalledExactlyOnceWith(42);
+
+			await userEvent.type(notes(), ', neu');
+			late.resolve();
+			await settle();
+			expect(notes()).toHaveValue('Zu Heft 43, neu');
+		});
+	});
+
 	it('does not apply a late save to the issue opened in the meantime', async () => {
 		const lateSave = Promise.withResolvers<NovelReadingStatus>();
 		mockGetAuthState.mockReturnValue(authedState());

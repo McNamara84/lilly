@@ -39,6 +39,8 @@
 	});
 
 	async function load() {
+		// It was about the trade that is left now. Answers go to the one in the address.
+		question = null;
 		if (!Number.isInteger(tradeId) || tradeId < 1) {
 			error = 'Ungültige Tausch-ID.';
 			loading = false;
