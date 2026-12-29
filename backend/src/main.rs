@@ -204,6 +204,7 @@ async fn main() {
             cookie_secure: config.cookie_secure,
             oauth_service,
             privacy_policy_version: config::PRIVACY_POLICY_VERSION.to_string(),
+            setup_warnings: config.setup_warnings,
             adapter_registry,
             media_path,
             media_url_prefix: config.media_url_prefix,

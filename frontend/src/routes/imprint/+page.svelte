@@ -53,9 +53,7 @@
 				role="status"
 				data-testid="imprint-unconfigured"
 			>
-				Der Betreiber dieser LILLY-Installation hat noch kein Impressum hinterlegt. Betreiber
-				konfigurieren es über die Umgebungsvariablen <code>IMPRINT_OPERATOR_NAME</code>,
-				<code>IMPRINT_ADDRESS</code> und <code>IMPRINT_EMAIL</code>.
+				Für diese Installation ist noch kein Impressum hinterlegt.
 			</p>
 		{/if}
 

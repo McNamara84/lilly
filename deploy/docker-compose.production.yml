@@ -45,6 +45,10 @@ services:
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
       WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-LILLY}
       WEBAUTHN_ALLOWED_ORIGINS: ${WEBAUTHN_ALLOWED_ORIGINS:-}
+      # The frontend shows the imprint. The backend only reports missing details to administrators.
+      IMPRINT_OPERATOR_NAME: ${IMPRINT_OPERATOR_NAME:-}
+      IMPRINT_ADDRESS: ${IMPRINT_ADDRESS:-}
+      IMPRINT_EMAIL: ${IMPRINT_EMAIL:-}
       # Without effect since the version belongs to the release. Passed on so that the backend can
       # report a leftover line in the environment file.
       PRIVACY_POLICY_VERSION: ${PRIVACY_POLICY_VERSION:-}

@@ -1,3 +1,5 @@
+use crate::models::admin_warning::SetupWarning;
+
 pub struct E2eConfig {
     pub demo_seed_enabled: bool,
     pub worker_count: u16,
@@ -152,6 +154,8 @@ pub struct AppConfig {
     pub github_oauth: Option<OAuthCredentials>,
     /// `None` disables passkeys; the other sign-in methods are unaffected.
     pub webauthn: Option<WebauthnConfig>,
+    /// Settings that administrators should know about; none of them prevents the start.
+    pub setup_warnings: Vec<SetupWarning>,
     pub admin_email: Option<String>,
     pub media_path: String,
     pub media_url_prefix: String,
@@ -207,6 +211,7 @@ impl AppConfig {
             .expect("COOKIE_SECURE must be `true` or `false`");
         assert_transport_security(&app_base_url, cookie_secure);
         let webauthn = webauthn_config(&get, &app_base_url, cookie_secure);
+        let setup_warnings = setup_warnings(&get, webauthn.is_some());
         let rate_limits = rate_limit_config(&get);
         let trusted_proxy_cidrs = trusted_proxy_cidrs(&get);
         let password_reset_ttl_seconds = get("PASSWORD_RESET_TTL_SECONDS")
@@ -253,6 +258,7 @@ impl AppConfig {
             google_oauth,
             github_oauth,
             webauthn,
+            setup_warnings,
             admin_email: get("ADMIN_EMAIL")
                 .filter(|value| !value.trim().is_empty())
                 .map(|value| {
@@ -288,6 +294,38 @@ impl AppConfig {
             rate_limits,
         }
     }
+}
+
+/// The frontend shows the imprint; the backend only checks that `readImprintConfig` there finds the
+/// required details.
+fn setup_warnings(
+    get: &impl Fn(&str) -> Option<String>,
+    passkeys_enabled: bool,
+) -> Vec<SetupWarning> {
+    let filled = |key: &str| {
+        get(key).is_some_and(|value| value.split('|').any(|line| !line.trim().is_empty()))
+    };
+    let mut warnings = Vec::new();
+    if !["IMPRINT_OPERATOR_NAME", "IMPRINT_ADDRESS", "IMPRINT_EMAIL"]
+        .into_iter()
+        .all(filled)
+    {
+        tracing::warn!(
+            "The imprint is missing: set IMPRINT_OPERATOR_NAME, IMPRINT_ADDRESS, and IMPRINT_EMAIL"
+        );
+        warnings.push(SetupWarning::ImprintMissing);
+    }
+    // `webauthn_config` has already logged this one.
+    if !passkeys_enabled {
+        warnings.push(SetupWarning::PasskeysDisabled);
+    }
+    if filled("PRIVACY_POLICY_VERSION") {
+        tracing::warn!(
+            "PRIVACY_POLICY_VERSION has no effect and can be removed; this release uses {PRIVACY_POLICY_VERSION}"
+        );
+        warnings.push(SetupWarning::PrivacyVersionIgnored);
+    }
+    warnings
 }
 
 fn rate_limit_config(get: &impl Fn(&str) -> Option<String>) -> RateLimitConfig {
@@ -968,6 +1006,54 @@ mod tests {
         ]);
         values.extend(overrides.iter().copied());
         AppConfig::from_lookup(|key| values.get(key).map(|value| (*value).to_string())).webauthn
+    }
+
+    #[test]
+    fn incomplete_operator_settings_are_reported_without_stopping_the_start() {
+        use SetupWarning::{ImprintMissing, PasskeysDisabled, PrivacyVersionIgnored};
+        let reported = |overrides: &[(&str, &str)]| {
+            let mut values = std::collections::BTreeMap::from([
+                ("DATABASE_URL", "mysql://test:test@localhost/test"),
+                ("JWT_SECRET", "test-secret"),
+                ("APP_BASE_URL", "https://lilly.example.org"),
+                ("COOKIE_SECURE", "true"),
+                ("WEBAUTHN_RP_ID", "lilly.example.org"),
+                ("WEBAUTHN_ALLOWED_ORIGINS", "https://lilly.example.org"),
+                ("IMPRINT_OPERATOR_NAME", "Beispiel e.V."),
+                ("IMPRINT_ADDRESS", "Weg 1 | 12345 Musterstadt"),
+                ("IMPRINT_EMAIL", "kontakt@example.org"),
+            ]);
+            values.extend(overrides.iter().copied());
+            AppConfig::from_lookup(|key| values.get(key).map(|value| (*value).to_string()))
+                .setup_warnings
+        };
+        assert_eq!(reported(&[]), []);
+        // Compose passes unset variables on as empty values.
+        assert_eq!(reported(&[("PRIVACY_POLICY_VERSION", " ")]), []);
+        for imprint in [
+            ("IMPRINT_OPERATOR_NAME", ""),
+            ("IMPRINT_ADDRESS", " | "),
+            ("IMPRINT_EMAIL", " "),
+        ] {
+            assert_eq!(reported(&[imprint]), [ImprintMissing], "{imprint:?}");
+        }
+        assert_eq!(
+            reported(&[("WEBAUTHN_RP_ID", ""), ("WEBAUTHN_ALLOWED_ORIGINS", "")]),
+            [PasskeysDisabled]
+        );
+        // Even the current version would be outdated after the next change.
+        for version in ["2026-03-06", PRIVACY_POLICY_VERSION] {
+            assert_eq!(
+                reported(&[("PRIVACY_POLICY_VERSION", version)]),
+                [PrivacyVersionIgnored]
+            );
+        }
+        let unconfigured = AppConfig::from_lookup(|key| match key {
+            "DATABASE_URL" => Some("mysql://test:test@localhost/test".to_string()),
+            "JWT_SECRET" => Some("test-secret".to_string()),
+            _ => None,
+        });
+        assert_eq!(unconfigured.setup_warnings, [ImprintMissing]);
     }
 
     #[test]

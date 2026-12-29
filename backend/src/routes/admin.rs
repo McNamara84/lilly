@@ -58,7 +58,7 @@ const SHOWN_FEEDBACK_DELIVERIES: u32 = 50;
     operation_id = "admin_warnings",
     tag = "admin",
     summary = "List operational warnings",
-    description = "List feedback mails that were not delivered and published series whose source is no longer complete. Contains neither feedback texts nor addresses. Requires the Admin role.",
+    description = "List incomplete settings of this installation, feedback mails that were not delivered, and published series whose source is no longer complete. Contains neither configured values nor feedback texts nor addresses. Requires the Admin role.",
     security(("accessCookie" = [])),
     responses(
         (status = 200, description = "Successful operation", body = AdminWarnings),
@@ -74,6 +74,7 @@ async fn warnings(
 ) -> Result<Json<AdminWarnings>, AppError> {
     let pool = &state.inner.pool;
     Ok(Json(AdminWarnings {
+        setup: state.inner.setup_warnings.clone(),
         feedback_deliveries: feedback::failed_deliveries(pool, SHOWN_FEEDBACK_DELIVERIES).await?,
         series: admin_warnings::incomplete_series(pool).await?,
     }))
@@ -1052,6 +1053,7 @@ pub(crate) mod tests {
                 cookie_secure: false,
                 oauth_service: crate::services::oauth::OAuthService::disabled(),
                 privacy_policy_version: "test-v1".to_string(),
+                setup_warnings: Vec::new(),
                 adapter_registry: AdapterRegistry::new(),
                 media_path: PathBuf::from("/tmp/lilly-admin-route-test"),
                 media_url_prefix: "/media".to_string(),

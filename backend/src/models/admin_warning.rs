@@ -5,9 +5,24 @@ use serde::Serialize;
 
 use super::feedback::FailedFeedbackDelivery;
 
+/// Something the operator should complete in the configuration of this installation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = admin::SetupWarning)]
+pub enum SetupWarning {
+    /// The required details of the legal notice are missing.
+    ImprintMissing,
+    /// No relying party is configured, so nobody can use passkeys.
+    PasskeysDisabled,
+    /// The environment still sets the privacy policy version, which belongs to the release.
+    PrivacyVersionIgnored,
+}
+
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = admin::AdminWarnings)]
 pub struct AdminWarnings {
+    /// Incomplete or outdated settings of this installation.
+    pub setup: Vec<SetupWarning>,
     /// Feedback mails that were not delivered, newest first.
     pub feedback_deliveries: Vec<FailedFeedbackDelivery>,
     /// Published series whose latest import failed or found an incomplete source.

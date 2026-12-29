@@ -286,9 +286,17 @@
               "$ref": "#/components/schemas/admin.SeriesWarning"
             },
             "type": "array"
+          },
+          "setup": {
+            "description": "Incomplete or outdated settings of this installation.",
+            "items": {
+              "$ref": "#/components/schemas/admin.SetupWarning"
+            },
+            "type": "array"
           }
         },
         "required": [
+          "setup",
           "feedback_deliveries",
           "series"
         ],
@@ -490,6 +498,15 @@
           "checked_at"
         ],
         "type": "object"
+      },
+      "admin.SetupWarning": {
+        "description": "Something the operator should complete in the configuration of this installation.",
+        "enum": [
+          "imprint_missing",
+          "passkeys_disabled",
+          "privacy_version_ignored"
+        ],
+        "type": "string"
       },
       "admin.StartImportRequest": {
         "properties": {
@@ -9682,7 +9699,7 @@
     },
     "/api/v1/admin/warnings": {
       "get": {
-        "description": "List feedback mails that were not delivered and published series whose source is no longer complete. Contains neither feedback texts nor addresses. Requires the Admin role.",
+        "description": "List incomplete settings of this installation, feedback mails that were not delivered, and published series whose source is no longer complete. Contains neither configured values nor feedback texts nor addresses. Requires the Admin role.",
         "operationId": "admin_warnings",
         "responses": {
           "200": {

@@ -506,6 +506,7 @@ mod tests {
             google_oauth: None,
             github_oauth: None,
             webauthn: None,
+            setup_warnings: Vec::new(),
             admin_email: None,
             media_path: "/media".to_string(),
             media_url_prefix: "/media".to_string(),

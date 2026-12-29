@@ -96,6 +96,44 @@
 		</p>
 	{/if}
 
+	{#if current.setup.length > 0}
+		<section class="mb-8" aria-labelledby="setup-warnings">
+			<h2 id="setup-warnings" class="mb-3 text-lg font-semibold">Einrichtung</h2>
+			<p class="mb-3 text-sm" style="color: var(--text-secondary);">
+				Diese Einstellungen stehen in der Umgebungsdatei auf dem Server. Änderungen wirken nach dem
+				nächsten Deployment.
+			</p>
+			<ul class="space-y-3">
+				{#each current.setup as code (code)}
+					<li class="glass-elevated rounded-lg p-4" data-testid="setup-warning">
+						{#if code === 'imprint_missing'}
+							<h3 class="font-medium">Das Impressum fehlt</h3>
+							<p class="text-sm">
+								Besucher sehen unter „Impressum“ und in der Datenschutzerklärung nicht, wer LILLY
+								betreibt. Trage <code>IMPRINT_OPERATOR_NAME</code>, <code>IMPRINT_ADDRESS</code> und
+								<code>IMPRINT_EMAIL</code> ein.
+							</p>
+						{:else if code === 'passkeys_disabled'}
+							<h3 class="font-medium">Passkeys sind abgeschaltet</h3>
+							<p class="text-sm">
+								Niemand kann sich mit einem Passkey registrieren oder anmelden. Trage
+								<code>WEBAUTHN_RP_ID</code> und <code>WEBAUTHN_ALLOWED_ORIGINS</code> ein.
+							</p>
+						{:else if code === 'privacy_version_ignored'}
+							<h3 class="font-medium">
+								<code>PRIVACY_POLICY_VERSION</code> hat keine Wirkung
+							</h3>
+							<p class="text-sm">
+								Die Version der Datenschutzerklärung gehört jetzt zur installierten Version von
+								LILLY. Entferne die Zeile.
+							</p>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	{#if current.series.length > 0}
 		<section class="mb-8" aria-labelledby="series-warnings">
 			<h2 id="series-warnings" class="mb-3 text-lg font-semibold">Unvollständige Quellen</h2>

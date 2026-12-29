@@ -228,6 +228,7 @@ mod tests {
                 cookie_secure,
                 oauth_service: crate::services::oauth::OAuthService::disabled(),
                 privacy_policy_version: "test-v1".to_string(),
+                setup_warnings: Vec::new(),
                 adapter_registry: AdapterRegistry::new(),
                 media_path: PathBuf::from(media),
                 media_url_prefix: "/media".to_string(),

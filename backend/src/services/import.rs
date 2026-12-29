@@ -1932,6 +1932,7 @@ pub(super) mod tests {
             cookie_secure: false,
             oauth_service: crate::services::oauth::OAuthService::disabled(),
             privacy_policy_version: "test-v1".to_string(),
+            setup_warnings: Vec::new(),
             adapter_registry,
             media_path: PathBuf::from(media_path),
             media_url_prefix: "/media".to_string(),
