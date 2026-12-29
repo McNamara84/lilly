@@ -22,14 +22,12 @@ const LIMITS = { text: 4.5, field: 3, bar: 3 };
 
 /** Every visible text, field and progress bar must stand out from what lies behind it. */
 export async function expectReadable(page: Page): Promise<void> {
-	// A button that becomes active again fades in.
-	await page.evaluate(() =>
-		Promise.allSettled(
-			document
-				.getAnimations()
-				.filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
-				.map((animation) => animation.finished)
-		)
+	// A button that becomes active again fades in. A change of the theme passes from element to
+	// element, and each one starts its own transition when its parent is done.
+	await page.waitForFunction(() =>
+		document
+			.getAnimations()
+			.every((animation) => animation.effect?.getComputedTiming().endTime === Infinity)
 	);
 	const measured = await page.evaluate(measure);
 	expect(measured.filter(({ kind }) => kind === 'text').length).toBeGreaterThan(0);
