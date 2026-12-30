@@ -230,7 +230,7 @@ export async function queueCollectionUpdate(
 		if (!current) throw new UserError('Der Sammlungseintrag ist offline noch nicht verfügbar.');
 		if (current.sync_state === 'conflict')
 			throw new UserError(
-				'Für dieses Exemplar ist noch ein Konflikt offen. Wähle zuerst unten rechts bei „Konflikt(e)“, welcher Stand gelten soll.'
+				'Für dieses Exemplar ist noch ein Konflikt offen. Wähle zuerst oben bei „Konflikte ansehen“, welcher Stand gelten soll.'
 			);
 		const pending = ordered(state).filter((item) => entryId(item) === targetId);
 		const previous = pending.at(-1);

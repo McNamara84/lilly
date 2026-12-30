@@ -168,7 +168,9 @@ describe('durable offline transactions', () => {
 		}));
 		expect(await listMutations(1)).toEqual([]);
 		const [conflict] = await listConflicts(1);
-		await expect(queueCollectionUpdate(1, entry.id, { notes: 'oops' })).rejects.toThrow('Konflikt');
+		await expect(queueCollectionUpdate(1, entry.id, { notes: 'oops' })).rejects.toThrow(
+			'Wähle zuerst oben bei „Konflikte ansehen“'
+		);
 		await replaceOfflineSnapshot(snapshot(1));
 		expect((await listStoredCollectionEntries(1))[0]).toMatchObject({
 			notes: 'latest',
