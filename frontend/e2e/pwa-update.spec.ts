@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { confirmQuestion, openFilters } from './collection-helpers';
 import { expect, unauthenticatedTest as test } from './fixtures';
 import { expectAllReachable } from './layout-helpers';
@@ -60,6 +60,26 @@ async function offerBuildB(page: Page) {
 	await expect(page.getByTestId('pwa-update-notice')).toBeVisible({ timeout: 20000 });
 }
 
+/**
+ * Lets every synchronisation fail until `block-sync` leaves the storage, also after a reload.
+ * WebKit sends the requests of a controlled page past `context.route`.
+ */
+async function blockSync(context: BrowserContext) {
+	const block = () => {
+		const originalFetch = window.fetch.bind(window);
+		window.fetch = async (input, init) => {
+			if (localStorage.getItem('block-sync') && String(input).endsWith('/collection/sync'))
+				throw new TypeError('Blocked by the test');
+			return originalFetch(input, init);
+		};
+	};
+	await context.addInitScript(block);
+	for (const page of context.pages()) {
+		await page.evaluate(block);
+		await page.evaluate(() => localStorage.setItem('block-sync', 'yes'));
+	}
+}
+
 test('updates from build A to B without losing queued data or breaking another open tab', async ({
 	page,
 	context
@@ -69,7 +89,7 @@ test('updates from build A to B without losing queued data or breaking another o
 	await expect(second.getByTestId('cover-card').first()).toBeVisible();
 	await second.getByTestId('cover-card').first().click();
 	await second.getByTestId('notes-textarea').fill('unsaved in old tab');
-	await context.route('**/api/v1/me/collection/sync', (route) => route.abort('failed'));
+	await blockSync(context);
 	await queueOfflineChanges(page, 1, 'create', 'survives update ');
 	await offerBuildB(page);
 	await page.getByRole('button', { name: 'Jetzt aktualisieren' }).click();
@@ -77,7 +97,7 @@ test('updates from build A to B without losing queued data or breaking another o
 	await expect(page.getByTestId('offline-status')).toContainText('1 Änderung wartet');
 	await expect(second.getByTestId('notes-textarea')).toHaveValue('unsaved in old tab');
 	expect(await page.evaluate(async () => caches.keys())).toContain('lilly-app-pwa-test-a');
-	await context.unroute('**/api/v1/me/collection/sync');
+	await page.evaluate(() => localStorage.removeItem('block-sync'));
 	await page.getByTestId('offline-status-action').click();
 	// Reload may interrupt a lease owner; another tab can reclaim it after at most 60 seconds.
 	await expectSyncState(page, 'synchronized', 80_000);
