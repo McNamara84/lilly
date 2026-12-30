@@ -191,3 +191,32 @@ describe('public answers with a personal part', () => {
 		await expect(fetchNovelRating(5, true)).resolves.toEqual({});
 	});
 });
+
+// Chromium keeps a request open until its answer is read, because the API forbids to store it.
+describe('answers that nobody needs', () => {
+	it.each([
+		['renews the session', 200],
+		['refuses to renew it', 401]
+	])('are read when the server %s', async (_name, status) => {
+		const renewal = answer(status);
+		serve(() => renewal);
+		await fetchNotifications({}).catch(() => undefined);
+		expect(renewal.bodyUsed).toBe(true);
+	});
+
+	it('are read after the check of a valid session and after signing out', async () => {
+		const [check, signOut] = [answer(200), answer(200)];
+		fetchMock.mockResolvedValueOnce(check).mockResolvedValueOnce(answer(200));
+		await fetchNovelRating(5, true);
+		expect(check.bodyUsed).toBe(true);
+		fetchMock.mockResolvedValueOnce(signOut);
+		await logout();
+		expect(signOut.bodyUsed).toBe(true);
+	});
+
+	it('do not matter when the connection breaks after the header', async () => {
+		const broken = new ReadableStream({ start: (stream) => stream.error(new TypeError('broken')) });
+		serve(() => new Response(broken, { status: 200 }));
+		await expect(fetchNotifications({})).resolves.toEqual({ data: [] });
+	});
+});

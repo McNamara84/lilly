@@ -78,11 +78,14 @@ describe('offline connectivity status', () => {
 	});
 
 	it('treats any HTTP response as network connectivity', async () => {
-		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
+		const response = new Response('{}', { status: 503 });
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
 		const statusModule = await loadStatusWithNavigatorOnline(true);
 
 		await expect(statusModule.refreshConnectivity()).resolves.toBe(true);
 		expect(statusModule.getOfflineStatus().online).toBe(true);
+		// Chromium would keep the request open.
+		expect(response.bodyUsed).toBe(true);
 	});
 
 	it('synchronizes queued changes when a previously offline backend becomes reachable', async () => {

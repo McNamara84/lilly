@@ -1,4 +1,4 @@
-import { apiFetch } from '#lib/api/session.js';
+import { apiFetch, discardAnswer } from '#lib/api/session.js';
 import { apiErrorFrom } from '#lib/errors/index.js';
 import type { EditionSummary } from '#lib/api/series.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
@@ -86,6 +86,9 @@ export async function fetchSharedList(
 			credentials: 'same-origin'
 		}
 	);
-	if (response.status === 404) return null;
+	if (response.status === 404) {
+		discardAnswer(response);
+		return null;
+	}
 	return handleResponse<SharedList>(response);
 }

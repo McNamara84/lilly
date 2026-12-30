@@ -1,4 +1,5 @@
 import { refreshOfflineSnapshot, syncPendingCollectionChanges } from '#lib/api/collection.js';
+import { discardAnswer } from '#lib/api/session.js';
 import { errorMessage, UserError } from '#lib/errors/index.js';
 import { getCachedProfile, getSnapshotTimestamp } from './database';
 import { answeredChanges, listConflicts, listMutations } from './collection';
@@ -151,10 +152,11 @@ export async function refreshConnectivity(): Promise<boolean> {
 	}
 
 	try {
-		await fetch('/api/v1/health', {
+		const response = await fetch('/api/v1/health', {
 			cache: 'no-store',
 			credentials: 'same-origin'
 		});
+		discardAnswer(response);
 		if (version !== connectivityVersion) return online;
 		online = true;
 		return true;

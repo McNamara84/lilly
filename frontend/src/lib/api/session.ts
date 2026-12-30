@@ -24,6 +24,14 @@ export async function changeSession<T>(task: () => Promise<T>): Promise<T> {
 	return navigator.locks ? navigator.locks.request('lilly-session', task) : task();
 }
 
+/**
+ * Read an answer that nobody needs. The server forbids to store answers, and Chromium then keeps
+ * the request open until its answer is read.
+ */
+export function discardAnswer(response: Response): void {
+	void response.text().catch(() => undefined);
+}
+
 async function renew(): Promise<boolean> {
 	const version = offlineSessionVersion();
 	const response = await changeSession(() =>
@@ -33,6 +41,7 @@ async function renew(): Promise<boolean> {
 			signal: AbortSignal.timeout(RENEWAL_TIMEOUT_MS)
 		})
 	);
+	discardAnswer(response);
 	if (response.ok) renewals++;
 	else if ([401, 403].includes(response.status) && isCurrentOfflineSession(version)) endSession();
 	return response.ok;
@@ -88,10 +97,7 @@ export function apiFetch(...request: Parameters<typeof fetch>): Promise<Response
  */
 export function ensureSession(): Promise<void> {
 	check ??= apiFetch(`${API_BASE}/auth/me`, { credentials: 'same-origin' })
-		.then(
-			() => undefined,
-			() => undefined
-		)
+		.then(discardAnswer, () => undefined)
 		.finally(() => (check = null));
 	return check;
 }

@@ -52,9 +52,12 @@ describe('list shares API', () => {
 	});
 
 	it('returns null for links that are unknown or no longer shared', async () => {
-		mockFetch.mockResolvedValue(jsonResponse({ error: 'Resource not found' }, 404));
+		const response = new Response('{"error":"Resource not found"}', { status: 404 });
+		mockFetch.mockResolvedValue(response);
 
 		await expect(fetchSharedList('gone', 1, 60)).resolves.toBeNull();
+		// Chromium would keep the request open.
+		expect(response.bodyUsed).toBe(true);
 	});
 
 	it('reports the status, also of unreadable answers', async () => {
