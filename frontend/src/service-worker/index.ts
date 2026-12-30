@@ -17,8 +17,14 @@ const BUILD_ASSETS = new Set(
 	immutable.map(({ path }) => new URL(path, worker.location.href).pathname)
 );
 
+/** The HTML of another version would ask for files that this cache does not have. */
+function belongsToThisVersion(html: string): boolean {
+	const files = html.match(/_app\/immutable\/[\w./-]+/g) ?? [];
+	return files.every((path) => BUILD_ASSETS.has(`/${path}`));
+}
+
 /**
- * Stores the files of this version and the HTML of its offline pages. The HTML is the same for
+ * Stores the files of this version and then the HTML of its offline pages. The HTML is the same for
  * everyone because the server renders these pages without user data.
  */
 async function precache(): Promise<void> {
@@ -29,6 +35,9 @@ async function precache(): Promise<void> {
 			const response = await fetch(page, { cache: 'reload' });
 			if (!response.ok || response.redirected) {
 				throw new Error(`Could not store ${page} for offline use: status ${response.status}`);
+			}
+			if (!belongsToThisVersion(await response.clone().text())) {
+				throw new Error(`Could not store ${page} for offline use: it belongs to another version`);
 			}
 			await cache.put(page, response);
 		})
@@ -104,7 +113,23 @@ worker.addEventListener('install', (event) => {
 	event.waitUntil(precache());
 });
 
+/** Its cache must stay, and the server no longer has the files of this version. */
+function hasNewerVersion(): boolean {
+	return Boolean(worker.registration.installing || worker.registration.waiting);
+}
+
+let restoring: Promise<void> | undefined;
+
+/** Older workers also deleted the cache of a version that was still waiting. */
+async function restoreOfflinePages(): Promise<void> {
+	const cache = await caches.open(APP_CACHE);
+	// The pages are stored last, so the files are there as well.
+	const stored = await Promise.all(OFFLINE_PAGES.map((page) => cache.match(page)));
+	if (!stored.every(Boolean)) await precache();
+}
+
 async function cleanObsoleteCaches(): Promise<void> {
+	if (hasNewerVersion()) return;
 	const clients = await worker.clients.matchAll({ type: 'window', includeUncontrolled: true });
 	if (clients.some((client) => clientVersions.get(client.id) !== version)) return;
 	await Promise.all(
@@ -165,6 +190,13 @@ worker.addEventListener('message', (event) => {
 	if (event.data?.type === 'CLIENT_VERSION' && event.source && 'id' in event.source) {
 		clientVersions.set(event.source.id, event.data.version);
 		event.waitUntil(cleanObsoleteCaches());
+		if (event.data.version === version && !hasNewerVersion()) {
+			// If it fails, the next message tries again.
+			restoring ??= restoreOfflinePages()
+				.catch(() => undefined)
+				.finally(() => (restoring = undefined));
+			event.waitUntil(restoring);
+		}
 	}
 	if (event.data === 'SKIP_WAITING') void worker.skipWaiting();
 	if (event.data?.type === 'PURGE_PRIVATE_DATA') {

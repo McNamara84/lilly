@@ -33,6 +33,7 @@ describe('service worker', () => {
 	let fetchMock: ReturnType<typeof vi.fn>;
 	let worker: {
 		location: { origin: string; href: string };
+		registration: { installing: null; waiting: null };
 		clients: { claim: ReturnType<typeof vi.fn>; matchAll: ReturnType<typeof vi.fn> };
 		skipWaiting: ReturnType<typeof vi.fn>;
 		addEventListener: ReturnType<typeof vi.fn>;
@@ -51,6 +52,7 @@ describe('service worker', () => {
 		fetchMock = vi.fn();
 		worker = {
 			location: { origin: 'https://lilly.test', href: 'https://lilly.test/service-worker.js' },
+			registration: { installing: null, waiting: null },
 			clients: { claim: vi.fn(async () => undefined), matchAll: vi.fn(async () => []) },
 			skipWaiting: vi.fn(async () => undefined),
 			addEventListener: vi.fn((type: string, handler: WorkerHandler) => handlers.set(type, handler))
