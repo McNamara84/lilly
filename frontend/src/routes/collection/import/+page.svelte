@@ -307,6 +307,7 @@
 						clearPreview();
 						file = event.currentTarget.files?.[0] ?? null;
 					}}
+					class="w-full"
 					data-testid="collection-import-file"
 				/>
 			</div>

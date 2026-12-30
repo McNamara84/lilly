@@ -95,6 +95,45 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await expectReadable(page);
 		});
 
+		test('the open menu for the colour scheme', async ({ page }) => {
+			await open(page, '/');
+			await page.getByTestId('theme-button').click();
+			await expect(page.getByTestId('theme-menu')).toBeVisible();
+			await expectReadable(page);
+		});
+
+		test('the menus of the header above covers', async ({ page }) => {
+			await open(page, '/series/john-sinclair');
+			for (const [button, menu] of [
+				[/^Farbschema/, 'theme-menu'],
+				[/^Benachrichtigungen/, 'notification-popover']
+			] as const) {
+				await page.getByRole('button', { name: button }).click();
+				// The colours of a cover are unknown, so nothing may shine through.
+				await expect(page.getByTestId(menu)).toHaveCSS('background-color', /^rgb\(/);
+				await page.keyboard.press('Escape');
+			}
+		});
+
+		test('the line about a lost connection', async ({ page, context }) => {
+			await open(page, '/profile');
+			await context.setOffline(true);
+			await expect(page.getByTestId('offline-status')).toBeVisible();
+			await expectReadable(page);
+		});
+
+		test('a highlighted issue and a number without an issue', async ({ page }) => {
+			await open(page, '/series/john-sinclair');
+			await page.getByTestId('issue-jump-input').fill('9999');
+			await page.keyboard.press('Enter');
+			await expect(page.getByTestId('issue-jump-error')).toBeVisible();
+			await expectReadable(page);
+			await page.getByTestId('issue-jump-input').fill('3');
+			await page.keyboard.press('Enter');
+			await expect(page.locator('[data-highlighted]')).toBeVisible();
+			await expectReadable(page);
+		});
+
 		test('fields and chips of an open copy', async ({ page }) => {
 			await open(page, '/collection/add?series=maddrax');
 			await page.getByTestId('series-status-cell').first().click();

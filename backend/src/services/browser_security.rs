@@ -70,12 +70,15 @@ pub async fn enforce_same_origin(
 }
 
 /// Add defensive headers to every API response. Values already set by a handler are kept.
+/// Without `no-store`, browsers keep private answers after the logout, and Firefox repeats old ones
+/// while it is offline, so that the app does not use its own offline copy.
 pub async fn add_security_headers(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     for (name, value) in [
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "no-referrer"),
+        (header::CACHE_CONTROL, "no-store"),
         (
             header::CONTENT_SECURITY_POLICY,
             "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
@@ -174,7 +177,15 @@ mod tests {
             .route("/plain", get(|| async { "ok" }))
             .route(
                 "/cached",
-                get(|| async { ([(header::REFERRER_POLICY, "same-origin")], "ok") }),
+                get(|| async {
+                    (
+                        [
+                            (header::REFERRER_POLICY, "same-origin"),
+                            (header::CACHE_CONTROL, "private, no-store"),
+                        ],
+                        "ok",
+                    )
+                }),
             )
             .layer(axum::middleware::from_fn(add_security_headers));
 
@@ -186,6 +197,7 @@ mod tests {
         assert_eq!(plain.status(), StatusCode::OK);
         assert_eq!(plain.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
         assert_eq!(plain.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(plain.headers()[header::CACHE_CONTROL], "no-store");
         assert!(
             plain.headers()[header::CONTENT_SECURITY_POLICY]
                 .to_str()
@@ -198,6 +210,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(cached.headers()[header::REFERRER_POLICY], "same-origin");
+        assert_eq!(cached.headers()[header::CACHE_CONTROL], "private, no-store");
         assert_eq!(cached.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     }
 

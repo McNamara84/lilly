@@ -1,5 +1,6 @@
-import { syncPendingCollectionChanges } from '#lib/api/collection.js';
-import { errorMessage } from '#lib/errors/index.js';
+import { refreshOfflineSnapshot, syncPendingCollectionChanges } from '#lib/api/collection.js';
+import { discardAnswer } from '#lib/api/session.js';
+import { errorMessage, UserError } from '#lib/errors/index.js';
 import { getCachedProfile, getSnapshotTimestamp } from './database';
 import { answeredChanges, listConflicts, listMutations } from './collection';
 
@@ -16,27 +17,34 @@ let countedChanges: string[] = [];
 let initialized = false;
 let connectivityVersion = 0;
 
-interface OfflineStatusLabelInput {
+interface SyncStatusInput {
 	online: boolean;
-	syncing: boolean;
 	pendingCount: number;
 	conflictCount: number;
 	syncError: string | null;
 }
 
-export function formatOfflineStatusLabel(status: OfflineStatusLabelInput): string {
-	if (!status.online) {
-		if (status.conflictCount > 0) return `Offline · ${status.conflictCount} Konflikt(e)`;
-		if (status.pendingCount > 0) {
-			return `Offline · ${status.pendingCount} Änderung(en) ausstehend`;
-		}
-		return 'Offline';
-	}
-	if (status.syncing) return 'Wird synchronisiert …';
-	if (status.conflictCount > 0) return `${status.conflictCount} Konflikt(e)`;
-	if (status.pendingCount > 0) return `${status.pendingCount} Änderung(en) ausstehend`;
-	if (status.syncError) return 'Synchronisierung fehlgeschlagen';
-	return 'Synchronisiert';
+export type SyncState = 'offline' | 'conflict' | 'error' | 'pending' | 'synchronized';
+
+export function syncState(status: SyncStatusInput): SyncState {
+	if (!status.online) return 'offline';
+	if (status.conflictCount > 0) return 'conflict';
+	if (status.syncError) return 'error';
+	return status.pendingCount > 0 ? 'pending' : 'synchronized';
+}
+
+export function syncStateLabel(status: SyncStatusInput): string {
+	const { pendingCount, conflictCount } = status;
+	const conflicts = conflictCount === 1 ? '1 Konflikt' : `${conflictCount} Konflikte`;
+	const waiting = pendingCount === 1 ? '1 Änderung wartet' : `${pendingCount} Änderungen warten`;
+	const details = conflictCount > 0 ? [conflicts] : pendingCount > 0 ? [waiting] : [];
+	return {
+		offline: ['Offline', ...details].join(' · '),
+		conflict: conflicts,
+		error: ['Synchronisierung fehlgeschlagen', ...details].join(' · '),
+		pending: waiting,
+		synchronized: 'Alles synchronisiert'
+	}[syncState(status)];
 }
 
 export function shouldProbeConnectivity(reportedOnline: boolean, serviceWorkerControlled: boolean) {
@@ -80,6 +88,7 @@ export async function refreshOfflineStatus(): Promise<void> {
 		pendingCount = 0;
 		conflictCount = 0;
 		lastSyncedAt = null;
+		syncError = null;
 		return;
 	}
 	const [mutations, conflicts, timestamp] = await Promise.all([
@@ -98,14 +107,36 @@ export async function refreshOfflineStatus(): Promise<void> {
 	lastSyncedAt = timestamp;
 }
 
+/**
+ * Ends an earlier error only after an answer or when nothing waits any more, because the message
+ * must not disappear and return with every attempt. While another tab sends, there is no answer.
+ */
+async function sendWaitingChanges(): Promise<void> {
+	const answer = await syncPendingCollectionChanges();
+	await refreshOfflineStatus().catch(() => undefined);
+	if (answer || pendingCount === 0) syncError = null;
+}
+
 export async function synchronizeNow(): Promise<void> {
 	if (!online || syncing) return;
 	syncing = true;
-	syncError = null;
 	try {
-		await syncPendingCollectionChanges();
+		await sendWaitingChanges();
 	} catch (error) {
 		syncError = errorMessage(error, 'Die Synchronisierung ist fehlgeschlagen.');
+	} finally {
+		syncing = false;
+		await refreshOfflineStatus().catch(() => undefined);
+	}
+}
+
+/** Sends waiting changes, then loads the catalogue and the collection again. Throws if either fails. */
+export async function synchronizeDevice(): Promise<void> {
+	if (!online) throw new UserError('Dafür brauchst du eine Internetverbindung.');
+	syncing = true;
+	try {
+		await sendWaitingChanges();
+		await refreshOfflineSnapshot();
 	} finally {
 		syncing = false;
 		await refreshOfflineStatus().catch(() => undefined);
@@ -121,10 +152,11 @@ export async function refreshConnectivity(): Promise<boolean> {
 	}
 
 	try {
-		await fetch('/api/v1/health', {
+		const response = await fetch('/api/v1/health', {
 			cache: 'no-store',
 			credentials: 'same-origin'
 		});
+		discardAnswer(response);
 		if (version !== connectivityVersion) return online;
 		online = true;
 		return true;
@@ -164,7 +196,7 @@ export function initializeOfflineStatus(): void {
 	});
 	window.setInterval(() => {
 		if (!online) void reconnectAndSynchronize();
-		else if (pendingCount > 0 && !syncing) void synchronizeNow();
+		else if ((pendingCount > 0 || syncError) && !syncing) void synchronizeNow();
 	}, 5_000);
 
 	if (typeof BroadcastChannel !== 'undefined') {

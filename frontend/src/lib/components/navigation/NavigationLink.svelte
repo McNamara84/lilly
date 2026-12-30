@@ -13,6 +13,8 @@
 		narrow?: 'tab' | 'compact';
 		/** Set for areas that need a connection: explains why the link does nothing offline. */
 		offline_hint?: string;
+		/** Other paths that belong to this area, without a leading slash. */
+		areas?: readonly string[];
 		class?: string;
 	}
 
@@ -23,6 +25,7 @@
 		icon,
 		narrow = 'compact',
 		offline_hint,
+		areas = [],
 		class: className = ''
 	}: Props = $props();
 
@@ -33,7 +36,11 @@
 		const href = resolve(path);
 		const { pathname } = page.url;
 		if (pathname === href) return 'page';
-		return path !== '/' && pathname.startsWith(`${href}/`) ? 'true' : undefined;
+		// Every page lies below the start page, so it has no area.
+		const paths = [...(path === '/' ? [] : [href]), ...areas.map((area) => `/${area}`)];
+		return paths.some((area) => pathname === area || pathname.startsWith(`${area}/`))
+			? 'true'
+			: undefined;
 	});
 
 	function requireConnection(event: MouseEvent) {
@@ -44,8 +51,8 @@
 <a
 	href={resolve(path)}
 	class={[
-		'group text-sm text-(--text-secondary) md:rounded md:px-2 md:py-1',
-		!icon && 'rounded px-2 py-1',
+		'group text-sm text-(--text-secondary) decoration-(--link) decoration-2 underline-offset-4 md:rounded md:px-2 md:py-1 md:aria-[current]:text-(--text-primary) md:aria-[current]:underline',
+		!icon && 'rounded px-2 py-1 aria-[current]:text-(--text-primary) aria-[current]:underline',
 		icon &&
 			narrow === 'compact' &&
 			'max-md:rounded-lg max-md:p-2 max-md:aria-[current]:bg-brand-500 max-md:aria-[current]:text-black',

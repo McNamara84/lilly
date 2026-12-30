@@ -16,7 +16,9 @@
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8 max-w-3xl mx-auto">
-	<h1 class="text-3xl font-bold mb-6" style="color: var(--text-primary);">Datenschutzerklärung</h1>
+	<h1 class="text-2xl sm:text-3xl font-bold mb-6" style="color: var(--text-primary);">
+		Datenschutzerklärung
+	</h1>
 
 	<p class="mb-6 text-sm" data-testid="privacy-policy-version">
 		Version {policyVersion || 'wird geladen'}
@@ -253,12 +255,28 @@
 		</section>
 
 		<section>
-			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">9. Cookies</h2>
+			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
+				9. Cookies und Speicher im Browser
+			</h2>
 			<p>
 				LILLY verwendet ausschließlich technisch notwendige Cookies zur Authentifizierung (HttpOnly,
 				SameSite). Während eines Vorgangs mit einem Passkey oder zwischen Passwort und zweitem
 				Faktor ordnet ein weiteres Cookie Ihren Browser für höchstens zehn Minuten diesem Vorgang
 				zu. Es werden keine Tracking- oder Analyse-Cookies eingesetzt.
+			</p>
+			<p class="mt-2">
+				Damit Sie Ihre Sammlung auch ohne Internetverbindung nutzen können, speichert LILLY nach der
+				Anmeldung eine Kopie im Browser dieses Geräts: Kontodaten wie Anzeigename und
+				E-Mail-Adresse, den Heftkatalog, Ihre Sammlung mit Notizen, Kennzahlen dazu und Änderungen,
+				die noch nicht übertragen sind. Beim Abmelden wird diese Kopie gelöscht. Zurück bleiben
+				Programmdateien, Cover und ein technischer Vermerk mit Ihrer internen Kontonummer. Er
+				verhindert, dass gelöschte Daten wieder erscheinen.
+			</p>
+			<p class="mt-2">
+				Wählen Sie ein helles oder dunkles Farbschema, merkt sich der Browser auch diese
+				Einstellung. Sie wird nicht an LILLY übertragen und entfällt, sobald Sie wieder „System“
+				wählen. Bei der Anmeldung über Google oder GitHub merkt sich der Browser-Tab bis zur
+				Rückkehr, welche Seite Sie öffnen wollten.
 			</p>
 		</section>
 

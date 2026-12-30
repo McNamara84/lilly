@@ -1,4 +1,4 @@
-import { apiFetch, changeSession } from '#lib/api/session.js';
+import { apiFetch, changeSession, discardAnswer } from '#lib/api/session.js';
 import { apiErrorFrom } from '#lib/errors/index.js';
 
 export interface LoginRequest {
@@ -165,6 +165,7 @@ export async function logout(): Promise<void> {
 		})
 	);
 	if (!response.ok) await handleResponse<void>(response);
+	discardAnswer(response);
 }
 
 export async function resendVerification(email: string): Promise<void> {

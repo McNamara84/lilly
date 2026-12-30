@@ -413,8 +413,13 @@ describe('collection API offline integration', () => {
 		});
 
 		mockFetch.mockResolvedValueOnce(jsonResponse(replacement));
+		// The time of the last comparison is part of the data, so the status must read it again.
+		const announced = vi.fn(async () => (await listStoredCollectionEntries(1))[0].id);
+		window.addEventListener('lilly:offline-change', announced);
 		await refreshOfflineSnapshot();
-		expect((await listStoredCollectionEntries(1))[0].id).toBe(88);
+		window.removeEventListener('lilly:offline-change', announced);
+		expect(announced).toHaveBeenCalledOnce();
+		expect(await announced.mock.results[0].value).toBe(88);
 	});
 	it('keeps optimistic content visible when a successful list refresh arrives before sync', async () => {
 		const { queueCollectionUpdate } = await import('#lib/offline/queue.js');
@@ -460,6 +465,8 @@ describe('collection API offline integration', () => {
 				() => 'resolved',
 				() => 'rejected'
 			);
+			const announced = vi.fn();
+			window.addEventListener('lilly:offline-change', announced);
 			changeOfflineSession(1, true);
 			changeOfflineSession(2, false);
 			await saveConfirmedProfile(profile(2));
@@ -473,6 +480,8 @@ describe('collection API offline integration', () => {
 				)
 			);
 			expect(await observed).toBe(kind === 'snapshot' ? 'resolved' : 'rejected');
+			window.removeEventListener('lilly:offline-change', announced);
+			expect(announced).not.toHaveBeenCalled();
 			expect(await listStoredCollectionEntries(2)).toEqual([]);
 			expect(await listStoredCollectionEntries(1)).toEqual([]);
 		}

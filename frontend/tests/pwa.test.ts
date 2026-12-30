@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isCacheableNavigationPath, isPrivateCachePath } from '#lib/offline/cache-policy.js';
+import { isPrivateCachePath, OFFLINE_PAGES, offlinePage } from '#lib/offline/cache-policy.js';
 
 describe('PWA assets and cache policy', () => {
 	it('provides a standalone manifest with all required icons', () => {
@@ -36,12 +36,13 @@ describe('PWA assets and cache policy', () => {
 		expect(isPrivateCachePath('/media/covers/series-1/42.webp')).toBe(false);
 	});
 
-	it('limits offline navigation caching to the app shell routes', () => {
-		expect(isCacheableNavigationPath('/')).toBe(true);
-		expect(isCacheableNavigationPath('/login')).toBe(true);
-		expect(isCacheableNavigationPath('/collection')).toBe(true);
-		expect(isCacheableNavigationPath('/collection/add')).toBe(true);
-		expect(isCacheableNavigationPath('/messages')).toBe(false);
-		expect(isCacheableNavigationPath('/users/2/collection')).toBe(false);
+	it('knows the offline page of every address', () => {
+		for (const page of OFFLINE_PAGES) expect(offlinePage(page)).toBe(page);
+		expect(offlinePage('/login/')).toBe('/login');
+		expect(offlinePage('/collection/')).toBe('/collection');
+		expect(offlinePage('/collection/add/')).toBe('/collection/add');
+		for (const path of ['/collection/import', '/messages', '/users/2/collection', '/loginx']) {
+			expect(offlinePage(path), path).toBeNull();
+		}
 	});
 });

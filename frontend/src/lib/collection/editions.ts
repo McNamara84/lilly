@@ -61,6 +61,14 @@ export function issueNumberLabel({ issue_number, issue_number_end }: NumberedIss
 	return `${issue_number}${issue_number_end === issue_number + 1 ? '/' : '–'}${issue_number_end}`;
 }
 
+/** A double issue has both of its numbers. */
+export function hasIssueNumber(issue: NumberedIssue, issue_number: number): boolean {
+	return (
+		issue_number >= issue.issue_number &&
+		issue_number <= (issue.issue_number_end ?? issue.issue_number)
+	);
+}
+
 /** Note for a cover that stands in for a missing one: `1. Auflage` or `Gespenster-Krimi 66`. */
 export function coverEditionNote(cover_edition: string | null | undefined): string | null {
 	return cover_edition ? `Cover: ${cover_edition}` : null;

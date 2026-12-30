@@ -113,7 +113,7 @@
     },
 
     "TopBar": {
-      "description": "Sticky top bar with glassmorphism. Shows LILLY logo/wordmark, search trigger, theme toggle, and notification bell.",
+      "description": "Sticky top bar with glassmorphism. Shows LILLY logo/wordmark, search trigger, theme menu, and notification bell.",
       "file": "src/lib/components/layout/TopBar.svelte",
       "style": "glassmorphism.navbar",
       "height": "56px",
@@ -122,7 +122,7 @@
         "center": "Search trigger button (opens CommandPalette)",
         "right": [
           "Entdecken and, for admins, Admin (icons below md, text from md on)",
-          "ThemeToggle (sun/moon icon)",
+          "ThemeMenu (icon of the current choice)",
           "NotificationBell (with badge)",
           "UserAvatar (links to profile)"
         ]
@@ -791,12 +791,52 @@
       }
     },
 
-    "ThemeToggle": {
-      "description": "Animated toggle button for switching between light, dark, and system theme. Shows sun/moon/monitor icon.",
-      "file": "src/lib/components/ui/ThemeToggle.svelte",
-      "states": ["light", "dark", "system"],
-      "behavior": "Cycles through: system → light → dark → system. Respects prefers-color-scheme when set to system. Persists choice in localStorage.",
-      "animation": "Icon rotates and scales during transition (200ms spring easing)"
+    "ThemeMenu": {
+      "description": "Button in the TopBar with the icon of the current colour scheme. Opens a small menu with the choices 'System', 'Hell' and 'Dunkel'.",
+      "file": "src/lib/components/navigation/ThemeMenu.svelte",
+      "states": ["system", "light", "dark"],
+      "behavior": "Each choice applies at once and to all open tabs. localStorage keeps light and dark; without a stored choice the page follows prefers-color-scheme. An inline script in app.html applies the choice before the first paint.",
+      "accessibility": "The button names the current choice. The menu is a dialog with a group of radio buttons and opens with the focus on the current one. Escape closes it and returns the focus."
+    },
+
+    "OfflineStatus": {
+      "description": "Line below the TopBar that appears only when there is something to say: offline, waiting changes, a failed synchronisation, conflicts or a new version of the app. Part of the page flow, so that it covers nothing.",
+      "file": "src/lib/components/offline/OfflineStatus.svelte",
+      "props": {
+        "member": {
+          "type": "boolean",
+          "required": true,
+          "description": "Visitors only see the notice about a new version"
+        }
+      },
+      "states": ["offline", "conflict", "error", "pending", "synchronized"],
+      "behavior": "Waiting changes appear online after two seconds. After a visible state, 'Alles synchronisiert' stays for three seconds. Its height is available as --status-height.",
+      "accessibility": "aria-live='polite'. A failure that repeats is announced once."
+    },
+
+    "DeviceSettings": {
+      "description": "Section 'Auf diesem Gerät' of the profile: the time of the last synchronisation, 'Jetzt synchronisieren' and, if the browser offers it, 'LILLY installieren'.",
+      "file": "src/lib/components/offline/DeviceSettings.svelte",
+      "used_by": ["/profile"]
+    },
+
+    "PageNavigation": {
+      "description": "'Zurück', 'Seite 2 von 51' and 'Weiter' below a list. Renders nothing for a single page.",
+      "file": "src/lib/components/navigation/PageNavigation.svelte",
+      "used_by": [
+        "/explore",
+        "/issues/[id]",
+        "/series/[slug]",
+        "/shared/[token]",
+        "/users/[id]/collection"
+      ],
+      "props": {
+        "page": { "type": "number", "required": true },
+        "total_pages": { "type": "number", "required": true },
+        "loading": { "type": "boolean", "required": true },
+        "onselect": { "type": "(page: number) => void", "required": true },
+        "testid": { "type": "string", "required": true }
+      }
     },
 
     "EmptyState": {

@@ -196,10 +196,13 @@
         {
           "id": "issues_grid",
           "component": "CoverGrid",
+          "includes": ["PageNavigation"],
           "data_source": "GET /api/v1/series/{slug}/issues?page={n}&edition={edition_key}",
           "description": "All issues in the series. If user is logged in, overlays show owned/wanted/duplicate status.",
+          "pagination": "PageNavigation with 50 issues per page; the page is part of the address (?page={n}). The next page starts at its heading.",
           "interactions": {
-            "tap_card": "Navigates to /issues/{id}"
+            "tap_card": "Navigates to /issues/{id}",
+            "issue_number": "Only with several pages: opens the page of this issue (GET /api/v1/series/{slug}/issues?issue_number={number}), focuses its card and outlines it for three seconds"
           }
         }
       ]
@@ -521,7 +524,6 @@
               "label": "Sammlung öffentlich",
               "warning": "Public collections also expose personal issue notes."
             },
-            { "name": "theme", "type": "ThemeToggle", "label": "Darstellung" },
             {
               "name": "email",
               "type": "text",
@@ -537,6 +539,11 @@
             ],
             "style": "Red-bordered glass card at bottom"
           }
+        },
+        {
+          "id": "device_settings",
+          "component": "DeviceSettings",
+          "description": "Last synchronisation, manual synchronisation and installation. Also shown offline, when the other sections are not available."
         }
       ]
     },

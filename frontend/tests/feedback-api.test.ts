@@ -2,11 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sendFeedback, type Feedback } from '#lib/api/feedback.js';
 
 const fetchMock = vi.fn();
-const answer = (status: number, body: unknown = {}) => ({
-	ok: status < 400,
-	status,
-	json: async () => body
-});
+const answer = (status: number, body: unknown = {}) => Response.json(body, { status });
 const feedback: Feedback = {
 	submission_id: '0b7f3f0e-6c0b-4f4e-9a56-3f1a5e1f5f10',
 	message: 'Die Suche ist toll',

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -12,6 +13,7 @@
 		editionLabel,
 		editionParameter,
 		findEdition,
+		hasIssueNumber,
 		issueNumberLabel
 	} from '#lib/collection/editions.js';
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
@@ -19,21 +21,42 @@
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import ExploreNavigation from '#lib/components/navigation/ExploreNavigation.svelte';
+	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
 	import { errorMessage } from '#lib/errors/index.js';
 	import PageNotice from '#lib/components/ui/PageNotice.svelte';
+	import { parsePageNumber } from '#lib/page-number.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
-	import { fetchSeriesIssues, fetchSeries, type Series, type Issue } from '#lib/api/series.js';
+	import {
+		fetchSeries,
+		fetchSeriesIssues,
+		findIssuePage,
+		type Issue,
+		type Series
+	} from '#lib/api/series.js';
+
+	const HIGHLIGHT_MS = 3_000;
 
 	let series = $state.raw<Series | null>(null);
 	let issues = $state<Issue[]>([]);
 	let total = $state(0);
+	let perPage = $state(1);
+	/** Page of the shown issues. It differs from the address while that page is loading or missing. */
 	let currentPage = $state(1);
 	let loading = $state(true);
 	let loadingIssues = $state(false);
 	let notFound = $state(false);
 	let loadError = $state<string | null>(null);
-	let issuesError = $state.raw<{ page: number; text: string } | null>(null);
+	let issuesError = $state<string | null>(null);
 	let latestIssueRequest = 0;
+
+	/** What the user asked for on a page that is still loading. Without an issue, it is the start. */
+	let destination: { page: number; issue_number: number | null } | null = null;
+	let issuesHeading = $state<HTMLElement>();
+	let issueNumber = $state('');
+	let jumpError = $state<string | null>(null);
+	let latestJump = 0;
+	let highlightedId = $state<number | null>(null);
+	let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const auth = getAuthState();
 	let readNovelIds = $state.raw<ReadonlySet<number>>(new Set());
@@ -43,6 +66,8 @@
 	const editionKey = $derived(page.url.searchParams.get('edition'));
 	/** Null while the series is unknown, or if the address names an unavailable edition. */
 	const edition = $derived(series && findEdition(series, editionKey));
+	const requestedPage = $derived(parsePageNumber(page.url.searchParams));
+	const totalPages = $derived(Math.ceil(total / perPage));
 
 	// The page is public; personal reading data is added for signed-in users only.
 	async function loadReading(currentSlug: string) {
@@ -75,45 +100,142 @@
 		}
 	}
 
-	async function loadIssues(p: number) {
+	async function loadIssues(target: number) {
 		if (!series || !edition) return;
 		const request = ++latestIssueRequest;
 		loadingIssues = true;
 		issuesError = null;
 		try {
-			const result = await fetchSeriesIssues(series.slug, p, undefined, editionParameter(edition));
+			const result = await fetchSeriesIssues(
+				series.slug,
+				target,
+				undefined,
+				editionParameter(edition)
+			);
 			if (request !== latestIssueRequest) return;
+			const lastPage = Math.max(1, Math.ceil(result.total / result.per_page));
+			if (target > lastPage) {
+				await openAddress(lastPage, true);
+				return;
+			}
 			issues = result.data;
 			total = result.total;
-			currentPage = p;
+			perPage = result.per_page;
+			currentPage = target;
+			await showDestination();
 		} catch (e) {
 			if (request !== latestIssueRequest) return;
-			issuesError = { page: p, text: errorMessage(e, 'Die Hefte konnten nicht geladen werden.') };
+			issuesError = errorMessage(e, 'Die Hefte konnten nicht geladen werden.');
 		} finally {
 			if (request === latestIssueRequest) loadingIssues = false;
 		}
 	}
 
-	function editionHref(key: string | undefined): string {
-		const query = key ? `?${new URLSearchParams({ edition: key })}` : '';
-		return resolve(`series/${slug}${query}`);
+	/** Names a page of an edition in the address. Defaults are left out. */
+	function issuesQuery(editionKey: string | null | undefined, target = 1): string {
+		const params = new URLSearchParams({
+			...(editionKey && { edition: editionKey }),
+			...(target > 1 && { page: String(target) })
+		});
+		return params.size > 0 ? `?${params}` : '';
 	}
 
-	const totalPages = $derived(Math.ceil(total / 50));
+	function openAddress(target: number, replace = false) {
+		return goto(resolve(`series/${slug}${issuesQuery(editionKey, target)}`), {
+			reset: false,
+			...(replace && { replace })
+		});
+	}
+
+	/** Loads a page and then moves on to its start or to one of its issues. */
+	function openPage(target: number, issue_number: number | null = null) {
+		destination = { page: target, issue_number };
+		// After a failure, the address names the page already.
+		if (target === requestedPage) void loadIssues(target);
+		else void openAddress(target);
+	}
+
+	/** After the first visit or a step in the browser history, the position stays as it is. */
+	async function showDestination() {
+		const reached = destination;
+		destination = null;
+		if (reached?.page !== currentPage) return;
+		await tick();
+		const { issue_number } = reached;
+		const issue =
+			issue_number === null ? null : issues.find((item) => hasIssueNumber(item, issue_number));
+		if (issue) showIssue(issue);
+		else reveal(issuesHeading, 'start');
+	}
+
+	function reveal(element: HTMLElement | null | undefined, block: 'start' | 'center') {
+		element?.focus({ preventScroll: true });
+		element?.scrollIntoView({ block });
+	}
+
+	function showIssue(issue: Issue) {
+		clearTimeout(highlightTimer);
+		highlightedId = issue.id;
+		highlightTimer = setTimeout(() => (highlightedId = null), HIGHLIGHT_MS);
+		reveal(document.getElementById(issueElementId(issue)), 'center');
+	}
+
+	const issueElementId = (issue: Issue) => `issue-${issue.id}`;
+
+	async function jumpToIssue(event: SubmitEvent) {
+		event.preventDefault();
+		if (!series || !edition) return;
+		const jump = ++latestJump;
+		jumpError = null;
+		const input = issueNumber.trim();
+		if (!/^\d+$/.test(input)) {
+			jumpError = 'Bitte gib eine Heftnummer ein.';
+			return;
+		}
+		const number = Number(input);
+		const shown = issues.find((issue) => hasIssueNumber(issue, number));
+		if (shown) {
+			if (currentPage === requestedPage) showIssue(shown);
+			else openPage(currentPage, number);
+			return;
+		}
+		try {
+			const target = await findIssuePage(series.slug, number, editionParameter(edition));
+			if (jump !== latestJump) return;
+			if (target === null) jumpError = `Heft ${number} ist in dieser Liste nicht enthalten.`;
+			else openPage(target, number);
+		} catch (e) {
+			if (jump !== latestJump) return;
+			jumpError = errorMessage(e, 'Das Heft konnte nicht gesucht werden.');
+		}
+	}
 
 	$effect(() => {
 		const currentSlug = slug;
 		untrack(() => void loadSeries(currentSlug));
 	});
 
-	// Further pages follow from loadIssues().
+	// Unlike another page, another edition replaces the list at once.
 	$effect(() => {
 		void edition;
 		issues = [];
 		total = 0;
 		currentPage = 1;
-		untrack(() => void loadIssues(1));
 	});
+
+	$effect(() => {
+		void edition;
+		const target = requestedPage;
+		untrack(() => void loadIssues(target));
+		// Answers for the previous address, or after leaving the page, no longer count.
+		return () => {
+			latestIssueRequest++;
+			latestJump++;
+			jumpError = null;
+		};
+	});
+
+	$effect(() => () => clearTimeout(highlightTimer));
 
 	$effect(() => {
 		const currentSlug = slug;
@@ -183,7 +305,11 @@
 			{/if}
 		</header>
 
-		<EditionSwitch {series} selected={editionKey} href={editionHref}>
+		<EditionSwitch
+			{series}
+			selected={editionKey}
+			href={(key) => resolve(`series/${slug}${issuesQuery(key)}`)}
+		>
 			{#if edition}
 				{edition.name}{edition.identification ? ` (${edition.identification})` : ''}{total > 0
 					? `: ${total} ${total === 1 ? 'Heft' : 'Hefte'}`
@@ -201,14 +327,63 @@
 					: `Für die Ausgabe „${edition.name}“ sind noch keine Hefte verfügbar.`}
 			</p>
 		{:else if issues.length > 0}
+			<div class="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+				<h2
+					bind:this={issuesHeading}
+					tabindex="-1"
+					class="text-lg font-semibold outline-none"
+					data-testid="issues-heading"
+				>
+					Hefte{totalPages > 1 ? `, Seite ${currentPage} von ${totalPages}` : ''}
+				</h2>
+				{#if totalPages > 1}
+					<form data-testid="issue-jump" onsubmit={jumpToIssue}>
+						<div class="flex items-center gap-2 text-sm">
+							<label for="issue-jump-input" class="font-medium">Heft Nr.</label>
+							<input
+								id="issue-jump-input"
+								type="text"
+								inputmode="numeric"
+								maxlength="6"
+								autocomplete="off"
+								bind:value={issueNumber}
+								class="input w-24"
+								aria-invalid={jumpError ? 'true' : undefined}
+								aria-describedby={jumpError ? 'issue-jump-error' : undefined}
+								data-testid="issue-jump-input"
+							/>
+							<button
+								type="submit"
+								class="cursor-pointer rounded-lg px-4 py-2 font-semibold"
+								style="background: var(--color-brand-500); color: #000;"
+							>
+								Zeigen
+							</button>
+						</div>
+						{#if jumpError}
+							<p
+								id="issue-jump-error"
+								class="mt-2 text-sm"
+								style="color: var(--color-error-foreground);"
+								role="alert"
+								data-testid="issue-jump-error"
+							>
+								{jumpError}
+							</p>
+						{/if}
+					</form>
+				{/if}
+			</div>
 			<div
 				class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"
 				data-testid="issues-grid"
 			>
 				{#each issues as issue (issue.id)}
 					<a
+						id={issueElementId(issue)}
 						href={resolve(`issues/${issue.id}`)}
-						class="glass-elevated rounded-lg p-3 text-center"
+						class="issue-card glass-elevated rounded-lg p-3 text-center"
+						data-highlighted={highlightedId === issue.id ? '' : undefined}
 						data-testid="issue-card"
 					>
 						<IssueCover
@@ -241,40 +416,25 @@
 				{/each}
 			</div>
 
-			<!-- Pagination -->
-			{#if totalPages > 1}
-				<nav
-					class="flex justify-center gap-2 mt-8"
-					aria-label="Seiten-Navigation"
-					data-testid="pagination"
-				>
-					{#each Array.from({ length: totalPages }, (_, i) => i + 1) as p (p)}
-						<button
-							onclick={() => loadIssues(p)}
-							class="px-3 py-1.5 rounded text-sm cursor-pointer transition-colors"
-							style={p === currentPage
-								? 'background-color: var(--color-brand-500); color: #000;'
-								: 'background-color: var(--surface-raised); color: var(--text-secondary);'}
-							aria-current={p === currentPage ? 'page' : undefined}
-						>
-							{p}
-						</button>
-					{/each}
-				</nav>
-			{/if}
+			<PageNavigation
+				page={currentPage}
+				total_pages={totalPages}
+				loading={loadingIssues}
+				onselect={(target) => openPage(target)}
+				testid="pagination"
+			/>
 		{/if}
 		{#if issuesError}
-			{@const failedPage = issuesError.page}
 			<div
 				class="notice-error mt-4 rounded-lg p-4 text-sm"
 				role="alert"
 				data-testid="error-message"
 			>
-				<p>{issuesError.text}</p>
+				<p>{issuesError}</p>
 				<button
 					type="button"
 					class="mt-2 cursor-pointer underline"
-					onclick={() => loadIssues(failedPage)}
+					onclick={() => loadIssues(requestedPage)}
 				>
 					Erneut versuchen
 				</button>
@@ -282,3 +442,10 @@
 		{/if}
 	{/if}
 </div>
+
+<style>
+	.issue-card[data-highlighted] {
+		outline: 3px solid var(--link);
+		outline-offset: 2px;
+	}
+</style>

@@ -22491,6 +22491,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Return the page that contains the issue with this number, whatever `page` says. A double\nissue is found under both of its numbers. If there is no such issue, the answer is 404.",
+            "in": "query",
+            "name": "issue_number",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
           }
         ],
         "responses": {

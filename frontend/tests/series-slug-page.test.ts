@@ -1,5 +1,5 @@
 import { fromStore, writable } from 'svelte/store';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
@@ -22,6 +22,10 @@ vi.mock('$app/state', () => ({
 
 const mockAuth = vi.hoisted(() => ({ isAuthenticated: false }));
 
+/** Opens the address like a link does. The page then reads it from its state. */
+const mockGoto = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ goto: mockGoto }));
+
 vi.mock('$app/paths', () => ({ resolve: (path: string) => `/${path}` }));
 
 vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: () => mockAuth }));
@@ -37,10 +41,11 @@ vi.mock('#lib/api/reading.js', () => mockReading);
 
 vi.mock('#lib/api/series.js', () => ({
 	fetchSeries: vi.fn(),
-	fetchSeriesIssues: vi.fn()
+	fetchSeriesIssues: vi.fn(),
+	findIssuePage: vi.fn()
 }));
 
-import { fetchSeries, fetchSeriesIssues } from '#lib/api/series.js';
+import { fetchSeries, fetchSeriesIssues, findIssuePage } from '#lib/api/series.js';
 
 const mockSeriesList = [
 	{
@@ -101,6 +106,10 @@ describe('Series Slug Page', () => {
 		vi.clearAllMocks();
 		mockPage.set(address('maddrax'));
 		mockAuth.isAuthenticated = false;
+		mockGoto.mockImplementation(async (href: string) => {
+			const { pathname, search } = new URL(href, 'http://localhost');
+			mockPage.set(address(pathname.split('/')[2], search));
+		});
 	});
 
 	it('shows loading state initially', () => {
@@ -277,19 +286,19 @@ describe('Series Slug Page', () => {
 			.mockResolvedValueOnce({ data: [mockIssues[1]], total: 100, page: 2, per_page: 50 });
 		render(SeriesSlugPage);
 		const pages = within(await screen.findByTestId('pagination'));
-		await userEvent.click(pages.getByRole('button', { name: '2' }));
+		await userEvent.click(pages.getByRole('button', { name: 'Weiter' }));
 
 		const alert = await screen.findByRole('alert');
 		expect(alert).toHaveTextContent('Nicht erreichbar');
 		expect(screen.getByTestId('series-header')).toBeInTheDocument();
 		expect(screen.getAllByTestId('issue-card')).toHaveLength(2);
-		expect(pages.getByRole('button', { name: '1' })).toHaveAttribute('aria-current', 'page');
+		expect(screen.getByTestId('pagination')).toHaveTextContent('Seite 1 von 2');
 		expect(screen.getByTestId('pagination')).toAppearBefore(alert);
 
 		await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
 		await waitFor(() => expect(screen.getAllByTestId('issue-card')).toHaveLength(1));
 		expect(vi.mocked(fetchSeriesIssues).mock.lastCall?.[1]).toBe(2);
-		expect(pages.getByRole('button', { name: '2' })).toHaveAttribute('aria-current', 'page');
+		expect(screen.getByTestId('pagination')).toHaveTextContent('Seite 2 von 2');
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 
@@ -303,27 +312,6 @@ describe('Series Slug Page', () => {
 				'Die Serie konnte nicht geladen werden. Bitte versuche es erneut.'
 			);
 		});
-	});
-
-	it('renders pagination for multiple pages', async () => {
-		vi.mocked(fetchSeries).mockResolvedValue(mockSeriesList);
-		// 120 total issues = 3 pages at 50 per page
-		vi.mocked(fetchSeriesIssues).mockResolvedValue({
-			data: mockIssues,
-			page: 1,
-			per_page: 50,
-			total: 120
-		});
-
-		render(SeriesSlugPage);
-
-		await waitFor(() => {
-			expect(screen.getByTestId('pagination')).toBeInTheDocument();
-		});
-
-		const pageButtons = screen.getAllByRole('button');
-		expect(pageButtons).toHaveLength(3);
-		expect(pageButtons[0]).toHaveAttribute('aria-current', 'page');
 	});
 
 	it('does not render pagination for single page', async () => {
@@ -342,35 +330,7 @@ describe('Series Slug Page', () => {
 		});
 
 		expect(screen.queryByTestId('pagination')).not.toBeInTheDocument();
-	});
-
-	it('calls fetchSeriesIssues on pagination click', async () => {
-		vi.mocked(fetchSeries).mockResolvedValue(mockSeriesList);
-		vi.mocked(fetchSeriesIssues).mockResolvedValue({
-			data: mockIssues,
-			page: 1,
-			per_page: 50,
-			total: 120
-		});
-
-		const user = userEvent.setup();
-		render(SeriesSlugPage);
-
-		await waitFor(() => {
-			expect(screen.getByTestId('pagination')).toBeInTheDocument();
-		});
-
-		vi.mocked(fetchSeriesIssues).mockResolvedValue({
-			data: mockIssues,
-			page: 2,
-			per_page: 50,
-			total: 120
-		});
-
-		const page2Button = screen.getByRole('button', { name: '2' });
-		await user.click(page2Button);
-
-		expect(fetchSeriesIssues).toHaveBeenCalledWith('maddrax', 2, undefined, undefined);
+		expect(screen.queryByTestId('issue-jump')).not.toBeInTheDocument();
 	});
 
 	it('handles series without optional metadata fields', async () => {
@@ -476,6 +436,260 @@ describe('Series Slug Page', () => {
 
 		expect(screen.getByTestId('series-reading-progress')).toHaveTextContent('0 von 4');
 		expect(screen.queryByTestId('issue-read')).not.toBeInTheDocument();
+	});
+
+	describe('with several pages', () => {
+		const numbered = (issue_number: number) => ({
+			...mockIssues[1],
+			id: 1_000 + issue_number,
+			issue_number,
+			title: `Titel ${issue_number}`
+		});
+		const TOTAL = 120;
+		const card = (issue_number: number) =>
+			screen.getByRole('link', { name: new RegExp(`Nr\\. ${issue_number} `) });
+		const lastPage = () => vi.mocked(fetchSeriesIssues).mock.lastCall?.[1];
+		let scrolled: { element: Element; options: unknown }[];
+
+		async function show(query = '') {
+			mockPage.set(address('maddrax', query));
+			const result = render(SeriesSlugPage);
+			await screen.findByTestId('issues-grid');
+			return result;
+		}
+
+		async function jumpTo(value: string) {
+			const input = screen.getByLabelText('Heft Nr.');
+			await userEvent.clear(input);
+			if (value) await userEvent.type(input, value);
+			await userEvent.click(screen.getByRole('button', { name: 'Zeigen' }));
+		}
+
+		beforeEach(() => {
+			scrolled = [];
+			vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+				this: Element,
+				options
+			) {
+				scrolled.push({ element: this, options });
+			});
+			vi.mocked(fetchSeries).mockResolvedValue(mockSeriesList);
+			vi.mocked(fetchSeriesIssues).mockImplementation(async (_slug, page = 1) => ({
+				data: Array.from({ length: TOTAL }, (_, index) => numbered(index + 1)).slice(
+					(page - 1) * 50,
+					page * 50
+				),
+				page,
+				per_page: 50,
+				total: TOTAL
+			}));
+			vi.mocked(findIssuePage).mockImplementation(async (_slug, issue_number) =>
+				issue_number > TOTAL ? null : Math.ceil(issue_number / 50)
+			);
+		});
+
+		afterEach(() => vi.restoreAllMocks());
+
+		it.each([
+			['', 1],
+			['?page=3', 3],
+			['?page=0', 1],
+			['?page=-1', 1],
+			['?page=abc', 1],
+			['?page=1.5', 1]
+		])('opens the address "%s" on page %i', async (query, expected) => {
+			await show(query);
+			expect(fetchSeriesIssues).toHaveBeenCalledOnce();
+			expect(lastPage()).toBe(expected);
+			expect(screen.getByTestId('pagination')).toHaveTextContent(`Seite ${expected} von 3`);
+			expect(screen.getByTestId('issues-heading')).toHaveTextContent(
+				`Hefte, Seite ${expected} von 3`
+			);
+			expect(mockGoto).not.toHaveBeenCalled();
+			// Nobody asked for a certain place on the page.
+			expect(document.body).toHaveFocus();
+			expect(scrolled).toEqual([]);
+		});
+
+		it('replaces a page after the last one', async () => {
+			await show('?page=999');
+			expect(mockGoto).toHaveBeenCalledExactlyOnceWith('/series/maddrax?page=3', {
+				reset: false,
+				replace: true
+			});
+			expect(screen.getByTestId('pagination')).toHaveTextContent('Seite 3 von 3');
+			expect(screen.getAllByTestId('issue-card')).toHaveLength(20);
+			expect(screen.queryByTestId('empty-issues')).not.toBeInTheDocument();
+		});
+
+		it('offers only the neighbouring pages and starts at the top of the next one', async () => {
+			await show();
+			const pages = within(screen.getByTestId('pagination'));
+			expect(pages.getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
+				'Zurück',
+				'Weiter'
+			]);
+			await userEvent.click(pages.getByRole('button', { name: 'Weiter' }));
+			expect(mockGoto).toHaveBeenLastCalledWith('/series/maddrax?page=2', { reset: false });
+			const heading = await screen.findByRole('heading', { name: 'Hefte, Seite 2 von 3' });
+			expect(heading).toBe(screen.getByTestId('issues-heading'));
+			expect(heading).toHaveFocus();
+			expect(scrolled).toEqual([{ element: heading, options: { block: 'start' } }]);
+
+			// The first page needs no number.
+			await userEvent.click(pages.getByRole('button', { name: 'Zurück' }));
+			expect(mockGoto).toHaveBeenLastCalledWith('/series/maddrax', { reset: false });
+		});
+
+		it('leaves focus and position to the browser when the user goes back', async () => {
+			await show();
+			await userEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+			await screen.findByRole('heading', { name: 'Hefte, Seite 2 von 3' });
+			scrolled = [];
+
+			(document.activeElement as HTMLElement).blur();
+			mockPage.set(address('maddrax'));
+			await screen.findByRole('heading', { name: 'Hefte, Seite 1 von 3' });
+			await settle();
+			expect(document.body).toHaveFocus();
+			expect(scrolled).toEqual([]);
+		});
+
+		it('shows an issue of another page', async () => {
+			await show();
+			await jumpTo('120');
+			expect(findIssuePage).toHaveBeenCalledWith('maddrax', 120, undefined);
+			expect(mockGoto).toHaveBeenCalledExactlyOnceWith('/series/maddrax?page=3', { reset: false });
+			await waitFor(() => expect(card(120)).toHaveFocus());
+			expect(card(120)).toHaveAttribute('data-highlighted');
+			expect(scrolled).toEqual([{ element: card(120), options: { block: 'center' } }]);
+			expect(document.querySelectorAll('[data-highlighted]')).toHaveLength(1);
+		});
+
+		it('shows an issue of the same page without a request and only for three seconds', async () => {
+			await show();
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			try {
+				await jumpTo('007');
+				expect(card(7)).toHaveFocus();
+				expect(card(7)).toHaveAttribute('data-highlighted');
+				expect(findIssuePage).not.toHaveBeenCalled();
+				expect(mockGoto).not.toHaveBeenCalled();
+
+				await vi.advanceTimersByTimeAsync(2_000);
+				await jumpTo('8');
+				await vi.advanceTimersByTimeAsync(2_000);
+				expect(card(7)).not.toHaveAttribute('data-highlighted');
+				expect(card(8)).toHaveAttribute('data-highlighted');
+				await vi.advanceTimersByTimeAsync(1_000);
+				expect(card(8)).not.toHaveAttribute('data-highlighted');
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it.each([
+			['9999', 'Heft 9999 ist in dieser Liste nicht enthalten.'],
+			['', 'Bitte gib eine Heftnummer ein.'],
+			['zwölf', 'Bitte gib eine Heftnummer ein.']
+		])('explains why the input "%s" leads nowhere', async (value, message) => {
+			await show('?page=2');
+			await jumpTo(value);
+			expect(await screen.findByTestId('issue-jump-error')).toHaveTextContent(message);
+			const input = screen.getByTestId('issue-jump-input');
+			expect(input).toHaveAccessibleDescription(message);
+			expect(input).toHaveValue(value);
+			expect(screen.getAllByTestId('issue-card')).toHaveLength(50);
+			expect(mockGoto).not.toHaveBeenCalled();
+
+			await jumpTo('60');
+			expect(screen.queryByTestId('issue-jump-error')).not.toBeInTheDocument();
+			expect(card(60)).toHaveFocus();
+		});
+
+		it('reports a search that failed', async () => {
+			vi.mocked(findIssuePage).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+			await show();
+			await jumpTo('120');
+			expect(await screen.findByTestId('issue-jump-error')).toHaveTextContent(
+				'Das Heft konnte nicht gesucht werden. LILLY ist gerade nicht erreichbar.'
+			);
+			expect(screen.getByRole('button', { name: 'Zeigen' })).toBeEnabled();
+		});
+
+		it.each(['leaves the page', 'opens another page'])(
+			'forgets the search when the user %s in the meantime',
+			async (action) => {
+				const answer = Promise.withResolvers<number | null>();
+				vi.mocked(findIssuePage).mockReturnValueOnce(answer.promise);
+				const { unmount } = await show();
+				await jumpTo('120');
+				if (action === 'leaves the page') unmount();
+				else {
+					mockPage.set(address('maddrax', '?page=2'));
+					await screen.findByRole('heading', { name: 'Hefte, Seite 2 von 3' });
+				}
+				answer.resolve(3);
+				await settle();
+				expect(mockGoto).not.toHaveBeenCalled();
+			}
+		);
+
+		it('loads the page of the address again after a failure', async () => {
+			await show();
+			vi.mocked(fetchSeriesIssues).mockRejectedValueOnce(new UserError('Nicht erreichbar'));
+			const pages = within(screen.getByTestId('pagination'));
+			await userEvent.click(pages.getByRole('button', { name: 'Weiter' }));
+			await screen.findByRole('alert');
+			expect(screen.getByTestId('pagination')).toHaveTextContent('Seite 1 von 3');
+
+			// The address names page 2 already, so there is nothing to navigate to.
+			mockGoto.mockClear();
+			await userEvent.click(pages.getByRole('button', { name: 'Weiter' }));
+			expect(await screen.findByRole('heading', { name: 'Hefte, Seite 2 von 3' })).toHaveFocus();
+			expect(mockGoto).not.toHaveBeenCalled();
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		});
+
+		it('shows an issue of the visible list although the address names a page that failed', async () => {
+			await show();
+			vi.mocked(fetchSeriesIssues).mockRejectedValueOnce(new UserError('Nicht erreichbar'));
+			await userEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+			await screen.findByRole('alert');
+			await jumpTo('7');
+			expect(mockGoto).toHaveBeenLastCalledWith('/series/maddrax', { reset: false });
+			await waitFor(() => expect(card(7)).toHaveFocus());
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		});
+
+		it('keeps the edition while paging and starts another one on its first page', async () => {
+			vi.mocked(fetchSeries).mockResolvedValue([sinclair]);
+			mockPage.set(address('john-sinclair', '?edition=2&page=2'));
+			render(SeriesSlugPage);
+			await screen.findByTestId('issues-grid');
+			expect(fetchSeriesIssues).toHaveBeenLastCalledWith('john-sinclair', 2, undefined, '2');
+			expect(screen.getByRole('link', { name: '1. Auflage' })).toHaveAttribute(
+				'href',
+				'/series/john-sinclair'
+			);
+			await userEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+			expect(mockGoto).toHaveBeenLastCalledWith('/series/john-sinclair?edition=2&page=3', {
+				reset: false
+			});
+			await screen.findByRole('heading', { name: 'Hefte, Seite 3 von 3' });
+
+			const answer = Promise.withResolvers<number | null>();
+			vi.mocked(findIssuePage).mockReturnValueOnce(answer.promise);
+			await jumpTo('5');
+			expect(findIssuePage).toHaveBeenLastCalledWith('john-sinclair', 5, '2');
+			mockGoto.mockClear();
+			mockPage.set(address('john-sinclair'));
+			await screen.findByRole('heading', { name: 'Hefte, Seite 1 von 3' });
+			answer.resolve(2);
+			await settle();
+			expect(mockGoto).not.toHaveBeenCalled();
+			expect(fetchSeriesIssues).toHaveBeenLastCalledWith('john-sinclair', 1, undefined, undefined);
+		});
 	});
 
 	describe('with several editions', () => {

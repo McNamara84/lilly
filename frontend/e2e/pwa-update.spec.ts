@@ -1,6 +1,8 @@
-import { confirmQuestion } from './collection-helpers';
+import type { BrowserContext, Page } from '@playwright/test';
+import { confirmQuestion, openFilters } from './collection-helpers';
 import { expect, unauthenticatedTest as test } from './fixtures';
-import { waitForOfflineData, queueOfflineChanges } from './pwa-helpers';
+import { expectAllReachable } from './layout-helpers';
+import { expectSyncState, queueOfflineChanges, waitForOfflineData } from './pwa-helpers';
 
 test.skip(
 	!process.env.PWA_UPDATE_CONTROL_TOKEN,
@@ -46,6 +48,38 @@ test.beforeEach(async ({ page }, info) => {
 		.toBe(true);
 });
 
+/** Deploys build B and waits until the open page of build A knows about it. */
+async function offerBuildB(page: Page) {
+	await page.request.post('/__pwa_test__/switch', {
+		headers: { 'x-pwa-test-token': process.env.PWA_UPDATE_CONTROL_TOKEN! },
+		data: { build: 'b' }
+	});
+	await page.evaluate(async () => {
+		await (await navigator.serviceWorker.ready).update();
+	});
+	await expect(page.getByTestId('pwa-update-notice')).toBeVisible({ timeout: 20000 });
+}
+
+/**
+ * Lets every synchronisation fail until `block-sync` leaves the storage, also after a reload.
+ * WebKit sends the requests of a controlled page past `context.route`.
+ */
+async function blockSync(context: BrowserContext) {
+	const block = () => {
+		const originalFetch = window.fetch.bind(window);
+		window.fetch = async (input, init) => {
+			if (localStorage.getItem('block-sync') && String(input).endsWith('/collection/sync'))
+				throw new TypeError('Blocked by the test');
+			return originalFetch(input, init);
+		};
+	};
+	await context.addInitScript(block);
+	for (const page of context.pages()) {
+		await page.evaluate(block);
+		await page.evaluate(() => localStorage.setItem('block-sync', 'yes'));
+	}
+}
+
 test('updates from build A to B without losing queued data or breaking another open tab', async ({
 	page,
 	context
@@ -55,27 +89,18 @@ test('updates from build A to B without losing queued data or breaking another o
 	await expect(second.getByTestId('cover-card').first()).toBeVisible();
 	await second.getByTestId('cover-card').first().click();
 	await second.getByTestId('notes-textarea').fill('unsaved in old tab');
-	await context.route('**/api/v1/me/collection/sync', (route) => route.abort('failed'));
+	await blockSync(context);
 	await queueOfflineChanges(page, 1, 'create', 'survives update ');
-	await page.request.post('/__pwa_test__/switch', {
-		headers: { 'x-pwa-test-token': process.env.PWA_UPDATE_CONTROL_TOKEN! },
-		data: { build: 'b' }
-	});
-	await page.evaluate(async () => {
-		await (await navigator.serviceWorker.ready).update();
-	});
-	await expect(page.getByTestId('pwa-update-notice')).toBeVisible({ timeout: 20000 });
+	await offerBuildB(page);
 	await page.getByRole('button', { name: 'Jetzt aktualisieren' }).click();
 	await expect(page.getByTestId('collection-title')).toBeVisible();
-	await expect(page.getByTestId('offline-status')).toContainText('ausstehend');
+	await expect(page.getByTestId('offline-status')).toContainText('1 Änderung wartet');
 	await expect(second.getByTestId('notes-textarea')).toHaveValue('unsaved in old tab');
 	expect(await page.evaluate(async () => caches.keys())).toContain('lilly-app-pwa-test-a');
-	await context.unroute('**/api/v1/me/collection/sync');
-	await page.getByTestId('offline-status').click();
+	await page.evaluate(() => localStorage.removeItem('block-sync'));
+	await page.getByTestId('offline-status-action').click();
 	// Reload may interrupt a lease owner; another tab can reclaim it after at most 60 seconds.
-	await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert', {
-		timeout: 80_000
-	});
+	await expectSyncState(page, 'synchronized', 80_000);
 	const entries = await (await page.request.get('/api/v1/me/collection?per_page=100')).json();
 	expect(
 		entries.data.filter((entry: { notes: string }) => entry.notes === 'survives update 0')
@@ -111,14 +136,7 @@ test('keeps build A usable after an interrupted update and allows retrying B', a
 	});
 	await expect(page.getByTestId('cover-card').first()).toBeVisible();
 	await expect(page.getByTestId('pwa-update-notice')).toHaveCount(0);
-	await page.request.post('/__pwa_test__/switch', {
-		headers: { 'x-pwa-test-token': process.env.PWA_UPDATE_CONTROL_TOKEN! },
-		data: { build: 'b' }
-	});
-	await page.evaluate(async () => {
-		await (await navigator.serviceWorker.ready).update();
-	});
-	await expect(page.getByTestId('pwa-update-notice')).toBeVisible({ timeout: 20000 });
+	await offerBuildB(page);
 	await page.getByRole('button', { name: 'Jetzt aktualisieren' }).click();
 	await expect(page.getByTestId('collection-title')).toBeVisible();
 });
@@ -132,14 +150,7 @@ test('protects same-tab edits and failed profile saves until persistence succeed
 		dialogs.push(dialog.message());
 		await dialog.dismiss();
 	});
-	await page.request.post('/__pwa_test__/switch', {
-		headers: { 'x-pwa-test-token': process.env.PWA_UPDATE_CONTROL_TOKEN! },
-		data: { build: 'b' }
-	});
-	await page.evaluate(async () => {
-		await (await navigator.serviceWorker.ready).update();
-	});
-	await expect(page.getByTestId('pwa-update-notice')).toBeVisible({ timeout: 20000 });
+	await offerBuildB(page);
 	const update = page.getByRole('button', { name: 'Jetzt aktualisieren' });
 	await page.getByTestId('cover-card').first().click();
 	await page.getByTestId('condition-chip-Z3').click();
@@ -195,4 +206,61 @@ test('protects same-tab edits and failed profile saves until persistence succeed
 			).ok()
 		).toBe(true);
 	}
+});
+
+test('opens the collection offline before and after an update', async ({
+	page,
+	context,
+	browserName
+}) => {
+	// See pwa-offline.spec.ts: Playwright WebKit cannot navigate a controlled page offline.
+	test.skip(browserName === 'webkit', 'Offline navigation is not supported by Playwright WebKit');
+	async function useOffline() {
+		await context.setOffline(true);
+		for (const path of ['/collection', '/collection/add?series=maddrax']) {
+			await page.goto(path);
+			await expect(page).toHaveURL(new RegExp(`${path.replace('?', '\\?')}$`));
+			await expect(page.getByTestId('header-logout-button')).toBeVisible();
+		}
+		await page.goto('/collection');
+		await page.getByTestId('cover-card').first().click();
+		await expect(page.getByTestId('issue-detail-sheet')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page.getByTestId('issue-detail-sheet')).toBeHidden();
+		await context.setOffline(false);
+	}
+
+	// The server already delivers pages of build B, whose files build A does not have.
+	await offerBuildB(page);
+	await page.goto('/collection');
+	await expect(page.getByTestId('cover-card').first()).toBeVisible();
+	await useOffline();
+
+	await page.goto('/collection');
+	await page.getByRole('button', { name: 'Jetzt aktualisieren' }).click();
+	await expect(page.getByTestId('pwa-update-notice')).toHaveCount(0);
+	await expect
+		.poll(() => page.evaluate(async () => (await caches.keys()).includes('lilly-app-pwa-test-b')))
+		.toBe(true);
+	await expect(page.getByTestId('cover-card').first()).toBeVisible();
+	await useOffline();
+});
+
+test('keeps the filters usable below two notices on a small phone', async ({ page, context }) => {
+	await page.setViewportSize({ width: 320, height: 640 });
+	await offerBuildB(page);
+	await context.setOffline(true);
+	const update = page.getByTestId('pwa-update-notice');
+	const connection = page.getByTestId('offline-status');
+	await expect(connection).toHaveText('Offline');
+	const [above, below] = [(await update.boundingBox())!, (await connection.boundingBox())!];
+	expect(below.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
+
+	await openFilters(page);
+	const bar = page.getByTestId('collection-filter-bar');
+	await expect
+		.poll(async () => (await bar.boundingBox())!.y)
+		.toBeGreaterThanOrEqual(below.y + below.height - 1);
+	await expectAllReachable(bar.locator('button:visible, select:visible, input:visible'));
+	await context.setOffline(false);
 });

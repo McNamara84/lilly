@@ -131,9 +131,10 @@
 	--bottom-nav-space: 0px;
 }
 
-/* The header covers the top of the page. */
+/* The header covers the top of the page. The sync status below it sets its height while it is shown. */
 :root {
-	scroll-padding-top: 4rem;
+	--status-height: 0px;
+	scroll-padding-top: calc(4rem + var(--status-height));
 }
 
 /* Below Tailwind's `md`. */

@@ -70,6 +70,9 @@ Eine unbekannte oder ausgeblendete Auflage ergibt `404`. In der Sammlung ist zus
 antwortet die API mit `400`. `POST /me/wanted/bulk` legt Wünsche für jede Auflage an, mit `edition_specified: true`
 nur für die genannten Hefte. `issue_number` findet Doppelbände unter beiden Nummern.
 
+`GET /series/{slug}/issues?issue_number={n}` liefert die Seite, auf der dieses Heft steht, und nennt sie unter `page`.
+Der Parameter geht `page` vor und achtet auf `per_page` und `edition`. Fehlt das Heft, ist die Antwort `404`.
+
 `GET /me/collection/stats` und die Statistik öffentlicher Profile enthalten je Serie unter `editions` den Fortschritt
 der Auflagen, von denen ein Exemplar vorhanden ist. `unknown_edition_copies` zählt Exemplare unbekannter Auflage.
 

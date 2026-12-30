@@ -755,7 +755,7 @@ describe('Issue Detail Page', () => {
 			await userEvent.type(screen.getByLabelText('Notizen'), 'Regal 3');
 			await click('Speichern');
 			expect(await message()).toHaveTextContent(
-				'Dieses Exemplar wurde inzwischen an anderer Stelle geändert. Wähle unten rechts bei „Konflikt(e)“, welcher Stand gelten soll.'
+				'Dieses Exemplar wurde inzwischen an anderer Stelle geändert. Wähle oben bei „Konflikte ansehen“, welcher Stand gelten soll.'
 			);
 			expect(screen.getByLabelText('Notizen')).toHaveValue('Regal 3');
 		});

@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import type { CollectionEntry } from '../src/lib/api/collection';
 import { confirmQuestion, expectSheetClosed, openFilters } from './collection-helpers';
 import { expect, test } from './fixtures';
+import { expectSyncState } from './pwa-helpers';
 import { cancelOpenTrade } from './trade-helpers';
 
 async function startFixtureImport(page: Page) {
@@ -510,7 +511,7 @@ test.describe('Admin Import Flow', () => {
 
 				await context.setOffline(true);
 				await page.goto(`/collection/add?series=${SERIES}&edition=2`);
-				await expect(page.getByTestId('offline-status')).toContainText('Offline');
+				await expectSyncState(page, 'offline');
 				await expect(cell(page, '4/5')).toBeVisible();
 				await cell(page, '2').click();
 				await page.getByTestId('save-button').click();
@@ -526,9 +527,7 @@ test.describe('Admin Import Flow', () => {
 				await expect(page.getByTestId('cover-card')).toHaveCount(3);
 
 				await context.setOffline(false);
-				await expect(page.getByTestId('offline-status')).toContainText('Synchronisiert', {
-					timeout: 15_000
-				});
+				await expectSyncState(page, 'synchronized');
 			} finally {
 				await context.setOffline(false);
 				await clearCollection(page.request);

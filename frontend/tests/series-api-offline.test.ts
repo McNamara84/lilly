@@ -4,7 +4,8 @@ import {
 	fetchAllSeriesIssues,
 	fetchIssue,
 	fetchSeries,
-	fetchSeriesIssues
+	fetchSeriesIssues,
+	findIssuePage
 } from '#lib/api/series.js';
 import {
 	replaceOfflineSnapshot,
@@ -63,6 +64,35 @@ describe('series API offline fallback', () => {
 		});
 	});
 
+	it('finds the page of an issue number in the snapshot', async () => {
+		const sinclair = sinclairSnapshot(1);
+		// 60 issues whose stored order differs from their numbers, then the double issue 101/102.
+		const issues = Array.from({ length: 60 }, (_, index) => ({
+			...firstSkulls,
+			id: 1_000 + index,
+			issue_number: 60 - index
+		}));
+		const double = { ...secondDouble, id: 2_000, edition: firstSkulls.edition };
+		await replaceOfflineSnapshot({
+			...sinclair,
+			issues: [{ ...double, issue_number: 101, issue_number_end: 102 }, ...issues],
+			collection_entries: []
+		});
+
+		for (const [number, page] of [
+			[1, 1],
+			[50, 1],
+			[51, 2],
+			[101, 2],
+			[102, 2],
+			[103, null],
+			[0, null]
+		] as const) {
+			await expect(findIssuePage('john-sinclair', number), `${number}`).resolves.toBe(page);
+		}
+		await expect(findIssuePage('john-sinclair', 1, '2')).resolves.toBeNull();
+	});
+
 	it('returns an empty list when the requested series is not cached', async () => {
 		await expect(fetchAllSeriesIssues('john-sinclair')).resolves.toEqual([]);
 	});
@@ -77,6 +107,7 @@ describe('series API offline fallback', () => {
 		await expect(fetchSeries()).rejects.toThrow('Network unavailable');
 		await expect(fetchAllSeriesIssues('maddrax')).rejects.toThrow('Network unavailable');
 		await expect(fetchSeriesIssues('maddrax')).rejects.toThrow('Network unavailable');
+		await expect(findIssuePage('maddrax', 1)).rejects.toThrow('Network unavailable');
 		await expect(fetchIssue(issue.id)).rejects.toThrow('Network unavailable');
 	});
 });

@@ -459,6 +459,8 @@ export async function refreshOfflineSnapshot(): Promise<void> {
 	const snapshot = await fetchOfflineSnapshot();
 	if (!isCurrentOfflineSession(version)) return;
 	await replaceOfflineSnapshot(snapshot);
+	if (!isCurrentOfflineSession(version)) return;
+	window.dispatchEvent(new Event('lilly:offline-change'));
 }
 
 export async function sendCollectionSync(

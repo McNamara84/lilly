@@ -3,7 +3,8 @@ import {
 	fetchSeries,
 	fetchSeriesIssues,
 	fetchAllSeriesIssues,
-	fetchIssue
+	fetchIssue,
+	findIssuePage
 } from '../src/lib/api/series';
 
 const mockFetch = vi.fn();
@@ -100,6 +101,29 @@ describe('Series API', () => {
 			mockFetch.mockResolvedValue(jsonResponse({ error: 'Not found' }, 404));
 
 			await expect(fetchSeriesIssues('nonexistent')).rejects.toMatchObject({ status: 404 });
+		});
+	});
+
+	describe('findIssuePage', () => {
+		it('asks the server for the page of an issue number', async () => {
+			mockFetch.mockResolvedValue(jsonResponse({ data: [], page: 3, per_page: 50, total: 120 }));
+			await expect(findIssuePage('john-sinclair', 120, '2')).resolves.toBe(3);
+			expect(mockFetch).toHaveBeenCalledWith(
+				'/api/v1/series/john-sinclair/issues?issue_number=120&edition=2',
+				{ credentials: 'same-origin' }
+			);
+			await findIssuePage('maddrax', 7);
+			expect(mockFetch).toHaveBeenLastCalledWith(
+				'/api/v1/series/maddrax/issues?issue_number=7',
+				expect.anything()
+			);
+		});
+
+		it('knows no page for a missing issue, but passes on other failures', async () => {
+			mockFetch.mockResolvedValue(jsonResponse({ error: 'Not found', code: 'not_found' }, 404));
+			await expect(findIssuePage('maddrax', 9999)).resolves.toBeNull();
+			mockFetch.mockResolvedValue(jsonResponse({ error: 'Server error' }, 500));
+			await expect(findIssuePage('maddrax', 1)).rejects.toMatchObject({ status: 500 });
 		});
 	});
 

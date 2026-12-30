@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { isReachable } from './layout-helpers';
 
 const MEMBER_CONTROLS = [
 	'LILLY',
@@ -13,7 +14,7 @@ const MEMBER_CONTROLS = [
 	'Entdecken',
 	/^Benachrichtigungen/,
 	'Abmelden',
-	/Modus wechseln$/
+	/^Farbschema/
 ];
 
 function control(page: Page, name: string | RegExp): Locator {
@@ -21,21 +22,6 @@ function control(page: Page, name: string | RegExp): Locator {
 		.getByRole('banner')
 		.getByRole('link', { name, exact: true })
 		.or(page.getByRole('banner').getByRole('button', { name, exact: true }));
-}
-
-/** Whether the element is completely on screen and nothing lies on top of its centre. */
-function isReachable(locator: Locator): Promise<boolean> {
-	return locator.evaluate((element) => {
-		const { left, top, right, bottom } = element.getBoundingClientRect();
-		const { clientWidth, clientHeight } = document.documentElement;
-		return (
-			left >= 0 &&
-			top >= 0 &&
-			right <= clientWidth &&
-			bottom <= clientHeight &&
-			element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
-		);
-	});
 }
 
 for (const role of ['member', 'admin'] as const) {
@@ -105,7 +91,7 @@ test.describe('Navigation on a phone', () => {
 		await expect.poll(() => isReachable(popover)).toBe(true);
 	});
 
-	test('does not cover the end of the page or the connection status', async ({ page }) => {
+	test('does not cover the end of the page', async ({ page }) => {
 		const footerLink = page.getByTestId('footer-imprint-link');
 		// The list above the footer still grows while it loads.
 		await expect
@@ -114,7 +100,6 @@ test.describe('Navigation on a phone', () => {
 				return isReachable(footerLink);
 			})
 			.toBe(true);
-		expect(await isReachable(page.getByTestId('offline-status'))).toBe(true);
 	});
 
 	for (const colorScheme of ['light', 'dark'] as const) {

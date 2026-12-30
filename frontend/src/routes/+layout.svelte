@@ -3,12 +3,15 @@
 	import { initAuth, getAuthState, performLogout } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import FeedbackDialog from '#lib/components/feedback/FeedbackDialog.svelte';
 	import NavigationLink from '#lib/components/navigation/NavigationLink.svelte';
+	import ThemeMenu from '#lib/components/navigation/ThemeMenu.svelte';
 	import NotificationBell from '#lib/components/notifications/NotificationBell.svelte';
 	import OfflineStatus from '#lib/components/offline/OfflineStatus.svelte';
 	import { getOfflineStatus, initializeOfflineStatus } from '#lib/offline/status.svelte.js';
-	import { initializePwaLifecycle } from '#lib/offline/pwa.svelte.js';
+	import { getPwaState, initializePwaLifecycle, promptInstall } from '#lib/offline/pwa.svelte.js';
+	import { initializeTheme } from '#lib/theme.svelte.js';
 
 	let { children } = $props();
 
@@ -46,24 +49,20 @@
 			path: 'profile',
 			label: 'Profil',
 			testid: 'profile-link',
-			icon: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'
+			icon: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+			areas: ['account']
 		}
 	] as const;
 	const SEARCH_ICON = 'm21 21-4.34-4.34M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z';
 	const SHIELD_ICON =
 		'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z';
 
-	let theme = $state<'dark' | 'light'>('dark');
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
+	const pwa = getPwaState();
+	let main = $state<HTMLElement>();
 
-	$effect(() => {
-		const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-		// Reading `theme` here would rerun the effect on every toggle and undo the user's choice.
-		const systemTheme = prefersDark ? 'dark' : 'light';
-		theme = systemTheme;
-		document.documentElement.setAttribute('data-theme', systemTheme);
-	});
+	$effect(() => initializeTheme());
 
 	$effect(() => {
 		initAuth();
@@ -71,9 +70,14 @@
 		initializePwaLifecycle();
 	});
 
-	function toggleTheme() {
-		theme = theme === 'dark' ? 'light' : 'dark';
-		document.documentElement.setAttribute('data-theme', theme);
+	function skipToContent(event: MouseEvent) {
+		// Following the link would add an entry to the history.
+		event.preventDefault();
+		if (!main) return;
+		// Not permanently: a click on anything that cannot have the focus would move it here.
+		main.tabIndex = -1;
+		main.addEventListener('blur', () => main?.removeAttribute('tabindex'), { once: true });
+		main.focus();
 	}
 
 	async function handleLogout() {
@@ -86,21 +90,44 @@
 	<title>LILLY – Listing Inventory for Lovely Little Yellowbacks</title>
 </svelte:head>
 
+<a
+	href="#main"
+	class="fixed left-2 top-2 z-60 -translate-y-20 rounded-lg px-4 py-2 font-semibold shadow-xl focus:translate-y-0"
+	style="background: var(--surface-raised); color: var(--link);"
+	onclick={skipToContent}
+	data-testid="skip-link"
+>
+	Zum Inhalt springen
+</a>
+
 {#if auth.logoutError}
-	<p role="alert" class="fixed top-16 left-4 right-4 z-50 rounded-lg bg-red-950 p-4 text-white">
+	<p
+		role="alert"
+		class="fixed top-[calc(4rem+var(--status-height))] left-4 right-4 z-50 rounded-lg bg-red-950 p-4 text-white"
+	>
 		{auth.logoutError}
 	</p>
 {/if}
 
 <div
-	class="min-h-screen pb-(--bottom-nav-space)"
+	class="min-h-screen pt-14 pb-(--bottom-nav-space)"
 	style="background-color: var(--surface-base); color: var(--text-primary);"
 >
 	<header class="fixed top-0 left-0 right-0 z-50 h-14 flex items-center justify-between px-4">
 		<!-- A blur on the header itself would tie the fixed bottom bar to the header, not the screen. -->
 		<div class="glass-nav absolute inset-0 -z-10"></div>
 		<div class="flex flex-col items-start">
-			<a href={resolve('/')} class="text-xl font-bold tracking-tight" style="color: var(--link);">
+			<!-- From `md` on it is the only link to the overview, for visitors on every screen. -->
+			<a
+				href={resolve('/')}
+				class={[
+					'text-xl font-bold tracking-tight decoration-2 underline-offset-4',
+					auth.isAuthenticated ? 'md:aria-[current]:underline' : 'aria-[current]:underline'
+				]}
+				style="color: var(--link);"
+				aria-current={page.url.pathname === resolve('/') ? 'page' : undefined}
+				data-testid="home-link"
+			>
 				LILLY
 			</a>
 			<FeedbackDialog />
@@ -123,6 +150,7 @@
 				testid="explore-link"
 				icon={auth.isAuthenticated ? SEARCH_ICON : undefined}
 				offline_hint="Entdecken benötigt eine Internetverbindung"
+				areas={['series', 'issues', 'users']}
 			/>
 			{#if auth.isAuthenticated && auth.user}
 				{#if auth.isAdmin}
@@ -163,55 +191,13 @@
 					</svg>
 				</button>
 			{/if}
-			<button
-				onclick={toggleTheme}
-				class="p-2 rounded-lg transition-colors cursor-pointer"
-				style="color: var(--text-secondary);"
-				aria-label={theme === 'dark' ? 'Zum hellen Modus wechseln' : 'Zum dunklen Modus wechseln'}
-			>
-				{#if theme === 'dark'}
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="20"
-						height="20"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<circle cx="12" cy="12" r="4"></circle>
-						<path d="M12 2v2"></path>
-						<path d="M12 20v2"></path>
-						<path d="m4.93 4.93 1.41 1.41"></path>
-						<path d="m17.66 17.66 1.41 1.41"></path>
-						<path d="M2 12h2"></path>
-						<path d="M20 12h2"></path>
-						<path d="m6.34 17.66-1.41 1.41"></path>
-						<path d="m19.07 4.93-1.41 1.41"></path>
-					</svg>
-				{:else}
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="20"
-						height="20"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					>
-						<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
-					</svg>
-				{/if}
-			</button>
+			<ThemeMenu />
 		</div>
 	</header>
 
-	<main class="pt-14">
+	<OfflineStatus member={auth.isAuthenticated} />
+
+	<main bind:this={main} id="main" class="outline-none">
 		{@render children()}
 	</main>
 	<footer
@@ -226,6 +212,15 @@
 				Datenschutz
 			</a>
 		</nav>
+		{#if pwa.canInstall}
+			<button
+				type="button"
+				class="mt-4 min-h-8 cursor-pointer underline"
+				onclick={promptInstall}
+				data-testid="pwa-install-button"
+			>
+				LILLY installieren
+			</button>
+		{/if}
 	</footer>
-	<OfflineStatus />
 </div>

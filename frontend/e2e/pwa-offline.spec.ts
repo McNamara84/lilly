@@ -1,4 +1,5 @@
 import { expect, test, unauthenticatedTest } from './fixtures';
+import { expectSyncState } from './pwa-helpers';
 
 unauthenticatedTest(
 	'web app manifest is installable and exposes maskable icons',
@@ -69,10 +70,7 @@ test('collection reloads offline and a merged create/edit syncs exactly once', a
 			)
 			.toBeGreaterThan(0);
 
-		// Visit both offline routes once while controlled so their route chunks are cached.
-		await page.goto('/collection/add');
-		await expect(page.getByTestId('add-title')).toBeVisible();
-		await page.goto('/collection');
+		// From now on the service worker answers the requests of the page.
 		await page.reload();
 		await expect(page.getByTestId('collection-title')).toBeVisible();
 		await context.setOffline(true);
@@ -83,7 +81,7 @@ test('collection reloads offline and a merged create/edit syncs exactly once', a
 			await page.reload();
 			await expect(page.getByTestId('collection-title')).toBeVisible();
 		}
-		await expect(page.getByTestId('offline-status')).toContainText('Offline');
+		await expectSyncState(page, 'offline');
 
 		await page.getByTestId('collection-fab').click();
 		await expect(page.getByTestId('loading-indicator')).toBeHidden({ timeout: 10000 });
@@ -112,12 +110,10 @@ test('collection reloads offline and a merged create/edit syncs exactly once', a
 		await page.getByTestId('notes-textarea').fill(`${marker} geändert`);
 		await page.getByTestId('save-button').click();
 		await expect(page.getByTestId('toast')).toContainText('aktualisiert');
-		await expect(page.getByTestId('offline-status')).toContainText('ausstehend');
+		await expect(page.getByTestId('offline-status')).toHaveText(/Offline · .+ (wartet|warten)/);
 
 		await context.setOffline(false);
-		await expect(page.getByTestId('offline-status')).toContainText('Synchronisiert', {
-			timeout: 15000
-		});
+		await expectSyncState(page, 'synchronized');
 
 		const collection = await page.request.get('/api/v1/me/collection?per_page=100');
 		expect(collection.ok()).toBe(true);

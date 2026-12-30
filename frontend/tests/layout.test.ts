@@ -5,11 +5,10 @@ import Layout from '../src/routes/+layout.svelte';
 import { createRawSnippet, settled } from 'svelte';
 
 // Mock matchMedia for jsdom
-let systemTheme = 'dark';
 Object.defineProperty(window, 'matchMedia', {
 	writable: true,
 	value: vi.fn().mockImplementation((query: string) => ({
-		matches: query === `(prefers-color-scheme: ${systemTheme})`,
+		matches: query === '(prefers-color-scheme: dark)',
 		media: query,
 		onchange: null,
 		addListener: vi.fn(),
@@ -78,7 +77,6 @@ describe('Layout', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		systemTheme = 'dark';
 		mockPage.url = new URL('http://localhost/');
 		// Default: not authenticated
 		mockGetAuthState.mockReturnValue({
@@ -154,10 +152,16 @@ describe('Layout', () => {
 	});
 
 	it.each([
-		{ path: '/', current: { 'dashboard-link': 'page' } },
+		{ path: '/', current: { 'home-link': 'page', 'dashboard-link': 'page' } },
 		{ path: '/collection', current: { 'collection-link': 'page' } },
 		{ path: '/collection/add', current: { 'collection-link': 'true' } },
 		{ path: '/explore/statistics', current: { 'explore-link': 'true' } },
+		{ path: '/series', current: { 'explore-link': 'true' } },
+		{ path: '/series/maddrax', current: { 'explore-link': 'true' } },
+		{ path: '/issues/7', current: { 'explore-link': 'true' } },
+		{ path: '/users/2/collection', current: { 'explore-link': 'true' } },
+		{ path: '/account/security', current: { 'profile-link': 'true' } },
+		{ path: '/series-of-others', current: {} },
 		{ path: '/collections-of-others', current: {} }
 	])('marks the area of $path as current', ({ path, current }) => {
 		mockPage.url = new URL(path, 'http://localhost');
@@ -173,6 +177,64 @@ describe('Layout', () => {
 			.map((link) => [link.dataset.testid, link.getAttribute('aria-current')]);
 		expect(Object.fromEntries(marked)).toEqual(current);
 	});
+
+	it.each([
+		['hides the sync status from visitors', { isAuthenticated: false, user: null }, false],
+		[
+			'shows members the sync status between the header and the content',
+			{ isAuthenticated: true, user: { id: 1, display_name: 'Collector' } },
+			true
+		]
+	])('%s', async (_, state, visible) => {
+		mockGetAuthState.mockReturnValue({ isLoading: false, ...state });
+		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		const { refreshConnectivity } = await import('#lib/offline/status.svelte.js');
+		await refreshConnectivity();
+		renderLayout();
+
+		const status = screen.getByTestId('sync-status');
+		const { DOCUMENT_POSITION_PRECEDING, DOCUMENT_POSITION_FOLLOWING } = Node;
+		expect(status.compareDocumentPosition(screen.getByRole('banner'))).toBe(
+			DOCUMENT_POSITION_PRECEDING
+		);
+		expect(status.compareDocumentPosition(screen.getByRole('main'))).toBe(
+			DOCUMENT_POSITION_FOLLOWING
+		);
+		expect(screen.queryAllByTestId('offline-status')).toHaveLength(visible ? 1 : 0);
+		vi.restoreAllMocks();
+	});
+
+	it.each([null, 'The remote logout could not be confirmed.'])(
+		'leads from the first element of the page to its content (logout error: %s)',
+		async (logoutError) => {
+			mockGetAuthState.mockReturnValue({
+				isAuthenticated: true,
+				user: { id: 1, display_name: 'Collector' },
+				isLoading: false,
+				logoutError
+			});
+			renderLayout();
+			await userEvent.tab();
+			const link = screen.getByRole('link', { name: 'Zum Inhalt springen' });
+			expect(link).toBe(screen.getByTestId('skip-link'));
+			expect(link).toHaveFocus();
+			const main = screen.getByRole('main');
+			expect(link).toHaveAttribute('href', `#${main.id}`);
+
+			// Otherwise a click on anything in the page that cannot have the focus would move it here.
+			expect(main).not.toHaveAttribute('tabindex');
+
+			const address = window.location.href;
+			await userEvent.keyboard('{Enter}');
+			expect(main).toHaveFocus();
+			// Otherwise the back button would stay on the same page.
+			expect(window.location.href).toBe(address);
+
+			await userEvent.tab();
+			expect(main).not.toHaveFocus();
+			expect(main).not.toHaveAttribute('tabindex');
+		}
+	);
 
 	it('links the imprint and privacy policy from the footer for anonymous visitors', () => {
 		renderLayout();
@@ -197,10 +259,58 @@ describe('Layout', () => {
 		expect(screen.getByTestId('footer-privacy-link')).toHaveAttribute('href', '/privacy');
 	});
 
-	it('renders the theme toggle button', () => {
+	it.each([
+		['visitors', { isAuthenticated: false, user: null }],
+		['members', { isAuthenticated: true, user: { id: 1, display_name: 'Collector' } }]
+	])('offers the colour theme to %s exactly once', (_, state) => {
+		mockGetAuthState.mockReturnValue({ isLoading: false, ...state });
 		renderLayout();
-		const themeButton = screen.getByLabelText(/modus wechseln/i);
-		expect(themeButton).toBeInTheDocument();
+		const header = within(screen.getByRole('banner'));
+		expect(header.getAllByRole('button', { name: /^Farbschema/ })).toHaveLength(1);
+	});
+
+	it('keeps a chosen theme although the browser cannot store it', async () => {
+		const denied = () => {
+			throw new DOMException('Access is denied for this document.', 'SecurityError');
+		};
+		vi.stubGlobal('localStorage', { getItem: denied, setItem: denied, removeItem: denied });
+		const root = document.documentElement;
+		renderLayout();
+		await settled();
+		expect(root).toHaveAttribute('data-theme', 'dark');
+
+		await userEvent.click(screen.getByRole('button', { name: /^Farbschema/ }));
+		await userEvent.click(screen.getByRole('radio', { name: 'Hell' }));
+		// Let pending effects run: they must not restore the theme of the system.
+		await settled();
+		expect(root).toHaveAttribute('data-theme', 'light');
+		vi.unstubAllGlobals();
+	});
+
+	it.each([
+		['visitors', { isAuthenticated: false, user: null }],
+		['members', { isAuthenticated: true, user: { id: 1, display_name: 'Collector' } }]
+	])('offers the installation to %s in the footer once the browser allows it', async (_, state) => {
+		mockGetAuthState.mockReturnValue({ isLoading: false, ...state });
+		renderLayout();
+		await settled();
+		expect(screen.queryByTestId('pwa-install-button')).not.toBeInTheDocument();
+
+		const prompt = vi.fn(async () => undefined);
+		const userChoice = Promise.resolve({ outcome: 'accepted' });
+		window.dispatchEvent(
+			Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt, userChoice })
+		);
+		await settled();
+		const button = within(screen.getByTestId('site-footer')).getByRole('button', {
+			name: 'LILLY installieren'
+		});
+		expect(button).toBe(screen.getByTestId('pwa-install-button'));
+		await userEvent.click(button);
+		expect(prompt).toHaveBeenCalledOnce();
+		await vi.waitFor(() =>
+			expect(screen.queryByTestId('pwa-install-button')).not.toBeInTheDocument()
+		);
 	});
 
 	it('does not show logout button when not authenticated', () => {
@@ -248,42 +358,6 @@ describe('Layout', () => {
 
 		expect(screen.getByTestId('admin-link')).toHaveAttribute('href', '/admin');
 	});
-
-	it.each([
-		{
-			system: 'dark',
-			other: 'light',
-			label: 'Zum hellen Modus wechseln',
-			otherLabel: 'Zum dunklen Modus wechseln'
-		},
-		{
-			system: 'light',
-			other: 'dark',
-			label: 'Zum dunklen Modus wechseln',
-			otherLabel: 'Zum hellen Modus wechseln'
-		}
-	])(
-		'switches from the $system system theme to $other and back',
-		async ({ system, other, label, otherLabel }) => {
-			systemTheme = system;
-			renderLayout();
-			const user = userEvent.setup();
-			const root = document.documentElement;
-			const themeButton = screen.getByRole('button', { name: label });
-			expect(root).toHaveAttribute('data-theme', system);
-
-			await user.click(themeButton);
-			// Let pending effects run: they must not restore the system preference.
-			await settled();
-			expect(root).toHaveAttribute('data-theme', other);
-			expect(themeButton).toHaveAccessibleName(otherLabel);
-
-			await user.click(themeButton);
-			await settled();
-			expect(root).toHaveAttribute('data-theme', system);
-			expect(themeButton).toHaveAccessibleName(label);
-		}
-	);
 
 	it('calls performLogout and navigates to login on logout click', async () => {
 		const { goto } = await import('$app/navigation');

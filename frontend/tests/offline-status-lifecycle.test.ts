@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
 	syncPendingCollectionChanges: vi.fn(),
+	refreshOfflineSnapshot: vi.fn(),
 	getCachedProfile: vi.fn(),
 	getSnapshotTimestamp: vi.fn(),
 	listMutations: vi.fn(),
@@ -9,7 +10,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#lib/api/collection.js', () => ({
-	syncPendingCollectionChanges: mocks.syncPendingCollectionChanges
+	syncPendingCollectionChanges: mocks.syncPendingCollectionChanges,
+	refreshOfflineSnapshot: mocks.refreshOfflineSnapshot
 }));
 vi.mock('#lib/offline/database.js', () => ({
 	getCachedProfile: mocks.getCachedProfile,
@@ -72,6 +74,7 @@ describe('offline status lifecycle', () => {
 		mocks.listMutations.mockResolvedValue([{}]);
 		mocks.listConflicts.mockResolvedValue([{}, {}]);
 		mocks.syncPendingCollectionChanges.mockResolvedValue(undefined);
+		mocks.refreshOfflineSnapshot.mockResolvedValue(undefined);
 	});
 
 	afterEach(() => {
@@ -174,6 +177,91 @@ describe('offline status lifecycle', () => {
 		);
 	});
 
+	it('keeps an error until an attempt succeeds, so that it does not flicker', async () => {
+		const module = await import('#lib/offline/status.svelte.js');
+		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		await module.synchronizeNow();
+		const error = module.getOfflineStatus().syncError;
+		expect(error).not.toBeNull();
+
+		const attempt = Promise.withResolvers<{ results: [] }>();
+		mocks.syncPendingCollectionChanges.mockReturnValueOnce(attempt.promise);
+		const retry = module.synchronizeNow();
+		expect(module.getOfflineStatus()).toMatchObject({ syncing: true, syncError: error });
+		attempt.resolve({ results: [] });
+		await retry;
+		expect(module.getOfflineStatus().syncError).toBeNull();
+	});
+
+	it.each(['synchronizeNow', 'synchronizeDevice'] as const)(
+		'keeps an error in %s while another tab sends the changes',
+		async (synchronize) => {
+			const module = await import('#lib/offline/status.svelte.js');
+			mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+			await module.synchronizeNow();
+			const error = module.getOfflineStatus().syncError;
+			expect(error).not.toBeNull();
+
+			mocks.syncPendingCollectionChanges.mockResolvedValue(null);
+			await module[synchronize]();
+			expect(module.getOfflineStatus()).toMatchObject({ syncError: error, pendingCount: 1 });
+
+			mocks.listMutations.mockResolvedValue([]);
+			await module[synchronize]();
+			expect(module.getOfflineStatus()).toMatchObject({ syncError: null, pendingCount: 0 });
+		}
+	);
+
+	it('forgets the error of a member who signed out', async () => {
+		const module = await import('#lib/offline/status.svelte.js');
+		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		await module.synchronizeNow();
+		mocks.getCachedProfile.mockResolvedValue(null);
+		await module.refreshOfflineStatus();
+		expect(module.getOfflineStatus().syncError).toBeNull();
+	});
+
+	it('sends waiting changes before it loads the collection of a device again', async () => {
+		const module = await import('#lib/offline/status.svelte.js');
+		const sent = Promise.withResolvers<void>();
+		mocks.syncPendingCollectionChanges.mockReturnValueOnce(sent.promise);
+		const synchronized = module.synchronizeDevice();
+		expect(module.getOfflineStatus().syncing).toBe(true);
+		expect(mocks.refreshOfflineSnapshot).not.toHaveBeenCalled();
+
+		sent.resolve();
+		await synchronized;
+		expect(mocks.refreshOfflineSnapshot).toHaveBeenCalledOnce();
+		// The caller may rely on the counts, for example to mention conflicts.
+		expect(module.getOfflineStatus()).toMatchObject({
+			syncing: false,
+			conflictCount: 2,
+			lastSyncedAt: '2026-08-15T03:04:05Z'
+		});
+	});
+
+	it('passes on a failure of either step and does not load over unsent changes', async () => {
+		const module = await import('#lib/offline/status.svelte.js');
+		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new Error('not sent'));
+		await expect(module.synchronizeDevice()).rejects.toThrow('not sent');
+		expect(mocks.refreshOfflineSnapshot).not.toHaveBeenCalled();
+		expect(module.getOfflineStatus().syncing).toBe(false);
+
+		mocks.refreshOfflineSnapshot.mockRejectedValueOnce(new Error('not loaded'));
+		await expect(module.synchronizeDevice()).rejects.toThrow('not loaded');
+		expect(module.getOfflineStatus().syncing).toBe(false);
+	});
+
+	it('does not try to synchronize a device without a connection', async () => {
+		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		const module = await import('#lib/offline/status.svelte.js');
+		await module.refreshConnectivity();
+		await expect(module.synchronizeDevice()).rejects.toThrow(
+			'Dafür brauchst du eine Internetverbindung.'
+		);
+		expect(mocks.syncPendingCollectionChanges).not.toHaveBeenCalled();
+	});
+
 	it('does not synchronize while connectivity is offline', async () => {
 		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
 		const module = await import('#lib/offline/status.svelte.js');
@@ -234,6 +322,13 @@ describe('offline status lifecycle', () => {
 		await module.refreshOfflineStatus();
 		intervalHandler?.();
 		expect(mocks.syncPendingCollectionChanges).toHaveBeenCalledTimes(2);
+
+		// Another tab may have sent the changes that this one failed to send.
+		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		await module.synchronizeNow();
+		intervalHandler?.();
+		await vi.waitFor(() => expect(module.getOfflineStatus().syncError).toBeNull());
+		expect(mocks.syncPendingCollectionChanges).toHaveBeenCalledTimes(4);
 
 		reportedOnline = false;
 		window.dispatchEvent(new Event('offline'));

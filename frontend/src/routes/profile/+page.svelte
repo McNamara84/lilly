@@ -26,6 +26,7 @@
 	import { DEFAULT_PHOTO_POLICY, fetchPhotoPolicy, type PhotoPolicy } from '#lib/api/media.js';
 	import { initials } from '#lib/community/initials.js';
 	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
+	import DeviceSettings from '#lib/components/offline/DeviceSettings.svelte';
 	import ActionMessage, { type ActionResult } from '#lib/components/ui/ActionMessage.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import { preparePhoto } from '#lib/media/prepare-photo.js';
@@ -382,6 +383,7 @@
 			<p role="alert" style="color: var(--color-error-foreground);" data-testid="profile-error">
 				{loadError}
 			</p>
+			<DeviceSettings />
 		{:else if profile}
 			<section class="glass-elevated mb-6 rounded-lg p-6" aria-labelledby="profile-data-heading">
 				<h2 id="profile-data-heading" class="mb-5 text-lg font-semibold">Profildaten</h2>
@@ -664,6 +666,8 @@
 				</div>
 				<ActionMessage result={visibilityMessage} testid="visibility-message" />
 			</section>
+
+			<DeviceSettings />
 
 			<section
 				class="glass-elevated mt-6 rounded-lg border p-6"
