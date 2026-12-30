@@ -249,6 +249,32 @@ describe('Layout', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it.each([
+		['visitors', { isAuthenticated: false, user: null }],
+		['members', { isAuthenticated: true, user: { id: 1, display_name: 'Collector' } }]
+	])('offers the installation to %s in the footer once the browser allows it', async (_, state) => {
+		mockGetAuthState.mockReturnValue({ isLoading: false, ...state });
+		renderLayout();
+		await settled();
+		expect(screen.queryByTestId('pwa-install-button')).not.toBeInTheDocument();
+
+		const prompt = vi.fn(async () => undefined);
+		const userChoice = Promise.resolve({ outcome: 'accepted' });
+		window.dispatchEvent(
+			Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt, userChoice })
+		);
+		await settled();
+		const button = within(screen.getByTestId('site-footer')).getByRole('button', {
+			name: 'LILLY installieren'
+		});
+		expect(button).toBe(screen.getByTestId('pwa-install-button'));
+		await userEvent.click(button);
+		expect(prompt).toHaveBeenCalledOnce();
+		await vi.waitFor(() =>
+			expect(screen.queryByTestId('pwa-install-button')).not.toBeInTheDocument()
+		);
+	});
+
 	it('does not show logout button when not authenticated', () => {
 		renderLayout();
 		expect(screen.queryByTestId('header-logout-button')).not.toBeInTheDocument();

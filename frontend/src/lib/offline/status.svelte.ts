@@ -1,5 +1,5 @@
-import { syncPendingCollectionChanges } from '#lib/api/collection.js';
-import { errorMessage } from '#lib/errors/index.js';
+import { refreshOfflineSnapshot, syncPendingCollectionChanges } from '#lib/api/collection.js';
+import { errorMessage, UserError } from '#lib/errors/index.js';
 import { getCachedProfile, getSnapshotTimestamp } from './database';
 import { answeredChanges, listConflicts, listMutations } from './collection';
 
@@ -115,6 +115,20 @@ export async function synchronizeNow(): Promise<void> {
 		syncError = null;
 	} catch (error) {
 		syncError = errorMessage(error, 'Die Synchronisierung ist fehlgeschlagen.');
+	} finally {
+		syncing = false;
+		await refreshOfflineStatus().catch(() => undefined);
+	}
+}
+
+/** Sends waiting changes, then loads the catalogue and the collection again. Throws if either fails. */
+export async function synchronizeDevice(): Promise<void> {
+	if (!online) throw new UserError('Dafür brauchst du eine Internetverbindung.');
+	syncing = true;
+	try {
+		await syncPendingCollectionChanges();
+		syncError = null;
+		await refreshOfflineSnapshot();
 	} finally {
 		syncing = false;
 		await refreshOfflineStatus().catch(() => undefined);

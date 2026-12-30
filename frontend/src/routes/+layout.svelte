@@ -9,7 +9,7 @@
 	import NotificationBell from '#lib/components/notifications/NotificationBell.svelte';
 	import OfflineStatus from '#lib/components/offline/OfflineStatus.svelte';
 	import { getOfflineStatus, initializeOfflineStatus } from '#lib/offline/status.svelte.js';
-	import { initializePwaLifecycle } from '#lib/offline/pwa.svelte.js';
+	import { getPwaState, initializePwaLifecycle, promptInstall } from '#lib/offline/pwa.svelte.js';
 	import { initializeTheme } from '#lib/theme.svelte.js';
 
 	let { children } = $props();
@@ -57,6 +57,7 @@
 
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
+	const pwa = getPwaState();
 
 	$effect(() => initializeTheme());
 
@@ -177,5 +178,15 @@
 				Datenschutz
 			</a>
 		</nav>
+		{#if pwa.canInstall}
+			<button
+				type="button"
+				class="mt-4 min-h-8 cursor-pointer underline"
+				onclick={promptInstall}
+				data-testid="pwa-install-button"
+			>
+				LILLY installieren
+			</button>
+		{/if}
 	</footer>
 </div>

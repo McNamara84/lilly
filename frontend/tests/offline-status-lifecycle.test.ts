@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
 	syncPendingCollectionChanges: vi.fn(),
+	refreshOfflineSnapshot: vi.fn(),
 	getCachedProfile: vi.fn(),
 	getSnapshotTimestamp: vi.fn(),
 	listMutations: vi.fn(),
@@ -9,7 +10,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#lib/api/collection.js', () => ({
-	syncPendingCollectionChanges: mocks.syncPendingCollectionChanges
+	syncPendingCollectionChanges: mocks.syncPendingCollectionChanges,
+	refreshOfflineSnapshot: mocks.refreshOfflineSnapshot
 }));
 vi.mock('#lib/offline/database.js', () => ({
 	getCachedProfile: mocks.getCachedProfile,
@@ -72,6 +74,7 @@ describe('offline status lifecycle', () => {
 		mocks.listMutations.mockResolvedValue([{}]);
 		mocks.listConflicts.mockResolvedValue([{}, {}]);
 		mocks.syncPendingCollectionChanges.mockResolvedValue(undefined);
+		mocks.refreshOfflineSnapshot.mockResolvedValue(undefined);
 	});
 
 	afterEach(() => {
@@ -197,6 +200,47 @@ describe('offline status lifecycle', () => {
 		mocks.getCachedProfile.mockResolvedValue(null);
 		await module.refreshOfflineStatus();
 		expect(module.getOfflineStatus().syncError).toBeNull();
+	});
+
+	it('sends waiting changes before it loads the collection of a device again', async () => {
+		const module = await import('#lib/offline/status.svelte.js');
+		const sent = Promise.withResolvers<void>();
+		mocks.syncPendingCollectionChanges.mockReturnValueOnce(sent.promise);
+		const synchronized = module.synchronizeDevice();
+		expect(module.getOfflineStatus().syncing).toBe(true);
+		expect(mocks.refreshOfflineSnapshot).not.toHaveBeenCalled();
+
+		sent.resolve();
+		await synchronized;
+		expect(mocks.refreshOfflineSnapshot).toHaveBeenCalledOnce();
+		// The caller may rely on the counts, for example to mention conflicts.
+		expect(module.getOfflineStatus()).toMatchObject({
+			syncing: false,
+			conflictCount: 2,
+			lastSyncedAt: '2026-08-15T03:04:05Z'
+		});
+	});
+
+	it('passes on a failure of either step and does not load over unsent changes', async () => {
+		const module = await import('#lib/offline/status.svelte.js');
+		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new Error('not sent'));
+		await expect(module.synchronizeDevice()).rejects.toThrow('not sent');
+		expect(mocks.refreshOfflineSnapshot).not.toHaveBeenCalled();
+		expect(module.getOfflineStatus().syncing).toBe(false);
+
+		mocks.refreshOfflineSnapshot.mockRejectedValueOnce(new Error('not loaded'));
+		await expect(module.synchronizeDevice()).rejects.toThrow('not loaded');
+		expect(module.getOfflineStatus().syncing).toBe(false);
+	});
+
+	it('does not try to synchronize a device without a connection', async () => {
+		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		const module = await import('#lib/offline/status.svelte.js');
+		await module.refreshConnectivity();
+		await expect(module.synchronizeDevice()).rejects.toThrow(
+			'Dafür brauchst du eine Internetverbindung.'
+		);
+		expect(mocks.syncPendingCollectionChanges).not.toHaveBeenCalled();
 	});
 
 	it('does not synchronize while connectivity is offline', async () => {

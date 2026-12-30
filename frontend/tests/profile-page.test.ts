@@ -988,11 +988,27 @@ describe('Profile Page', () => {
 		expect(screen.queryByTestId('profile-error')).not.toBeInTheDocument();
 	});
 
-	it('shows nothing but the failure when the profile cannot be loaded', async () => {
+	it('offers the settings of the device between the visibility and the deletion', async () => {
+		render(ProfilePage);
+		const device = await screen.findByTestId('device-settings');
+		const headings = screen
+			.getAllByRole('heading', { level: 2 })
+			.map((heading) => heading.textContent?.trim());
+		expect(headings.slice(headings.indexOf('Sichtbarkeit'))).toEqual([
+			'Sichtbarkeit',
+			'Auf diesem Gerät',
+			'Konto löschen'
+		]);
+		expect(device).toHaveTextContent('Auf diesem Gerät');
+	});
+
+	it('shows only the failure and the device when the profile cannot be loaded', async () => {
 		mockFetchOwnProfile.mockRejectedValueOnce(new UserError('Profilfehler'));
 		render(ProfilePage);
 		expect(await screen.findByTestId('profile-error')).toHaveTextContent('Profilfehler');
 		expect(screen.queryByTestId('save-profile')).not.toBeInTheDocument();
+		// Offline the profile is missing as well, but the last comparison is still known.
+		expect(screen.getByTestId('device-settings')).toBeInTheDocument();
 	});
 
 	it('redirects unauthenticated users to login without requesting profile data', async () => {
