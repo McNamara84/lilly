@@ -186,8 +186,8 @@
 <div
 	bind:this={bar}
 	class={[
-		'glass-nav sticky top-14 flex flex-col gap-2 px-4 py-3 sm:px-6 lg:px-8 roomy:flex-row roomy:flex-wrap roomy:gap-3',
-		// The panel covers the floating synchronisation status, but not the header or a dialog.
+		'glass-nav sticky top-[calc(3.5rem+var(--status-height))] flex flex-col gap-2 px-4 py-3 sm:px-6 lg:px-8 roomy:flex-row roomy:flex-wrap roomy:gap-3',
+		// The panel covers the content, but not the sync status, the header or a dialog.
 		detailsOpen ? 'z-45' : 'z-40'
 	]}
 	data-testid="collection-filter-bar"

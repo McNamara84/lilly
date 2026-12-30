@@ -77,13 +77,16 @@
 </svelte:head>
 
 {#if auth.logoutError}
-	<p role="alert" class="fixed top-16 left-4 right-4 z-50 rounded-lg bg-red-950 p-4 text-white">
+	<p
+		role="alert"
+		class="fixed top-[calc(4rem+var(--status-height))] left-4 right-4 z-50 rounded-lg bg-red-950 p-4 text-white"
+	>
 		{auth.logoutError}
 	</p>
 {/if}
 
 <div
-	class="min-h-screen pb-(--bottom-nav-space)"
+	class="min-h-screen pt-14 pb-(--bottom-nav-space)"
 	style="background-color: var(--surface-base); color: var(--text-primary);"
 >
 	<header class="fixed top-0 left-0 right-0 z-50 h-14 flex items-center justify-between px-4">
@@ -157,7 +160,9 @@
 		</div>
 	</header>
 
-	<main class="pt-14">
+	<OfflineStatus member={auth.isAuthenticated} />
+
+	<main>
 		{@render children()}
 	</main>
 	<footer
@@ -173,5 +178,4 @@
 			</a>
 		</nav>
 	</footer>
-	<OfflineStatus />
 </div>

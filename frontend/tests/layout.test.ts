@@ -172,6 +172,32 @@ describe('Layout', () => {
 		expect(Object.fromEntries(marked)).toEqual(current);
 	});
 
+	it.each([
+		['hides the sync status from visitors', { isAuthenticated: false, user: null }, false],
+		[
+			'shows members the sync status between the header and the content',
+			{ isAuthenticated: true, user: { id: 1, display_name: 'Collector' } },
+			true
+		]
+	])('%s', async (_, state, visible) => {
+		mockGetAuthState.mockReturnValue({ isLoading: false, ...state });
+		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		const { refreshConnectivity } = await import('#lib/offline/status.svelte.js');
+		await refreshConnectivity();
+		renderLayout();
+
+		const status = screen.getByTestId('sync-status');
+		const { DOCUMENT_POSITION_PRECEDING, DOCUMENT_POSITION_FOLLOWING } = Node;
+		expect(status.compareDocumentPosition(screen.getByRole('banner'))).toBe(
+			DOCUMENT_POSITION_PRECEDING
+		);
+		expect(status.compareDocumentPosition(screen.getByRole('main'))).toBe(
+			DOCUMENT_POSITION_FOLLOWING
+		);
+		expect(screen.queryAllByTestId('offline-status')).toHaveLength(visible ? 1 : 0);
+		vi.restoreAllMocks();
+	});
+
 	it('links the imprint and privacy policy from the footer for anonymous visitors', () => {
 		renderLayout();
 		expect(screen.getByTestId('footer-imprint-link')).toHaveAttribute('href', '/imprint');

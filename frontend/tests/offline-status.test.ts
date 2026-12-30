@@ -20,56 +20,35 @@ async function loadStatusWithNavigatorOnline(online: boolean) {
 }
 
 describe('offline connectivity status', () => {
-	it('keeps offline connectivity visible together with queued changes or conflicts', async () => {
-		const { formatOfflineStatusLabel } = await import('#lib/offline/status.svelte.js');
-		expect(
-			formatOfflineStatusLabel({
-				online: false,
-				syncing: false,
-				pendingCount: 0,
-				conflictCount: 0,
-				syncError: null
-			})
-		).toBe('Offline');
-		expect(
-			formatOfflineStatusLabel({
-				online: false,
-				syncing: false,
-				pendingCount: 2,
-				conflictCount: 0,
-				syncError: null
-			})
-		).toBe('Offline · 2 Änderung(en) ausstehend');
-		expect(
-			formatOfflineStatusLabel({
-				online: false,
-				syncing: false,
-				pendingCount: 2,
-				conflictCount: 1,
-				syncError: null
-			})
-		).toBe('Offline · 1 Konflikt(e)');
-	});
-
-	it('prioritizes active online states and otherwise reports synchronization', async () => {
-		const { formatOfflineStatusLabel, shouldProbeConnectivity } =
-			await import('#lib/offline/status.svelte.js');
-		const base = {
+	it.each([
+		[{ online: false }, 'offline', 'Offline'],
+		[{ online: false, pendingCount: 1 }, 'offline', 'Offline · 1 Änderung wartet'],
+		[{ online: false, pendingCount: 3 }, 'offline', 'Offline · 3 Änderungen warten'],
+		[{ online: false, pendingCount: 3, conflictCount: 1 }, 'offline', 'Offline · 1 Konflikt'],
+		[{ conflictCount: 2, pendingCount: 3, syncError: 'failed' }, 'conflict', '2 Konflikte'],
+		[
+			{ syncError: 'failed', pendingCount: 3 },
+			'error',
+			'Synchronisierung fehlgeschlagen · 3 Änderungen warten'
+		],
+		[{ syncError: 'failed' }, 'error', 'Synchronisierung fehlgeschlagen'],
+		[{ pendingCount: 1 }, 'pending', '1 Änderung wartet'],
+		[{}, 'synchronized', 'Alles synchronisiert']
+	])('describes %o as %s: %s', async (changes, state, label) => {
+		const { syncState, syncStateLabel } = await import('#lib/offline/status.svelte.js');
+		const status = {
 			online: true,
-			syncing: false,
 			pendingCount: 0,
 			conflictCount: 0,
-			syncError: null
+			syncError: null,
+			...changes
 		};
-		expect(formatOfflineStatusLabel({ ...base, syncing: true })).toBe('Wird synchronisiert …');
-		expect(formatOfflineStatusLabel({ ...base, conflictCount: 1 })).toBe('1 Konflikt(e)');
-		expect(formatOfflineStatusLabel({ ...base, pendingCount: 3 })).toBe(
-			'3 Änderung(en) ausstehend'
-		);
-		expect(formatOfflineStatusLabel({ ...base, syncError: 'failed' })).toBe(
-			'Synchronisierung fehlgeschlagen'
-		);
-		expect(formatOfflineStatusLabel(base)).toBe('Synchronisiert');
+		expect(syncState(status)).toBe(state);
+		expect(syncStateLabel(status)).toBe(label);
+	});
+
+	it('checks the connection only when the browser cannot be trusted', async () => {
+		const { shouldProbeConnectivity } = await import('#lib/offline/status.svelte.js');
 		expect(shouldProbeConnectivity(true, false)).toBe(false);
 		expect(shouldProbeConnectivity(false, false)).toBe(true);
 		expect(shouldProbeConnectivity(true, true)).toBe(true);

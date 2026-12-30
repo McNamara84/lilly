@@ -16,27 +16,34 @@ let countedChanges: string[] = [];
 let initialized = false;
 let connectivityVersion = 0;
 
-interface OfflineStatusLabelInput {
+interface SyncStatusInput {
 	online: boolean;
-	syncing: boolean;
 	pendingCount: number;
 	conflictCount: number;
 	syncError: string | null;
 }
 
-export function formatOfflineStatusLabel(status: OfflineStatusLabelInput): string {
-	if (!status.online) {
-		if (status.conflictCount > 0) return `Offline · ${status.conflictCount} Konflikt(e)`;
-		if (status.pendingCount > 0) {
-			return `Offline · ${status.pendingCount} Änderung(en) ausstehend`;
-		}
-		return 'Offline';
-	}
-	if (status.syncing) return 'Wird synchronisiert …';
-	if (status.conflictCount > 0) return `${status.conflictCount} Konflikt(e)`;
-	if (status.pendingCount > 0) return `${status.pendingCount} Änderung(en) ausstehend`;
-	if (status.syncError) return 'Synchronisierung fehlgeschlagen';
-	return 'Synchronisiert';
+export type SyncState = 'offline' | 'conflict' | 'error' | 'pending' | 'synchronized';
+
+export function syncState(status: SyncStatusInput): SyncState {
+	if (!status.online) return 'offline';
+	if (status.conflictCount > 0) return 'conflict';
+	if (status.syncError) return 'error';
+	return status.pendingCount > 0 ? 'pending' : 'synchronized';
+}
+
+export function syncStateLabel(status: SyncStatusInput): string {
+	const { pendingCount, conflictCount } = status;
+	const conflicts = conflictCount === 1 ? '1 Konflikt' : `${conflictCount} Konflikte`;
+	const waiting = pendingCount === 1 ? '1 Änderung wartet' : `${pendingCount} Änderungen warten`;
+	const details = conflictCount > 0 ? [conflicts] : pendingCount > 0 ? [waiting] : [];
+	return {
+		offline: ['Offline', ...details].join(' · '),
+		conflict: conflicts,
+		error: ['Synchronisierung fehlgeschlagen', ...details].join(' · '),
+		pending: waiting,
+		synchronized: 'Alles synchronisiert'
+	}[syncState(status)];
 }
 
 export function shouldProbeConnectivity(reportedOnline: boolean, serviceWorkerControlled: boolean) {
@@ -80,6 +87,7 @@ export async function refreshOfflineStatus(): Promise<void> {
 		pendingCount = 0;
 		conflictCount = 0;
 		lastSyncedAt = null;
+		syncError = null;
 		return;
 	}
 	const [mutations, conflicts, timestamp] = await Promise.all([
@@ -101,9 +109,10 @@ export async function refreshOfflineStatus(): Promise<void> {
 export async function synchronizeNow(): Promise<void> {
 	if (!online || syncing) return;
 	syncing = true;
-	syncError = null;
 	try {
 		await syncPendingCollectionChanges();
+		// Not earlier: the message must not disappear and return with every attempt.
+		syncError = null;
 	} catch (error) {
 		syncError = errorMessage(error, 'Die Synchronisierung ist fehlgeschlagen.');
 	} finally {
@@ -164,7 +173,7 @@ export function initializeOfflineStatus(): void {
 	});
 	window.setInterval(() => {
 		if (!online) void reconnectAndSynchronize();
-		else if (pendingCount > 0 && !syncing) void synchronizeNow();
+		else if ((pendingCount > 0 || syncError) && !syncing) void synchronizeNow();
 	}, 5_000);
 
 	if (typeof BroadcastChannel !== 'undefined') {

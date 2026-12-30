@@ -174,6 +174,31 @@ describe('offline status lifecycle', () => {
 		);
 	});
 
+	it('keeps an error until an attempt succeeds, so that it does not flicker', async () => {
+		const module = await import('#lib/offline/status.svelte.js');
+		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		await module.synchronizeNow();
+		const error = module.getOfflineStatus().syncError;
+		expect(error).not.toBeNull();
+
+		const attempt = Promise.withResolvers<void>();
+		mocks.syncPendingCollectionChanges.mockReturnValueOnce(attempt.promise);
+		const retry = module.synchronizeNow();
+		expect(module.getOfflineStatus()).toMatchObject({ syncing: true, syncError: error });
+		attempt.resolve();
+		await retry;
+		expect(module.getOfflineStatus().syncError).toBeNull();
+	});
+
+	it('forgets the error of a member who signed out', async () => {
+		const module = await import('#lib/offline/status.svelte.js');
+		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		await module.synchronizeNow();
+		mocks.getCachedProfile.mockResolvedValue(null);
+		await module.refreshOfflineStatus();
+		expect(module.getOfflineStatus().syncError).toBeNull();
+	});
+
 	it('does not synchronize while connectivity is offline', async () => {
 		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
 		const module = await import('#lib/offline/status.svelte.js');
@@ -234,6 +259,13 @@ describe('offline status lifecycle', () => {
 		await module.refreshOfflineStatus();
 		intervalHandler?.();
 		expect(mocks.syncPendingCollectionChanges).toHaveBeenCalledTimes(2);
+
+		// Another tab may have sent the changes that this one failed to send.
+		mocks.syncPendingCollectionChanges.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		await module.synchronizeNow();
+		intervalHandler?.();
+		await vi.waitFor(() => expect(module.getOfflineStatus().syncError).toBeNull());
+		expect(mocks.syncPendingCollectionChanges).toHaveBeenCalledTimes(4);
 
 		reportedOnline = false;
 		window.dispatchEvent(new Event('offline'));
