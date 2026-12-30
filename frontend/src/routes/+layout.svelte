@@ -73,7 +73,11 @@
 	function skipToContent(event: MouseEvent) {
 		// Following the link would add an entry to the history.
 		event.preventDefault();
-		main?.focus();
+		if (!main) return;
+		// Not permanently: a click on anything that cannot have the focus would move it here.
+		main.tabIndex = -1;
+		main.addEventListener('blur', () => main?.removeAttribute('tabindex'), { once: true });
+		main.focus();
 	}
 
 	async function handleLogout() {
@@ -193,7 +197,7 @@
 
 	<OfflineStatus member={auth.isAuthenticated} />
 
-	<main bind:this={main} id="main" tabindex="-1" class="outline-none">
+	<main bind:this={main} id="main" class="outline-none">
 		{@render children()}
 	</main>
 	<footer

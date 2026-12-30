@@ -221,11 +221,18 @@ describe('Layout', () => {
 			const main = screen.getByRole('main');
 			expect(link).toHaveAttribute('href', `#${main.id}`);
 
+			// Otherwise a click on anything in the page that cannot have the focus would move it here.
+			expect(main).not.toHaveAttribute('tabindex');
+
 			const address = window.location.href;
 			await userEvent.keyboard('{Enter}');
 			expect(main).toHaveFocus();
 			// Otherwise the back button would stay on the same page.
 			expect(window.location.href).toBe(address);
+
+			await userEvent.tab();
+			expect(main).not.toHaveFocus();
+			expect(main).not.toHaveAttribute('tabindex');
 		}
 	);
 
