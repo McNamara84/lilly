@@ -1,4 +1,5 @@
 import { fromStore, writable } from 'svelte/store';
+import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
@@ -317,6 +318,23 @@ describe('Trade detail page', () => {
 		await late.promise;
 		await Promise.resolve();
 		expect(screen.getByTestId('trade-not-found')).toBeInTheDocument();
+	});
+
+	it('ignores a late failure of the trade that was left', async () => {
+		const late = Promise.withResolvers<unknown>();
+		mocks.fetchTrade
+			.mockReturnValueOnce(late.promise)
+			.mockResolvedValueOnce({ ...proposedTrade, id: 9 });
+		render(TradeDetailPage);
+		await waitFor(() => expect(mocks.fetchTrade).toHaveBeenCalledWith(8));
+		mockPage.set({ params: { id: '9' } });
+		await screen.findByRole('heading', { name: 'Tausch mit Mira' });
+
+		late.reject(new ApiError(404, { code: 'not_found' }));
+		await late.promise.catch(() => undefined);
+		await tick();
+		expect(screen.getByRole('heading', { name: 'Tausch mit Mira' })).toBeInTheDocument();
+		expect(screen.queryByTestId('trade-not-found')).not.toBeInTheDocument();
 	});
 
 	it('redirects anonymous users and rejects zero as an id', async () => {

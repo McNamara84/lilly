@@ -243,6 +243,22 @@ describe('MessageThread', () => {
 		view.unmount();
 	});
 
+	it('keeps the history and the button when older messages cannot be loaded', async () => {
+		mocks.fetchMessages
+			.mockResolvedValueOnce({ data: [incoming], next_before_id: 100 })
+			.mockRejectedValueOnce(new Error('English'));
+		const view = render(MessageThread, { threadId: 7 });
+
+		await userEvent.click(await screen.findByRole('button', { name: 'Ältere Nachrichten laden' }));
+
+		expect(await screen.findByRole('alert')).toHaveTextContent(
+			'Ältere Nachrichten konnten nicht geladen werden.'
+		);
+		expect(screen.getByText('<b>Hallo</b> & willkommen')).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Ältere Nachrichten laden' })).toBeEnabled();
+		view.unmount();
+	});
+
 	it('counts Unicode code points consistently with the backend limit', async () => {
 		mocks.fetchMessages.mockResolvedValue({ data: [], next_before_id: null });
 		const view = render(MessageThread, { threadId: 7 });

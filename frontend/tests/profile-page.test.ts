@@ -514,6 +514,25 @@ describe('Profile Page', () => {
 		expect(mockFetchDeletionOptions).toHaveBeenCalledTimes(2);
 	});
 
+	it('offers another attempt when the deletion options fail twice', async () => {
+		mockFetchDeletionOptions
+			.mockRejectedValueOnce(new UserError('Erster Versuch gescheitert.'))
+			.mockRejectedValueOnce(new Error('English'));
+		render(ProfilePage);
+
+		const error = await screen.findByTestId('account-deletion-options-error');
+		expect(error).toHaveTextContent('Erster Versuch gescheitert.');
+		await userEvent.click(screen.getByTestId('retry-account-deletion-options'));
+
+		await waitFor(() =>
+			expect(screen.getByTestId('account-deletion-options-error')).toHaveTextContent(
+				'Die Löschoptionen konnten nicht geladen werden.'
+			)
+		);
+		expect(screen.getByTestId('retry-account-deletion-options')).toBeEnabled();
+		expect(screen.getByTestId('open-account-deletion')).toBeDisabled();
+	});
+
 	it('retries local cleanup without scheduling deletion a second time', async () => {
 		mockDeactivateAccountLocally
 			.mockRejectedValueOnce(
@@ -678,6 +697,36 @@ describe('Profile Page', () => {
 		await waitFor(() => expect(mockDeleteAvatar).toHaveBeenCalledOnce());
 		expect(screen.queryByTestId('delete-avatar')).not.toBeInTheDocument();
 		expect(screen.getByTestId('avatar-message')).toHaveTextContent('Avatar entfernt.');
+	});
+
+	it('reports at the avatar when it can neither be stored nor removed', async () => {
+		mockFetchOwnProfile.mockResolvedValue({
+			...profile,
+			avatar_url: '/api/v1/users/7/avatar'
+		});
+		mockUploadAvatar.mockRejectedValueOnce(new Error('disk full'));
+		mockDeleteAvatar.mockRejectedValueOnce(new Error('disk full'));
+		render(ProfilePage);
+		const user = userEvent.setup();
+
+		await user.upload(
+			await screen.findByTestId('profile-avatar-input'),
+			new File(['avatar'], 'avatar.png', { type: 'image/png' })
+		);
+		const message = await screen.findByRole('alert');
+		expect(message).toHaveTextContent('Der Avatar konnte nicht gespeichert werden.');
+		expect(screen.getByTestId('avatar-message')).toContainElement(message);
+		expect(screen.getByTestId('profile-avatar-input')).toBeEnabled();
+
+		await user.click(screen.getByTestId('delete-avatar'));
+		await waitFor(() =>
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Avatar konnte nicht entfernt werden.'
+			)
+		);
+		expect(screen.getByAltText('Avatar von Sammler')).toBeInTheDocument();
+		expect(screen.getByTestId('delete-avatar')).toBeEnabled();
+		expect(screen.queryByText(/disk full/)).not.toBeInTheDocument();
 	});
 
 	it.each([
