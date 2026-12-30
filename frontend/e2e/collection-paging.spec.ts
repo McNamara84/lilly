@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { openFilters } from './collection-helpers';
 import { expect, unauthenticatedTest as test } from './fixtures';
-import { waitForOfflineData } from './pwa-helpers';
+import { expectSyncState, waitForOfflineData } from './pwa-helpers';
 
 // The account is shared by all workers and measured by Lighthouse, so these tests only read.
 const TOTAL = 200;
@@ -100,7 +100,7 @@ test('all entries are reachable offline', async ({ page, context, browserName })
 	await context.setOffline(true);
 	// See pwa-offline.spec.ts: Playwright WebKit cannot reload a controlled page offline.
 	if (browserName !== 'webkit') await page.reload();
-	await expect(page.getByTestId('offline-status')).toContainText('Offline');
+	await expectSyncState(page, 'offline');
 	await expect(page.getByTestId('cover-card')).toHaveCount(100);
 	await scrollToLastEntry(page);
 	await context.setOffline(false);

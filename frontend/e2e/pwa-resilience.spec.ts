@@ -1,45 +1,12 @@
 import { expect, unauthenticatedTest as test } from './fixtures';
-import { waitForOfflineData, queueOfflineChanges } from './pwa-helpers';
+import {
+	expectSyncState,
+	openCollectionWithOneCopy,
+	queueOfflineChanges,
+	waitForOfflineData
+} from './pwa-helpers';
 
-test.beforeEach(async ({ page }, info) => {
-	const email = `e2e-pwa-${info.project.name}-${info.parallelIndex}@lilly.app`;
-	const login = await page.request.post('/api/v1/auth/login', {
-		data: { email, password: 'e2e-pwa-password' }
-	});
-	expect(login.ok()).toBe(true);
-	const previous = await page.request.get('/api/v1/me/collection?per_page=100');
-	let body = await previous.json();
-	while (body.data.length) {
-		for (const entry of body.data)
-			expect((await page.request.delete(`/api/v1/me/collection/${entry.id}`)).ok()).toBe(true);
-		body = await (await page.request.get('/api/v1/me/collection?per_page=100')).json();
-	}
-	const issues = await (
-		await page.request.get('/api/v1/series/maddrax/issues?per_page=100')
-	).json();
-	// Keep bulk queue tests independent of trade fixtures and other browser workers.
-	const number =
-		80 +
-		['chromium', 'firefox', 'webkit', 'mobile-chrome'].indexOf(info.project.name) * 4 +
-		info.parallelIndex;
-	const issue = issues.data.find((item: { issue_number: number }) => item.issue_number === number);
-	expect(issue).toBeDefined();
-	expect(
-		(
-			await page.request.post('/api/v1/me/collection', {
-				data: {
-					issue_id: issue.id,
-					status: 'owned',
-					condition_grade: 'Z2',
-					notes: 'baseline'
-				}
-			})
-		).ok()
-	).toBe(true);
-	await page.goto('/collection');
-	await expect(page.getByTestId('cover-card').first()).toBeVisible();
-	await waitForOfflineData(page);
-});
+test.beforeEach(async ({ page }, info) => openCollectionWithOneCopy(page, info));
 
 test('synchronizes more than one hundred durable changes in bounded requests', async ({
 	page,
@@ -54,9 +21,10 @@ test('synchronizes more than one hundred durable changes in bounded requests', a
 	await context.setOffline(true);
 	await queueOfflineChanges(page, 101, 'create', 'batched ');
 	if (browserName !== 'webkit') await page.reload();
-	await expect(page.getByTestId('offline-status')).toContainText('101');
+	await expectSyncState(page, 'offline');
+	await expect(page.getByTestId('offline-status')).toContainText('101 Änderungen warten');
 	await context.setOffline(false);
-	await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert', { timeout: 20000 });
+	await expectSyncState(page, 'synchronized', 20_000);
 	const result = await (await page.request.get('/api/v1/me/collection?per_page=100')).json();
 	expect(result.total).toBe(102);
 	expect(sizes).toContain(100);
@@ -98,9 +66,9 @@ test('retries a committed request after its response is lost without creating du
 			}
 		)
 		.toBeGreaterThanOrEqual(1);
-	await expect(page.getByTestId('offline-status')).toContainText('ausstehend');
-	await page.getByTestId('offline-status').click();
-	await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert');
+	await expectSyncState(page, 'error');
+	await page.getByTestId('offline-status-action').click();
+	await expectSyncState(page, 'synchronized');
 	const ids = await page.evaluate(() => (window as unknown as { syncIds: string[][] }).syncIds);
 	expect(ids).toHaveLength(2);
 	expect(ids[1]).toEqual(ids[0]);
@@ -117,7 +85,7 @@ test('the collection shows a confirmed change without a reload', async ({ page, 
 	await expect(card.getByTestId('sync-state')).toHaveText('Ausstehend');
 
 	await context.setOffline(false);
-	await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert', { timeout: 15000 });
+	await expectSyncState(page, 'synchronized');
 	await expect(card.getByTestId('sync-state')).toHaveCount(0);
 	await expect(card).toBeVisible();
 });
@@ -139,15 +107,16 @@ for (const decision of ['server', 'local'] as const) {
 			).ok()
 		).toBe(true);
 		await context.setOffline(false);
-		await expect(page.getByTestId('offline-status')).toContainText('Konflikt');
-		await page.getByTestId('offline-status').click();
+		await expectSyncState(page, 'conflict');
+		await page.getByTestId('offline-status-action').click();
 		await expect(page.getByTestId('conflict-panel')).toBeVisible();
 		await page
 			.getByRole('button', {
 				name: decision === 'server' ? 'Serverstand übernehmen' : 'Lokalen Stand erneut anwenden'
 			})
 			.click();
-		await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert');
+		await expectSyncState(page, 'synchronized');
+		await expect(page.getByTestId('conflict-panel')).toBeHidden();
 		const saved = await (await page.request.get('/api/v1/me/collection')).json();
 		expect(saved.data[0].notes).toBe(decision === 'server' ? 'server version' : 'local 0');
 	});
@@ -340,9 +309,9 @@ test('creates and edits both series offline through every condition grade', asyn
 		}
 		await page.getByTestId('back-button').click();
 	}
-	await expect(page.getByTestId('offline-status')).toContainText('ausstehend');
+	await expect(page.getByTestId('offline-status')).toContainText('Änderungen warten');
 	await context.setOffline(false);
-	await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert', { timeout: 20000 });
+	await expectSyncState(page, 'synchronized', 20_000);
 	const result = await (await page.request.get('/api/v1/me/collection')).json();
 	const edited = result.data.filter((entry: { notes: string }) =>
 		entry.notes?.startsWith('offline grades')

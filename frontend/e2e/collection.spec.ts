@@ -1,6 +1,7 @@
 import { clickBesideSheet, deleteOpenCopy, openFilters } from './collection-helpers';
 import { expect, test, unauthenticatedTest } from './fixtures';
-import { waitForOfflineData } from './pwa-helpers';
+import { isReachable } from './layout-helpers';
+import { expectSyncState, waitForOfflineData } from './pwa-helpers';
 
 // ---------------------------------------------------------------------------
 // Collection overview page
@@ -195,7 +196,10 @@ test.describe('Collection Overview', () => {
 		[375, 812],
 		[667, 375]
 	]) {
-		test(`the filter bar leaves room for the covers at ${width} × ${height}`, async ({ page }) => {
+		test(`the filter bar leaves room for the covers at ${width} × ${height}`, async ({
+			page,
+			context
+		}) => {
 			await page.setViewportSize({ width, height });
 			await page.goto('/collection?series_slug=maddrax&title=Gott');
 			const bar = page.getByTestId('collection-filter-bar');
@@ -216,20 +220,19 @@ test.describe('Collection Overview', () => {
 			await expect(page).toHaveURL(/status=owned/);
 			await expect(page.getByTestId('metadata-filters')).toBeHidden();
 
-			// The floating synchronisation status must not cover the panel and its last button.
+			// The line about the connection moves the bar down instead of covering the panel.
 			await openFilters(page);
-			const status = (await page.getByTestId('offline-status').boundingBox())!;
-			const onTop = await page.evaluate(
-				({ x, y, width, height }) =>
-					document
-						.elementFromPoint(x + width / 2, y + height / 2)
-						?.closest('[data-testid="offline-status"], [data-testid="collection-filter-bar"]')
-						?.getAttribute('data-testid'),
-				status
-			);
-			const panel = (await page.getByTestId('metadata-filters').boundingBox())!;
-			const overlaps = status.y + status.height / 2 < panel.y + panel.height;
-			expect(onTop).toBe(overlaps ? 'collection-filter-bar' : 'offline-status');
+			await context.setOffline(true);
+			await expect(page.getByTestId('offline-status')).toBeVisible();
+			await expect
+				.poll(async () => {
+					const line = (await page.getByTestId('sync-status').boundingBox())!;
+					return Math.round((await bar.boundingBox())!.y - line.y - line.height);
+				})
+				.toBeGreaterThanOrEqual(0);
+			await page.getByTestId('close-filters').scrollIntoViewIfNeeded();
+			expect(await isReachable(page.getByTestId('close-filters'))).toBe(true);
+			await context.setOffline(false);
 			await page.getByTestId('close-filters').click();
 			await expect(page.getByTestId('metadata-filters')).toBeHidden();
 		});
@@ -495,7 +498,7 @@ test.describe('Collection End-to-End Workflow', () => {
 			await expect(cell).toHaveAttribute('data-status', 'owned');
 			await expect(page.getByTestId('issue-detail-sheet')).toBeHidden();
 			await expect.poll(async () => (await copies()).length).toBe(1);
-			await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert');
+			await expectSyncState(page, 'synchronized');
 			expect(await copies()).toHaveLength(1);
 		} finally {
 			for (const { id } of await copies()) {
@@ -631,9 +634,7 @@ test.describe('Collection End-to-End Workflow', () => {
 			await page.getByTestId(`status-${status}`).click();
 			await page.getByTestId('save-button').click();
 			await expect(page.getByTestId('issue-detail-sheet')).toBeHidden({ timeout: 5000 });
-			await expect(page.getByTestId('offline-status')).toHaveText('Synchronisiert', {
-				timeout: 10000
-			});
+			await expectSyncState(page, 'synchronized');
 		}
 
 		try {

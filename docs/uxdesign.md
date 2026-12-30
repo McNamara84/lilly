@@ -29,7 +29,7 @@ LILLY folgt der Ästhetik des **Glassmorphism**: halbtransparente, milchig-unsch
 
 - **Cover first:** Die Titelbilder der Heftromane sind das visuelle Herzstück. Jede Designentscheidung priorisiert deren Sichtbarkeit und Wirkung.
 - **Glassmorphism mit Maß:** Blur-Effekte werden für Container, Navigation und modale Elemente eingesetzt, nicht für jeden Textblock. Content-Lesbarkeit geht vor Effekt.
-- **Adaptives Theming:** Die App respektiert die Systemeinstellung (`prefers-color-scheme`) und bietet zusätzlich einen manuellen Toggle (Light / Dark / System). Dark Mode ist die optimale Ansicht für Cover-Präsentation, Light Mode für längeres Lesen.
+- **Adaptives Theming:** Die App respektiert die Systemeinstellung (`prefers-color-scheme`) und bietet zusätzlich das Menü „Farbschema“ in der Kopfzeile (System / Hell / Dunkel). Die Auswahl bleibt auf dem Gerät gespeichert und gilt schon für das erste Bild; ohne Auswahl folgt die Seite dem System sofort. Dark Mode ist die optimale Ansicht für Cover-Präsentation, Light Mode für längeres Lesen.
 - **Thumb-friendly Mobile UX:** Navigation über Bottom Navigation Bar, große Touch-Targets (min. 44px), Gesten für Schnellaktionen.
 - **Sammlerfreude:** Micro-Animations beim Hinzufügen zur Sammlung, visuelle Fortschrittsbalken, und ein Sammlungsgrid, das den Besitz stolz visualisiert.
 
@@ -158,6 +158,12 @@ Für Nutzer mit der Rolle `admin` wird unterhalb der sekundären Einträge ein w
 
 **Stand der Umsetzung:** Die Sidebar gibt es noch nicht. Bis dahin zeigt die TopBar ab `md` (768px) dieselben Ziele als Textlinks, ohne „Übersicht“, weil das Logo dorthin führt. Die BottomNav erscheint deshalb nur unterhalb von `md` statt unterhalb von `lg`. Elemente, die fest am unteren Bildschirmrand stehen, halten über die CSS-Variable `--bottom-nav-space` Abstand zu ihr.
 
+**Aktueller Bereich:** Er ist ab `md` in der Linkfarbe unterstrichen, in der BottomNav farbig und fett. `aria-current="page"` nennt ihn Screenreadern. Unterseiten gehören dazu: `/account` zu „Profil“, `/series`, `/issues` und `/users` zu „Entdecken“. Auf der Startseite ist das Logo hervorgehoben, wo es keinen eigenen Eintrag „Übersicht“ gibt.
+
+**Statuszeile:** Unter der TopBar erscheint eine schmale Zeile, wenn es etwas zu sagen gibt: „Offline“, „3 Änderungen warten“, „Synchronisierung fehlgeschlagen“, „1 Konflikt“ oder „Eine neue App-Version ist verfügbar“. Ein Knopf daneben führt zum nächsten Schritt. Die Zeile gehört zum Seitenfluss: Der Inhalt rückt nach unten, nichts wird verdeckt, und beim Scrollen bleibt sie stehen. Ist alles synchron, gibt es keine Zeile. Besucher sehen nur den Hinweis auf eine neue Version. Leisten, die unter der TopBar stehen bleiben, halten über `--status-height` Abstand.
+
+**Fußzeile:** Impressum, Datenschutz und, wenn der Browser es anbietet, „LILLY installieren“.
+
 ### 4.3 Globale Suche (Command Palette)
 
 Über `Cmd+K` / `Ctrl+K` oder das Suchsymbol in der TopBar öffnet sich eine zentrierte, glassmorphe Suchbox, die serienübergreifend nach Heften, Serien und Sammlern suchen kann. Das Konzept folgt dem etablierten Command-Palette-Pattern (bekannt aus VS Code, GitHub, Linear).
@@ -283,6 +289,10 @@ Alle Screens sind in `screens.json` vollständig spezifiziert. Hier eine Übersi
 
 **Hefte verwalten (`/collection/add`):** Serienauswahl, dann responsives Nummern-Grid mit den vier farblich und textlich gekennzeichneten Zuständen „Vorhanden“, „Doppelt/Tauschbar“, „Gesucht“ und „Fehlend“. Ein Tap beziehungsweise Tastendruck öffnet die Heftdetails; Status, Zustand und persönliche Notiz werden dort bewusst gespeichert. Ein Rasterklick fügt nichts unmittelbar hinzu und löscht nichts unmittelbar. Bei mehreren Auflagen schaltet der `EditionSwitch` das Raster um; Romane, die nur in einer anderen oder unbekannten Auflage vorhanden sind, zeigen das eigene Kennzeichen „A“. Serie und Auflage stehen in der Adresse.
 
+**Serie (`/series/[slug]`):** Kopf mit den Angaben zur Serie, `EditionSwitch` und Cover-Raster mit 50 Heften je Seite. Darunter stehen nur „Zurück“, „Seite 2 von 51“ und „Weiter“. Seite und Auflage stehen in der Adresse. Bei mehreren Seiten öffnet das Feld „Heft Nr.“ die Seite mit diesem Heft, scrollt dorthin, setzt den Fokus auf die Karte und umrandet sie drei Sekunden lang. Ein Doppelband ist unter beiden Nummern zu finden. Fehlt die Nummer, steht das am Feld, und die Liste bleibt stehen.
+
+**Profil (`/profile`):** Eigene Angaben, Sichtbarkeit, Konto und der Abschnitt „Auf diesem Gerät“. Er erklärt die Offline-Kopie, nennt den letzten Abgleich und enthält „Jetzt synchronisieren“ sowie, wenn möglich, „LILLY installieren“. Er erscheint auch offline.
+
 **Tausch (`/trades`):** Drei-Tab-Ansicht mit "Vorschläge" (TradeMatchCards), "Aktive Tausche" und "Historie" für abgeschlossene beziehungsweise abgebrochene Tausche. Semi-automatisches Matching wird visuell durch Match-Score-Ringe dargestellt. Die privaten Projektionen der tauschbaren Hefte und Wünsche werden über `/trades/offers` und `/trades/wanted` separat verwaltet. Beide Seiten enthalten ein aufklappbares Feld „per Link teilen“ mit Schalter, Auswahl der sichtbaren Details, Link und Kopierknopf.
 
 **Geteilte Liste (`/shared/[token]`):** Öffentliche Kartenansicht mit Cover, Serie, Nummer und Titel, dazu Auflage und Zustand nur nach Freigabe. Eigene Zustände für Laden, leere Liste, Fehler und ungültigen oder abgeschalteten Link. Die Seite ist von Suchmaschinen ausgenommen.
@@ -405,6 +415,8 @@ Auf dem Telefon und in niedrigen Fenstern zeigt die FilterBar zwei Zeilen: Serie
 - **Fokus-Management:** Sichtbarer Fokusring (2px in der Linkfarbe, offset 2px) auf allen interaktiven Elementen. Focus-Trap in Modalen/Sheets über das native `<dialog>`. Nach dem Schließen steht der Fokus wieder auf dem Auslöser oder, wenn es ihn nicht mehr gibt, auf dem nächsten sinnvollen Element.
 - **Rückfragen:** Vor endgültigen Aktionen fragt der `ConfirmDialog` mit `role="alertdialog"`. Überschrift und Knopf nennen die Aktion, der Text die Folge. Der Fokus beginnt auf dem Knopf, der nichts verändert.
 - **Zurück-Taste:** Sie schließt das Detailfenster, statt die Seite zu verlassen.
+- **Sprunglink:** Der erste Tab-Schritt jeder Seite zeigt „Zum Inhalt springen“, auch nach einem Wechsel innerhalb der App. SvelteKit setzt den Fokus dabei an den Anfang und meldet Screenreadern den Seitentitel.
+- **Blättern:** „Weiter“, „Zurück“ und die Heftnummer einer Serie setzen den Fokus auf die neue Überschrift oder das Heft. Beim Browserverlauf bleibt er, wo er ist.
 - **Semantisches HTML:** Korrekte Heading-Hierarchie, ARIA-Labels für Icon-Buttons, role="navigation" für Nav-Bereiche.
 - **Screenreader:** Cover-Bilder erhalten alt-Text: "Cover von {Serienname} #{Nummer}: {Titel}". Status-Overlays werden als aria-label kommuniziert.
 - **Reduzierte Bewegung:** Bei `prefers-reduced-motion: reduce` werden alle Animationen auf sofortige Zustandswechsel reduziert.
