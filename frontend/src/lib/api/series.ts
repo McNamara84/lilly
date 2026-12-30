@@ -1,5 +1,6 @@
 import { apiFetch } from '#lib/api/session.js';
-import { apiErrorFrom } from '#lib/errors/index.js';
+import { hasIssueNumber } from '#lib/collection/editions.js';
+import { apiErrorFrom, isNotFound } from '#lib/errors/index.js';
 import {
 	getCachedProfile,
 	getStoredIssue,
@@ -188,6 +189,14 @@ async function requestSeriesIssues(
 ): Promise<PaginatedIssues> {
 	const params = new URLSearchParams({ page: String(page) });
 	if (per_page !== undefined) params.set('per_page', String(per_page));
+	return requestIssues(slug, params, edition);
+}
+
+async function requestIssues(
+	slug: string,
+	params: URLSearchParams,
+	edition?: string
+): Promise<PaginatedIssues> {
 	if (edition !== undefined) params.set('edition', edition);
 	const response = await apiFetch(
 		`${API_BASE}/series/${encodeURIComponent(slug)}/issues?${params.toString()}`,
@@ -196,6 +205,27 @@ async function requestSeriesIssues(
 		}
 	);
 	return handleResponse<PaginatedIssues>(response);
+}
+
+/** Page of `fetchSeriesIssues` that contains this issue number, or null if there is none. */
+export async function findIssuePage(
+	slug: string,
+	issue_number: number,
+	edition?: string
+): Promise<number | null> {
+	try {
+		const params = new URLSearchParams({ issue_number: String(issue_number) });
+		return (await requestIssues(slug, params, edition)).page;
+	} catch (error) {
+		if (isNotFound(error)) return null;
+		if (!isNetworkFailure(error)) throw error;
+		const issues = await storedSeriesIssues(slug, edition);
+		if (!issues) throw error;
+		const index = issues
+			.sort((left, right) => left.issue_number - right.issue_number)
+			.findIndex((issue) => hasIssueNumber(issue, issue_number));
+		return index < 0 ? null : Math.floor(index / DEFAULT_PAGE_SIZE) + 1;
+	}
 }
 
 /** All issues of the edition with this key, by default those of the main edition. */
