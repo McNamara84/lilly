@@ -1,10 +1,13 @@
 import type { Page } from '@playwright/test';
 import { expect, test, unauthenticatedTest } from './fixtures';
-import { isReachable } from './layout-helpers';
+import { openFilters } from './collection-helpers';
+import { expectAllReachable, isReachable } from './layout-helpers';
 import {
 	expectSyncState,
 	openCollectionWithOneCopy,
+	pretendUpdate,
 	queueOfflineChanges,
+	repeatConflict,
 	waitForOfflineData
 } from './pwa-helpers';
 
@@ -240,6 +243,44 @@ unauthenticatedTest.describe('Synchronisation', () => {
 		await context.setOffline(false);
 	});
 });
+
+for (const [width, height] of [
+	[320, 568],
+	[667, 375]
+]) {
+	unauthenticatedTest(
+		`two notices leave filters and conflicts usable at ${width} × ${height}`,
+		async ({ page, context }, info) => {
+			await pretendUpdate(page);
+			await page.setViewportSize({ width, height });
+			await openCollectionWithOneCopy(page, info);
+			await expect(page.getByTestId('pwa-update-notice')).toBeVisible();
+
+			await context.setOffline(true);
+			await expect(page.getByTestId('offline-status')).toBeVisible();
+			await openFilters(page);
+			await expectAllReachable(
+				page
+					.getByTestId('collection-filter-bar')
+					.locator('button:visible, select:visible, input:visible')
+			);
+			await page.getByTestId('close-filters').click();
+
+			await queueOfflineChanges(page, 1, 'update', 'local ');
+			const [entry] = (await (await page.request.get('/api/v1/me/collection')).json()).data;
+			const changed = await page.request.patch(`/api/v1/me/collection/${entry.id}`, {
+				data: { notes: 'server version', base_revision: entry.revision }
+			});
+			expect(changed.ok()).toBe(true);
+			await context.setOffline(false);
+			await expectSyncState(page, 'conflict');
+			await repeatConflict(page, 2);
+			await expect(page.getByTestId('offline-status')).toContainText('3 Konflikte');
+			await page.getByTestId('offline-status-action').click();
+			await expectAllReachable(page.getByTestId('conflict-panel').getByRole('button'));
+		}
+	);
+}
 
 test('the keyboard skips the navigation on every page', async ({ page }) => {
 	await page.goto('/collection');

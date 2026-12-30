@@ -10,6 +10,15 @@ export async function expectSyncState(page: Page, state: SyncState, timeout = 15
 	await expect(page.getByTestId('sync-status')).toHaveAttribute('data-state', state, { timeout });
 }
 
+/** Shows the notice about a new version without a second build. Call it before the page opens. */
+export async function pretendUpdate(page: Page) {
+	await page.addInitScript(() =>
+		Object.defineProperty(ServiceWorkerRegistration.prototype, 'waiting', {
+			get: () => ({ postMessage: () => undefined })
+		})
+	);
+}
+
 /** Signs in with an account of this worker that owns a single copy, and opens its collection. */
 export async function openCollectionWithOneCopy(page: Page, info: TestInfo) {
 	const email = `e2e-pwa-${info.project.name}-${info.parallelIndex}@lilly.app`;
@@ -163,4 +172,28 @@ export async function queueOfflineChanges(
 		},
 		{ count, operation, notes }
 	);
+}
+
+/** Adds copies of the first conflict, for a list that is longer than the screen. */
+export async function repeatConflict(page: Page, times: number) {
+	await page.evaluate(async (times) => {
+		const db = await new Promise<IDBDatabase>((resolve, reject) => {
+			const open = indexedDB.open('lilly-offline');
+			open.onsuccess = () => resolve(open.result);
+			open.onerror = () => reject(open.error);
+		});
+		await new Promise<void>((resolve, reject) => {
+			const transaction = db.transaction('conflicts', 'readwrite');
+			const store = transaction.objectStore('conflicts');
+			const conflicts = store.getAll();
+			conflicts.onsuccess = () => {
+				for (let index = 0; index < times; index++)
+					store.put({ ...conflicts.result[0], mutation_id: crypto.randomUUID() });
+			};
+			transaction.oncomplete = () => resolve();
+			transaction.onabort = () => reject(transaction.error);
+		});
+		db.close();
+		window.dispatchEvent(new Event('lilly:offline-change'));
+	}, times);
 }

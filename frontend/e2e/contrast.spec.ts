@@ -102,6 +102,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await expectReadable(page);
 		});
 
+		test('the menus of the header above covers', async ({ page }) => {
+			await open(page, '/series/john-sinclair');
+			for (const [button, menu] of [
+				[/^Farbschema/, 'theme-menu'],
+				[/^Benachrichtigungen/, 'notification-popover']
+			] as const) {
+				await page.getByRole('button', { name: button }).click();
+				// The colours of a cover are unknown, so nothing may shine through.
+				await expect(page.getByTestId(menu)).toHaveCSS('background-color', /^rgb\(/);
+				await page.keyboard.press('Escape');
+			}
+		});
+
 		test('the line about a lost connection', async ({ page, context }) => {
 			await open(page, '/profile');
 			await context.setOffline(true);

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { confirmQuestion, openFilters } from './collection-helpers';
 import { expect, unauthenticatedTest as test } from './fixtures';
-import { isReachable } from './layout-helpers';
+import { expectAllReachable } from './layout-helpers';
 import { expectSyncState, queueOfflineChanges, waitForOfflineData } from './pwa-helpers';
 
 test.skip(
@@ -241,16 +241,6 @@ test('keeps the filters usable below two notices on a small phone', async ({ pag
 	await expect
 		.poll(async () => (await bar.boundingBox())!.y)
 		.toBeGreaterThanOrEqual(below.y + below.height - 1);
-	const controls = bar.locator('button:visible, select:visible, input:visible');
-	const count = await controls.count();
-	expect(count).toBeGreaterThan(5);
-	for (let index = 0; index < count; index++) {
-		const control = controls.nth(index);
-		if (await control.isDisabled()) continue;
-		await control.scrollIntoViewIfNeeded();
-		expect(await isReachable(control), (await control.getAttribute('data-testid')) ?? '').toBe(
-			true
-		);
-	}
+	await expectAllReachable(bar.locator('button:visible, select:visible, input:visible'));
 	await context.setOffline(false);
 });

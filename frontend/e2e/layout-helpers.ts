@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 
 /** Whether the element is completely on screen and nothing lies on top of its centre. */
 export function isReachable(locator: Locator): Promise<boolean> {
@@ -13,4 +13,17 @@ export function isReachable(locator: Locator): Promise<boolean> {
 			element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
 		);
 	});
+}
+
+/** Scrolls to each control that can be used and makes sure that nothing covers it there. */
+export async function expectAllReachable(controls: Locator) {
+	await expect(controls.first()).toBeVisible();
+	const count = await controls.count();
+	for (let index = 0; index < count; index++) {
+		const control = controls.nth(index);
+		if (await control.isDisabled()) continue;
+		await control.scrollIntoViewIfNeeded();
+		const name = (await control.getAttribute('data-testid')) ?? (await control.textContent());
+		expect(await isReachable(control), name ?? '').toBe(true);
+	}
 }

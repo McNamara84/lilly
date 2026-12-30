@@ -90,7 +90,7 @@
 			aria-labelledby="theme-menu-title"
 			tabindex="-1"
 			onkeydown={closeWithEscape}
-			class="glass-elevated absolute right-4 top-14 z-50 w-44 rounded-xl p-3 shadow-xl md:right-0 md:top-12"
+			class="absolute right-4 top-14 z-50 w-44 rounded-xl border border-(--glass-border) bg-(--surface-raised) p-3 shadow-xl md:right-0 md:top-12"
 			data-testid="theme-menu"
 		>
 			<fieldset>

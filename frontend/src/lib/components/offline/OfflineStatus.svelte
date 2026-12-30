@@ -182,7 +182,7 @@
 	{#if conflictsOpen}
 		<div
 			id="conflict-panel"
-			class="absolute inset-x-0 top-full mx-auto max-h-[60vh] max-w-2xl overflow-auto rounded-b-lg border p-4 text-sm shadow-xl"
+			class="absolute inset-x-0 top-full mx-auto max-h-[min(60dvh,calc(100dvh-3.5rem-var(--status-height)-var(--bottom-nav-space)))] max-w-2xl overflow-auto rounded-b-lg border p-4 text-sm shadow-xl"
 			style="background: var(--surface-raised); border-color: var(--border-default);"
 			data-testid="conflict-panel"
 		>
