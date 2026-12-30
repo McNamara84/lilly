@@ -223,11 +223,25 @@ mod tests {
         assert_eq!(json["data"].as_array().unwrap().len(), 3);
     }
 
+    async fn get(
+        fixture: &crate::services::transfer_tests::Fixture,
+        path: &str,
+    ) -> (axum::http::StatusCode, serde_json::Value) {
+        let uri = format!("/api/v1/series{path}");
+        let response = fixture
+            .request(None, "GET", &uri, axum::body::Body::empty(), false, None)
+            .await;
+        let status = response.status();
+        (
+            status,
+            crate::services::transfer_tests::value(response).await,
+        )
+    }
+
     /// See `Fixture::add_second_edition` for the issues.
     #[tokio::test]
     async fn series_name_their_editions_and_list_the_issues_of_each() {
-        use crate::services::transfer_tests::{Fixture, value};
-        use axum::body::Body;
+        use crate::services::transfer_tests::Fixture;
         use axum::http::StatusCode;
 
         if std::env::var("DATABASE_URL").is_err() {
@@ -235,15 +249,8 @@ mod tests {
         }
         let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
         let fixture = Fixture::new().await;
-        let get = async |path: &str| {
-            let uri = format!("/api/v1/series{path}");
-            let response = fixture
-                .request(None, "GET", &uri, Body::empty(), false, None)
-                .await;
-            (response.status(), value(response).await)
-        };
         let edition_keys = async || {
-            let (_, all) = get("").await;
+            let (_, all) = get(&fixture, "").await;
             let all = all.as_array().unwrap().clone();
             let series = all
                 .iter()
@@ -256,7 +263,8 @@ mod tests {
                 .map(|edition| edition["key"].as_str().unwrap().to_string())
                 .collect::<Vec<_>>()
         };
-        let issues = async |query: &str| get(&format!("/{}/issues{query}", fixture.slug)).await;
+        let issues =
+            async |query: &str| get(&fixture, &format!("/{}/issues{query}", fixture.slug)).await;
         let numbers = async |query: &str| {
             let (status, page) = issues(query).await;
             assert_eq!(status, StatusCode::OK, "{page}");
@@ -284,43 +292,6 @@ mod tests {
         assert_eq!(numbers("?edition=2&page=2&per_page=2").await, (vec![13], 3));
         assert_eq!(numbers("?edition=3").await, (vec![], 0));
 
-        // Issue 13 becomes a double issue, which is found under both of its numbers.
-        sqlx::query(
-            "UPDATE issues SET issue_number_end = 14 WHERE edition_id = ? AND issue_number = 13",
-        )
-        .bind(second.id)
-        .execute(&fixture.state.inner.pool)
-        .await
-        .unwrap();
-        for (query, page, expected) in [
-            (
-                "?edition=2&per_page=2&issue_number=11",
-                1,
-                (vec![11, 12], 3),
-            ),
-            ("?edition=2&per_page=2&issue_number=13", 2, (vec![13], 3)),
-            ("?edition=2&per_page=2&issue_number=14", 2, (vec![13], 3)),
-            (
-                "?edition=2&per_page=2&issue_number=12&page=2",
-                1,
-                (vec![11, 12], 3),
-            ),
-            ("?issue_number=4", 1, (vec![1, 2, 3, 4], 4)),
-        ] {
-            assert_eq!(numbers(query).await, expected, "{query}");
-            assert_eq!(issues(query).await.1["page"], page, "{query}");
-        }
-        for query in [
-            "?edition=2&issue_number=10",
-            "?edition=2&issue_number=15",
-            "?edition=3&issue_number=1",
-            "?issue_number=0",
-        ] {
-            let (status, body) = issues(query).await;
-            assert_eq!(status, StatusCode::NOT_FOUND, "{query}");
-            assert_eq!(body["code"], "not_found", "{query}");
-        }
-
         for id in [second.id, empty] {
             fixture.set_edition_active(id, false).await;
         }
@@ -332,6 +303,68 @@ mod tests {
                 body["error"],
                 format!("Edition '{key}' of series '{}' not found", fixture.slug)
             );
+        }
+        fixture.finish().await;
+    }
+
+    /// See `Fixture::add_second_edition` for the issues.
+    #[tokio::test]
+    async fn an_issue_number_returns_the_page_with_this_issue() {
+        use crate::services::transfer_tests::Fixture;
+        use axum::http::StatusCode;
+
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = Fixture::new().await;
+        let second = fixture.add_second_edition().await;
+        crate::db::test_fixtures::insert_edition(&fixture.state.inner.pool, fixture.series, "3")
+            .await;
+        // Issue 13 becomes a double issue, which is found under both of its numbers.
+        sqlx::query(
+            "UPDATE issues SET issue_number_end = 14 WHERE edition_id = ? AND issue_number = 13",
+        )
+        .bind(second.id)
+        .execute(&fixture.state.inner.pool)
+        .await
+        .unwrap();
+        let issues =
+            async |query: &str| get(&fixture, &format!("/{}/issues{query}", fixture.slug)).await;
+
+        for (query, page, numbers, total) in [
+            ("?edition=2&per_page=2&issue_number=11", 1, vec![11, 12], 3),
+            ("?edition=2&per_page=2&issue_number=13", 2, vec![13], 3),
+            ("?edition=2&per_page=2&issue_number=14", 2, vec![13], 3),
+            (
+                "?edition=2&per_page=2&issue_number=12&page=2",
+                1,
+                vec![11, 12],
+                3,
+            ),
+            ("?issue_number=4", 1, vec![1, 2, 3, 4], 4),
+        ] {
+            let (status, body) = issues(query).await;
+            assert_eq!(status, StatusCode::OK, "{query}: {body}");
+            assert_eq!(body["page"], page, "{query}");
+            assert_eq!(body["total"], total, "{query}");
+            let found: Vec<_> = body["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|issue| issue["issue_number"].as_u64().unwrap())
+                .collect();
+            assert_eq!(found, numbers, "{query}");
+        }
+        for query in [
+            "?edition=2&issue_number=10",
+            "?edition=2&issue_number=15",
+            "?edition=3&issue_number=1",
+            "?issue_number=0",
+        ] {
+            let (status, body) = issues(query).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{query}");
+            assert_eq!(body["code"], "not_found", "{query}");
         }
         fixture.finish().await;
     }
