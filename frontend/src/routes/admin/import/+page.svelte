@@ -10,6 +10,7 @@
 	} from '#lib/api/admin.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let adapters = $state<Adapter[]>([]);
@@ -36,7 +37,7 @@
 				selectedAdapter = adapterList[0].name;
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load data';
+			error = errorMessage(e, 'Die Importe konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -58,7 +59,7 @@
 			const job = await startImport(selectedAdapter);
 			await goto(resolve(`admin/import/${job.id}`));
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Import failed';
+			error = errorMessage(e, 'Der Import konnte nicht gestartet werden.');
 			importing = false;
 		}
 	}
@@ -89,12 +90,7 @@
 	<p style="color: var(--text-secondary);" data-testid="loading-indicator">Lade...</p>
 {:else}
 	{#if error}
-		<div
-			class="p-4 rounded-lg mb-4"
-			style="background-color: var(--color-error-100); color: var(--color-error-700);"
-			role="alert"
-			data-testid="error-message"
-		>
+		<div class="notice-error p-4 rounded-lg mb-4" role="alert" data-testid="error-message">
 			{error}
 		</div>
 	{/if}
@@ -137,8 +133,7 @@
 				<select
 					id="adapter-select"
 					bind:value={selectedAdapter}
-					class="w-full px-3 py-2 rounded-lg text-sm"
-					style="background-color: var(--surface-base); color: var(--text-primary); border: 1px solid var(--border-default);"
+					class="input w-full text-sm"
 					data-testid="adapter-select"
 				>
 					{#each adapters as adapter (adapter.name)}
@@ -152,7 +147,7 @@
 				onclick={handleStartImport}
 				disabled={importing || !selectedAdapter}
 				class="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-				style="background-color: var(--color-brand-500); color: white;"
+				style="background-color: var(--color-brand-500); color: #000;"
 				data-testid="start-import-button"
 			>
 				{importing ? 'Wird gestartet...' : 'Import starten'}
@@ -198,11 +193,13 @@
 								<td class="py-3 px-2">
 									<span
 										class="inline-block px-2 py-0.5 rounded text-xs font-medium"
-										class:text-green-700={job.status === 'completed'}
-										class:text-orange-700={job.status === 'completed_with_errors'}
-										class:text-red-700={job.status === 'failed' || job.status === 'interrupted'}
-										class:text-yellow-700={job.status === 'running'}
-										class:text-gray-700={job.status === 'pending' || job.status === 'cancelled'}
+										class:text-(--color-success-foreground)={job.status === 'completed'}
+										class:text-(--color-warning)={job.status === 'completed_with_errors'}
+										class:text-(--color-error-foreground)={job.status === 'failed' ||
+											job.status === 'interrupted'}
+										class:text-(--link)={job.status === 'running'}
+										class:text-(--text-secondary)={job.status === 'pending' ||
+											job.status === 'cancelled'}
 									>
 										{job.status}
 									</span>
@@ -223,7 +220,7 @@
 									<a
 										href={resolve(`admin/import/${job.id}`)}
 										class="text-xs px-3 py-1.5 rounded-lg transition-colors"
-										style="color: var(--color-brand-500);"
+										style="color: var(--link);"
 										data-testid="view-details-link"
 									>
 										Details

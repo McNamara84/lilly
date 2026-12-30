@@ -89,7 +89,6 @@ describe('account-erasure API', () => {
 			credentials: 'same-origin'
 		});
 		await expect(fetchAccountDeletionStatus()).rejects.toMatchObject({
-			message: 'Recovery required',
 			code: 'ACCOUNT_DELETION_RECOVERY_REQUIRED',
 			status: 403
 		});
@@ -108,20 +107,5 @@ describe('account-erasure API', () => {
 				grace_days: 7
 			})
 		).toEqual(['google']);
-	});
-
-	it('uses the stable fallback for a non-JSON error response', async () => {
-		fetchMock.mockResolvedValueOnce({
-			ok: false,
-			status: 502,
-			json: async () => {
-				throw new SyntaxError('invalid JSON');
-			}
-		});
-
-		await expect(fetchAccountDeletionOptions()).rejects.toMatchObject({
-			message: 'Ein unerwarteter Fehler ist aufgetreten.',
-			status: 502
-		});
 	});
 });

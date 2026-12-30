@@ -396,6 +396,21 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_files_name_documented_codes() {
+        for (bytes, format, code) in [
+            (b"\xff\xfe".as_slice(), "csv", "invalid_utf8"),
+            (b"\xff\xfe", "json", "invalid_utf8"),
+            (b"no json", "json", "invalid_document"),
+            (b"unknown\n1", "csv", "invalid_csv_header"),
+            (b"text", "xml", "unsupported_format"),
+        ] {
+            let error = parse(bytes, format).unwrap_err();
+            assert_eq!(error.code(), code);
+            assert!(crate::error_codes::ERROR_CODES.contains(&code), "{code}");
+        }
+    }
+
+    #[test]
     fn csv_and_json_round_trip_unicode_multiline_quotes_and_formulas() {
         for text in [
             "Grüße 🦇; \"Titel\"\nzweite Zeile",

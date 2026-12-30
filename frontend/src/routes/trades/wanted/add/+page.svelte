@@ -2,11 +2,18 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page as currentPage } from '$app/state';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchSeries, type Series } from '#lib/api/series.js';
-	import { addWantedBulk, fetchWantedCandidates, type WantedCandidate } from '#lib/api/trades.js';
+	import {
+		addWantedBulk,
+		fetchWantedCandidates,
+		type BulkWantedResult,
+		type WantedCandidate
+	} from '#lib/api/trades.js';
 	import { editionLabel, findEdition, issueNumberLabel } from '#lib/collection/editions.js';
 	import EditionSwitch from '#lib/components/collection/EditionSwitch.svelte';
+	import ActionMessage, { type ActionResult } from '#lib/components/ui/ActionMessage.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { requireSignIn } from '#lib/utils/sign-in-return.js';
@@ -24,9 +31,11 @@
 	let loadingCandidates = $state(false);
 	let saving = $state(false);
 	let error = $state<string | null>(null);
-	let announcement = $state('');
+	let selectionMessage = $state.raw<ActionResult | null>(null);
 	let loaded = false;
 	let candidateRequest: AbortController | null = null;
+	/** Not reactive: only tells whether an answer still belongs to the shown list. */
+	let shownList = 0;
 
 	// The address holds the selection, so that it survives a reload and going back.
 	const seriesSlug = $derived(currentPage.url.searchParams.get('series'));
@@ -58,7 +67,6 @@
 			candidates = [];
 			page = 1;
 			total = 0;
-			announcement = '';
 			void loadCandidates(1);
 		});
 	});
@@ -69,7 +77,7 @@
 		try {
 			seriesList = await fetchSeries();
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Serien konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Serien konnten nicht geladen werden.');
 		} finally {
 			loadingSeries = false;
 		}
@@ -86,6 +94,8 @@
 	}
 
 	async function loadCandidates(nextPage: number) {
+		shownList++;
+		selectionMessage = null;
 		if (!canSearch) return;
 		cancelCandidateRequest();
 		const controller = new AbortController();
@@ -110,8 +120,7 @@
 			selectedIds.clear();
 		} catch (cause) {
 			if (controller.signal.aborted || candidateRequest !== controller) return;
-			error =
-				cause instanceof Error ? cause.message : 'Fehlende Hefte konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die fehlenden Hefte konnten nicht geladen werden.');
 		} finally {
 			if (candidateRequest === controller) {
 				candidateRequest = null;
@@ -143,8 +152,9 @@
 
 	async function addSelection() {
 		if (selectedIds.size === 0) return;
+		const list = shownList;
 		saving = true;
-		error = null;
+		selectionMessage = null;
 		try {
 			const result = await addWantedBulk([...selectedIds], edition !== null);
 			const entryIds = new Map(
@@ -157,13 +167,35 @@
 					const entryId = entryIds.get(candidate.issue_id);
 					return entryId ? { ...candidate, is_wanted: true, wanted_entry_id: entryId } : candidate;
 				});
+			if (list !== shownList) return;
 			selectedIds.clear();
-			announcement = `${result.created.length} Hefte zur Wunschliste hinzugefügt, ${result.unchanged.length} bereits vorhanden, ${result.rejected.length} abgelehnt.`;
+			selectionMessage = summarize(result);
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Wünsche konnten nicht gespeichert werden.';
+			if (list === shownList)
+				selectionMessage = {
+					kind: 'error',
+					text: errorMessage(cause, 'Die Wünsche konnten nicht gespeichert werden.')
+				};
 		} finally {
 			saving = false;
 		}
+	}
+
+	function summarize({ created, unchanged, rejected }: BulkWantedResult): ActionResult {
+		const parts = [
+			{ count: created.length, label: 'hinzugefügt' },
+			{ count: unchanged.length, label: 'bereits vorhanden' },
+			{ count: rejected.length, label: 'abgelehnt' }
+		]
+			.filter(({ count }) => count > 0)
+			.map(({ count, label }, index) => {
+				const noun = count === 1 ? ' Heft' : ' Hefte';
+				return `${count}${index === 0 ? noun : ''} ${label}`;
+			});
+		return {
+			kind: created.length + unchanged.length > 0 ? 'success' : 'error',
+			text: `${parts.join(', ')}.`
+		};
 	}
 
 	function handleSearch(event: SubmitEvent) {
@@ -180,13 +212,7 @@
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
 	<header class="mb-6">
-		<a
-			href={resolve('trades/wanted')}
-			class="text-sm underline"
-			style="color: var(--text-secondary);"
-		>
-			← Zurück zur Wunschliste
-		</a>
+		<a href={resolve('trades/wanted')} class="link text-sm"> ← Zurück zur Wunschliste </a>
 		<h1 class="mt-3 text-2xl font-bold">Wünsche hinzufügen</h1>
 		<p class="mt-1 text-sm" style="color: var(--text-secondary);">
 			Wähle fehlende Hefte einzeln oder gesammelt aus.
@@ -198,8 +224,6 @@
 			<p style="color: var(--color-error-foreground);">{error}</p>
 		</div>
 	{/if}
-
-	<p class="sr-only" aria-live="polite">{announcement}</p>
 
 	{#if loadingSeries}
 		<p data-testid="series-loading">Lade Serien …</p>
@@ -217,8 +241,7 @@
 						id="wanted-series"
 						value={selectedSeriesSlug}
 						onchange={(event) => selectSeries(event.currentTarget.value)}
-						class="w-full rounded-lg p-2"
-						style="background: var(--surface-raised); border: 1px solid var(--glass-border);"
+						class="input w-full"
 						data-testid="series-select"
 					>
 						<option value="">Bitte wählen</option>
@@ -235,8 +258,7 @@
 							bind:value={search}
 							disabled={!canSearch}
 							maxlength="200"
-							class="min-w-0 flex-1 rounded-lg p-2"
-							style="background: var(--surface-raised); border: 1px solid var(--glass-border);"
+							class="input min-w-0 flex-1"
 						/>
 						<button
 							type="submit"
@@ -273,13 +295,7 @@
 		{/if}
 	{/if}
 
-	{#if loadingCandidates}
-		<p data-testid="candidates-loading">Lade fehlende Hefte …</p>
-	{:else if canSearch && !error && candidates.length === 0}
-		<div class="glass-elevated rounded-lg p-8 text-center" data-testid="candidates-empty">
-			Keine fehlenden Hefte für diese Auswahl gefunden.
-		</div>
-	{:else if candidates.length > 0}
+	{#if candidates.length > 0 && !loadingCandidates}
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<button
 				type="button"
@@ -301,7 +317,19 @@
 				{saving ? 'Speichere …' : `${selectedIds.size} ausgewählte hinzufügen`}
 			</button>
 		</div>
+	{/if}
+	<!-- It stays when all issues were rejected and the list is empty. -->
+	<div class={[selectionMessage && '-mt-2 mb-4']}>
+		<ActionMessage result={selectionMessage} testid="selection-message" />
+	</div>
 
+	{#if loadingCandidates}
+		<p data-testid="candidates-loading">Lade fehlende Hefte …</p>
+	{:else if canSearch && !error && candidates.length === 0}
+		<div class="glass-elevated rounded-lg p-8 text-center" data-testid="candidates-empty">
+			Keine fehlenden Hefte für diese Auswahl gefunden.
+		</div>
+	{:else if candidates.length > 0}
 		<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="candidate-list">
 			{#each candidates as candidate (candidate.issue_id)}
 				<!-- The flat list background needs no separate backdrop layer for each result. -->
@@ -330,7 +358,7 @@
 							</span>
 							<span class="block font-semibold">{candidate.title}</span>
 							{#if candidate.is_wanted}
-								<span class="mt-1 block text-xs" style="color: var(--color-status-wanted);">
+								<span class="mt-1 block text-xs" style="color: var(--color-warning);">
 									Bereits auf der Wunschliste
 								</span>
 							{/if}

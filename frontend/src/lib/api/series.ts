@@ -1,4 +1,5 @@
 import { apiFetch } from '#lib/api/session.js';
+import { apiErrorFrom } from '#lib/errors/index.js';
 import {
 	getCachedProfile,
 	getStoredIssue,
@@ -125,16 +126,7 @@ export interface PaginatedIssues {
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
-	if (!response.ok) {
-		const errorBody = await response
-			.json()
-			.catch(() => ({ error: 'An unexpected error occurred' }));
-		throw new Error(
-			typeof errorBody?.error === 'string' && errorBody.error
-				? errorBody.error
-				: 'An unexpected error occurred'
-		);
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 

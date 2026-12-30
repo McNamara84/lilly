@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import AdminSeriesPage from '../src/routes/admin/series/+page.svelte';
@@ -85,7 +86,9 @@ describe('Admin Series Page', () => {
 		render(AdminSeriesPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Connection refused');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Serien konnten nicht geladen werden.'
+			);
 		});
 	});
 
@@ -157,7 +160,7 @@ describe('Admin Series Page', () => {
 
 	it('keeps the table and the question when the deactivation fails', async () => {
 		vi.mocked(fetchAllSeries).mockResolvedValue(mockSeries);
-		vi.mocked(deactivateSeries).mockRejectedValue(new Error('Keine Verbindung'));
+		vi.mocked(deactivateSeries).mockRejectedValue(new UserError('Keine Verbindung'));
 		render(AdminSeriesPage);
 
 		await userEvent.click(await screen.findByTestId('toggle-active-button'));

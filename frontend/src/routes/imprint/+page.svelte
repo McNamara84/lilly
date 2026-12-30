@@ -29,7 +29,7 @@
 			<section data-testid="imprint-contact">
 				<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">Kontakt</h2>
 				<p>
-					E-Mail: <a class="underline" href={`mailto:${imprint.email}`}>{imprint.email}</a>
+					E-Mail: <a class="link" href={`mailto:${imprint.email}`}>{imprint.email}</a>
 					{#each phoneLines as line (line)}<br />{line}{/each}
 				</p>
 			</section>
@@ -59,7 +59,7 @@
 
 		<p>
 			Informationen zur Verarbeitung personenbezogener Daten finden Sie in der
-			<a class="underline" href={resolve('privacy')}>Datenschutzerklärung</a>
+			<a class="link" href={resolve('privacy')}>Datenschutzerklärung</a>
 			.
 		</p>
 

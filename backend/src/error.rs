@@ -3,6 +3,8 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use std::collections::BTreeMap;
 
+use crate::error_codes::{ERROR_CODES, default_code};
+
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("{0}")]
@@ -17,6 +19,9 @@ pub enum AppError {
     #[error("{0}")]
     PayloadTooLarge(String),
 
+    #[error("{message}")]
+    PayloadTooLargeWithCode { message: String, code: String },
+
     #[error("{0}")]
     Conflict(String),
 
@@ -25,6 +30,9 @@ pub enum AppError {
 
     #[error("{0}")]
     Unauthorized(String),
+
+    #[error("{message}")]
+    UnauthorizedWithCode { message: String, code: String },
 
     /// The access token is missing, expired or revoked, and nothing has been done yet. A client may
     /// renew the session and repeat the request, which would be wrong after a rejected password.
@@ -84,89 +92,71 @@ impl From<jsonwebtoken::errors::Error> for AppError {
     }
 }
 
+impl AppError {
+    fn status(&self) -> StatusCode {
+        match self {
+            Self::BadRequest(_) | Self::BadRequestWithCode { .. } | Self::Validation { .. } => {
+                StatusCode::BAD_REQUEST
+            }
+            Self::PayloadTooLarge(_) | Self::PayloadTooLargeWithCode { .. } => {
+                StatusCode::PAYLOAD_TOO_LARGE
+            }
+            Self::Conflict(_) | Self::ConflictWithCode { .. } => StatusCode::CONFLICT,
+            Self::Unauthorized(_)
+            | Self::UnauthorizedWithCode { .. }
+            | Self::SessionRequired(_) => StatusCode::UNAUTHORIZED,
+            Self::Forbidden { .. } => StatusCode::FORBIDDEN,
+            Self::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::ServiceUnavailable { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            Self::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    /// The stable code that clients translate. The message is for developers only.
+    pub fn code(&self) -> &str {
+        match self {
+            Self::BadRequestWithCode { code, .. }
+            | Self::PayloadTooLargeWithCode { code, .. }
+            | Self::ConflictWithCode { code, .. }
+            | Self::UnauthorizedWithCode { code, .. }
+            | Self::Forbidden {
+                code: Some(code), ..
+            }
+            | Self::TooManyRequests { code, .. }
+            | Self::ServiceUnavailable { code, .. } => code,
+            Self::Validation { .. } => "validation_failed",
+            Self::SessionRequired(_) => "SESSION_REQUIRED",
+            _ => default_code(self.status()),
+        }
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let retry_after_seconds = match &self {
+        let code = self.code();
+        debug_assert!(
+            ERROR_CODES.contains(&code),
+            "{code} is missing in ERROR_CODES"
+        );
+        let mut body = json!({ "error": self.to_string(), "code": code });
+        let mut retry_after = None;
+        match &self {
+            Self::Validation { fields } => body["fields"] = json!(fields),
             Self::TooManyRequests {
                 retry_after_seconds,
                 ..
-            } => Some(*retry_after_seconds),
-            _ => None,
-        };
-        let (status, message, code, fields) = match &self {
-            AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone(), None, None),
-            AppError::BadRequestWithCode { message, code } => (
-                StatusCode::BAD_REQUEST,
-                message.clone(),
-                Some(code.clone()),
-                None,
-            ),
-            AppError::Validation { fields } => (
-                StatusCode::BAD_REQUEST,
-                "Validation failed".to_string(),
-                None,
-                Some(fields.clone()),
-            ),
-            AppError::PayloadTooLarge(msg) => {
-                (StatusCode::PAYLOAD_TOO_LARGE, msg.clone(), None, None)
+            } => {
+                body["retry_after_seconds"] = json!(retry_after_seconds);
+                retry_after = Some(HeaderValue::from(*retry_after_seconds));
             }
-            AppError::Conflict(msg) => (StatusCode::CONFLICT, msg.clone(), None, None),
-            AppError::ConflictWithCode { message, code } => (
-                StatusCode::CONFLICT,
-                message.clone(),
-                Some(code.clone()),
-                None,
-            ),
-            AppError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg.clone(), None, None),
-            AppError::SessionRequired(msg) => (
-                StatusCode::UNAUTHORIZED,
-                msg.clone(),
-                Some("SESSION_REQUIRED".to_string()),
-                None,
-            ),
-            AppError::Forbidden { message, code } => {
-                (StatusCode::FORBIDDEN, message.clone(), code.clone(), None)
-            }
-            AppError::TooManyRequests { message, code, .. } => (
-                StatusCode::TOO_MANY_REQUESTS,
-                message.clone(),
-                Some(code.clone()),
-                None,
-            ),
-            AppError::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone(), None, None),
-            AppError::ServiceUnavailable { message, code } => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                message.clone(),
-                Some(code.clone()),
-                None,
-            ),
-            AppError::InternalError(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal server error".to_string(),
-                None,
-                None,
-            ),
-        };
-
-        let body = if let Some(fields) = fields {
-            json!({ "error": message, "fields": fields })
-        } else if let (Some(code), Some(retry_after_seconds)) = (code.clone(), retry_after_seconds)
-        {
-            json!({
-                "error": message,
-                "code": code,
-                "retry_after_seconds": retry_after_seconds
-            })
-        } else if let Some(code) = code {
-            json!({ "error": message, "code": code })
-        } else {
-            json!({ "error": message })
-        };
-        let mut response = (status, axum::Json(body)).into_response();
-        if let Some(retry_after_seconds) = retry_after_seconds
-            && let Ok(value) = HeaderValue::from_str(&retry_after_seconds.to_string())
-        {
-            response.headers_mut().insert(header::RETRY_AFTER, value);
+            _ => {}
+        }
+        let mut response = (self.status(), axum::Json(body)).into_response();
+        if let Some(retry_after) = retry_after {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, retry_after);
         }
         response
     }
@@ -188,7 +178,7 @@ mod tests {
     fn bad_request_with_code_has_machine_readable_code() {
         let response = AppError::BadRequestWithCode {
             message: "Reset token invalid".to_string(),
-            code: "RESET_TOKEN_INVALID".to_string(),
+            code: "PASSWORD_RESET_TOKEN_INVALID".to_string(),
         }
         .into_response();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
@@ -278,5 +268,123 @@ mod tests {
         let error = AppError::InternalError(anyhow::anyhow!("something broke"));
         let response = error.into_response();
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    async fn body(error: AppError) -> (StatusCode, serde_json::Value) {
+        let response = error.into_response();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 65_536)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[tokio::test]
+    async fn every_variant_answers_with_a_code() {
+        let text = || "For developers".to_string();
+        for (error, status, code) in [
+            (AppError::BadRequest(text()), 400, "invalid_request"),
+            (
+                AppError::BadRequestWithCode {
+                    message: text(),
+                    code: "invalid_csv_header".to_string(),
+                },
+                400,
+                "invalid_csv_header",
+            ),
+            (AppError::PayloadTooLarge(text()), 413, "payload_too_large"),
+            (
+                AppError::PayloadTooLargeWithCode {
+                    message: text(),
+                    code: "photo_too_large".to_string(),
+                },
+                413,
+                "photo_too_large",
+            ),
+            (AppError::Conflict(text()), 409, "conflict"),
+            (
+                AppError::ConflictWithCode {
+                    message: text(),
+                    code: "trade_closed".to_string(),
+                },
+                409,
+                "trade_closed",
+            ),
+            (AppError::Unauthorized(text()), 401, "unauthorized"),
+            (
+                AppError::UnauthorizedWithCode {
+                    message: text(),
+                    code: "LOGIN_FAILED".to_string(),
+                },
+                401,
+                "LOGIN_FAILED",
+            ),
+            (AppError::SessionRequired(text()), 401, "SESSION_REQUIRED"),
+            (
+                AppError::Forbidden {
+                    message: text(),
+                    code: None,
+                },
+                403,
+                "forbidden",
+            ),
+            (
+                AppError::Forbidden {
+                    message: text(),
+                    code: Some("ADMIN_REQUIRED".to_string()),
+                },
+                403,
+                "ADMIN_REQUIRED",
+            ),
+            (AppError::NotFound(text()), 404, "not_found"),
+            (
+                AppError::ServiceUnavailable {
+                    message: text(),
+                    code: "FEEDBACK_UNAVAILABLE".to_string(),
+                },
+                503,
+                "FEEDBACK_UNAVAILABLE",
+            ),
+        ] {
+            assert_eq!(error.code(), code);
+            let (actual, value) = body(error).await;
+            assert_eq!(actual.as_u16(), status);
+            assert_eq!(value, json!({ "error": "For developers", "code": code }));
+        }
+    }
+
+    #[tokio::test]
+    async fn additional_details_stay_next_to_the_code() {
+        let (_, value) = body(AppError::Validation {
+            fields: BTreeMap::from([("email".to_string(), "Invalid email".to_string())]),
+        })
+        .await;
+        assert_eq!(
+            value,
+            json!({
+                "error": "Validation failed",
+                "code": "validation_failed",
+                "fields": { "email": "Invalid email" }
+            })
+        );
+        let (_, value) = body(AppError::TooManyRequests {
+            message: "Too many attempts".to_string(),
+            code: "RATE_LIMITED".to_string(),
+            retry_after_seconds: 42,
+        })
+        .await;
+        assert_eq!(
+            value,
+            json!({
+                "error": "Too many attempts",
+                "code": "RATE_LIMITED",
+                "retry_after_seconds": 42
+            })
+        );
+        let (_, value) = body(AppError::InternalError(anyhow::anyhow!("secret"))).await;
+        assert_eq!(
+            value,
+            json!({ "error": "Internal server error", "code": "internal_error" })
+        );
     }
 }

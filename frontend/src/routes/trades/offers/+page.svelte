@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { updateCollectionEntry } from '#lib/api/collection.js';
 	import ListSharePanel from '#lib/components/trade/ListSharePanel.svelte';
@@ -25,8 +26,7 @@
 		try {
 			offers = (await fetchTradeOffers({ per_page: 100 })).data;
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Tauschangebote konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Tauschangebote konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -37,7 +37,7 @@
 			await updateCollectionEntry(offer.entry_id, { status: 'owned' });
 			offers = offers.filter((item) => item.entry_id !== offer.entry_id);
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Angebot konnte nicht entfernt werden.';
+			error = errorMessage(cause, 'Das Angebot konnte nicht entfernt werden.');
 		}
 	}
 </script>
@@ -45,7 +45,7 @@
 <svelte:head><title>Tauschbare Hefte – LILLY</title></svelte:head>
 <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
 	<header class="mb-6">
-		<a href={resolve('trades')} class="text-sm underline">← Zurück zum Tausch</a>
+		<a href={resolve('trades')} class="link text-sm">← Zurück zum Tausch</a>
 		<h1 class="mt-3 text-2xl font-bold">Tauschbare Hefte</h1>
 	</header>
 	{#if auth.isAuthenticated}<ListSharePanel list="trade" />{/if}
@@ -62,7 +62,7 @@
 						{offer.series_name} #{issueNumberLabel(offer)}
 					</p>
 					<h2 class="font-semibold">
-						<a href={resolve(`issues/${offer.issue_id}`)} class="underline">{offer.title}</a>
+						<a href={resolve(`issues/${offer.issue_id}`)} class="link">{offer.title}</a>
 					</h2>
 					<p class="mt-1 text-sm">Zustand {offer.condition_grade}</p>
 					<p class="mt-1 text-xs" style="color: var(--text-secondary);">

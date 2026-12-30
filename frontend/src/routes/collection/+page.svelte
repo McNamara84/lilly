@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -176,7 +177,7 @@
 			openedRow = entry;
 			openedIndex = indexOf(entry);
 		} catch (e) {
-			openError = e instanceof Error ? e.message : 'Heftdetails konnten nicht geladen werden';
+			openError = errorMessage(e, 'Die Heftdetails konnten nicht geladen werden.');
 		}
 	}
 

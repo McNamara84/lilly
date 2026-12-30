@@ -11,6 +11,7 @@
 		type Trade,
 		type TradeMatch
 	} from '#lib/api/trades.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import RatingSummary from './RatingSummary.svelte';
 
 	let {
@@ -54,8 +55,7 @@
 			const trade = await createTradeProposal(match.id, offered, requested);
 			onproposed?.(trade);
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Tauschvorschlag konnte nicht erstellt werden.';
+			error = errorMessage(cause, 'Der Tauschvorschlag konnte nicht erstellt werden.');
 		} finally {
 			submitting = false;
 		}
@@ -65,7 +65,7 @@
 {#snippet details(item: MatchIssue)}
 	<a
 		href={resolve(`issues/${item.issue_id}`)}
-		class="shrink-0 py-1 text-xs underline"
+		class="link shrink-0 py-1 text-xs"
 		aria-label="Details zu Heft #{issueNumberLabel(item)}: {item.title}"
 	>
 		Details

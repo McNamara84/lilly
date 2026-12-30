@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 
 import PhotoUploader from '#lib/components/media/PhotoUploader.svelte';
 import { pressEscape } from './fixtures/dialog';
@@ -193,13 +194,13 @@ describe('PhotoUploader', () => {
 
 		it('still names the error of one after the others were stored', async () => {
 			mocks.uploadCollectionPhoto.mockImplementation(async (_entryId: number, file: File) => {
-				if (file.name === 'IMG_2.jpg') throw new Error('Invalid or malformed image');
+				if (file.name === 'IMG_2.jpg') throw new ApiError(400, { code: 'photo_unsupported' });
 				return { ...photos[0], id: Number(file.name.at(4)) };
 			});
 			render(PhotoUploader, { props: { entryId: 17 } });
 			await userEvent.upload(await screen.findByTestId('photo-file-input'), names(3));
 			expect(await screen.findByRole('alert')).toHaveTextContent(
-				/^2 Fotos wurden hochgeladen\. „IMG_2\.jpg“: Invalid or malformed image$/
+				/^2 Fotos wurden hochgeladen\. „IMG_2\.jpg“: Dieses Bild kann LILLY nicht lesen\. Bitte wähle ein unbeschädigtes JPEG-, PNG- oder WebP-Bild\.$/
 			);
 			expect(screen.getByTestId('photo-count')).toHaveTextContent('2/4');
 		});
@@ -361,7 +362,7 @@ describe('PhotoUploader', () => {
 
 		mocks.fetchCollectionPhotos.mockRejectedValueOnce(new Error('Unavailable'));
 		await view.rerender({ entryId: 18 });
-		await screen.findByText('Unavailable');
+		await screen.findByText(/^Die Fotos konnten nicht geladen werden\./);
 		expect(onphotoschange).toHaveBeenLastCalledWith(null);
 	});
 
@@ -389,13 +390,15 @@ describe('PhotoUploader', () => {
 
 	it('supports drag and drop and reports backend failures without losing existing photos', async () => {
 		mocks.fetchCollectionPhotos.mockResolvedValue([photos[0]]);
-		mocks.uploadCollectionPhoto.mockRejectedValue(new Error('Invalid or malformed image'));
+		mocks.uploadCollectionPhoto.mockRejectedValue(new ApiError(400, { code: 'photo_unsupported' }));
 		render(PhotoUploader, { props: { entryId: 17 } });
 		const dropzone = await screen.findByTestId('photo-dropzone');
 		const file = new File(['invalid'], 'fake.png', { type: 'image/png' });
 
 		await fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
-		expect(await screen.findByRole('alert')).toHaveTextContent('Invalid or malformed image');
+		expect(await screen.findByRole('alert')).toHaveTextContent(
+			'Dieses Bild kann LILLY nicht lesen.'
+		);
 		expect(screen.getByTestId('photo-count')).toHaveTextContent('1/4');
 		expect(screen.getByAltText('Eigenes Foto 1 des Sammlungsexemplars')).toBeInTheDocument();
 	});
@@ -419,7 +422,7 @@ describe('PhotoUploader', () => {
 		render(PhotoUploader, { props: { entryId: 17 } });
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(
-			'Fotos konnten nicht geladen werden.'
+			'Die Fotos konnten nicht geladen werden.'
 		);
 		expect(mocks.fetchPhotoPolicy).toHaveBeenCalledOnce();
 		expect(mocks.fetchCollectionPhotos).toHaveBeenCalledOnce();
@@ -435,7 +438,9 @@ describe('PhotoUploader', () => {
 
 		expect(screen.queryByAltText('Eigenes Foto 1 des Sammlungsexemplars')).not.toBeInTheDocument();
 		expect(screen.getByTestId('photo-count')).toHaveTextContent('0/4');
-		expect(await screen.findByRole('alert')).toHaveTextContent('new entry unavailable');
+		expect(await screen.findByRole('alert')).toHaveTextContent(
+			'Die Fotos konnten nicht geladen werden.'
+		);
 		expect(mocks.fetchCollectionPhotos).toHaveBeenLastCalledWith(18, expect.any(AbortSignal));
 	});
 
@@ -474,7 +479,7 @@ describe('PhotoUploader', () => {
 		await userEvent.click(deleteButton);
 		await userEvent.click(screen.getByRole('button', { name: 'Foto löschen' }));
 		expect(await screen.findByRole('alert')).toHaveTextContent(
-			'Foto konnte nicht gelöscht werden.'
+			'Das Foto konnte nicht gelöscht werden.'
 		);
 		expect(screen.getByTestId('photo-count')).toHaveTextContent('1/4');
 	});

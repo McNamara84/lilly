@@ -1,4 +1,6 @@
 import { apiFetch } from '#lib/api/session.js';
+import { UserError } from '#lib/errors/index.js';
+import { pleaseWait } from '#lib/utils/waiting-time.js';
 
 export type FeedbackCategory = 'bug' | 'idea' | 'usability' | 'other';
 
@@ -18,14 +20,15 @@ export interface Feedback {
 
 export const MAX_FEEDBACK_CHARS = 4000;
 
-export class FeedbackError extends Error {
+export class FeedbackError extends UserError {
+	override name = 'FeedbackError';
+
 	constructor(
 		message: string,
 		public readonly status?: number,
 		public readonly fields?: Record<string, string>
 	) {
 		super(message);
-		this.name = 'FeedbackError';
 	}
 }
 
@@ -65,10 +68,8 @@ function messageFor(status: number, retryAfter?: number): string {
 			return 'Bitte prüfe deine Eingaben.';
 		case 401:
 			return 'Deine Anmeldung ist abgelaufen. Melde dich in einem neuen Tab erneut an oder sende die Nachricht ohne Antwortwunsch.';
-		case 429: {
-			const minutes = Math.ceil((retryAfter ?? 60) / 60);
-			return `Du hast schon mehrere Nachrichten gesendet. Bitte warte ${minutes === 1 ? 'eine Minute' : `${minutes} Minuten`}. Dein Text bleibt hier stehen.`;
-		}
+		case 429:
+			return `Du hast schon mehrere Nachrichten gesendet. ${pleaseWait(retryAfter)} Dein Text bleibt hier stehen.`;
 		default:
 			return 'Dein Feedback konnte gerade nicht gesendet werden. Dein Text bleibt hier stehen. Bitte versuche es später erneut.';
 	}

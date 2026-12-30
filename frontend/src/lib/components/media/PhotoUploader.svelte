@@ -10,6 +10,7 @@
 		type PhotoPolicy
 	} from '#lib/api/media.js';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import { errorMessage, UserError } from '#lib/errors/index.js';
 	import { preparePhoto } from '#lib/media/prepare-photo.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { absorbDoubleClick } from '#lib/utils/double-click.js';
@@ -81,7 +82,7 @@
 			})
 			.catch((error: unknown) => {
 				if (controller.signal.aborted) return;
-				showMessage(errorMessage(error, 'Fotos konnten nicht geladen werden.'), 'error');
+				showMessage(errorMessage(error, 'Die Fotos konnten nicht geladen werden.'), 'error');
 			})
 			.finally(() => {
 				if (!controller.signal.aborted) loading = false;
@@ -131,7 +132,7 @@
 			} catch (error) {
 				// The effect above has already reset everything.
 				if (controller.signal.aborted) return;
-				const text = errorMessage(error, 'Foto konnte nicht hochgeladen werden.');
+				const text = errorMessage(error, 'Das Foto konnte nicht hochgeladen werden.');
 				const named = files.length === 1 || text.includes(`„${file.name}“`);
 				errors.push(named ? text : `„${file.name}“: ${text}`);
 			}
@@ -191,10 +192,10 @@
 
 	function validateFile(file: File, name: string) {
 		if (!policy.allowed_media_types.includes(file.type)) {
-			throw new Error(`„${name}“ ist kein unterstütztes JPEG-, PNG- oder WebP-Bild.`);
+			throw new UserError(`„${name}“ ist kein unterstütztes JPEG-, PNG- oder WebP-Bild.`);
 		}
 		if (file.size > policy.max_upload_bytes) {
-			throw new Error(`„${name}“ ist größer als ${maxSizeLabel}.`);
+			throw new UserError(`„${name}“ ist größer als ${maxSizeLabel}.`);
 		}
 	}
 
@@ -212,7 +213,9 @@
 				showMessage('Foto wurde gelöscht.', 'status');
 			}
 		} catch (error) {
-			throw new Error(errorMessage(error, 'Foto konnte nicht gelöscht werden.'), { cause: error });
+			throw new UserError(errorMessage(error, 'Das Foto konnte nicht gelöscht werden.'), {
+				cause: error
+			});
 		} finally {
 			if (deleteController === controller) deleteController = null;
 		}
@@ -238,10 +241,6 @@
 
 	function formatBytes(bytes: number) {
 		return `${Math.round((bytes / 1024 / 1024) * 10) / 10} MiB`;
-	}
-
-	function errorMessage(error: unknown, fallback: string) {
-		return error instanceof Error && error.message ? error.message : fallback;
 	}
 
 	onDestroy(() => {
@@ -363,7 +362,7 @@
 			bind:this={dropzone}
 			type="button"
 			class="w-full rounded-lg border-2 border-dashed p-4 text-center transition-colors"
-			style="border-color: var(--glass-border); background: var(--glass); color: var(--text-secondary);"
+			style="border-color: var(--text-tertiary); background: var(--glass); color: var(--text-secondary);"
 			disabled={!canUpload}
 			onclick={() => fileInput?.click()}
 			ondragover={allowDrop}
@@ -375,8 +374,7 @@
 			{:else if uploading}
 				<span class="block text-sm font-medium">{currentFileName}: {progress}%</span>
 				<span
-					class="mt-2 block h-2 overflow-hidden rounded-full"
-					style="background: var(--glass-border);"
+					class="track mt-2 block h-2 overflow-hidden rounded-full"
 					role="progressbar"
 					aria-valuenow={progress}
 					aria-valuemin="0"
@@ -403,7 +401,7 @@
 	{#if message}
 		<p
 			class="mt-2 text-xs"
-			style={`color: ${messageKind === 'error' ? 'var(--color-error)' : 'var(--text-secondary)'};`}
+			style={`color: ${messageKind === 'error' ? 'var(--color-error-foreground)' : 'var(--text-secondary)'};`}
 			role={messageKind === 'error' ? 'alert' : 'status'}
 			data-testid="photo-message"
 		>

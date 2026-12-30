@@ -1,3 +1,4 @@
+import { UserError } from '#lib/errors/index.js';
 import type { CollectionEntry, CollectionStats } from '#lib/api/collection.js';
 import type { MeResponse } from '#lib/api/auth.js';
 import type { Issue, Series } from '#lib/api/series.js';
@@ -326,10 +327,10 @@ export async function mergeOnlineCollectionEntries(
 			)
 		]);
 		if (!isCurrentOfflineSession(version) || isOfflineUserBlocked(userId))
-			throw new Error('Die lokale Sitzung wurde beendet.');
+			throw new UserError('Die lokale Sitzung wurde beendet.');
 		await done;
 		if (!isCurrentOfflineSession(version) || isOfflineUserBlocked(userId))
-			throw new Error('Die lokale Sitzung wurde beendet.');
+			throw new UserError('Die lokale Sitzung wurde beendet.');
 		return mutations > 0 || conflicts > 0 || retained;
 	} catch (error) {
 		try {
@@ -619,7 +620,7 @@ export async function editOfflineState<T>(
 			);
 		});
 		if (!isCurrentOfflineSession(version) || isOfflineUserBlocked(userId))
-			throw new Error('Die lokale Sitzung wurde beendet.');
+			throw new UserError('Die lokale Sitzung wurde beendet.');
 		const state: OfflineWriteState = {
 			entries: new Map(
 				(rows[0] as StoredCollectionEntry[]).map(({ key: _key, user_id: _userId, ...entry }) => [

@@ -1,3 +1,4 @@
+import { UserError } from '#lib/errors/index.js';
 import type {
 	AddCollectionEntryRequest,
 	CollectionEntry,
@@ -67,7 +68,7 @@ function timestamp(state: OfflineWriteState, userId: number): string {
 }
 
 /** The stored catalogue lacks an issue, which the server can still know. */
-export class IncompleteCatalogueError extends Error {}
+export class IncompleteCatalogueError extends UserError {}
 
 interface LocalEdition {
 	issue: Issue;
@@ -226,13 +227,15 @@ export async function queueCollectionUpdate(
 	const issues = await readIssuesFor(userId, changes);
 	const result = await editOfflineState(userId, (state) => {
 		const current = state.entries.get(targetId);
-		if (!current) throw new Error('Der Sammlungseintrag ist offline noch nicht verfügbar.');
+		if (!current) throw new UserError('Der Sammlungseintrag ist offline noch nicht verfügbar.');
 		if (current.sync_state === 'conflict')
-			throw new Error('Bitte löse zuerst den Offline-Konflikt dieses Heftes.');
+			throw new UserError(
+				'Für dieses Exemplar ist noch ein Konflikt offen. Wähle zuerst unten rechts bei „Konflikt(e)“, welcher Stand gelten soll.'
+			);
 		const pending = ordered(state).filter((item) => entryId(item) === targetId);
 		const previous = pending.at(-1);
 		if (targetId < 0 && !pending.some((item) => item.operation === 'create'))
-			throw new Error('Die ausstehende Offline-Änderung wurde nicht gefunden.');
+			throw new UserError('Die ausstehende Offline-Änderung wurde nicht gefunden.');
 		let mutation: CollectionMutation;
 		if (previous && !previous.sent && previous.attempts === 0) {
 			mutation =
@@ -426,7 +429,7 @@ async function drainQueue(
 						(item) => !response.results.some((result) => result.mutation_id === item.mutation_id)
 					)
 				)
-					throw new Error('Die Synchronisierung hat nicht alle Änderungen bestätigt.');
+					throw new UserError('Die Synchronisierung hat nicht alle Änderungen bestätigt.');
 				changed();
 			} catch (error) {
 				await editOfflineState(userId, (state) => {
@@ -477,9 +480,9 @@ export async function reapplyConflictLocalVersion(
 	const mutation = await editOfflineState(conflict.user_id, (state) => {
 		// Read the durable decision inside the transaction, rather than a stale UI proxy.
 		const stored = state.conflicts.get(conflict.mutation_id);
-		if (!stored) throw new Error('Der Konflikt wurde bereits gelöst.');
+		if (!stored) throw new UserError('Der Konflikt wurde bereits gelöst.');
 		if (stored.mutation.operation !== 'update' || !stored.server_entry?.revision)
-			throw new Error('Diese Änderung kann nicht erneut angewendet werden.');
+			throw new UserError('Diese Änderung kann nicht erneut angewendet werden.');
 		conflict = stored;
 		const mutation: UpdateCollectionMutation = {
 			...stored.mutation,

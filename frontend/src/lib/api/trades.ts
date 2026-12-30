@@ -1,4 +1,5 @@
 import { apiFetch } from '#lib/api/session.js';
+import { apiErrorFrom } from '#lib/errors/index.js';
 import type { EditionSummary } from '#lib/api/series.js';
 import type { ConditionGrade } from '#lib/collection/conditions.js';
 
@@ -223,16 +224,7 @@ export interface TradePageParams extends PageParams {
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
-	if (!response.ok) {
-		const body = await response.json().catch(() => ({ error: 'An unexpected error occurred' }));
-		const error = new Error(
-			typeof body?.error === 'string' && body.error ? body.error : 'An unexpected error occurred'
-		);
-		(error as Error & { status?: number; code?: string }).status = response.status;
-		if (typeof body?.code === 'string')
-			(error as Error & { status?: number; code?: string }).code = body.code;
-		throw error;
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 

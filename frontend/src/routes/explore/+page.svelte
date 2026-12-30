@@ -17,6 +17,7 @@
 	import MemberAvatar from '#lib/components/community/MemberAvatar.svelte';
 	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 
 	const PER_PAGE = 24;
 
@@ -54,7 +55,7 @@
 		} catch (cause) {
 			if (request !== latestRequest) return;
 			collectors = null;
-			error = cause instanceof Error ? cause.message : 'Sammlungen konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Sammlungen konnten nicht geladen werden.');
 		} finally {
 			if (request === latestRequest) loading = false;
 		}
@@ -96,7 +97,7 @@
 				type="search"
 				bind:value={search}
 				maxlength={MAX_COLLECTOR_SEARCH_LENGTH}
-				class="rounded-lg border px-3 py-2"
+				class="input"
 				data-testid="collector-search"
 			/>
 		</div>
@@ -114,7 +115,7 @@
 			id="collector-sort"
 			value={query.sort}
 			onchange={changeSort}
-			class="rounded-lg border px-3 py-2"
+			class="input"
 			data-testid="collector-sort"
 		>
 			<option value="collection_size">Größte Sammlung zuerst</option>
@@ -169,7 +170,7 @@
 				<div class="mt-1"><RatingSummary summary={collector.rating_summary} /></div>
 				<a
 					href={resolve(`users/${collector.id}/collection`)}
-					class="mt-3 inline-block text-sm underline"
+					class="link mt-3 inline-block text-sm"
 					aria-label="Sammlung ansehen: {collector.display_name}"
 				>
 					Sammlung ansehen

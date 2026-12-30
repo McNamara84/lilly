@@ -1,3 +1,4 @@
+import { errorMessage, UserError } from '#lib/errors/index.js';
 import { version } from '$app/env';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
@@ -101,7 +102,7 @@ export async function activateWaitingServiceWorker(): Promise<void> {
 			const timeout = window.setTimeout(() => {
 				navigator.serviceWorker.removeEventListener?.('controllerchange', activated);
 				reject(
-					new Error(
+					new UserError(
 						'Die Aktualisierung konnte nicht abgeschlossen werden. Bitte versuche es erneut.'
 					)
 				);
@@ -115,6 +116,6 @@ export async function activateWaitingServiceWorker(): Promise<void> {
 		});
 		window.location.reload();
 	} catch (error) {
-		updateError = error instanceof Error ? error.message : 'Die Aktualisierung ist fehlgeschlagen.';
+		updateError = errorMessage(error, 'Die Aktualisierung ist fehlgeschlagen.');
 	}
 }

@@ -1,5 +1,6 @@
 import { fromStore, writable } from 'svelte/store';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import ImportDetailPage from '../src/routes/admin/import/[id]/+page.svelte';
@@ -351,7 +352,7 @@ describe('Import Detail Page', () => {
 		render(ImportDetailPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-detail')).toHaveTextContent('Wiki API unreachable');
+			expect(screen.getByTestId('error-detail')).toHaveTextContent(/^Wiki API unreachable$/);
 		});
 	});
 
@@ -525,7 +526,7 @@ describe('Import Detail Page', () => {
 				'https://example.test/second'
 			);
 			expect(broken).toHaveTextContent('1 Warnungen · 1 Blocker');
-			expect(broken).toHaveTextContent('blocking_findings');
+			expect(broken).toHaveTextContent('Fehler, die eine Freigabe verhindern');
 			expect(within(broken).queryByRole('link')).not.toBeInTheDocument();
 			expect(within(broken).getByRole('button', { name: '3. Auflage freigeben' })).toBeDisabled();
 
@@ -587,12 +588,16 @@ describe('Import Detail Page', () => {
 					name: 'Ich habe alle Warnungen geprüft und gebe die Auflage trotzdem frei.'
 				})
 			);
-			vi.mocked(activateImportEdition).mockRejectedValue(new Error('A newer import exists'));
+			vi.mocked(activateImportEdition).mockRejectedValue(
+				new ApiError(409, { code: 'newer_import_exists' })
+			);
 			await user.click(screen.getByTestId('activate-edition-button'));
 
 			expect(activateImportEdition).toHaveBeenCalledWith(5, '2', true);
 			await waitFor(() =>
-				expect(screen.getByTestId('error-message')).toHaveTextContent('A newer import exists')
+				expect(screen.getByTestId('error-message')).toHaveTextContent(
+					'Für diese Serie gibt es einen neueren Import.'
+				)
 			);
 		});
 
@@ -690,9 +695,44 @@ describe('Import Detail Page', () => {
 		render(ImportDetailPage);
 
 		await waitFor(() => expect(screen.getByTestId('activation-blockers')).toBeInTheDocument());
-		expect(screen.getByTestId('activation-blockers')).toHaveTextContent('blocking_findings');
+		expect(screen.getByTestId('activation-blockers')).toHaveTextContent(
+			/^Der Import enthält Fehler, die eine Freigabe verhindern\.$/
+		);
 		expect(screen.getByTestId('activate-series-button')).toBeDisabled();
 		expect(activateImport).not.toHaveBeenCalled();
+	});
+
+	it('explains an unknown release reason in German', async () => {
+		vi.mocked(fetchImportJob).mockResolvedValue(completedJob);
+		vi.mocked(fetchImportReviewSummary).mockResolvedValue({
+			...reviewSummary,
+			eligibility: {
+				eligible: false,
+				requires_acknowledgement: false,
+				reasons: [{ code: 'added_later', message: 'Something new' }]
+			}
+		});
+		render(ImportDetailPage);
+
+		expect(await screen.findByTestId('activation-blockers')).toHaveTextContent(
+			/^Der Import kann nicht freigegeben werden\.$/
+		);
+	});
+
+	it.each([
+		['failed', 'Der Import ist fehlgeschlagen.'],
+		['completed_with_errors', 'Der Import hatte Fehler.'],
+		['interrupted', 'Der Import wurde unterbrochen.'],
+		['cancelled', 'Der Import wurde abgebrochen.']
+	] as const)('marks the original text of a %s import as technical', async (status, text) => {
+		vi.mocked(fetchImportJob).mockResolvedValue({ ...failedJob, status });
+		render(ImportDetailPage);
+
+		const detail = await screen.findByTestId('error-detail');
+		expect(detail).toHaveAttribute('lang', 'en');
+		expect(detail.closest('div')).toHaveTextContent(
+			`${text} Technische Details: Wiki API unreachable`
+		);
 	});
 
 	it('renders an empty sample and a failed reference check', async () => {
@@ -732,7 +772,10 @@ describe('Import Detail Page', () => {
 		render(ImportDetailPage);
 
 		await waitFor(() => expect(screen.getByTestId('issues-table')).toBeInTheDocument());
-		expect(screen.getByText('Metadata warning')).toBeInTheDocument();
+		expect(screen.getByText('Metadata warning')).toHaveAttribute('lang', 'en');
+		expect(screen.getByTestId('issue-row')).toHaveTextContent(
+			'Technische Details: Metadata warning'
+		);
 		expect(screen.getByAltText('Cover von #1: Unbekannt')).toBeInTheDocument();
 		expect(screen.getByTestId('issue-row')).toHaveTextContent('–');
 	});
@@ -812,7 +855,9 @@ describe('Import Detail Page', () => {
 		render(ImportDetailPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Server error');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Der Import konnte nicht geladen werden.'
+			);
 		});
 	});
 
@@ -822,7 +867,9 @@ describe('Import Detail Page', () => {
 		render(ImportDetailPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Failed to load import job');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Der Import konnte nicht geladen werden.'
+			);
 		});
 	});
 
@@ -833,7 +880,9 @@ describe('Import Detail Page', () => {
 		render(ImportDetailPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Issue fetch failed');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Prüfergebnisse konnten nicht geladen werden.'
+			);
 		});
 	});
 
@@ -845,7 +894,7 @@ describe('Import Detail Page', () => {
 
 		await waitFor(() => {
 			expect(screen.getByTestId('error-message')).toHaveTextContent(
-				'Failed to load review results'
+				'Die Prüfergebnisse konnten nicht geladen werden.'
 			);
 		});
 	});
@@ -856,7 +905,7 @@ describe('Import Detail Page', () => {
 		render(ImportDetailPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Invalid import job ID');
+			expect(screen.getByTestId('error-message')).toHaveTextContent('Diesen Import gibt es nicht.');
 		});
 
 		expect(fetchImportJob).not.toHaveBeenCalled();
@@ -904,7 +953,9 @@ describe('Import Detail Page', () => {
 		await user.click(screen.getByTestId('activate-series-button'));
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Activation failed');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Freigabe hat nicht geklappt.'
+			);
 		});
 	});
 
@@ -928,7 +979,9 @@ describe('Import Detail Page', () => {
 		await user.click(screen.getByTestId('activate-series-button'));
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Activation failed');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Freigabe hat nicht geklappt.'
+			);
 		});
 	});
 
@@ -1082,8 +1135,8 @@ describe('Import Detail Page', () => {
 	});
 
 	it.each([
-		[new Error('Cancellation rejected'), 'Cancellation rejected'],
-		['unexpected', 'Cancellation failed']
+		[new Error('Cancellation rejected'), 'Der Abbruch konnte nicht angefordert werden.'],
+		[new ApiError(409, { code: 'conflict' }), 'Bitte lade die Seite neu.']
 	])('shows a cancellation error when the request fails', async (rejection, message) => {
 		vi.mocked(fetchImportJob).mockResolvedValue(runningJob);
 		vi.mocked(cancelImport).mockRejectedValue(rejection);
@@ -1175,8 +1228,8 @@ describe('Import Detail Page', () => {
 	});
 
 	it.each([
-		[new Error('Retry rejected'), 'Retry rejected'],
-		['unexpected', 'Retry failed']
+		[new Error('Retry rejected'), 'Der Import konnte nicht erneut gestartet werden.'],
+		[new ApiError(409, { code: 'conflict' }), 'Bitte lade die Seite neu.']
 	])('shows a retry error when the request fails', async (rejection, message) => {
 		vi.mocked(fetchImportJob).mockResolvedValue(failedJob);
 		vi.mocked(retryImport).mockRejectedValue(rejection);
@@ -1193,8 +1246,8 @@ describe('Import Detail Page', () => {
 	});
 
 	it.each([
-		[new Error('Error context unavailable'), 'Error context unavailable'],
-		['unexpected', 'Failed to load import errors']
+		[new Error('Error context unavailable'), 'Die Fehlerliste konnte nicht geladen werden.'],
+		[new ApiError(500), 'Bitte versuche es in ein paar Minuten erneut.']
 	])('shows an error when loading persisted error context fails', async (rejection, message) => {
 		vi.mocked(fetchImportJob).mockResolvedValue(failedJob);
 		vi.mocked(fetchImportErrors).mockRejectedValue(rejection);
@@ -1232,7 +1285,7 @@ describe('Import Detail Page', () => {
 
 		await waitFor(() => expect(screen.getByTestId('job-errors-section')).toBeInTheDocument());
 		expect(screen.getByTestId('job-errors-section')).toHaveTextContent(
-			'Heft #409 (maddraxikon:Quelle:MX409) [validate]: missing author (warning)'
+			'Heft #409 (maddraxikon:Quelle:MX409) [validate] (warning) Technische Details: missing author'
 		);
 	});
 

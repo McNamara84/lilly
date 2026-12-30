@@ -11,6 +11,7 @@ import {
 } from '#lib/api/collection.js';
 import {
 	deleteStoredCollectionEntry,
+	listConflicts,
 	listMutations,
 	listStoredCollectionEntries,
 	mergeCollectionEntries,
@@ -143,11 +144,74 @@ describe('collection API offline integration', () => {
 				]
 			});
 		});
-		await expect(addToCollection({ issue_id: 20 })).rejects.toThrow('Änderung abgelehnt');
+		await expect(addToCollection({ issue_id: 20 })).rejects.toMatchObject({
+			status: 400,
+			code: 'invalid'
+		});
 
 		await replaceOfflineSnapshot(snapshot(1));
 		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Sync ungültig' }, 400));
-		await expect(addToCollection({ issue_id: 20 })).rejects.toThrow('Sync ungültig');
+		await expect(addToCollection({ issue_id: 20 })).rejects.toMatchObject({ status: 400 });
+	});
+
+	const answerAll = (answer: object) =>
+		mockFetch.mockImplementationOnce(async (_url, init: RequestInit) =>
+			jsonResponse({
+				results: (JSON.parse(String(init.body)).mutations as { mutation_id: string }[]).map(
+					({ mutation_id }) => ({ mutation_id, entry: null, error: 'English', ...answer })
+				)
+			})
+		);
+
+	it.each([
+		['a copy in an accepted trade', { code: 'entry_reserved_by_trade' }],
+		[
+			'a copy that was changed elsewhere',
+			{
+				code: 'collection_revision_conflict',
+				entry: { ...entry, notes: 'anderes Gerät', revision: 5 }
+			}
+		]
+	])('reports the refused change of %s', async (_name, answer) => {
+		answerAll({ status: 'conflict', ...answer });
+		await expect(updateCollectionEntry(entry.id, { notes: 'meine' })).rejects.toMatchObject({
+			status: 409,
+			code: answer.code
+		});
+		// The decision between both versions stays possible.
+		expect(await listConflicts(1)).toHaveLength(1);
+	});
+
+	it('reports the refused copy that exists already', async () => {
+		answerAll({ status: 'conflict', code: 'copy_already_exists' });
+		await expect(addToCollection({ issue_id: 20 })).rejects.toMatchObject({
+			status: 409,
+			code: 'copy_already_exists'
+		});
+	});
+
+	it('reports a change that is refused together with an earlier one', async () => {
+		mockFetch.mockRejectedValueOnce(new TypeError('Network unavailable'));
+		await updateCollectionEntry(entry.id, { notes: 'offline' });
+		answerAll({ status: 'conflict', code: 'entry_reserved_by_trade' });
+
+		await expect(updateCollectionEntry(entry.id, { notes: 'danach' })).rejects.toMatchObject({
+			status: 409,
+			code: 'entry_reserved_by_trade'
+		});
+	});
+
+	// It is in the queue and will be sent, so a second attempt would add another copy.
+	it.each([500, 502, 503, 429])('keeps a new copy when the server answers %i', async (status) => {
+		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'English' }, status));
+		await expect(addToCollection({ issue_id: 20, status: 'owned' })).resolves.toMatchObject({
+			sync_state: 'pending'
+		});
+		expect(await listMutations(1)).toHaveLength(1);
+
+		mockFetch.mockImplementationOnce(applyChanges);
+		await syncPendingCollectionChanges();
+		expect(await listMutations(1)).toEqual([]);
 	});
 
 	// The server can know an issue that was released after the catalogue had been stored.
@@ -334,9 +398,10 @@ describe('collection API offline integration', () => {
 				]
 			});
 		});
-		await expect(updateCollectionEntry(entry.id, { notes: 'invalid' })).rejects.toThrow(
-			'Änderung abgelehnt'
-		);
+		await expect(updateCollectionEntry(entry.id, { notes: 'invalid' })).rejects.toMatchObject({
+			status: 400,
+			code: 'invalid'
+		});
 	});
 
 	it('downloads and atomically refreshes the offline snapshot', async () => {

@@ -442,20 +442,18 @@ async fn login(
 
     let user = users::find_user_by_email(&state.inner.pool, &payload.email)
         .await?
-        .ok_or_else(|| AppError::Unauthorized("Invalid email or password".to_string()))?;
+        .ok_or_else(login_failed)?;
 
     let password_hash = user.password_hash.as_ref().ok_or_else(|| {
         tracing::warn!("Password login attempted for an account without a password");
-        AppError::Unauthorized("Invalid email or password".to_string())
+        login_failed()
     })?;
 
-    let valid = password::verify_password(&payload.password, password_hash)
-        .map_err(|_| AppError::Unauthorized("Invalid email or password".to_string()))?;
+    let valid =
+        password::verify_password(&payload.password, password_hash).map_err(|_| login_failed())?;
 
     if !valid {
-        return Err(AppError::Unauthorized(
-            "Invalid email or password".to_string(),
-        ));
+        return Err(login_failed());
     }
 
     upgrade_password_hash(&state, user.id, password_hash, &payload.password).await;
@@ -953,6 +951,15 @@ async fn confirm_password_reset(
         password_reset_tokens::ConsumePasswordResetResult::Invalid => {
             Err(invalid_password_reset_token())
         }
+    }
+}
+
+/// The same for an unknown address and a wrong password, so that nobody can find out who has an
+/// account.
+fn login_failed() -> AppError {
+    AppError::UnauthorizedWithCode {
+        message: "Invalid email or password".to_string(),
+        code: "LOGIN_FAILED".to_string(),
     }
 }
 

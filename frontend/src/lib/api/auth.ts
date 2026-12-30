@@ -1,4 +1,5 @@
 import { apiFetch, changeSession } from '#lib/api/session.js';
+import { apiErrorFrom } from '#lib/errors/index.js';
 
 export interface LoginRequest {
 	email: string;
@@ -32,13 +33,6 @@ export interface MeResponse {
 	display_name: string;
 	email_verified: boolean;
 	role: 'user' | 'admin';
-}
-
-export interface ApiError {
-	error: string;
-	code?: string;
-	fields?: Record<string, string>;
-	retry_after_seconds?: number;
 }
 
 export interface PasswordResetConfirmRequest {
@@ -77,20 +71,7 @@ export interface PrivacyConsent {
 const API_BASE = '/api/v1';
 
 async function handleResponse<T>(response: Response): Promise<T> {
-	if (!response.ok) {
-		const errorBody: ApiError = await response
-			.json()
-			.catch(() => ({ error: 'An unexpected error occurred' }));
-		const error = new Error(
-			typeof errorBody?.error === 'string' && errorBody.error
-				? errorBody.error
-				: 'An unexpected error occurred'
-		);
-		(error as ApiError & Error).code = errorBody?.code;
-		(error as ApiError & Error).fields = errorBody?.fields;
-		(error as ApiError & Error).retry_after_seconds = errorBody?.retry_after_seconds;
-		throw error;
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { ActivationEligibility, ReviewOutcomeCounts } from '#lib/api/admin.js';
+	import { messageForCode } from '#lib/errors/messages.js';
 
 	interface Props {
 		heading: string;
@@ -60,7 +61,7 @@
 			data-testid="activation-blockers"
 		>
 			{#each eligibility.reasons as reason (reason.code)}
-				<li>{reason.message} ({reason.code})</li>
+				<li>{messageForCode(reason.code) ?? 'Der Import kann nicht freigegeben werden.'}</li>
 			{/each}
 		</ul>
 	{/if}

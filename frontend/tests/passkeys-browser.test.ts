@@ -11,8 +11,7 @@ import {
 	browserError,
 	networkRequestError,
 	PasskeyCancelled,
-	PasskeyError,
-	passkeyErrorMessage
+	PasskeyError
 } from '#lib/passkeys/errors.js';
 import {
 	authenticationJson,
@@ -155,7 +154,7 @@ describe('error messages', () => {
 		['ConstraintError', /keine passenden Passkeys/],
 		['UnknownError', /konnte den Passkey nicht verwenden/]
 	])('explains the browser failure %s', (name, message) => {
-		expect(passkeyErrorMessage(browserError(new DOMException('raw text', name)))).toMatch(message);
+		expect(browserError(new DOMException('raw text', name)).message).toMatch(message);
 	});
 
 	it('distinguishes aborted requests from connection problems', () => {
@@ -165,12 +164,5 @@ describe('error messages', () => {
 		expect(networkRequestError(new TypeError('Failed to fetch')).message).toMatch(
 			/nicht erreichbar/
 		);
-	});
-
-	it('never shows texts of unexpected failures', () => {
-		expect(passkeyErrorMessage(new Error('secret internals'))).toBe(
-			'Das hat nicht geklappt. Bitte versuche es später erneut.'
-		);
-		expect(passkeyErrorMessage(null)).toMatch(/nicht geklappt/);
 	});
 });

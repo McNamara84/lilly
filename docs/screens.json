@@ -788,6 +788,22 @@
           }
         }
       ]
+    },
+
+    "error": {
+      "route": "Every address without a page",
+      "file": "src/routes/+error.svelte",
+      "title": "Seite nicht gefunden",
+      "auth_required": false,
+      "description": "Answers with status 404 inside the usual app shell. Other errors show 'Da ist etwas schiefgegangen' instead. SvelteKit's English text never appears. src/error.html replaces the page if even the layout fails; it needs no script.",
+      "sections": [
+        { "id": "notice", "component": "PageNotice" },
+        {
+          "id": "ways_back",
+          "component": null,
+          "description": "Links 'Zur Startseite' and 'Entdecken', plus the button 'Seite neu laden' for errors other than 404."
+        }
+      ]
     }
   }
 }

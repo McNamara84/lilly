@@ -28,8 +28,7 @@
 	{id}
 	value={String(value)}
 	onchange={handleChange}
-	class="w-full rounded-lg p-2 text-sm"
-	style="background: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+	class="input w-full text-sm"
 	data-testid="edition-select"
 >
 	<option value="any">{uncertainEditionLabel(status)}</option>

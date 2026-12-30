@@ -19,7 +19,8 @@
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { offerPasskeyAutofill, signInWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { ApiError, errorMessage } from '#lib/errors/index.js';
+	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 	import {
 		rememberOAuthReturn,
@@ -40,7 +41,7 @@
 
 	let email = $state('');
 	let password = $state('');
-	let errorMessage = $state('');
+	let failure = $state('');
 	let isLoading = $state(false);
 	/** Fields show their errors only after the form was sent. */
 	let emailChecked = $state(false);
@@ -167,9 +168,8 @@
 				codeRequired = true;
 			} else await completeSignIn(result);
 		} catch (err) {
-			const error = err as Error & { code?: string };
-			if (error.code === 'EMAIL_NOT_VERIFIED') showUnverifiedEmail();
-			else errorMessage = error.message || 'Ein unerwarteter Fehler ist aufgetreten';
+			if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') showUnverifiedEmail();
+			else failure = errorMessage(err, 'Die Anmeldung hat nicht geklappt.');
 		} finally {
 			isLoading = false;
 		}
@@ -177,20 +177,20 @@
 
 	async function restartSignIn(message: string) {
 		codeRequired = false;
-		errorMessage = message;
+		failure = message;
 		await tick();
 		document.getElementById('password')?.focus();
 		if (authOptions?.passkeys) void offerPasskeys();
 	}
 
 	function clearMessages() {
-		errorMessage = '';
+		failure = '';
 		passkeyNotice = '';
 		showResendVerification = false;
 	}
 
 	function showUnverifiedEmail() {
-		errorMessage = 'Deine E-Mail-Adresse wurde noch nicht bestätigt.';
+		failure = 'Deine E-Mail-Adresse wurde noch nicht bestätigt.';
 		showResendVerification = true;
 	}
 
@@ -212,7 +212,7 @@
 				'Die Anmeldung mit Passkey wurde abgebrochen. Du kannst es erneut versuchen oder dich anders anmelden.';
 		else if ((cause as { code?: string } | null)?.code === 'EMAIL_NOT_VERIFIED')
 			showUnverifiedEmail();
-		else errorMessage = passkeyErrorMessage(cause);
+		else failure = errorMessage(cause, 'Die Anmeldung hat nicht geklappt.');
 	}
 
 	async function handlePasskey() {
@@ -251,8 +251,10 @@
 			rememberOAuthReturn(target);
 			window.location.assign(authorizationUrl);
 		} catch (cause) {
-			errorMessage =
-				cause instanceof Error ? cause.message : 'OAuth konnte nicht gestartet werden.';
+			failure = errorMessage(
+				cause,
+				'Die Anmeldung über den Anbieter konnte nicht gestartet werden.'
+			);
 			oauthLoading = null;
 		}
 	}
@@ -297,12 +299,12 @@
 </svelte:head>
 
 <div
-	class="min-h-[calc(100vh-3.5rem)] flex flex-col items-center gap-4 px-4 py-8 sm:py-16 login-background"
+	class="min-h-[calc(100vh-3.5rem)] flex flex-col items-center gap-4 px-4 py-8 sm:py-16 auth-background"
 >
 	<div class="glass-elevated w-full max-w-[420px] p-8">
 		<!-- Logo & Tagline -->
 		<div class="text-center mb-8">
-			<h1 class="text-4xl font-bold mb-2" style="color: var(--color-brand-700);">LILLY</h1>
+			<h1 class="text-4xl font-bold mb-2" style="color: var(--link);">LILLY</h1>
 			<p style="color: var(--text-secondary);" class="text-sm">
 				Listing Inventory for Lovely Little Yellowbacks
 			</p>
@@ -322,8 +324,7 @@
 			>
 				{#if successMessage}
 					<div
-						class="rounded-lg px-4 py-3 text-sm"
-						style="background-color: rgba(34, 197, 94, 0.1); border: 1px solid rgba(34, 197, 94, 0.3); color: #22c55e;"
+						class="notice-success rounded-lg px-4 py-3 text-sm"
 						role="status"
 						data-testid="login-success"
 					>
@@ -333,8 +334,7 @@
 
 				{#if verifyError}
 					<div
-						class="rounded-lg px-4 py-3 text-sm"
-						style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444;"
+						class="notice-error rounded-lg px-4 py-3 text-sm"
 						role="alert"
 						data-testid="verify-error"
 					>
@@ -344,8 +344,7 @@
 
 				{#if oauthError}
 					<div
-						class="rounded-lg px-4 py-3 text-sm"
-						style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444;"
+						class="notice-error rounded-lg px-4 py-3 text-sm"
 						role="alert"
 						data-testid="oauth-error"
 					>
@@ -357,14 +356,13 @@
 					</div>
 				{/if}
 
-				{#if errorMessage}
+				{#if failure}
 					<div
-						class="rounded-lg px-4 py-3 text-sm"
-						style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444;"
+						class="notice-error rounded-lg px-4 py-3 text-sm"
 						role="alert"
 						data-testid="login-error"
 					>
-						{errorMessage}
+						{failure}
 						{#if showResendVerification}
 							<div class="mt-2">
 								{#if resendSent}
@@ -376,7 +374,7 @@
 										type="button"
 										onclick={handleResendVerification}
 										class="underline text-xs font-medium"
-										style="color: var(--color-brand-500);"
+										style="color: var(--link);"
 										data-testid="resend-verification-button"
 									>
 										Bestätigungsmail erneut senden
@@ -416,13 +414,14 @@
 						bind:this={emailInput}
 						placeholder="name@example.com"
 						autocomplete="username webauthn"
-						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-						style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+						class="input w-full px-4 py-2.5 text-sm"
 						aria-invalid={emailError ? 'true' : undefined}
 						aria-describedby={emailError ? 'email-error' : undefined}
 					/>
 					{#if emailError}
-						<p id="email-error" class="mt-1 text-xs" style="color: #ef4444;">{emailError}</p>
+						<p id="email-error" class="mt-1 text-xs" style="color: var(--color-error-foreground);">
+							{emailError}
+						</p>
 					{/if}
 				</div>
 
@@ -443,13 +442,18 @@
 						bind:value={password}
 						placeholder="••••••••"
 						autocomplete="current-password"
-						class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-						style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+						class="input w-full px-4 py-2.5 text-sm"
 						aria-invalid={passwordError ? 'true' : undefined}
 						aria-describedby={passwordError ? 'password-error' : undefined}
 					/>
 					{#if passwordError}
-						<p id="password-error" class="mt-1 text-xs" style="color: #ef4444;">{passwordError}</p>
+						<p
+							id="password-error"
+							class="mt-1 text-xs"
+							style="color: var(--color-error-foreground);"
+						>
+							{passwordError}
+						</p>
 					{/if}
 				</div>
 
@@ -496,8 +500,7 @@
 				<p class="text-sm">
 					<a
 						href={resolve('forgot-password')}
-						style="color: var(--color-brand-500);"
-						class="font-medium"
+						class="link font-medium"
 						data-testid="forgot-password-link"
 					>
 						Passwort vergessen?
@@ -508,9 +511,7 @@
 					Noch kein Konto?
 
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
-					<a href={registerAddress} style="color: var(--color-brand-500);" class="font-medium">
-						Registrieren
-					</a>
+					<a href={registerAddress} class="link font-medium"> Registrieren </a>
 				</p>
 			</div>
 
@@ -530,13 +531,3 @@
 		<div class="w-full max-w-[420px]"><ReleaseNotes /></div>
 	{/if}
 </div>
-
-<style>
-	.login-background {
-		background:
-			radial-gradient(ellipse at 20% 50%, rgba(6, 182, 212, 0.08) 0%, transparent 50%),
-			radial-gradient(ellipse at 80% 20%, rgba(14, 165, 233, 0.06) 0%, transparent 50%),
-			radial-gradient(ellipse at 50% 80%, rgba(6, 182, 212, 0.04) 0%, transparent 50%),
-			var(--surface-base);
-	}
-</style>

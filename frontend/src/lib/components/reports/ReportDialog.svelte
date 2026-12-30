@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends string">
 	import { tick } from 'svelte';
 	import { MAX_REPORT_NOTE_CHARS, ReportError } from '#lib/api/reports.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import type { ReasonOption } from '#lib/reports/reasons.js';
 
@@ -46,10 +47,10 @@
 			await send(reason, note.trim() || null);
 			finished = done;
 		} catch (cause) {
-			const known = cause instanceof ReportError ? cause : new ReportError('');
+			const text = errorMessage(cause, 'Die Meldung konnte nicht gesendet werden.');
 			// The earlier report counts, for example after a lost answer.
-			if (known.code === 'already_reported') finished = known.message;
-			else error = known.message || 'Die Meldung konnte nicht gesendet werden.';
+			if (cause instanceof ReportError && cause.code === 'already_reported') finished = text;
+			else error = text;
 		} finally {
 			sending = false;
 		}

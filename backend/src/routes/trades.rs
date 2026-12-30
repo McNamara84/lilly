@@ -854,7 +854,7 @@ mod tests {
         assert_eq!(zero_delete.status(), StatusCode::NOT_FOUND);
         assert_eq!(
             response_json(zero_delete).await,
-            json!({ "error": "Wanted entry not found" })
+            json!({ "error": "Wanted entry not found", "code": "not_found" })
         );
     }
 

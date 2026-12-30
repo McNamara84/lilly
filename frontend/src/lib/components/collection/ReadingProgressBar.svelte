@@ -30,8 +30,7 @@
 
 	{#if progress !== null}
 		<div
-			class="h-2 w-full overflow-hidden rounded-full"
-			style="background: var(--glass-border);"
+			class="track h-2 w-full overflow-hidden rounded-full"
 			role="progressbar"
 			aria-valuenow={progress}
 			aria-valuemin={0}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
 		fetchClosedTrades,
@@ -43,7 +44,7 @@
 			trades = tradeResult.data;
 			history = historyResult;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Tauschdaten konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Tauschdaten konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -150,7 +151,7 @@
 
 	{#if error}
 		<div class="glass-elevated rounded-lg p-4" role="alert">
-			<p style="color: var(--color-error);">{error}</p>
+			<p style="color: var(--color-error-foreground);">{error}</p>
 		</div>
 	{:else if loading}
 		<p data-testid="trades-loading">Tauschdaten werden geladen …</p>

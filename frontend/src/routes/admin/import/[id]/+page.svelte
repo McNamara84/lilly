@@ -21,6 +21,8 @@
 	} from '#lib/api/admin.js';
 	import { issueNumberLabel, MAIN_EDITION_KEY } from '#lib/collection/editions.js';
 	import ReleaseCard from '#lib/components/admin/ReleaseCard.svelte';
+	import TechnicalDetails from '#lib/components/admin/TechnicalDetails.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	let job = $state<ImportJob | null>(null);
@@ -78,7 +80,7 @@
 
 	async function loadJob() {
 		if (invalidJobId) {
-			error = 'Invalid import job ID';
+			error = 'Diesen Import gibt es nicht.';
 			loading = false;
 			return;
 		}
@@ -93,7 +95,7 @@
 				await Promise.all(tasks);
 			}
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Failed to load import job';
+			error = errorMessage(caught, 'Der Import konnte nicht geladen werden.');
 			stopPolling();
 		} finally {
 			loading = false;
@@ -106,7 +108,7 @@
 			jobErrors = result.data;
 			jobErrorsTotal = result.total;
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Failed to load import errors';
+			error = errorMessage(caught, 'Die Fehlerliste konnte nicht geladen werden.');
 		}
 	}
 
@@ -131,7 +133,7 @@
 			reviewTotal = items.total;
 			reviewSummary = summary;
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Failed to load review results';
+			error = errorMessage(caught, 'Die Prüfergebnisse konnten nicht geladen werden.');
 		} finally {
 			reviewLoading = false;
 		}
@@ -172,7 +174,7 @@
 					? await fetchImportReviewSummary(jobId)
 					: { ...currentSummary, series_active: true };
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Activation failed';
+			error = errorMessage(caught, 'Die Freigabe hat nicht geklappt.');
 		} finally {
 			actionPending = false;
 		}
@@ -184,7 +186,7 @@
 		try {
 			job = await cancelImport(currentJob.id);
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Cancellation failed';
+			error = errorMessage(caught, 'Der Abbruch konnte nicht angefordert werden.');
 		} finally {
 			actionPending = false;
 		}
@@ -197,7 +199,7 @@
 			const retry = await retryImport(currentJob.id);
 			await goto(resolve(`admin/import/${retry.id}`));
 		} catch (caught) {
-			error = caught instanceof Error ? caught.message : 'Retry failed';
+			error = errorMessage(caught, 'Der Import konnte nicht erneut gestartet werden.');
 		} finally {
 			actionPending = false;
 		}
@@ -251,6 +253,19 @@
 		return isMain && !hasFurtherEditions ? issue : `${item.edition_name}, ${issue}`;
 	}
 
+	function failureText(status: ImportJob['status']): string {
+		switch (status) {
+			case 'completed_with_errors':
+				return 'Der Import hatte Fehler.';
+			case 'interrupted':
+				return 'Der Import wurde unterbrochen.';
+			case 'cancelled':
+				return 'Der Import wurde abgebrochen.';
+			default:
+				return 'Der Import ist fehlgeschlagen.';
+		}
+	}
+
 	function coverLabel(status: CoverStatus): string {
 		return {
 			imported: 'Importiert',
@@ -278,12 +293,7 @@
 	<title>Import #{jobId} – LILLY Admin</title>
 </svelte:head>
 
-<a
-	href={resolve('admin/import')}
-	class="text-sm mb-4 inline-block"
-	style="color: var(--color-brand-500);"
-	data-testid="back-link"
->
+<a href={resolve('admin/import')} class="link text-sm mb-4 inline-block" data-testid="back-link">
 	← Zurück zur Import-Übersicht
 </a>
 
@@ -329,8 +339,7 @@
 			</span>
 		</div>
 		<div
-			class="w-full h-3 rounded-full overflow-hidden"
-			style="background-color: var(--surface-base);"
+			class="track w-full h-3 rounded-full overflow-hidden"
 			role="progressbar"
 			aria-valuenow={processedCount(job)}
 			aria-valuemin={0}
@@ -344,13 +353,12 @@
 			></div>
 		</div>
 		{#if job.error_message}
-			<p
-				class="mt-3 text-sm"
-				style="color: var(--color-error-foreground);"
-				data-testid="error-detail"
-			>
-				Fehler: {job.error_message}
-			</p>
+			<div class="mt-3 space-y-1 text-sm">
+				<p style="color: var(--color-error-foreground);">{failureText(job.status)}</p>
+				<p style="color: var(--text-secondary);">
+					<TechnicalDetails text={job.error_message} testid="error-detail" />
+				</p>
+			</div>
 		{/if}
 		<div class="mt-4 flex gap-3">
 			{#if job.status === 'pending' || job.status === 'running'}
@@ -368,7 +376,7 @@
 					onclick={() => handleRetry(job!)}
 					disabled={actionPending}
 					class="px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50"
-					style="background-color: var(--color-brand-500); color: white;"
+					style="background-color: var(--color-brand-500); color: #000;"
 					data-testid="retry-import-button"
 				>
 					Erneut vollständig synchronisieren
@@ -389,8 +397,11 @@
 				{#each jobErrors as item (item.id)}
 					<li style="color: var(--color-error-foreground);">
 						{errorSubject(item)}
-						({item.source_key}{item.source_record_id ? `:${item.source_record_id}` : ''}) [{item.stage}]:
-						{item.message} ({item.severity ?? 'blocking'})
+						({item.source_key}{item.source_record_id ? `:${item.source_record_id}` : ''}) [{item.stage}]
+						({item.severity ?? 'blocking'})
+						<div style="color: var(--text-secondary);">
+							<TechnicalDetails text={item.message} />
+						</div>
 					</li>
 				{/each}
 			</ul>
@@ -484,7 +495,7 @@
 									{#if edition.source_url}
 										<!-- eslint-disable svelte/no-navigation-without-resolve -->
 										<a
-											class="underline"
+											class="link"
 											href={edition.source_url}
 											target="_blank"
 											rel="noopener noreferrer"
@@ -514,7 +525,7 @@
 				<label class="md:col-span-2 text-sm">
 					<span class="block mb-1">Suche</span>
 					<input
-						class="w-full p-2 rounded"
+						class="input w-full"
 						bind:value={query}
 						placeholder="Nr., Titel, Autor, Quellen-ID"
 					/>
@@ -522,7 +533,7 @@
 				{#if hasFurtherEditions}
 					<label class="text-sm">
 						<span class="block mb-1">Auflage</span>
-						<select class="w-full p-2 rounded" bind:value={editionFilter}>
+						<select class="input w-full" bind:value={editionFilter}>
 							<option value="">Alle</option>
 							<option value={MAIN_EDITION_KEY}>{reviewSummary.edition_name}</option>
 							{#each reviewSummary.editions as edition (edition.key)}
@@ -533,7 +544,7 @@
 				{/if}
 				<label class="text-sm">
 					<span class="block mb-1">Ergebnis</span>
-					<select class="w-full p-2 rounded" bind:value={outcomeFilter}>
+					<select class="input w-full" bind:value={outcomeFilter}>
 						<option value="">Alle</option><option value="created">Neu</option><option
 							value="updated"
 						>
@@ -546,7 +557,7 @@
 				</label>
 				<label class="text-sm">
 					<span class="block mb-1">Risiko</span>
-					<select class="w-full p-2 rounded" bind:value={severityFilter}>
+					<select class="input w-full" bind:value={severityFilter}>
 						<option value="">Alle</option><option value="info">Info</option><option value="warning">
 							Warnung
 						</option><option value="blocking">Blocker</option>
@@ -554,7 +565,7 @@
 				</label>
 				<label class="text-sm">
 					<span class="block mb-1">Cover</span>
-					<select class="w-full p-2 rounded" bind:value={coverFilter}>
+					<select class="input w-full" bind:value={coverFilter}>
 						<option value="">Alle</option><option value="imported">Importiert</option><option
 							value="reused"
 						>
@@ -578,7 +589,7 @@
 					<label><input type="checkbox" bind:checked={sampleOnly} /> Nur Stichprobe</label>
 					<button
 						class="px-3 py-2 rounded"
-						style="background: var(--color-brand-500); color: white;"
+						style="background: var(--color-brand-500); color: #000;"
 					>
 						Anwenden
 					</button>
@@ -617,7 +628,7 @@
 									</td>
 									<td class="py-3 px-2">
 										<strong>{item.outcome}</strong><br /><small>{item.severity}</small>
-										{#if item.message}<div>{item.message}</div>{/if}
+										{#if item.message}<div><TechnicalDetails text={item.message} /></div>{/if}
 									</td>
 									<td class="py-3 px-2">
 										{item.title ?? '–'}<br /><small>{item.authors.join(', ') || '–'}</small>
@@ -638,9 +649,10 @@
 											/>
 										{/if}
 										<small>
-											{coverLabel(item.cover_status)}{item.cover_reason
-												? `: ${item.cover_reason}`
-												: ''}
+											{coverLabel(item.cover_status)}
+											{#if item.cover_reason}
+												<br /><TechnicalDetails text={item.cover_reason} />
+											{/if}
 										</small>
 									</td>
 									<td class="py-3 px-2">

@@ -5,6 +5,11 @@ export async function waitForOfflineData(page: Page) {
 	await page.evaluate(async () => {
 		await navigator.serviceWorker.ready;
 	});
+	await waitForStoredCatalogue(page);
+}
+
+/** Changes wait on the device only if it knows the issue. */
+export async function waitForStoredCatalogue(page: Page) {
 	await expect
 		.poll(() =>
 			page.evaluate(

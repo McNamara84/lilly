@@ -57,8 +57,7 @@
 
 	{#if progress !== null && displayPercent !== null}
 		<div
-			class="w-full h-2 rounded-full overflow-hidden"
-			style="background: var(--glass-border);"
+			class="track w-full h-2 rounded-full overflow-hidden"
 			role="progressbar"
 			aria-valuenow={progress}
 			aria-valuemin={0}
@@ -98,8 +97,7 @@
 						</span>
 					</div>
 					<div
-						class="h-1.5 w-full overflow-hidden rounded-full"
-						style="background: var(--glass-border);"
+						class="track h-1.5 w-full overflow-hidden rounded-full"
 						role="progressbar"
 						aria-valuenow={edition.progress}
 						aria-valuemin={0}

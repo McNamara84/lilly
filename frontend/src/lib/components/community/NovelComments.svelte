@@ -218,8 +218,7 @@
 				bind:value={draft}
 				rows="3"
 				aria-describedby="novel-comment-{novel_id}-hint novel-comment-{novel_id}-length"
-				class="w-full resize-y rounded-lg p-3 text-sm"
-				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
+				class="input w-full resize-y p-3 text-sm"
 				data-testid="comment-input"></textarea>
 			{@render lengthHint(`novel-comment-${novel_id}-length`, draft)}
 			<p
@@ -243,7 +242,7 @@
 	{:else}
 		<p class="mb-4 text-sm" style="color: var(--text-secondary);">
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
-			<a class="underline" href={signInAddress}>Melde dich an</a>, um den Roman zu bewerten oder zu
+			<a class="link" href={signInAddress}>Melde dich an</a>, um den Roman zu bewerten oder zu
 			kommentieren.
 		</p>
 	{/if}
@@ -282,7 +281,7 @@
 						<p class="text-sm">
 							<span class="font-semibold" data-testid="comment-author">
 								{#if comment.author}
-									<a class="underline" href={resolve(`users/${comment.author.id}`)}>
+									<a class="link" href={resolve(`users/${comment.author.id}`)}>
 										{comment.author.display_name}
 									</a>
 								{:else}
@@ -313,8 +312,7 @@
 									{@attach (textarea) => textarea.focus()}
 									rows="3"
 									aria-describedby="edit-comment-{comment.id}-length"
-									class="w-full resize-y rounded-lg p-3 text-sm"
-									style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
+									class="input w-full resize-y p-3 text-sm"
 									data-testid="edit-comment-input"></textarea>
 								{@render lengthHint(`edit-comment-${comment.id}-length`, edit.content)}
 								<div class="mt-2 flex flex-wrap gap-4 text-sm">

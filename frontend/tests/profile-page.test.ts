@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, UserError } from '#lib/errors/index.js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { userEvent } from '@testing-library/user-event';
@@ -119,7 +120,8 @@ describe('Profile Page', () => {
 			});
 			if (failure === 'server') mockUpdateProfile.mockRejectedValueOnce(new Error('Save failed'));
 			await userEvent.click(screen.getByTestId('save-profile'));
-			if (failure === 'server') await screen.findByText('Save failed');
+			if (failure === 'server')
+				await screen.findByText(/^Die Profildaten konnten nicht gespeichert werden\./);
 			else expect(mockUpdateProfile).not.toHaveBeenCalled();
 			await activateWaitingServiceWorker();
 			expect(update.confirm).toHaveBeenCalledOnce();
@@ -319,7 +321,9 @@ describe('Profile Page', () => {
 			confirmation_phrase: 'KONTO LÖSCHEN',
 			grace_days: 7
 		});
-		mockRequestAccountDeletion.mockRejectedValueOnce(new Error('Bitte später erneut versuchen.'));
+		mockRequestAccountDeletion.mockRejectedValueOnce(
+			new UserError('Bitte später erneut versuchen.')
+		);
 		render(ProfilePage);
 		const user = userEvent.setup();
 
@@ -377,7 +381,7 @@ describe('Profile Page', () => {
 		await user.click(oauthButton);
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(
-			'Anmeldung konnte nicht gestartet werden.'
+			'Die Anmeldung konnte nicht gestartet werden.'
 		);
 		expect(oauthButton).toBeEnabled();
 	});
@@ -487,7 +491,7 @@ describe('Profile Page', () => {
 
 	it('shows deletion-option failures and retries loading them', async () => {
 		mockFetchDeletionOptions
-			.mockRejectedValueOnce(new Error('Löschoptionen sind vorübergehend nicht verfügbar.'))
+			.mockRejectedValueOnce(new UserError('Löschoptionen sind vorübergehend nicht verfügbar.'))
 			.mockResolvedValueOnce({
 				recent_authentication: true,
 				password: true,
@@ -510,10 +514,29 @@ describe('Profile Page', () => {
 		expect(mockFetchDeletionOptions).toHaveBeenCalledTimes(2);
 	});
 
+	it('offers another attempt when the deletion options fail twice', async () => {
+		mockFetchDeletionOptions
+			.mockRejectedValueOnce(new UserError('Erster Versuch gescheitert.'))
+			.mockRejectedValueOnce(new Error('English'));
+		render(ProfilePage);
+
+		const error = await screen.findByTestId('account-deletion-options-error');
+		expect(error).toHaveTextContent('Erster Versuch gescheitert.');
+		await userEvent.click(screen.getByTestId('retry-account-deletion-options'));
+
+		await waitFor(() =>
+			expect(screen.getByTestId('account-deletion-options-error')).toHaveTextContent(
+				'Die Löschoptionen konnten nicht geladen werden.'
+			)
+		);
+		expect(screen.getByTestId('retry-account-deletion-options')).toBeEnabled();
+		expect(screen.getByTestId('open-account-deletion')).toBeDisabled();
+	});
+
 	it('retries local cleanup without scheduling deletion a second time', async () => {
 		mockDeactivateAccountLocally
 			.mockRejectedValueOnce(
-				new Error(
+				new UserError(
 					'Lokale Kontodaten konnten nicht vollständig gelöscht werden. Bitte versuche es erneut.'
 				)
 			)
@@ -562,7 +585,7 @@ describe('Profile Page', () => {
 		expect(mockSetUser).toHaveBeenCalledWith(
 			expect.objectContaining({ display_name: 'Neue Sammlerin' })
 		);
-		expect(screen.getByTestId('profile-success')).toHaveTextContent('Profildaten gespeichert.');
+		expect(screen.getByTestId('profile-message')).toHaveTextContent('Profildaten gespeichert.');
 	});
 
 	it('validates editable fields before sending them', async () => {
@@ -614,7 +637,7 @@ describe('Profile Page', () => {
 		const name = await screen.findByTestId('profile-display-name-input');
 
 		await user.click(screen.getByTestId('save-profile'));
-		expect(await screen.findByTestId('profile-success')).toHaveTextContent(
+		expect(await screen.findByTestId('profile-message')).toHaveTextContent(
 			'Profildaten gespeichert.'
 		);
 		await user.clear(name);
@@ -622,7 +645,7 @@ describe('Profile Page', () => {
 		await user.click(screen.getByTestId('save-profile'));
 
 		expect(await screen.findByText(/muss 2 bis 100 Zeichen/)).toBeVisible();
-		expect(screen.queryByTestId('profile-success')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('profile-message')).not.toBeInTheDocument();
 		expect(mockUpdateProfile).toHaveBeenCalledOnce();
 	});
 
@@ -643,9 +666,7 @@ describe('Profile Page', () => {
 
 	it('maps backend field validation errors back to the corresponding input', async () => {
 		mockUpdateProfile.mockRejectedValue(
-			Object.assign(new Error('Validierung fehlgeschlagen'), {
-				fields: { location: 'Dieser Standort ist nicht zulässig.' }
-			})
+			new ApiError(400, { code: 'validation_failed', fields: { location: 'Invalid location' } })
 		);
 		render(ProfilePage);
 		const user = userEvent.setup();
@@ -653,9 +674,11 @@ describe('Profile Page', () => {
 		await screen.findByTestId('profile-location-input');
 		await user.click(screen.getByTestId('save-profile'));
 
-		expect(await screen.findByText('Dieser Standort ist nicht zulässig.')).toBeVisible();
+		expect(await screen.findByText('Bitte prüfe diese Angabe.')).toBeVisible();
 		expect(screen.getByTestId('profile-location-input')).toHaveAttribute('aria-invalid', 'true');
-		expect(screen.getByRole('alert')).toHaveTextContent('Validierung fehlgeschlagen');
+		expect(screen.getByRole('alert')).toHaveTextContent(
+			'Die Profildaten konnten nicht gespeichert werden. Bitte prüfe deine Eingaben.'
+		);
 	});
 
 	it('uploads and removes an avatar with accessible controls', async () => {
@@ -673,7 +696,37 @@ describe('Profile Page', () => {
 		await user.click(screen.getByTestId('delete-avatar'));
 		await waitFor(() => expect(mockDeleteAvatar).toHaveBeenCalledOnce());
 		expect(screen.queryByTestId('delete-avatar')).not.toBeInTheDocument();
-		expect(screen.getByTestId('profile-success')).toHaveTextContent('Avatar entfernt.');
+		expect(screen.getByTestId('avatar-message')).toHaveTextContent('Avatar entfernt.');
+	});
+
+	it('reports at the avatar when it can neither be stored nor removed', async () => {
+		mockFetchOwnProfile.mockResolvedValue({
+			...profile,
+			avatar_url: '/api/v1/users/7/avatar'
+		});
+		mockUploadAvatar.mockRejectedValueOnce(new Error('disk full'));
+		mockDeleteAvatar.mockRejectedValueOnce(new Error('disk full'));
+		render(ProfilePage);
+		const user = userEvent.setup();
+
+		await user.upload(
+			await screen.findByTestId('profile-avatar-input'),
+			new File(['avatar'], 'avatar.png', { type: 'image/png' })
+		);
+		const message = await screen.findByRole('alert');
+		expect(message).toHaveTextContent('Der Avatar konnte nicht gespeichert werden.');
+		expect(screen.getByTestId('avatar-message')).toContainElement(message);
+		expect(screen.getByTestId('profile-avatar-input')).toBeEnabled();
+
+		await user.click(screen.getByTestId('delete-avatar'));
+		await waitFor(() =>
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Avatar konnte nicht entfernt werden.'
+			)
+		);
+		expect(screen.getByAltText('Avatar von Sammler')).toBeInTheDocument();
+		expect(screen.getByTestId('delete-avatar')).toBeEnabled();
+		expect(screen.queryByText(/disk full/)).not.toBeInTheDocument();
 	});
 
 	it.each([
@@ -693,7 +746,7 @@ describe('Profile Page', () => {
 		expect(screen.getByTestId('profile-avatar-camera-input')).toBeDisabled();
 
 		decoding.resolve(bitmap);
-		expect(await screen.findByTestId('profile-success')).toHaveTextContent('Avatar gespeichert.');
+		expect(await screen.findByTestId('avatar-message')).toHaveTextContent('Avatar gespeichert.');
 		const [uploaded] = mockUploadAvatar.mock.lastCall!;
 		expect(uploaded.size).toBeLessThan(5 * 1024 * 1024);
 	});
@@ -711,14 +764,16 @@ describe('Profile Page', () => {
 		const input = await screen.findByTestId('profile-avatar-input');
 
 		await user.upload(input, new File(['text'], 'avatar.txt', { type: 'text/plain' }));
-		expect(await screen.findByTestId('profile-error')).toHaveTextContent('JPEG-, PNG- oder WebP');
+		expect(await screen.findByTestId('avatar-message')).toHaveTextContent('JPEG-, PNG- oder WebP');
 		expect(mockUploadAvatar).not.toHaveBeenCalled();
 
 		await user.upload(
 			input,
 			new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' })
 		);
-		await waitFor(() => expect(screen.getByTestId('profile-error')).toHaveTextContent('höchstens'));
+		await waitFor(() =>
+			expect(screen.getByTestId('avatar-message')).toHaveTextContent('höchstens')
+		);
 		expect(mockUploadAvatar).not.toHaveBeenCalled();
 	});
 
@@ -728,11 +783,11 @@ describe('Profile Page', () => {
 		const input = await screen.findByTestId('profile-avatar-input');
 
 		await user.upload(input, new File(['avatar'], 'avatar.png', { type: 'image/png' }));
-		expect(await screen.findByTestId('profile-success')).toHaveTextContent('Avatar gespeichert.');
+		expect(await screen.findByTestId('avatar-message')).toHaveTextContent('Avatar gespeichert.');
 		await user.upload(input, new File(['text'], 'avatar.txt', { type: 'text/plain' }));
 
-		expect(await screen.findByTestId('profile-error')).toHaveTextContent('JPEG-, PNG- oder WebP');
-		expect(screen.queryByTestId('profile-success')).not.toBeInTheDocument();
+		expect(await screen.findByTestId('avatar-message')).toHaveTextContent('JPEG-, PNG- oder WebP');
+		expect(screen.queryByText('Avatar gespeichert.')).not.toBeInTheDocument();
 		expect(mockUploadAvatar).toHaveBeenCalledOnce();
 	});
 
@@ -789,7 +844,7 @@ describe('Profile Page', () => {
 	});
 
 	it('keeps profile controls available when only consent history fails', async () => {
-		mockFetchPrivacyConsents.mockRejectedValue(new Error('Consent-Historie nicht verfügbar'));
+		mockFetchPrivacyConsents.mockRejectedValue(new UserError('Consent-Historie nicht verfügbar'));
 
 		render(ProfilePage);
 
@@ -807,7 +862,7 @@ describe('Profile Page', () => {
 
 		expect(await screen.findByTestId('profile-display-name')).toBeInTheDocument();
 		expect(screen.getByTestId('privacy-consents-error')).toHaveTextContent(
-			'Datenschutz-Einwilligungen konnten nicht geladen werden.'
+			'Die Datenschutz-Einwilligungen konnten nicht geladen werden.'
 		);
 	});
 
@@ -842,7 +897,7 @@ describe('Profile Page', () => {
 				collection_public: true
 			})
 		);
-		expect(screen.getByTestId('profile-success')).toHaveTextContent('Sichtbarkeit gespeichert.');
+		expect(screen.getByTestId('visibility-message')).toHaveTextContent('Sichtbarkeit gespeichert.');
 		expect(screen.getByRole('link', { name: 'Öffentliche Sammlung ansehen' })).toHaveAttribute(
 			'href',
 			'/users/7/collection'
@@ -873,13 +928,13 @@ describe('Profile Page', () => {
 	});
 
 	it('reports load and update failures accessibly', async () => {
-		mockFetchOwnProfile.mockRejectedValueOnce(new Error('Profilfehler'));
+		mockFetchOwnProfile.mockRejectedValueOnce(new UserError('Profilfehler'));
 		const failedLoad = render(ProfilePage);
 		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Profilfehler'));
 		failedLoad.unmount();
 
 		mockFetchOwnProfile.mockResolvedValueOnce({ ...profile });
-		mockUpdateVisibility.mockRejectedValueOnce(new Error('Speicherfehler'));
+		mockUpdateVisibility.mockRejectedValueOnce(new UserError('Speicherfehler'));
 		render(ProfilePage);
 		const user = userEvent.setup();
 		await waitFor(() => expect(screen.getByTestId('save-visibility')).toBeInTheDocument());
@@ -891,7 +946,7 @@ describe('Profile Page', () => {
 		mockFetchOwnProfile.mockRejectedValueOnce('untyped load failure');
 		const failedLoad = render(ProfilePage);
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Profil konnte nicht geladen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent('Das Profil konnte nicht geladen werden.')
 		);
 		failedLoad.unmount();
 
@@ -903,9 +958,41 @@ describe('Profile Page', () => {
 		await user.click(screen.getByTestId('save-visibility'));
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Sichtbarkeit konnte nicht gespeichert werden.'
+				'Die Sichtbarkeit konnte nicht gespeichert werden.'
 			)
 		);
+	});
+
+	it('keeps each message at its own button', async () => {
+		mockUpdateVisibility.mockRejectedValueOnce(new UserError('Speicherfehler'));
+		render(ProfilePage);
+		const user = userEvent.setup();
+		await user.click(await screen.findByTestId('save-profile'));
+		const saved = await screen.findByTestId('profile-message');
+		expect(screen.getByTestId('save-profile').closest('form')).toContainElement(saved);
+
+		await user.click(screen.getByTestId('save-visibility'));
+		const failed = await screen.findByTestId('visibility-message');
+		expect(failed).toHaveTextContent('Speicherfehler');
+		expect(screen.getByRole('region', { name: 'Sichtbarkeit' })).toContainElement(failed);
+		// The other action has its own message.
+		expect(saved).toBeInTheDocument();
+
+		await user.upload(
+			screen.getByTestId('profile-avatar-input'),
+			new File(['avatar'], 'avatar.png', { type: 'image/png' })
+		);
+		const avatar = await screen.findByTestId('avatar-message');
+		expect(screen.getByTestId('profile-avatar').parentElement).toContainElement(avatar);
+		expect(failed).toBeInTheDocument();
+		expect(screen.queryByTestId('profile-error')).not.toBeInTheDocument();
+	});
+
+	it('shows nothing but the failure when the profile cannot be loaded', async () => {
+		mockFetchOwnProfile.mockRejectedValueOnce(new UserError('Profilfehler'));
+		render(ProfilePage);
+		expect(await screen.findByTestId('profile-error')).toHaveTextContent('Profilfehler');
+		expect(screen.queryByTestId('save-profile')).not.toBeInTheDocument();
 	});
 
 	it('redirects unauthenticated users to login without requesting profile data', async () => {

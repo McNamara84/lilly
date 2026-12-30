@@ -122,7 +122,7 @@ describe('admin trades page', () => {
 		await userEvent.click(await screen.findByTestId('end-trade-button'));
 		await userEvent.click(screen.getByTestId('confirm-button'));
 
-		expect(await screen.findByTestId('confirm-error')).toHaveTextContent('Interner Fehler');
+		expect(await screen.findByTestId('confirm-error')).not.toHaveTextContent('Interner Fehler');
 		expect(screen.getByTestId('one-sided-trade')).toBeInTheDocument();
 	});
 });

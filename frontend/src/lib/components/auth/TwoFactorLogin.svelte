@@ -3,7 +3,7 @@
 	import type { LoginResponse } from '#lib/api/auth.js';
 	import { finishTwoFactorLogin } from '#lib/api/two-factor.js';
 	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
-	import { twoFactorErrorMessage } from '#lib/two-factor/errors.js';
+	import { errorMessage } from '#lib/errors/index.js';
 
 	let {
 		onsignedin,
@@ -28,7 +28,7 @@
 		try {
 			await onsignedin(await finishTwoFactorLogin(code));
 		} catch (cause) {
-			const message = twoFactorErrorMessage(cause);
+			const message = errorMessage(cause, 'Die Anmeldung hat nicht geklappt.');
 			if ((cause as { code?: string } | null)?.code === 'TWO_FACTOR_CHALLENGE_INVALID') {
 				onrestart(message);
 				return;

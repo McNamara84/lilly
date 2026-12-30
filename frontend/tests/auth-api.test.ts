@@ -44,25 +44,14 @@ describe('Auth API Client', () => {
 		});
 
 		it('throws error on 401 response', async () => {
-			mockFetch.mockResolvedValue({
-				ok: false,
-				json: () => Promise.resolve({ error: 'Invalid email or password' })
-			});
-
-			await expect(login({ email: 'bad@test.com', password: 'wrong' })).rejects.toThrow(
-				'Invalid email or password'
+			mockFetch.mockResolvedValue(
+				Response.json({ error: 'Invalid email or password', code: 'LOGIN_FAILED' }, { status: 401 })
 			);
-		});
 
-		it('handles non-JSON error response', async () => {
-			mockFetch.mockResolvedValue({
-				ok: false,
-				json: () => Promise.reject(new Error('Not JSON'))
+			await expect(login({ email: 'bad@test.com', password: 'wrong' })).rejects.toMatchObject({
+				status: 401,
+				code: 'LOGIN_FAILED'
 			});
-
-			await expect(login({ email: 'test@test.com', password: 'pwd' })).rejects.toThrow(
-				'An unexpected error occurred'
-			);
 		});
 
 		it('preserves error code from API response', async () => {
@@ -315,7 +304,10 @@ describe('Auth API Client', () => {
 				json: () => Promise.resolve({ error: 'Link expired', code: 'OAUTH_LINK_REQUIRED' })
 			});
 
-			await expect(cancelOAuthLink()).rejects.toThrow('Link expired');
+			await expect(cancelOAuthLink()).rejects.toMatchObject({
+				status: 409,
+				code: 'OAUTH_LINK_REQUIRED'
+			});
 		});
 
 		it('loads the private consent history', async () => {
@@ -357,14 +349,14 @@ describe('Auth API Client', () => {
 				Response.json({ error: 'Logout failed', code: 'LOGOUT_FAILED' }, { status })
 			);
 			await expect(logout()).rejects.toMatchObject({
-				message: 'Logout failed',
+				status,
 				code: 'LOGOUT_FAILED'
 			});
 		});
 
 		it('rejects a non-JSON proxy error instead of confirming logout', async () => {
 			mockFetch.mockResolvedValue(new Response('Service unavailable', { status: 503 }));
-			await expect(logout()).rejects.toThrow('An unexpected error occurred');
+			await expect(logout()).rejects.toMatchObject({ status: 503 });
 		});
 
 		it('propagates a failed logout request', async () => {
@@ -394,10 +386,11 @@ describe('Auth API Client', () => {
 		it('throws on server error', async () => {
 			mockFetch.mockResolvedValue({
 				ok: false,
+				status: 500,
 				json: () => Promise.resolve({ error: 'Internal server error' })
 			});
 
-			await expect(resendVerification('user@test.com')).rejects.toThrow('Internal server error');
+			await expect(resendVerification('user@test.com')).rejects.toMatchObject({ status: 500 });
 		});
 	});
 

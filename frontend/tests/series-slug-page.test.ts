@@ -1,5 +1,6 @@
 import { fromStore, writable } from 'svelte/store';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SeriesSlugPage from '../src/routes/series/[slug]/+page.svelte';
@@ -237,14 +238,59 @@ describe('Series Slug Page', () => {
 		});
 	});
 
-	it('shows error when series not found', async () => {
+	it.each(['maddrax', ''])('explains that there is no series "%s"', async (slug) => {
+		mockPage.set(address(slug));
 		vi.mocked(fetchSeries).mockResolvedValue([]);
-
 		render(SeriesSlugPage);
 
-		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Serie nicht gefunden');
+		expect(await screen.findByTestId('series-not-found')).toHaveTextContent(
+			'Diese Serie gibt es nicht, oder sie ist noch nicht freigegeben.'
+		);
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Serie nicht gefunden');
+		expect(document.title).toBe('Serie nicht gefunden – LILLY');
+		expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+	});
+
+	it('loads the series again after a failure', async () => {
+		vi.mocked(fetchSeries)
+			.mockRejectedValueOnce(new UserError('Nicht erreichbar'))
+			.mockResolvedValueOnce(mockSeriesList);
+		vi.mocked(fetchSeriesIssues).mockResolvedValue({
+			data: mockIssues,
+			total: 2,
+			page: 1,
+			per_page: 50
 		});
+		render(SeriesSlugPage);
+		expect(await screen.findByRole('alert')).toHaveTextContent('Nicht erreichbar');
+		await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+		expect(await screen.findByTestId('issues-grid')).toBeInTheDocument();
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Maddrax');
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('keeps the series and the shown page when another page cannot be loaded', async () => {
+		vi.mocked(fetchSeries).mockResolvedValue(mockSeriesList);
+		vi.mocked(fetchSeriesIssues)
+			.mockResolvedValueOnce({ data: mockIssues, total: 100, page: 1, per_page: 50 })
+			.mockRejectedValueOnce(new UserError('Nicht erreichbar'))
+			.mockResolvedValueOnce({ data: [mockIssues[1]], total: 100, page: 2, per_page: 50 });
+		render(SeriesSlugPage);
+		const pages = within(await screen.findByTestId('pagination'));
+		await userEvent.click(pages.getByRole('button', { name: '2' }));
+
+		const alert = await screen.findByRole('alert');
+		expect(alert).toHaveTextContent('Nicht erreichbar');
+		expect(screen.getByTestId('series-header')).toBeInTheDocument();
+		expect(screen.getAllByTestId('issue-card')).toHaveLength(2);
+		expect(pages.getByRole('button', { name: '1' })).toHaveAttribute('aria-current', 'page');
+		expect(screen.getByTestId('pagination')).toAppearBefore(alert);
+
+		await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+		await waitFor(() => expect(screen.getAllByTestId('issue-card')).toHaveLength(1));
+		expect(vi.mocked(fetchSeriesIssues).mock.lastCall?.[1]).toBe(2);
+		expect(pages.getByRole('button', { name: '2' })).toHaveAttribute('aria-current', 'page');
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 
 	it('shows error on fetch failure', async () => {
@@ -253,20 +299,10 @@ describe('Series Slug Page', () => {
 		render(SeriesSlugPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Network error');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Serie konnte nicht geladen werden. Bitte versuche es erneut.'
+			);
 		});
-	});
-
-	it('shows error when slug is empty', async () => {
-		mockPage.set(address(''));
-
-		render(SeriesSlugPage);
-
-		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Serie nicht gefunden');
-		});
-
-		expect(fetchSeries).not.toHaveBeenCalled();
 	});
 
 	it('renders pagination for multiple pages', async () => {
@@ -497,7 +533,7 @@ describe('Series Slug Page', () => {
 		});
 
 		it('keeps the switch usable when the issues of an edition cannot be loaded', async () => {
-			vi.mocked(fetchSeriesIssues).mockRejectedValueOnce(new Error('Nicht erreichbar'));
+			vi.mocked(fetchSeriesIssues).mockRejectedValueOnce(new UserError('Nicht erreichbar'));
 			mockPage.set(address('john-sinclair', '?edition=2'));
 			render(SeriesSlugPage);
 			expect(await screen.findByTestId('error-message')).toHaveTextContent('Nicht erreichbar');

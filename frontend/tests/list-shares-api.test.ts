@@ -57,15 +57,15 @@ describe('list shares API', () => {
 		await expect(fetchSharedList('gone', 1, 60)).resolves.toBeNull();
 	});
 
-	it('reports server messages and falls back for unreadable errors', async () => {
+	it('reports the status, also of unreadable answers', async () => {
 		mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'Zu viele Anfragen' }, 429));
-		await expect(fetchSharedList('token', 1, 60)).rejects.toThrow('Zu viele Anfragen');
+		await expect(fetchSharedList('token', 1, 60)).rejects.toMatchObject({ status: 429 });
 
 		mockFetch.mockResolvedValueOnce({
 			ok: false,
 			status: 502,
 			json: () => Promise.reject(new SyntaxError('not JSON'))
 		});
-		await expect(fetchListShares()).rejects.toThrow('Ein Fehler ist aufgetreten.');
+		await expect(fetchListShares()).rejects.toMatchObject({ status: 502 });
 	});
 });

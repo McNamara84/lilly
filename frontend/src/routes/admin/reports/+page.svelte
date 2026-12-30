@@ -1,11 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import {
-		dismissReport,
-		removeReportedContent,
-		type ReportError,
-		type ReportedEntry
-	} from '#lib/api/reports.js';
+	import { dismissReport, removeReportedContent, type ReportedEntry } from '#lib/api/reports.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { reasonLabel } from '#lib/reports/reasons.js';
 	import { getAdminReports, loadAdminReports } from '#lib/stores/admin-reports.svelte.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
@@ -46,8 +42,7 @@
 				: 'Die Meldung wurde abgeschlossen.';
 		} catch (cause) {
 			failed = true;
-			// The API client throws nothing else.
-			message = (cause as ReportError).message;
+			message = errorMessage(cause, 'Die Meldung konnte nicht bearbeitet werden.');
 		}
 		await loadAdminReports();
 		pending = false;
@@ -75,12 +70,7 @@
 </p>
 
 {#if reports.failed}
-	<div
-		class="mb-4 rounded-lg p-4"
-		style="background-color: var(--color-error-100); color: var(--color-error-700);"
-		role="alert"
-		data-testid="error-message"
-	>
+	<div class="notice-error mb-4 rounded-lg p-4" role="alert" data-testid="error-message">
 		Die Meldungen konnten nicht geladen werden.
 		<button class="cursor-pointer underline" onclick={loadAdminReports}>Erneut versuchen</button>
 	</div>
@@ -117,7 +107,7 @@
 					{#if content.kind === 'novel_comment'}
 						<h2 id={headingId} class="font-semibold">
 							Kommentar zu
-							<a class="underline" href={resolve('/issues/[id]', { id: String(content.issue_id) })}>
+							<a class="link" href={resolve('/issues/[id]', { id: String(content.issue_id) })}>
 								{content.series_name}
 								{content.issue_number}: {content.novel_title}
 							</a>

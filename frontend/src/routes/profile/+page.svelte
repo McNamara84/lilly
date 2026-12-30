@@ -26,6 +26,7 @@
 	import { DEFAULT_PHOTO_POLICY, fetchPhotoPolicy, type PhotoPolicy } from '#lib/api/media.js';
 	import { initials } from '#lib/community/initials.js';
 	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
+	import ActionMessage, { type ActionResult } from '#lib/components/ui/ActionMessage.svelte';
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import { preparePhoto } from '#lib/media/prepare-photo.js';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
@@ -33,8 +34,8 @@
 	import { deactivateAccountLocally, getAuthState, setUser } from '#lib/stores/auth.svelte.js';
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { confirmWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
-	import { twoFactorErrorMessage } from '#lib/two-factor/errors.js';
+	import { errorMessage, rejectedFields, UserError } from '#lib/errors/index.js';
+	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 	import { takeReauthReturn } from '#lib/utils/reauth-return.js';
 	import { requireSignIn } from '#lib/utils/sign-in-return.js';
@@ -60,8 +61,10 @@
 	/** The name of the file that is still being prepared. */
 	let preparingAvatar = $state<string | null>(null);
 	let avatarVersion = $state(0);
-	let error = $state<string | null>(null);
-	let success = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
+	let avatarMessage = $state.raw<ActionResult | null>(null);
+	let profileMessage = $state.raw<ActionResult | null>(null);
+	let visibilityMessage = $state.raw<ActionResult | null>(null);
 	let fieldErrors = $state<Record<string, string>>({});
 	let privacyConsents = $state<PrivacyConsent[]>([]);
 	let privacyConsentsError = $state<string | null>(null);
@@ -91,7 +94,7 @@
 
 	async function loadProfile() {
 		loading = true;
-		error = null;
+		loadError = null;
 		privacyConsentsError = null;
 		deletionOptionsError = null;
 		const [profileResult, consentsResult, policyResult, deletionResult] = await Promise.allSettled([
@@ -108,24 +111,23 @@
 			location = profile.location ?? '';
 		} else {
 			const cause = profileResult.reason;
-			error = cause instanceof Error ? cause.message : 'Profil konnte nicht geladen werden.';
+			loadError = errorMessage(cause, 'Das Profil konnte nicht geladen werden.');
 		}
 		if (consentsResult.status === 'fulfilled') {
 			privacyConsents = consentsResult.value;
 		} else {
 			const cause = consentsResult.reason;
-			privacyConsentsError =
-				cause instanceof Error
-					? cause.message
-					: 'Datenschutz-Einwilligungen konnten nicht geladen werden.';
+			privacyConsentsError = errorMessage(
+				cause,
+				'Die Datenschutz-Einwilligungen konnten nicht geladen werden.'
+			);
 		}
 		if (policyResult.status === 'fulfilled') photoPolicy = policyResult.value;
 		if (deletionResult.status === 'fulfilled') {
 			deletionOptions = deletionResult.value;
 		} else {
 			const cause = deletionResult.reason;
-			deletionOptionsError =
-				cause instanceof Error ? cause.message : 'Löschoptionen konnten nicht geladen werden.';
+			deletionOptionsError = errorMessage(cause, 'Die Löschoptionen konnten nicht geladen werden.');
 		}
 		loading = false;
 	}
@@ -136,8 +138,7 @@
 		try {
 			deletionOptions = await fetchAccountDeletionOptions();
 		} catch (cause) {
-			deletionOptionsError =
-				cause instanceof Error ? cause.message : 'Löschoptionen konnten nicht geladen werden.';
+			deletionOptionsError = errorMessage(cause, 'Die Löschoptionen konnten nicht geladen werden.');
 		} finally {
 			deletionOptionsLoading = false;
 		}
@@ -159,8 +160,7 @@
 
 	async function saveProfile(event: SubmitEvent) {
 		event.preventDefault();
-		error = null;
-		success = null;
+		profileMessage = null;
 		if (!validateProfileFields()) return;
 		profileSaving = true;
 		try {
@@ -172,13 +172,13 @@
 			displayName = updated.display_name;
 			location = updated.location ?? '';
 			if (auth.user) setUser({ ...auth.user, display_name: updated.display_name });
-			success = 'Profildaten gespeichert.';
+			profileMessage = { kind: 'success', text: 'Profildaten gespeichert.' };
 		} catch (cause) {
-			if (cause instanceof Error && 'fields' in cause) {
-				fieldErrors = (cause as Error & { fields?: Record<string, string> }).fields ?? {};
-			}
-			error =
-				cause instanceof Error ? cause.message : 'Profildaten konnten nicht gespeichert werden.';
+			fieldErrors = rejectedFields(cause);
+			profileMessage = {
+				kind: 'error',
+				text: errorMessage(cause, 'Die Profildaten konnten nicht gespeichert werden.')
+			};
 		} finally {
 			profileSaving = false;
 		}
@@ -189,10 +189,9 @@
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file) return;
-		error = null;
-		success = null;
+		avatarMessage = null;
 		if (!photoPolicy.allowed_media_types.includes(file.type)) {
-			error = 'Bitte wähle ein JPEG-, PNG- oder WebP-Bild.';
+			avatarMessage = { kind: 'error', text: 'Bitte wähle ein JPEG-, PNG- oder WebP-Bild.' };
 			return;
 		}
 		avatarSaving = true;
@@ -200,15 +199,21 @@
 		try {
 			const prepared = await preparePhoto(file, photoPolicy);
 			if (prepared.size > photoPolicy.max_upload_bytes) {
-				error = `Das Bild darf höchstens ${formatBytes(photoPolicy.max_upload_bytes)} groß sein.`;
+				avatarMessage = {
+					kind: 'error',
+					text: `Das Bild darf höchstens ${formatBytes(photoPolicy.max_upload_bytes)} groß sein.`
+				};
 				return;
 			}
 			preparingAvatar = null;
 			profile = await uploadAvatar(prepared);
 			avatarVersion = Date.now();
-			success = 'Avatar gespeichert.';
+			avatarMessage = { kind: 'success', text: 'Avatar gespeichert.' };
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Avatar konnte nicht gespeichert werden.';
+			avatarMessage = {
+				kind: 'error',
+				text: errorMessage(cause, 'Der Avatar konnte nicht gespeichert werden.')
+			};
 		} finally {
 			preparingAvatar = null;
 			avatarSaving = false;
@@ -217,14 +222,16 @@
 
 	async function removeAvatar() {
 		avatarSaving = true;
-		error = null;
-		success = null;
+		avatarMessage = null;
 		try {
 			await deleteAvatar();
 			if (profile) profile = { ...profile, avatar_url: null };
-			success = 'Avatar entfernt.';
+			avatarMessage = { kind: 'success', text: 'Avatar entfernt.' };
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Avatar konnte nicht entfernt werden.';
+			avatarMessage = {
+				kind: 'error',
+				text: errorMessage(cause, 'Der Avatar konnte nicht entfernt werden.')
+			};
 		} finally {
 			avatarSaving = false;
 		}
@@ -251,8 +258,7 @@
 
 	async function saveVisibility() {
 		saving = true;
-		error = null;
-		success = null;
+		visibilityMessage = null;
 		try {
 			const settings = await updateVisibility({
 				profile_public: profilePublic,
@@ -264,10 +270,12 @@
 				profile.profile_public = profilePublic;
 				profile.collection_public = collectionPublic;
 			}
-			success = 'Sichtbarkeit gespeichert.';
+			visibilityMessage = { kind: 'success', text: 'Sichtbarkeit gespeichert.' };
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Sichtbarkeit konnte nicht gespeichert werden.';
+			visibilityMessage = {
+				kind: 'error',
+				text: errorMessage(cause, 'Die Sichtbarkeit konnte nicht gespeichert werden.')
+			};
 		} finally {
 			saving = false;
 		}
@@ -286,8 +294,7 @@
 		try {
 			window.location.assign(await startOAuth(provider, 'reauth'));
 		} catch (cause) {
-			deletionError =
-				cause instanceof Error ? cause.message : 'Anmeldung konnte nicht gestartet werden.';
+			deletionError = errorMessage(cause, 'Die Anmeldung konnte nicht gestartet werden.');
 			oauthReauthLoading = null;
 		}
 	}
@@ -302,7 +309,7 @@
 			deletionError =
 				cause instanceof PasskeyCancelled
 					? 'Die Bestätigung wurde abgebrochen. Du kannst es erneut versuchen.'
-					: passkeyErrorMessage(cause);
+					: errorMessage(cause, 'Die Bestätigung ist fehlgeschlagen.');
 		} finally {
 			passkeyReauthLoading = false;
 		}
@@ -317,7 +324,7 @@
 			if (!deletionScheduled) {
 				if (!deletionOptions.recent_authentication) {
 					if (!deletionOptions.password) {
-						throw new Error(
+						throw new UserError(
 							'Bitte bestätige deine Anmeldung zuerst mit einem Passkey oder einem verknüpften Anbieter.'
 						);
 					}
@@ -338,7 +345,7 @@
 				deletionError =
 					'Bitte bestätige deine Anmeldung erneut und versuche es danach noch einmal.';
 			} else {
-				deletionError = twoFactorErrorMessage(cause, 'Das Konto konnte nicht deaktiviert werden.');
+				deletionError = errorMessage(cause, 'Das Konto konnte nicht deaktiviert werden.');
 			}
 			deleting = false;
 		}
@@ -355,14 +362,14 @@
 		<nav aria-label="Konto" class="mb-6 flex flex-wrap gap-x-6 gap-y-2">
 			<a
 				href={resolve('account/security')}
-				class="inline-block underline"
+				class="link inline-block"
 				data-testid="account-security-link"
 			>
 				Anmeldung und Sicherheit
 			</a>
 			<a
 				href={resolve('account/data-export')}
-				class="inline-block underline"
+				class="link inline-block"
 				data-testid="personal-data-export-link"
 			>
 				Persönliche Daten exportieren
@@ -371,6 +378,10 @@
 
 		{#if loading}
 			<p data-testid="profile-loading">Profil wird geladen …</p>
+		{:else if loadError}
+			<p role="alert" style="color: var(--color-error-foreground);" data-testid="profile-error">
+				{loadError}
+			</p>
 		{:else if profile}
 			<section class="glass-elevated mb-6 rounded-lg p-6" aria-labelledby="profile-data-heading">
 				<h2 id="profile-data-heading" class="mb-5 text-lg font-semibold">Profildaten</h2>
@@ -452,6 +463,7 @@
 								</button>
 							{/if}
 						</div>
+						<ActionMessage result={avatarMessage} testid="avatar-message" />
 					</div>
 				</div>
 
@@ -475,11 +487,15 @@
 							disabled={profileSaving}
 							aria-invalid={fieldErrors.display_name ? 'true' : undefined}
 							aria-describedby={fieldErrors.display_name ? 'display-name-error' : undefined}
-							class="w-full rounded-lg border px-3 py-2"
+							class="input w-full"
 							data-testid="profile-display-name-input"
 						/>
 						{#if fieldErrors.display_name}
-							<p id="display-name-error" class="mt-1 text-sm" style="color: var(--color-error);">
+							<p
+								id="display-name-error"
+								class="mt-1 text-sm"
+								style="color: var(--color-error-foreground);"
+							>
 								{fieldErrors.display_name}
 							</p>
 						{/if}
@@ -498,14 +514,18 @@
 							aria-describedby={fieldErrors.location
 								? 'location-hint location-error'
 								: 'location-hint'}
-							class="w-full rounded-lg border px-3 py-2"
+							class="input w-full"
 							data-testid="profile-location-input"
 						/>
 						<p id="location-hint" class="mt-1 text-xs" style="color: var(--text-tertiary);">
 							Bitte keine genaue Anschrift angeben.
 						</p>
 						{#if fieldErrors.location}
-							<p id="location-error" class="mt-1 text-sm" style="color: var(--color-error);">
+							<p
+								id="location-error"
+								class="mt-1 text-sm"
+								style="color: var(--color-error-foreground);"
+							>
 								{fieldErrors.location}
 							</p>
 						{/if}
@@ -523,6 +543,7 @@
 						>
 							{profileSaving ? 'Speichern …' : 'Profildaten speichern'}
 						</button>
+						<ActionMessage result={profileMessage} testid="profile-message" />
 					</div>
 				</form>
 			</section>
@@ -542,7 +563,7 @@
 					<p
 						class="text-sm"
 						role="alert"
-						style="color: var(--color-error);"
+						style="color: var(--color-error-foreground);"
 						data-testid="privacy-consents-error"
 					>
 						{privacyConsentsError}
@@ -571,9 +592,8 @@
 
 				<p class="mb-5 text-sm" style="color: var(--text-secondary);">
 					Profil und Sammlung können unabhängig voneinander freigegeben werden. Sind beide
-					öffentlich, erscheinst du unter <a href={resolve('explore')} class="underline">
-						Entdecken
-					</a> in der Liste der Sammlungen.
+					öffentlich, erscheinst du unter <a href={resolve('explore')} class="link"> Entdecken </a> in
+					der Liste der Sammlungen.
 				</p>
 
 				<div class="space-y-5">
@@ -637,11 +657,12 @@
 						{saving ? 'Speichern …' : 'Sichtbarkeit speichern'}
 					</button>
 					{#if collectionPublic}
-						<a href={resolve(`users/${profile.id}/collection`)} class="text-sm underline">
+						<a href={resolve(`users/${profile.id}/collection`)} class="link text-sm">
 							Öffentliche Sammlung ansehen
 						</a>
 					{/if}
 				</div>
+				<ActionMessage result={visibilityMessage} testid="visibility-message" />
 			</section>
 
 			<section
@@ -660,7 +681,7 @@
 					<div class="mt-4" aria-live="polite">
 						<p
 							role="alert"
-							style="color: var(--color-error);"
+							style="color: var(--color-error-foreground);"
 							data-testid="account-deletion-options-error"
 						>
 							{deletionOptionsError}
@@ -691,14 +712,6 @@
 				{/if}
 			</section>
 		{/if}
-
-		<div class="mt-4 min-h-6" aria-live="polite">
-			{#if error}
-				<p role="alert" style="color: var(--color-error);" data-testid="profile-error">{error}</p>
-			{:else if success}
-				<p style="color: var(--color-success);" data-testid="profile-success">{success}</p>
-			{/if}
-		</div>
 	</div>
 </div>
 
@@ -723,7 +736,7 @@
 						type="password"
 						autocomplete="current-password"
 						bind:value={deletionPassword}
-						class="w-full rounded-lg border px-3 py-2"
+						class="input w-full"
 					/>
 					{#if deletionOptions.two_factor}
 						<div class="mt-3">
@@ -770,7 +783,7 @@
 				type="text"
 				bind:value={deletionConfirmation}
 				autocomplete="off"
-				class="w-full rounded-lg border px-3 py-2"
+				class="input w-full"
 				data-testid="account-deletion-confirmation"
 			/>
 			<div class="mt-5 flex flex-wrap justify-end gap-3">
@@ -781,7 +794,7 @@
 				<button
 					type="submit"
 					class="rounded-lg px-4 py-2 font-semibold disabled:opacity-50"
-					style="background: var(--color-error); color: white;"
+					style="background: var(--color-error); color: #000;"
 					disabled={deleting ||
 						deletionConfirmation !== deletionOptions.confirmation_phrase ||
 						deletionOffline}
@@ -798,7 +811,9 @@
 			</div>
 		</form>
 		<div class="mt-3 min-h-6" aria-live="assertive">
-			{#if deletionError}<p role="alert" style="color: var(--color-error);">{deletionError}</p>{/if}
+			{#if deletionError}<p role="alert" style="color: var(--color-error-foreground);">
+					{deletionError}
+				</p>{/if}
 		</div>
 	{/if}
 </dialog>

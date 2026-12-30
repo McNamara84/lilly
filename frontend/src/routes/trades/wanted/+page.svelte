@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import ListSharePanel from '#lib/components/trade/ListSharePanel.svelte';
 	import { deleteWantedEntry, fetchWantedEntries, type WantedEntry } from '#lib/api/trades.js';
@@ -24,7 +25,7 @@
 		try {
 			entries = (await fetchWantedEntries({ per_page: 100 })).data;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Wunschliste konnte nicht geladen werden.';
+			error = errorMessage(cause, 'Die Wunschliste konnte nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -35,7 +36,7 @@
 			await deleteWantedEntry(entry.entry_id);
 			entries = entries.filter((item) => item.entry_id !== entry.entry_id);
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Wunsch konnte nicht entfernt werden.';
+			error = errorMessage(cause, 'Der Wunsch konnte nicht entfernt werden.');
 		}
 	}
 </script>
@@ -44,7 +45,7 @@
 <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
 	<header class="mb-6 flex flex-wrap items-end justify-between gap-3">
 		<div>
-			<a href={resolve('trades')} class="text-sm underline">← Zurück zum Tausch</a>
+			<a href={resolve('trades')} class="link text-sm">← Zurück zum Tausch</a>
 			<h1 class="mt-3 text-2xl font-bold">Wunschliste</h1>
 		</div>
 		<a
@@ -69,7 +70,7 @@
 						{entry.series_name} #{issueNumberLabel(entry)}
 					</p>
 					<h2 class="font-semibold">
-						<a href={resolve(`issues/${entry.issue_id}`)} class="underline">{entry.title}</a>
+						<a href={resolve(`issues/${entry.issue_id}`)} class="link">{entry.title}</a>
 					</h2>
 					{#if numberedEditionLabel(entry, 'wanted')}
 						<p class="mt-1 text-xs" style="color: var(--text-secondary);">

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import {
 	fetchReadingProgress,
 	fetchReadingStatus,
@@ -12,7 +13,7 @@ const mockFetch = vi.fn();
 globalThis.fetch = mockFetch;
 
 function response(data: unknown, status = 200) {
-	return { ok: status >= 200 && status < 300, json: vi.fn().mockResolvedValue(data) };
+	return { ok: status < 300, status, json: vi.fn().mockResolvedValue(data) };
 }
 
 describe('Reading API', () => {
@@ -55,12 +56,12 @@ describe('Reading API', () => {
 		});
 	});
 
-	it('reports server messages and falls back for unreadable errors', async () => {
+	it('reports the status, also of unreadable answers', async () => {
 		mockFetch.mockResolvedValueOnce(response({ error: 'Novel 7 not found' }, 404));
-		await expect(fetchReadingStatus(7)).rejects.toThrow('Novel 7 not found');
+		await expect(fetchReadingStatus(7)).rejects.toMatchObject({ status: 404 });
 
 		mockFetch.mockResolvedValueOnce({ ok: false, json: vi.fn().mockRejectedValue(new Error()) });
-		await expect(fetchReadingProgress()).rejects.toThrow('Ein Fehler ist aufgetreten.');
+		await expect(fetchReadingProgress()).rejects.toBeInstanceOf(ApiError);
 	});
 });
 

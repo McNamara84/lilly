@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
@@ -198,8 +199,8 @@ describe('public collectors page', () => {
 	});
 
 	it.each([
-		[new Error('Netzwerkfehler'), 'Netzwerkfehler'],
-		['untyped failure', 'Sammlungen konnten nicht geladen werden.']
+		[new UserError('Netzwerkfehler'), 'Netzwerkfehler'],
+		['untyped failure', 'Die Sammlungen konnten nicht geladen werden.']
 	])('reports a failure and retries (%s)', async (cause, expected) => {
 		mocks.fetchCollectors.mockRejectedValueOnce(cause);
 		render(ExplorePage);
@@ -339,8 +340,8 @@ describe('community statistics page', () => {
 	});
 
 	it.each([
-		[new Error('Netzwerkfehler'), 'Netzwerkfehler'],
-		['untyped failure', 'Statistik konnte nicht geladen werden.']
+		[new UserError('Netzwerkfehler'), 'Netzwerkfehler'],
+		['untyped failure', 'Die Statistik konnte nicht geladen werden.']
 	])('reports a failure and retries (%s)', async (cause, expected) => {
 		mocks.fetchCommunityStatistics.mockRejectedValueOnce(cause);
 		render(StatisticsPage);

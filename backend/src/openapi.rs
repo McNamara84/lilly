@@ -10,16 +10,28 @@ use axum::response::Response;
 use axum::{Router, middleware};
 use serde::Serialize;
 use utoipa::ToSchema;
+use utoipa::openapi::schema::{Object, ObjectBuilder, Type};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa_swagger_ui::{Config, SwaggerUi};
 
+use crate::error_codes::{ERROR_CODES, default_code};
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ApiError {
+    /// For developers. The wording can change.
     pub error: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub code: Option<String>,
+    /// Stable. Clients translate it.
+    #[schema(schema_with = error_code_schema)]
+    pub code: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fields: Option<BTreeMap<String, String>>,
+}
+
+fn error_code_schema() -> Object {
+    ObjectBuilder::new()
+        .schema_type(Type::String)
+        .enum_values(Some(ERROR_CODES.iter().copied()))
+        .build()
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -143,7 +155,8 @@ pub async fn normalize_errors(request: Request, next: Next) -> Response {
                 .to_string(),
         }
     };
-    let json = serde_json::json!({ "error": message }).to_string();
+    let json =
+        serde_json::json!({ "error": message, "code": default_code(parts.status) }).to_string();
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.insert(
         header::CONTENT_TYPE,
@@ -572,7 +585,11 @@ mod tests {
         let spec = serde_json::to_value(crate::api::specification()).unwrap();
         for (status, value) in responses {
             assert_eq!(status, StatusCode::UNAUTHORIZED);
-            assert_eq!(value, json!({"error": "Invalid email or password"}));
+            // The answer must not reveal which part was wrong.
+            assert_eq!(
+                value,
+                json!({"error": "Invalid email or password", "code": "LOGIN_FAILED"})
+            );
             assert_schema(&spec, "/api/v1/auth/login", "post", 401, &value);
         }
     }
@@ -709,6 +726,76 @@ mod tests {
         );
     }
 
+    #[test]
+    fn contract_lists_every_error_code() {
+        let spec = serde_json::to_value(crate::api::specification()).unwrap();
+        let schema = &spec["components"]["schemas"]["ApiError"];
+        assert_eq!(schema["properties"]["code"]["type"], "string");
+        assert_eq!(
+            schema["properties"]["code"]["enum"],
+            json!(crate::error_codes::ERROR_CODES)
+        );
+        assert_eq!(schema["required"], json!(["error", "code"]));
+    }
+
+    #[tokio::test]
+    async fn framework_rejections_have_a_code() {
+        let app = crate::api::application(test_state(), false);
+        for (method, uri, content_type, body, status, code) in [
+            (
+                "POST",
+                "/api/v1/auth/login",
+                "application/json",
+                "null",
+                422,
+                "invalid_request",
+            ),
+            (
+                "POST",
+                "/api/v1/auth/login",
+                "text/plain",
+                "{}",
+                415,
+                "unsupported_media_type",
+            ),
+            (
+                "GET",
+                "/api/v1/does-not-exist",
+                "application/json",
+                "",
+                404,
+                "not_found",
+            ),
+            (
+                "DELETE",
+                "/api/v1/auth/options",
+                "application/json",
+                "",
+                405,
+                "method_not_allowed",
+            ),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .header(header::CONTENT_TYPE, content_type)
+                        .header(header::ORIGIN, "http://localhost")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status().as_u16(), status, "{method} {uri}");
+            let value: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 65_536).await.unwrap())
+                    .unwrap();
+            assert_eq!(value["code"], code, "{method} {uri}");
+        }
+    }
+
     #[tokio::test]
     async fn normalization_preserves_status_headers_and_json_but_hides_internal_errors() {
         let app = Router::new()
@@ -737,12 +824,12 @@ mod tests {
             )
             .route("/ok", get(|| async { "unchanged" }))
             .layer(middleware::from_fn(normalize_errors));
-        for (path, status, message) in [
-            ("/text", 422, "Invalid JSON"),
-            ("/empty", 404, "Not Found"),
-            ("/large", 400, "Bad Request"),
-            ("/internal", 500, "Internal server error"),
-            ("/json", 429, "Limited"),
+        for (path, status, message, code) in [
+            ("/text", 422, "Invalid JSON", "invalid_request"),
+            ("/empty", 404, "Not Found", "not_found"),
+            ("/large", 400, "Bad Request", "invalid_request"),
+            ("/internal", 500, "Internal server error", "internal_error"),
+            ("/json", 429, "Limited", "RATE_LIMITED"),
         ] {
             let response = app
                 .clone()
@@ -758,9 +845,7 @@ mod tests {
                 serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap())
                     .unwrap();
             assert_eq!(value["error"], message);
-            if path == "/json" {
-                assert_eq!(value["code"], "RATE_LIMITED");
-            }
+            assert_eq!(value["code"], code);
         }
         let response = app
             .oneshot(Request::builder().uri("/ok").body(Body::empty()).unwrap())

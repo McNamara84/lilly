@@ -311,11 +311,16 @@ Fehler verwenden ein gemeinsames JSON-Objekt:
 ```json
 {
   "error": "Validation failed",
+  "code": "validation_failed",
   "fields": { "email": "Invalid email format" }
 }
 ```
 
-`error` ist erforderlich. `code` und `fields` sind optionale Erweiterungen. Auch
+`error` und `code` sind immer vorhanden, `fields` nur bei abgelehnten Feldern. `code` ist
+stabil; Clients übersetzen ihn. `error` ist ein englischer Text für Entwickler, dessen
+Wortlaut sich ändern kann. Er gehört nicht in die Oberfläche. Fehler ohne eigenen Code tragen
+den allgemeinen Code ihres Status, etwa `not_found`. Alle Werte nennt die Aufzählung am
+Schema `ApiError`; ihre Quelle ist `backend/src/error_codes.rs`. Auch
 Framework-Ablehnungen, beispielsweise ungültiges JSON (`422`), werden in dieses Format
 überführt. Bestehende Statuscodes und Header bleiben erhalten; interne Fehlermeldungen
 werden nicht an Clients weitergegeben. `429` enthält `Retry-After` in Sekunden.

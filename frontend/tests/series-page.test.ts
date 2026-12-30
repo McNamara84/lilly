@@ -92,7 +92,9 @@ describe('Series Page', () => {
 		render(SeriesPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Network error');
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Serien konnten nicht geladen werden. Bitte versuche es erneut.'
+			);
 		});
 	});
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 
 import {
 	deleteCollectionPhoto,
@@ -44,11 +45,14 @@ describe('media API', () => {
 			.mockResolvedValueOnce({
 				ok: false,
 				status: 404,
-				json: async () => ({ error: 'Photo not found' })
+				json: async () => ({ error: 'Photo not found', code: 'not_found' })
 			})
 			.mockResolvedValueOnce({ ok: true });
 
-		await expect(fetchCollectionPhotos(12)).rejects.toThrow('Photo not found');
+		await expect(fetchCollectionPhotos(12)).rejects.toMatchObject({
+			status: 404,
+			code: 'not_found'
+		});
 		await expect(deleteCollectionPhoto(12, 3)).resolves.toBeUndefined();
 		expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/me/collection/12/photos/3', {
 			method: 'DELETE',
@@ -57,7 +61,7 @@ describe('media API', () => {
 		});
 	});
 
-	it('uses stable fallback messages for malformed error responses', async () => {
+	it('keeps the status of malformed error responses', async () => {
 		fetchMock
 			.mockResolvedValueOnce({
 				ok: false,
@@ -72,8 +76,8 @@ describe('media API', () => {
 				json: async () => ({ error: '' })
 			});
 
-		await expect(fetchPhotoPolicy()).rejects.toThrow('Foto-Anfrage fehlgeschlagen (503)');
-		await expect(deleteCollectionPhoto(12, 3)).rejects.toThrow('Foto-Anfrage fehlgeschlagen (500)');
+		await expect(fetchPhotoPolicy()).rejects.toMatchObject({ status: 503 });
+		await expect(deleteCollectionPhoto(12, 3)).rejects.toMatchObject({ status: 500 });
 	});
 
 	it('uploads multipart data and reports real XHR progress', async () => {
@@ -109,7 +113,7 @@ describe('media API', () => {
 		expect(progress).toHaveBeenLastCalledWith(100);
 	});
 
-	it('rejects a failed XHR with the backend message', async () => {
+	it('explains why the server refused a photo', async () => {
 		const requests: FakeXmlHttpRequest[] = [];
 		vi.stubGlobal(
 			'XMLHttpRequest',
@@ -126,10 +130,19 @@ describe('media API', () => {
 			vi.fn()
 		);
 		requests[0].status = 400;
-		requests[0].response = { error: 'Invalid or malformed image' };
+		requests[0].response = {
+			error: 'Invalid or malformed image',
+			code: 'photo_unsupported'
+		};
 		requests[0].emit('load');
 
-		await expect(promise).rejects.toThrow('Invalid or malformed image');
+		const error = await promise.catch((cause: unknown) => cause);
+		expect(error).toBeInstanceOf(ApiError);
+		expect(error).toMatchObject({
+			status: 400,
+			code: 'photo_unsupported',
+			message: expect.stringContaining('Dieses Bild kann LILLY nicht lesen.')
+		});
 	});
 
 	it('renews an expired session and sends the photo again', async () => {
@@ -149,7 +162,7 @@ describe('media API', () => {
 		await expect(promise).resolves.toEqual({ id: 45 });
 	});
 
-	it('uses a stable fallback when a failed XHR has no JSON error', async () => {
+	it('understands an upload error without JSON', async () => {
 		const requests = captureRequests();
 		const promise = uploadCollectionPhoto(
 			7,
@@ -159,7 +172,10 @@ describe('media API', () => {
 		requests[0].status = 502;
 		requests[0].emit('load');
 
-		await expect(promise).rejects.toThrow('Foto-Upload fehlgeschlagen (502)');
+		await expect(promise).rejects.toMatchObject({
+			status: 502,
+			code: undefined
+		});
 	});
 
 	it('reports transport errors and supports cancellation before and during upload', async () => {

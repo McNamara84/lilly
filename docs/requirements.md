@@ -87,6 +87,10 @@ _Legende Kategorien: SV = Sammlungsverwaltung; DI = Datenimport; TA = Tausch; CO
 | UX-002 | Jede Seite bietet einen zurückhaltenden, zugänglichen Feedback-Dialog. Die Nachricht geht per E-Mail an alle aktiven Admins mit bestätigter Adresse. Kontaktangaben sind freiwillig; Empfänger werden nicht offengelegt.                                    | SOLL | UX   |
 | UX-003 | Die Serienauswahl zeigt je Serie eine kompakte Karte mit lokal gespeichertem Logo oder Monogramm. Serienname, Heftzahl und Status bleiben immer als Text lesbar.                                                                                            | SOLL | SV   |
 | UX-004 | Formulare zur Anmeldung und Registrierung zeigen Fehler erst nach dem Absenden und setzen den Fokus auf das erste fehlerhafte Feld. Nachgeladene Inhalte verschieben keine Bedienelemente, damit jeder Klick sein Ziel trifft.                              | MUSS | UX   |
+| UX-008 | Jede Fehlermeldung ist deutsch, nennt das Problem und den nächsten Schritt. Texte der API erscheinen nie in der Oberfläche; technische Texte des Importers stehen nur im Adminbereich und heißen „Technische Details“.                                      | MUSS | UX   |
+| UX-009 | Texte, Links, Felder, Fortschrittsbalken und Meldungen erfüllen im hellen und dunklen Theme die Kontraste nach WCAG 2.1 AA. Automatische Tests messen sie auf den fertigen Seiten.                                                                          | MUSS | UX   |
+| UX-010 | Erfolg und Fehler einer Aktion stehen direkt am benutzten Knopf, bleiben bis zur nächsten Aktion sichtbar und werden Screenreadern gemeldet. Eingaben bleiben bei einem Fehler erhalten.                                                                    | MUSS | UX   |
+| UX-013 | Unbekannte Adressen antworten mit Status 404 und einer deutschen Seite, die zurück in LILLY führt. Fehlende oder nicht freigegebene Inhalte erklären sich ebenso und verraten nicht, ob es sie gibt.                                                        | MUSS | UX   |
 
 ### 3.2 Seriendaten und Datenimport
 

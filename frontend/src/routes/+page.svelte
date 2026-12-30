@@ -287,9 +287,7 @@
 		<section class="glass-elevated mb-6 rounded-lg p-6" data-testid="trade-suggestions">
 			<div class="mb-3 flex items-center justify-between gap-3">
 				<h2 class="text-lg font-semibold" style="color: var(--text-primary);">Tausch-Vorschläge</h2>
-				<a href={resolve('trades')} class="text-sm underline" style="color: var(--text-primary);">
-					Alle anzeigen
-				</a>
+				<a href={resolve('trades')} class="link text-sm"> Alle anzeigen </a>
 			</div>
 			{#if tradeMatches.length === 0}
 				<p class="text-sm" style="color: var(--text-tertiary);">

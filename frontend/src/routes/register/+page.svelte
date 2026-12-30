@@ -16,7 +16,8 @@
 	import OfflineNotice from '#lib/components/offline/OfflineNotice.svelte';
 	import { getOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { registerWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
+	import { errorMessage, rejectedFields, UserError } from '#lib/errors/index.js';
+	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { focusFirstInvalid } from '#lib/utils/form-errors.js';
 	import {
@@ -37,7 +38,7 @@
 	let password = $state('');
 	let passwordConfirmation = $state('');
 	let privacyConsent = $state(false);
-	let errorMessage = $state(oauthErrorMessage(page.url.searchParams.get('oauth_error')));
+	let failure = $state(oauthErrorMessage(page.url.searchParams.get('oauth_error')));
 	let isLoading = $state(false);
 	let oauthLoading = $state<OAuthProvider | null>(null);
 	let passkeyLoading = $state(false);
@@ -98,7 +99,7 @@
 	async function requirePolicyVersion(): Promise<string> {
 		if (!authOptions) await loadAuthOptions();
 		if (!authOptions)
-			throw new Error(
+			throw new UserError(
 				'Registrierungsoptionen konnten nicht geladen werden. Bitte versuche es erneut.'
 			);
 		return authOptions.privacy_policy.version;
@@ -167,7 +168,7 @@
 		if (!isFormValid) return focusFirstInvalid(form);
 
 		isLoading = true;
-		errorMessage = '';
+		failure = '';
 		passkeyNotice = '';
 		serverFieldErrors = {};
 
@@ -182,17 +183,14 @@
 			});
 			await openSignIn();
 		} catch (err) {
-			const apiError = err as Error & { code?: string; fields?: Record<string, string> };
-			if (apiError.code === 'PRIVACY_POLICY_CHANGED') {
+			if ((err as { code?: string } | null)?.code === 'PRIVACY_POLICY_CHANGED') {
 				privacyConsent = false;
 				await loadAuthOptions();
 			}
-			serverFieldErrors = apiError.fields ?? {};
-			errorMessage = apiError.fields
+			serverFieldErrors = rejectedFields(err);
+			failure = Object.keys(serverFieldErrors).length
 				? 'Bitte überprüfe die markierten Felder.'
-				: err instanceof Error
-					? err.message
-					: 'Ein unerwarteter Fehler ist aufgetreten';
+				: errorMessage(err, 'Die Registrierung hat nicht geklappt.');
 			await focusFirstInvalid(form);
 		} finally {
 			isLoading = false;
@@ -206,7 +204,7 @@
 		passwordChecked = false;
 		passwordConfirmationChecked = false;
 		consentChecked = true;
-		errorMessage = '';
+		failure = '';
 		passkeyNotice = '';
 		serverFieldErrors = {};
 	}
@@ -214,7 +212,7 @@
 	async function handlePasskey() {
 		checkOnly(true);
 		if (!isPersonValid || !privacyConsent) {
-			errorMessage = 'Bitte überprüfe die markierten Felder.';
+			failure = 'Bitte überprüfe die markierten Felder.';
 			return focusFirstInvalid(form);
 		}
 		passkeyLoading = true;
@@ -232,13 +230,12 @@
 					'Die Registrierung mit Passkey wurde abgebrochen. Es wurde kein Konto angelegt.';
 				return;
 			}
-			const error = cause as Error & { code?: string; fields?: Record<string, string> };
-			if (error.code === 'PRIVACY_POLICY_CHANGED') {
+			if ((cause as { code?: string } | null)?.code === 'PRIVACY_POLICY_CHANGED') {
 				privacyConsent = false;
 				await loadAuthOptions();
 			}
-			serverFieldErrors = error.fields ?? {};
-			errorMessage = passkeyErrorMessage(cause);
+			serverFieldErrors = rejectedFields(cause);
+			failure = errorMessage(cause, 'Die Registrierung hat nicht geklappt.');
 			await focusFirstInvalid(form);
 		} finally {
 			passkeyLoading = false;
@@ -257,12 +254,14 @@
 			rememberOAuthReturn(target);
 			window.location.assign(authorizationUrl);
 		} catch (cause) {
-			if ((cause as Error & { code?: string }).code === 'PRIVACY_POLICY_CHANGED') {
+			if ((cause as { code?: string } | null)?.code === 'PRIVACY_POLICY_CHANGED') {
 				privacyConsent = false;
 				await loadAuthOptions();
 			}
-			errorMessage =
-				cause instanceof Error ? cause.message : 'OAuth konnte nicht gestartet werden.';
+			failure = errorMessage(
+				cause,
+				'Die Anmeldung über den Anbieter konnte nicht gestartet werden.'
+			);
 			oauthLoading = null;
 			await focusFirstInvalid(form);
 		}
@@ -295,12 +294,12 @@
 </svelte:head>
 
 <div
-	class="min-h-[calc(100vh-3.5rem)] flex items-start justify-center px-4 py-8 sm:py-16 register-background"
+	class="min-h-[calc(100vh-3.5rem)] flex items-start justify-center px-4 py-8 sm:py-16 auth-background"
 >
 	<div class="glass-elevated w-full max-w-[420px] p-8">
 		<!-- Logo & Tagline -->
 		<div class="text-center mb-8">
-			<h1 class="text-4xl font-bold mb-2" style="color: var(--color-brand-700);">LILLY</h1>
+			<h1 class="text-4xl font-bold mb-2" style="color: var(--link);">LILLY</h1>
 			<p style="color: var(--text-secondary);" class="text-sm">
 				Listing Inventory for Lovely Little Yellowbacks
 			</p>
@@ -315,14 +314,13 @@
 			novalidate
 			data-testid="register-form"
 		>
-			{#if errorMessage}
+			{#if failure}
 				<div
-					class="rounded-lg px-4 py-3 text-sm"
-					style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444;"
+					class="notice-error rounded-lg px-4 py-3 text-sm"
 					role="alert"
 					data-testid="register-error"
 				>
-					{errorMessage}
+					{failure}
 				</div>
 			{/if}
 
@@ -355,13 +353,16 @@
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, display_name: '' })}
 					placeholder="Max Mustermann"
 					autocomplete="name"
-					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={displayNameError ? 'true' : undefined}
 					aria-describedby={displayNameError ? 'display-name-error' : undefined}
 				/>
 				{#if displayNameError}
-					<p id="display-name-error" class="mt-1 text-xs" style="color: #ef4444;">
+					<p
+						id="display-name-error"
+						class="mt-1 text-xs"
+						style="color: var(--color-error-foreground);"
+					>
 						{displayNameError}
 					</p>
 				{/if}
@@ -385,13 +386,14 @@
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, email: '' })}
 					placeholder="name@example.com"
 					autocomplete="email"
-					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={emailError ? 'true' : undefined}
 					aria-describedby={emailError ? 'email-error' : undefined}
 				/>
 				{#if emailError}
-					<p id="email-error" class="mt-1 text-xs" style="color: #ef4444;">{emailError}</p>
+					<p id="email-error" class="mt-1 text-xs" style="color: var(--color-error-foreground);">
+						{emailError}
+					</p>
 				{/if}
 			</div>
 
@@ -413,8 +415,7 @@
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, password: '' })}
 					placeholder="••••••••"
 					autocomplete="new-password"
-					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={passwordError ? 'true' : undefined}
 					aria-describedby="password-strength-info{passwordError ? ' password-error' : ''}"
 				/>
@@ -422,7 +423,7 @@
 					<PasswordStrengthMeter strength={passwordStrength} />
 				{/if}
 				{#if passwordError}
-					<p id="password-error" class="mt-1 text-xs" style="color: #ef4444;">
+					<p id="password-error" class="mt-1 text-xs" style="color: var(--color-error-foreground);">
 						{passwordError}
 					</p>
 				{/if}
@@ -446,13 +447,16 @@
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, password_confirmation: '' })}
 					placeholder="••••••••"
 					autocomplete="new-password"
-					class="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-colors"
-					style="background-color: var(--surface-raised); border: 1px solid var(--glass-border); color: var(--text-primary);"
+					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={passwordConfirmationError ? 'true' : undefined}
 					aria-describedby={passwordConfirmationError ? 'password-confirmation-error' : undefined}
 				/>
 				{#if passwordConfirmationError}
-					<p id="password-confirmation-error" class="mt-1 text-xs" style="color: #ef4444;">
+					<p
+						id="password-confirmation-error"
+						class="mt-1 text-xs"
+						style="color: var(--color-error-foreground);"
+					>
 						{passwordConfirmationError}
 					</p>
 				{/if}
@@ -478,8 +482,7 @@
 						Ich stimme der
 						<a
 							href={resolve('privacy')}
-							class="underline font-medium"
-							style="color: var(--color-brand-500);"
+							class="link font-medium"
 							target="_blank"
 							rel="noopener noreferrer"
 						>
@@ -494,7 +497,11 @@
 				</div>
 			</div>
 			{#if privacyConsentError}
-				<p id="privacy-consent-error" class="-mt-2 text-xs" style="color: #ef4444;">
+				<p
+					id="privacy-consent-error"
+					class="-mt-2 text-xs"
+					style="color: var(--color-error-foreground);"
+				>
 					{privacyConsentError}
 				</p>
 			{/if}
@@ -544,9 +551,7 @@
 				Bereits ein Konto?
 
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- withReturnPath resolves the route -->
-				<a href={signInAddress} style="color: var(--color-brand-500);" class="font-medium">
-					Anmelden
-				</a>
+				<a href={signInAddress} class="link font-medium"> Anmelden </a>
 			</p>
 		</div>
 
@@ -561,13 +566,3 @@
 		/>
 	</div>
 </div>
-
-<style>
-	.register-background {
-		background:
-			radial-gradient(ellipse at 20% 50%, rgba(6, 182, 212, 0.08) 0%, transparent 50%),
-			radial-gradient(ellipse at 80% 20%, rgba(14, 165, 233, 0.06) 0%, transparent 50%),
-			radial-gradient(ellipse at 50% 80%, rgba(6, 182, 212, 0.04) 0%, transparent 50%),
-			var(--surface-base);
-	}
-</style>

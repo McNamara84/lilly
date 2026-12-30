@@ -228,7 +228,11 @@ describe('Collection Add Page', () => {
 
 		mockFetchSeries.mockRejectedValueOnce(new Error('Server error'));
 		render(AddPage);
-		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Server error'));
+		await waitFor(() =>
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Die Serien konnten nicht geladen werden.'
+			)
+		);
 	});
 
 	it('uses the fallback message for an untyped series loading failure', async () => {
@@ -237,7 +241,9 @@ describe('Collection Add Page', () => {
 		render(AddPage);
 
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Serien konnten nicht geladen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Die Serien konnten nicht geladen werden.'
+			)
 		);
 	});
 
@@ -651,7 +657,11 @@ describe('Collection Add Page', () => {
 		await user.click(screen.getAllByTestId('series-status-cell')[0]);
 		await user.click(screen.getByTestId('save-button'));
 
-		await waitFor(() => expect(screen.getByTestId('sheet-error')).toHaveTextContent('Add failed'));
+		await waitFor(() =>
+			expect(screen.getByTestId('sheet-error')).toHaveTextContent(
+				'Der Eintrag konnte nicht gespeichert werden.'
+			)
+		);
 		expect(screen.getByTestId('issue-detail-sheet')).toBeInTheDocument();
 	});
 
@@ -666,7 +676,7 @@ describe('Collection Add Page', () => {
 
 		await waitFor(() =>
 			expect(screen.getByTestId('sheet-error')).toHaveTextContent(
-				'Eintrag konnte nicht gespeichert werden.'
+				'Der Eintrag konnte nicht gespeichert werden.'
 			)
 		);
 	});
@@ -683,7 +693,9 @@ describe('Collection Add Page', () => {
 		await user.click(screen.getByTestId('confirm-button'));
 
 		await waitFor(() =>
-			expect(screen.getByTestId('confirm-error')).toHaveTextContent('Delete failed')
+			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
+				'Das hat nicht geklappt. Bitte versuche es erneut.'
+			)
 		);
 		expect(screen.getAllByTestId('series-status-cell')[0]).toHaveAttribute('data-status', 'owned');
 	});
@@ -701,7 +713,7 @@ describe('Collection Add Page', () => {
 
 		await waitFor(() =>
 			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
-				'Das hat gerade nicht funktioniert'
+				'Das hat nicht geklappt. Bitte versuche es erneut.'
 			)
 		);
 	});
@@ -763,7 +775,9 @@ describe('Collection Add Page', () => {
 		await waitFor(() => expect(screen.getByText('Maddrax')).toBeInTheDocument());
 		await user.click(screen.getAllByTestId('series-card')[0]);
 		await waitFor(() =>
-			expect(screen.getByTestId('error-message')).toHaveTextContent('Failed to load issues')
+			expect(screen.getByTestId('error-message')).toHaveTextContent(
+				'Die Hefte konnten nicht geladen werden.'
+			)
 		);
 		errorView.unmount();
 
@@ -788,7 +802,7 @@ describe('Collection Add Page', () => {
 
 		await waitFor(() =>
 			expect(screen.getByTestId('error-message')).toHaveTextContent(
-				'Hefte konnten nicht geladen werden.'
+				'Die Hefte konnten nicht geladen werden.'
 			)
 		);
 	});

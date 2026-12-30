@@ -1,17 +1,27 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import {
 		fetchMessages,
 		markThreadRead,
 		sendMessage,
 		type TradeMessage
 	} from '#lib/api/messages.js';
+	import { errorMessage, isNotFound } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
-	let { threadId }: { threadId: number } = $props();
+	interface Props {
+		threadId: number;
+		/** The thread does not exist, or it belongs to other members. */
+		onmissing?: () => void;
+	}
+
+	let { threadId, onmissing }: Props = $props();
 
 	let messages = $state<TradeMessage[]>([]);
 	let content = $state('');
 	let loading = $state(true);
+	/** Without the history nobody knows whether the thread exists and takes new messages. */
+	let loaded = $state(false);
 	let loadingOlder = $state(false);
 	let sending = $state(false);
 	let error = $state<string | null>(null);
@@ -45,18 +55,19 @@
 		if (!silent) loading = true;
 		try {
 			const result = await fetchMessages(threadId, { limit: 100 });
-			if (silent) {
+			if (loaded) {
 				messages = mergeMessages(messages, result.data);
 			} else {
 				messages = result.data;
 				nextBeforeId = result.next_before_id;
+				loaded = true;
 			}
 			await markLatestIncomingRead(result.data);
 			error = null;
 		} catch (cause) {
+			if (!loaded && isNotFound(cause)) onmissing?.();
 			if (!silent) {
-				error =
-					cause instanceof Error ? cause.message : 'Nachrichten konnten nicht geladen werden.';
+				error = errorMessage(cause, 'Die Nachrichten konnten nicht geladen werden.');
 			}
 		} finally {
 			if (!silent) loading = false;
@@ -73,15 +84,15 @@
 			nextBeforeId = result.next_before_id;
 			await markLatestIncomingRead(result.data);
 		} catch (cause) {
-			error =
-				cause instanceof Error ? cause.message : 'Ältere Nachrichten konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Ältere Nachrichten konnten nicht geladen werden.');
 		} finally {
 			loadingOlder = false;
 		}
 	}
 
 	$effect(() => {
-		void load();
+		void threadId;
+		untrack(() => void load());
 		const interval = window.setInterval(() => {
 			if (!document.hidden) void load(true);
 		}, 10_000);
@@ -100,7 +111,7 @@
 			content = '';
 			announcement = 'Nachricht gesendet.';
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Nachricht konnte nicht gesendet werden.';
+			error = errorMessage(cause, 'Die Nachricht konnte nicht gesendet werden.');
 		} finally {
 			sending = false;
 		}
@@ -115,6 +126,13 @@
 	<div class="max-h-[28rem] space-y-3 overflow-y-auto p-4" aria-live="polite">
 		{#if loading}
 			<p class="text-sm" data-testid="messages-loading">Nachrichten werden geladen …</p>
+		{:else if !loaded}
+			<div class="py-4 text-center text-sm">
+				<p role="alert" style="color: var(--color-error-foreground);">{error}</p>
+				<button type="button" class="mt-2 cursor-pointer py-1 underline" onclick={() => load()}>
+					Erneut versuchen
+				</button>
+			</div>
 		{:else if messages.length === 0}
 			<p class="py-8 text-center text-sm" style="color: var(--text-secondary);">
 				Noch keine Nachrichten. Beginne die Abstimmung zum Tausch.
@@ -152,36 +170,37 @@
 		{/if}
 	</div>
 
-	<form
-		class="border-t p-4"
-		style="border-color: var(--glass-border);"
-		onsubmit={(event) => {
-			event.preventDefault();
-			void submit();
-		}}
-	>
-		<label for="message-{threadId}" class="mb-2 block text-sm font-semibold">Nachricht</label>
-		<textarea
-			id="message-{threadId}"
-			bind:value={content}
-			rows="3"
-			class="w-full resize-y rounded-lg p-3 text-sm"
-			style="background: var(--glass); border: 1px solid var(--glass-border);"
-			placeholder="Versand, Zustand oder andere Details abstimmen …"></textarea>
-		<div class="mt-2 flex items-center justify-between gap-3">
-			<span class="text-xs" style="color: var(--text-tertiary);">{contentLength}/4000</span>
-			<button
-				type="submit"
-				disabled={sending || content.trim().length === 0 || contentLength > 4000}
-				class="cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-				style="background: var(--color-brand-500); color: #000;"
-			>
-				{sending ? 'Wird gesendet …' : 'Senden'}
-			</button>
-		</div>
-		{#if error}<p class="mt-2 text-sm" role="alert" style="color: var(--color-error);">
-				{error}
-			</p>{/if}
-	</form>
+	{#if loaded}
+		<form
+			class="border-t p-4"
+			style="border-color: var(--glass-border);"
+			onsubmit={(event) => {
+				event.preventDefault();
+				void submit();
+			}}
+		>
+			<label for="message-{threadId}" class="mb-2 block text-sm font-semibold">Nachricht</label>
+			<textarea
+				id="message-{threadId}"
+				bind:value={content}
+				rows="3"
+				class="input w-full resize-y p-3 text-sm"
+				placeholder="Versand, Zustand oder andere Details abstimmen …"></textarea>
+			<div class="mt-2 flex items-center justify-between gap-3">
+				<span class="text-xs" style="color: var(--text-tertiary);">{contentLength}/4000</span>
+				<button
+					type="submit"
+					disabled={sending || content.trim().length === 0 || contentLength > 4000}
+					class="cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+					style="background: var(--color-brand-500); color: #000;"
+				>
+					{sending ? 'Wird gesendet …' : 'Senden'}
+				</button>
+			</div>
+			{#if error}<p class="mt-2 text-sm" role="alert" style="color: var(--color-error-foreground);">
+					{error}
+				</p>{/if}
+		</form>
+	{/if}
 	<p class="sr-only" aria-live="polite">{announcement}</p>
 </section>

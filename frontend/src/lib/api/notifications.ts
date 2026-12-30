@@ -1,4 +1,5 @@
 import { apiFetch } from '#lib/api/session.js';
+import { apiErrorFrom } from '#lib/errors/index.js';
 import type { PaginatedResponse } from '#lib/api/trades.js';
 
 const API_BASE = '/api/v1';
@@ -27,10 +28,7 @@ export interface AppNotification {
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
-	if (!response.ok) {
-		const body = await response.json().catch(() => ({ error: 'Ein Fehler ist aufgetreten.' }));
-		throw new Error(typeof body?.error === 'string' ? body.error : 'Ein Fehler ist aufgetreten.');
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 

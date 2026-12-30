@@ -29,11 +29,7 @@
 			{label}
 		</span>
 	</header>
-	<a
-		href={resolve(`trades/${trade.id}`)}
-		class="mt-4 inline-block text-sm font-semibold underline"
-		style="color: var(--color-brand-500);"
-	>
+	<a href={resolve(`trades/${trade.id}`)} class="link mt-4 inline-block text-sm font-semibold">
 		Details und Nachrichten
 	</a>
 </article>

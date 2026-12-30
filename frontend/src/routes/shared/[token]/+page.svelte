@@ -6,6 +6,8 @@
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import PageNavigation from '#lib/components/navigation/PageNavigation.svelte';
 	import { getConditionDefinition } from '#lib/collection/conditions.js';
+	import { errorMessage } from '#lib/errors/index.js';
+	import PageNotice from '#lib/components/ui/PageNotice.svelte';
 
 	const PER_PAGE = 60;
 
@@ -18,9 +20,12 @@
 	const token = $derived(page.params.token ?? '');
 	const totalPages = $derived(list ? Math.max(1, Math.ceil(list.total / PER_PAGE)) : 1);
 	const entryStatus = $derived(list?.list_type === 'wanted' ? 'wanted' : 'duplicate');
+	const notFound = $derived(!loading && !error && !list);
 	const heading = $derived(
 		!list
-			? 'Geteilte Liste'
+			? notFound
+				? 'Liste nicht gefunden'
+				: 'Geteilte Liste'
 			: `${list.list_type === 'wanted' ? 'Wunschliste' : 'Tauschliste'}${list.owner ? ` von ${list.owner.display_name}` : ''}`
 	);
 
@@ -45,7 +50,9 @@
 		} catch (cause) {
 			if (request !== latestRequest) return;
 			list = null;
-			error = cause instanceof Error ? cause.message : 'Liste konnte nicht geladen werden.';
+			// The next attempt asks for the same page.
+			currentPage = targetPage;
+			error = errorMessage(cause, 'Die Liste konnte nicht geladen werden.');
 		} finally {
 			if (request === latestRequest) loading = false;
 		}
@@ -58,33 +65,32 @@
 </svelte:head>
 
 <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-	<h1 class="mb-2 text-2xl font-bold" data-testid="shared-list-heading">{heading}</h1>
+	{#if !notFound && !error}
+		<h1 class="mb-2 text-2xl font-bold" data-testid="shared-list-heading">{heading}</h1>
+	{/if}
 
 	{#if loading && !list}
 		<p data-testid="shared-list-loading">Liste wird geladen …</p>
 	{:else if error}
-		<p role="alert" style="color: var(--color-error-foreground);">{error}</p>
-		<button
-			type="button"
-			class="mt-3 cursor-pointer text-sm underline"
-			onclick={() => load(token, currentPage)}
-		>
-			Erneut versuchen
-		</button>
+		<PageNotice
+			heading="Da ist etwas schiefgegangen"
+			text={error}
+			onretry={() => load(token, currentPage)}
+			testid="error-message"
+		/>
 	{:else if !list}
-		<section class="glass-elevated rounded-lg p-8 text-center" data-testid="shared-list-not-found">
-			<h2 class="text-xl font-semibold">Liste nicht gefunden</h2>
-			<p class="mt-2 text-sm" style="color: var(--text-secondary);">
-				Dieser Link ist ungültig oder die Liste wird nicht mehr geteilt.
-			</p>
-		</section>
+		<PageNotice
+			{heading}
+			text="Dieser Link ist ungültig oder die Liste wird nicht mehr geteilt."
+			testid="shared-list-not-found"
+		/>
 	{:else}
 		<p class="mb-6 text-sm" style="color: var(--text-secondary);">
 			{list.list_type === 'wanted'
 				? 'Diese Hefte werden gesucht.'
 				: 'Diese Hefte sind doppelt vorhanden und können getauscht werden.'}
 			{#if list.owner}
-				<a href={resolve(`users/${list.owner.id}`)} class="underline">Profil ansehen</a>
+				<a href={resolve(`users/${list.owner.id}`)} class="link">Profil ansehen</a>
 			{/if}
 		</p>
 
@@ -114,7 +120,7 @@
 								{entry.series_name} #{issueNumberLabel(entry)}
 							</p>
 							<h2 class="font-semibold break-words">
-								<a href={resolve(`issues/${entry.issue_id}`)} class="underline">{entry.title}</a>
+								<a href={resolve(`issues/${entry.issue_id}`)} class="link">{entry.title}</a>
 							</h2>
 							{#if numberedEditionLabel(entry, entryStatus)}
 								<p class="mt-2 text-xs break-words">{numberedEditionLabel(entry, entryStatus)}</p>

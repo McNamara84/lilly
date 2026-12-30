@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import AccountDeletionPage from '../src/routes/account/deletion/+page.svelte';
@@ -53,13 +54,17 @@ describe('Account deletion recovery page', () => {
 	});
 
 	it('offers a fresh login when the recovery cookie is missing', async () => {
-		mockFetchStatus.mockRejectedValue(new Error('Recovery required'));
+		mockFetchStatus.mockRejectedValue(
+			new ApiError(403, { code: 'ACCOUNT_DELETION_RECOVERY_REQUIRED' })
+		);
 
 		render(AccountDeletionPage);
 
 		expect(await screen.findByText(/Wiederherstellungszugang fehlt/)).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'Zur Anmeldung' })).toHaveAttribute('href', '/login');
-		expect(screen.getByRole('alert')).toHaveTextContent('Recovery required');
+		expect(screen.getByRole('alert')).toHaveTextContent(
+			'Hier läuft keine Kontolöschung, die du widerrufen kannst.'
+		);
 	});
 
 	it('uses a safe fallback when loading fails without an Error object', async () => {

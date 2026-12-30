@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import SecurityPage from '../src/routes/account/security/+page.svelte';
@@ -301,7 +302,7 @@ describe('reauthentication form', () => {
 		});
 		mocks.reauthentication.mockResolvedValue({ ...methods, two_factor: true });
 		mocks.password
-			.mockRejectedValueOnce(Object.assign(new Error('raw'), { code: 'TWO_FACTOR_CODE_INVALID' }))
+			.mockRejectedValueOnce(new ApiError(401, { code: 'TWO_FACTOR_CODE_INVALID' }))
 			.mockResolvedValue(undefined);
 		mocks.twoFactor.mockResolvedValue({
 			enabled: true,

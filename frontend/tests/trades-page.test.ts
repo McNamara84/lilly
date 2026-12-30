@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { act, render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import TradesPage from '../src/routes/trades/+page.svelte';
@@ -244,7 +245,7 @@ describe('Trades hub', () => {
 	});
 
 	it('validates item selection and reports proposal failures', async () => {
-		mocks.createTradeProposal.mockRejectedValueOnce(new Error('Vorschlag kollidiert'));
+		mocks.createTradeProposal.mockRejectedValueOnce(new UserError('Vorschlag kollidiert'));
 		render(TradesPage);
 		const user = userEvent.setup();
 
@@ -286,7 +287,7 @@ describe('Trades hub', () => {
 		expect(screen.getByText('Noch keine abgeschlossenen Tausche')).toBeInTheDocument();
 		empty.unmount();
 
-		mocks.fetchMatches.mockRejectedValueOnce(new Error('Matching nicht erreichbar'));
+		mocks.fetchMatches.mockRejectedValueOnce(new UserError('Matching nicht erreichbar'));
 		render(TradesPage);
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent('Matching nicht erreichbar')
@@ -298,7 +299,7 @@ describe('Trades hub', () => {
 		const failed = render(TradesPage);
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Tauschdaten konnten nicht geladen werden.'
+				'Die Tauschdaten konnten nicht geladen werden.'
 			)
 		);
 		failed.unmount();
@@ -503,7 +504,7 @@ describe('Trade cards', () => {
 
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Tauschvorschlag konnte nicht erstellt werden.'
+				'Der Tauschvorschlag konnte nicht erstellt werden.'
 			)
 		);
 		view.unmount();
@@ -680,7 +681,7 @@ describe('Trade list management pages', () => {
 	});
 
 	it('keeps entries visible and reports mutation failures', async () => {
-		mocks.updateCollectionEntry.mockRejectedValueOnce(new Error('Reserviert'));
+		mocks.updateCollectionEntry.mockRejectedValueOnce(new UserError('Reserviert'));
 		render(OffersPage);
 		const user = userEvent.setup();
 		await waitFor(() => expect(screen.getByTestId('offer-card')).toBeInTheDocument());
@@ -690,7 +691,7 @@ describe('Trade list management pages', () => {
 	});
 
 	it('shows list and fallback mutation errors', async () => {
-		mocks.fetchWantedEntries.mockRejectedValueOnce(new Error('Listenfehler'));
+		mocks.fetchWantedEntries.mockRejectedValueOnce(new UserError('Listenfehler'));
 		const failedList = render(WantedPage);
 		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Listenfehler'));
 		failedList.unmount();
@@ -702,7 +703,9 @@ describe('Trade list management pages', () => {
 		await waitFor(() => expect(screen.getByTestId('wanted-card')).toBeInTheDocument());
 		await user.click(screen.getByRole('button', { name: 'Entfernen' }));
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Wunsch konnte nicht entfernt werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Wunsch konnte nicht entfernt werden.'
+			)
 		);
 	});
 
@@ -753,7 +756,7 @@ describe('Trade list management pages', () => {
 		const failedOffers = render(OffersPage);
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Tauschangebote konnten nicht geladen werden.'
+				'Die Tauschangebote konnten nicht geladen werden.'
 			)
 		);
 		failedOffers.unmount();
@@ -765,7 +768,9 @@ describe('Trade list management pages', () => {
 		await waitFor(() => expect(screen.getByTestId('offer-card')).toBeInTheDocument());
 		await offerUser.click(screen.getByRole('button', { name: 'Nicht mehr tauschbar' }));
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Angebot konnte nicht entfernt werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Das Angebot konnte nicht entfernt werden.'
+			)
 		);
 		offerMutation.unmount();
 
@@ -773,13 +778,13 @@ describe('Trade list management pages', () => {
 		const failedWanted = render(WantedPage);
 		await waitFor(() =>
 			expect(screen.getByRole('alert')).toHaveTextContent(
-				'Wunschliste konnte nicht geladen werden.'
+				'Die Wunschliste konnte nicht geladen werden.'
 			)
 		);
 		failedWanted.unmount();
 
 		mocks.fetchWantedEntries.mockResolvedValue(page([wanted]));
-		mocks.deleteWantedEntry.mockRejectedValueOnce(new Error('Noch reserviert'));
+		mocks.deleteWantedEntry.mockRejectedValueOnce(new UserError('Noch reserviert'));
 		const wantedMutation = render(WantedPage);
 		const wantedUser = userEvent.setup();
 		await waitFor(() => expect(screen.getByTestId('wanted-card')).toBeInTheDocument());
@@ -789,7 +794,7 @@ describe('Trade list management pages', () => {
 	});
 
 	it('shows a typed offer-list error', async () => {
-		mocks.fetchTradeOffers.mockRejectedValueOnce(new Error('Angebotsliste gesperrt'));
+		mocks.fetchTradeOffers.mockRejectedValueOnce(new UserError('Angebotsliste gesperrt'));
 		const view = render(OffersPage);
 
 		await waitFor(() =>

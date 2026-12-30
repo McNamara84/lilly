@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/errors/index.js';
 import {
 	fetchNotifications,
 	fetchUnreadNotificationCount,
@@ -10,7 +11,7 @@ const mockFetch = vi.fn();
 globalThis.fetch = mockFetch;
 
 function response(data: unknown, status = 200) {
-	return { ok: status >= 200 && status < 300, json: vi.fn().mockResolvedValue(data) };
+	return Response.json(data, { status });
 }
 
 describe('Notifications API', () => {
@@ -52,20 +53,20 @@ describe('Notifications API', () => {
 
 	it('surfaces API errors', async () => {
 		mockFetch.mockResolvedValueOnce(response({ error: 'Nicht angemeldet' }, 401));
-		await expect(fetchUnreadNotificationCount()).rejects.toThrow('Nicht angemeldet');
+		await expect(fetchUnreadNotificationCount()).rejects.toMatchObject({ status: 401 });
 
 		mockFetch.mockResolvedValueOnce(response({ error: null }, 500));
-		await expect(fetchNotifications()).rejects.toThrow('Ein Fehler ist aufgetreten.');
+		await expect(fetchNotifications()).rejects.toBeInstanceOf(ApiError);
 		expect(mockFetch).toHaveBeenLastCalledWith('/api/v1/me/notifications', {
 			credentials: 'same-origin',
 			signal: undefined
 		});
 
 		mockFetch.mockResolvedValueOnce(response({ error: 'Nicht gefunden' }, 404));
-		await expect(markNotificationRead(99)).rejects.toThrow('Nicht gefunden');
+		await expect(markNotificationRead(99)).rejects.toMatchObject({ status: 404 });
 
 		mockFetch.mockResolvedValueOnce({ ok: false, json: vi.fn().mockRejectedValue('bad') });
-		await expect(markAllNotificationsRead()).rejects.toThrow('Ein Fehler ist aufgetreten.');
+		await expect(markAllNotificationsRead()).rejects.toBeInstanceOf(ApiError);
 	});
 
 	it('omits undefined list filters and forwards the count abort signal', async () => {

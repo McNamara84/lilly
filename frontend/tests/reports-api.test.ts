@@ -59,7 +59,7 @@ describe('reports API', () => {
 		[404, null, 'gibt es nicht mehr'],
 		[429, { retry_after_seconds: 60 }, 'Bitte warte eine Minute.'],
 		[429, { retry_after_seconds: 1800 }, 'Bitte warte 30 Minuten.'],
-		[429, null, 'Bitte warte eine Minute.'],
+		[429, null, 'Bitte warte einen Moment.'],
 		[500, { error: 'internal' }, 'versuche es später erneut']
 	])('explains the status %i with %j', async (status, body, message) => {
 		mockFetch.mockResolvedValueOnce(answer(status, body));

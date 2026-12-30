@@ -1,5 +1,7 @@
 import { fromStore, writable } from 'svelte/store';
+import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, UserError } from '#lib/errors/index.js';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import TradeDetailPage from '../src/routes/trades/[id]/+page.svelte';
@@ -206,7 +208,7 @@ describe('Trade detail page', () => {
 
 	it('reports typed and fallback completion errors', async () => {
 		mocks.fetchTrade.mockResolvedValue(acceptedTrade);
-		mocks.completeTrade.mockRejectedValueOnce(new Error('Sammlung wurde verändert'));
+		mocks.completeTrade.mockRejectedValueOnce(new UserError('Sammlung wurde verändert'));
 		const typed = render(TradeDetailPage);
 		const typedUser = userEvent.setup();
 		await typedUser.click(
@@ -227,7 +229,7 @@ describe('Trade detail page', () => {
 		await fallbackUser.click(screen.getByTestId('confirm-button'));
 		await waitFor(() =>
 			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
-				'Das hat gerade nicht funktioniert.'
+				'Das hat nicht geklappt. Bitte versuche es erneut.'
 			)
 		);
 		fallback.unmount();
@@ -267,7 +269,7 @@ describe('Trade detail page', () => {
 	});
 
 	it('reports action, load and invalid-ID errors', async () => {
-		mocks.acceptTrade.mockRejectedValueOnce(new Error('Bereits reserviert'));
+		mocks.acceptTrade.mockRejectedValueOnce(new UserError('Bereits reserviert'));
 		const actionFailure = render(TradeDetailPage);
 		const user = userEvent.setup();
 		await screen.findByRole('button', { name: 'Tausch annehmen' });
@@ -278,15 +280,61 @@ describe('Trade detail page', () => {
 		mocks.fetchTrade.mockRejectedValueOnce('offline');
 		const loadFailure = render(TradeDetailPage);
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Tausch konnte nicht geladen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent('Der Tausch konnte nicht geladen werden.')
 		);
+		await user.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Tausch mit Mira');
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 		loadFailure.unmount();
+	});
 
-		mockPage.set({ params: { id: 'invalid' } });
+	it.each(['8', 'invalid', '4294967296'])('explains that there is no trade "%s"', async (id) => {
+		mocks.fetchTrade.mockRejectedValue(new ApiError(404, { code: 'not_found' }));
+		mockPage.set({ params: { id } });
 		render(TradeDetailPage);
-		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Ungültige Tausch-ID.')
+		expect(await screen.findByTestId('trade-not-found')).toHaveTextContent(
+			'Diesen Tausch gibt es nicht, oder du bist nicht daran beteiligt.'
 		);
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Tausch nicht gefunden');
+		expect(document.title).toBe('Tausch nicht gefunden – LILLY');
+		expect(screen.queryByTestId('message-thread')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+		expect(mocks.fetchTrade).toHaveBeenCalledTimes(id === '8' ? 1 : 0);
+	});
+
+	it('does not keep a trade on the page of another one', async () => {
+		render(TradeDetailPage);
+		await screen.findByRole('heading', { name: 'Tausch mit Mira' });
+		const late = Promise.withResolvers<unknown>();
+		mocks.fetchTrade
+			.mockReturnValueOnce(late.promise)
+			.mockRejectedValueOnce(new ApiError(404, { code: 'not_found' }));
+		mockPage.set({ params: { id: '9' } });
+		expect(await screen.findByText('Tausch wird geladen …')).toBeInTheDocument();
+		mockPage.set({ params: { id: '10' } });
+		await screen.findByTestId('trade-not-found');
+
+		late.resolve({ ...proposedTrade, id: 9 });
+		await late.promise;
+		await Promise.resolve();
+		expect(screen.getByTestId('trade-not-found')).toBeInTheDocument();
+	});
+
+	it('ignores a late failure of the trade that was left', async () => {
+		const late = Promise.withResolvers<unknown>();
+		mocks.fetchTrade
+			.mockReturnValueOnce(late.promise)
+			.mockResolvedValueOnce({ ...proposedTrade, id: 9 });
+		render(TradeDetailPage);
+		await waitFor(() => expect(mocks.fetchTrade).toHaveBeenCalledWith(8));
+		mockPage.set({ params: { id: '9' } });
+		await screen.findByRole('heading', { name: 'Tausch mit Mira' });
+
+		late.reject(new ApiError(404, { code: 'not_found' }));
+		await late.promise.catch(() => undefined);
+		await tick();
+		expect(screen.getByRole('heading', { name: 'Tausch mit Mira' })).toBeInTheDocument();
+		expect(screen.queryByTestId('trade-not-found')).not.toBeInTheDocument();
 	});
 
 	it('redirects anonymous users and rejects zero as an id', async () => {
@@ -303,9 +351,7 @@ describe('Trade detail page', () => {
 		mocks.getAuthState.mockReturnValue(authState());
 		mockPage.set({ params: { id: '0' } });
 		const invalid = render(TradeDetailPage);
-		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Ungültige Tausch-ID.')
-		);
+		expect(await screen.findByTestId('trade-not-found')).toBeInTheDocument();
 		expect(mocks.fetchTrade).not.toHaveBeenCalled();
 		invalid.unmount();
 	});
@@ -326,10 +372,12 @@ describe('Trade detail page', () => {
 		expect(screen.getByText('Tausch wird geladen …')).toBeInTheDocument();
 		pending.unmount();
 
-		mocks.fetchTrade.mockRejectedValueOnce(new Error('Tausch nicht verfügbar'));
+		mocks.fetchTrade.mockRejectedValueOnce(new ApiError(500, { code: 'internal_error' }));
 		const failed = render(TradeDetailPage);
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Tausch nicht verfügbar')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Tausch konnte nicht geladen werden. Bitte versuche es in ein paar Minuten erneut.'
+			)
 		);
 		failed.unmount();
 	});
@@ -340,7 +388,9 @@ describe('Trade detail page', () => {
 		const acceptUser = userEvent.setup();
 		await acceptUser.click(await screen.findByRole('button', { name: 'Tausch annehmen' }));
 		await waitFor(() =>
-			expect(screen.getByRole('alert')).toHaveTextContent('Tausch konnte nicht angenommen werden.')
+			expect(screen.getByRole('alert')).toHaveTextContent(
+				'Der Tausch konnte nicht angenommen werden.'
+			)
 		);
 		acceptFailure.unmount();
 
@@ -351,14 +401,14 @@ describe('Trade detail page', () => {
 		await cancelUser.click(screen.getByTestId('confirm-button'));
 		await waitFor(() =>
 			expect(screen.getByTestId('confirm-error')).toHaveTextContent(
-				'Das hat gerade nicht funktioniert.'
+				'Das hat nicht geklappt. Bitte versuche es erneut.'
 			)
 		);
 		cancelFailure.unmount();
 	});
 
 	it('shows a typed cancel error', async () => {
-		mocks.cancelTrade.mockRejectedValueOnce(new Error('Abbruch gesperrt'));
+		mocks.cancelTrade.mockRejectedValueOnce(new UserError('Abbruch gesperrt'));
 		const view = render(TradeDetailPage);
 		const user = userEvent.setup();
 		await user.click(await screen.findByTestId('cancel-trade-button'));
@@ -691,7 +741,7 @@ describe('Trade partner rating', () => {
 	});
 
 	it.each([
-		[new Error('Only completed trades can be rated'), 'Only completed trades can be rated'],
+		[new ApiError(409, { code: 'conflict' }), 'Bitte lade die Seite neu.'],
 		['untyped failure', 'Bewertung konnte nicht zurückgezogen werden.']
 	])('reports a failed change and keeps the rating (%s)', async (cause, expected) => {
 		mocks.fetchTrade.mockResolvedValue({ ...completedTrade, my_rating: rating });

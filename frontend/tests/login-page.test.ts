@@ -1,6 +1,7 @@
 import { tick } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ApiError, UserError } from '#lib/errors/index.js';
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import LoginPage from '../src/routes/login/+page.svelte';
@@ -187,7 +188,7 @@ describe('Login Page', () => {
 	it('reports OAuth startup errors and resets the loading state', async () => {
 		const { fetchAuthOptions, startOAuth } = await import('#lib/api/auth.js');
 		vi.mocked(fetchAuthOptions).mockResolvedValue(options({ google: true }));
-		vi.mocked(startOAuth).mockRejectedValue(new Error('OAuth-Start fehlgeschlagen'));
+		vi.mocked(startOAuth).mockRejectedValue(new UserError('OAuth-Start fehlgeschlagen'));
 		render(LoginPage);
 		const google = await screen.findByTestId('oauth-google');
 
@@ -219,7 +220,7 @@ describe('Login Page', () => {
 		await userEvent.setup().click(google);
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(
-			'OAuth konnte nicht gestartet werden.'
+			'Die Anmeldung über den Anbieter konnte nicht gestartet werden.'
 		);
 	});
 
@@ -537,7 +538,7 @@ describe('Login Page', () => {
 	it('shows error message on failed login', async () => {
 		const { login } = await import('#lib/api/auth.js');
 		const mockLogin = vi.mocked(login);
-		mockLogin.mockRejectedValue(new Error('Invalid email or password'));
+		mockLogin.mockRejectedValue(new ApiError(401, { code: 'LOGIN_FAILED' }));
 
 		render(LoginPage);
 		const user = userEvent.setup();
@@ -547,14 +548,13 @@ describe('Login Page', () => {
 		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		const errorAlert = await screen.findByRole('alert');
-		expect(errorAlert).toHaveTextContent(/Invalid email or password/i);
+		expect(errorAlert).toHaveTextContent('E-Mail-Adresse oder Passwort stimmt nicht.');
 	});
 
 	it('shows resend verification button when email is not verified', async () => {
 		const { login } = await import('#lib/api/auth.js');
 		const mockLogin = vi.mocked(login);
-		const error = new Error('Email not verified') as Error & { code?: string };
-		error.code = 'EMAIL_NOT_VERIFIED';
+		const error = new ApiError(403, { code: 'EMAIL_NOT_VERIFIED' });
 		mockLogin.mockRejectedValue(error);
 
 		render(LoginPage);
@@ -573,8 +573,7 @@ describe('Login Page', () => {
 		const mockLogin = vi.mocked(login);
 		const mockResend = vi.mocked(resendVerification);
 
-		const error = new Error('Email not verified') as Error & { code?: string };
-		error.code = 'EMAIL_NOT_VERIFIED';
+		const error = new ApiError(403, { code: 'EMAIL_NOT_VERIFIED' });
 		mockLogin.mockRejectedValue(error);
 		mockResend.mockResolvedValue(undefined);
 
@@ -594,8 +593,7 @@ describe('Login Page', () => {
 
 	it('keeps the resend response indistinguishable when delivery fails', async () => {
 		const { login, resendVerification } = await import('#lib/api/auth.js');
-		const error = new Error('Email not verified') as Error & { code?: string };
-		error.code = 'EMAIL_NOT_VERIFIED';
+		const error = new ApiError(403, { code: 'EMAIL_NOT_VERIFIED' });
 		vi.mocked(login).mockRejectedValue(error);
 		vi.mocked(resendVerification).mockRejectedValue(new Error('Delivery failed'));
 		render(LoginPage);
@@ -612,7 +610,7 @@ describe('Login Page', () => {
 	it('shows generic error message on login failure without code', async () => {
 		const { login } = await import('#lib/api/auth.js');
 		const mockLogin = vi.mocked(login);
-		mockLogin.mockRejectedValue(new Error(''));
+		mockLogin.mockRejectedValue(new Error('Unexpected token'));
 
 		render(LoginPage);
 		const user = userEvent.setup();
@@ -622,7 +620,9 @@ describe('Login Page', () => {
 		await user.click(screen.getByRole('button', { name: /^anmelden$/i }));
 
 		const errorAlert = await screen.findByRole('alert');
-		expect(errorAlert).toHaveTextContent(/unerwarteter Fehler/i);
+		expect(errorAlert).toHaveTextContent(
+			'Die Anmeldung hat nicht geklappt. Bitte versuche es erneut.'
+		);
 	});
 
 	it('does not submit form when fields are invalid', async () => {
@@ -643,8 +643,7 @@ describe('Login Page', () => {
 		const mockLogin = vi.mocked(login);
 		const mockResend = vi.mocked(resendVerification);
 
-		const error = new Error('Email not verified') as Error & { code?: string };
-		error.code = 'EMAIL_NOT_VERIFIED';
+		const error = new ApiError(403, { code: 'EMAIL_NOT_VERIFIED' });
 		mockLogin.mockRejectedValue(error);
 
 		render(LoginPage);

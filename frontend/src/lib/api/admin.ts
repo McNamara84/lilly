@@ -1,4 +1,5 @@
 import { apiFetch } from '#lib/api/session.js';
+import { apiErrorFrom } from '#lib/errors/index.js';
 
 const API_BASE = '/api/v1';
 
@@ -272,30 +273,8 @@ export interface ActivationResponse {
 	event: PublicationEvent | null;
 }
 
-export class AdminApiError extends Error {
-	constructor(
-		message: string,
-		public readonly status: number,
-		public readonly code: string | null
-	) {
-		super(message);
-		this.name = 'AdminApiError';
-	}
-}
-
 async function handleResponse<T>(response: Response): Promise<T> {
-	if (!response.ok) {
-		const errorBody = await response
-			.json()
-			.catch(() => ({ error: 'An unexpected error occurred' }));
-		throw new AdminApiError(
-			typeof errorBody?.error === 'string' && errorBody.error
-				? errorBody.error
-				: 'An unexpected error occurred',
-			response.status,
-			typeof errorBody?.code === 'string' ? errorBody.code : null
-		);
-	}
+	if (!response.ok) throw await apiErrorFrom(response);
 	return response.json();
 }
 

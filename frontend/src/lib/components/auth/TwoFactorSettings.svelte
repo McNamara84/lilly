@@ -10,7 +10,7 @@
 		type TwoFactorStatus
 	} from '#lib/api/two-factor.js';
 	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
-	import { twoFactorErrorMessage } from '#lib/two-factor/errors.js';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
 	type Change = 'replace' | 'renew' | 'disable';
@@ -92,7 +92,7 @@
 			const failure = (cause as { code?: string } | null)?.code;
 			if (failure === 'RECENT_AUTH_REQUIRED') onreauthenticate();
 			if (failure === 'TWO_FACTOR_SETUP_INVALID') setup = null;
-			error = twoFactorErrorMessage(cause);
+			error = errorMessage(cause, 'Das hat nicht geklappt.');
 			code = '';
 		} finally {
 			busy = false;
@@ -290,7 +290,7 @@
 			<p>
 				<!-- An app link, not a page of LILLY. -->
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-				<a href={setup.otpauth_uri} class="underline" data-testid="two-factor-app-link">
+				<a href={setup.otpauth_uri} class="link" data-testid="two-factor-app-link">
 					In der Authenticator-App öffnen
 				</a>
 			</p>

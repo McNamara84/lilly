@@ -60,7 +60,7 @@ test.describe('Profile Visibility and Public Notes', () => {
 
 			await page.getByTestId('collection-public-toggle').check();
 			await page.getByTestId('save-visibility').click();
-			await expect(page.getByTestId('profile-success')).toHaveText('Sichtbarkeit gespeichert.');
+			await expect(page.getByTestId('visibility-message')).toHaveText('Sichtbarkeit gespeichert.');
 
 			const saved = await ownProfile(page);
 			expect(saved.profile_public).toBe(false);
@@ -145,7 +145,7 @@ test.describe('Profile Visibility and Public Notes', () => {
 			await page.getByTestId('profile-display-name-input').fill('  E2E Sammlerin  ');
 			await page.getByTestId('profile-location-input').fill('  Hamburg  ');
 			await page.getByTestId('save-profile').click();
-			await expect(page.getByTestId('profile-success')).toHaveText('Profildaten gespeichert.');
+			await expect(page.getByTestId('profile-message')).toHaveText('Profildaten gespeichert.');
 
 			await page.getByTestId('profile-avatar-input').setInputFiles({
 				name: 'avatar.png',

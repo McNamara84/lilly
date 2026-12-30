@@ -842,6 +842,36 @@ anbietet, und stellt sie per E-Mail zu.
 - **Aufbewahrung:** Text und Antwortangaben werden nach der letzten erfolgreichen Zustellung gelöscht,
   spätestens nach 14 Tagen. Die Zustellvermerke folgen nach 30 Tagen.
 
+### 5.6 Vom Fehler zur Meldung
+
+Die API spricht Englisch mit Entwicklern, die Oberfläche Deutsch mit Mitgliedern. Verbunden sind beide
+nur durch einen stabilen Code:
+
+1. **Backend:** Jede Fehlerantwort enthält `code` und einen englischen Text `error`. Die Liste aller
+   Codes steht in `backend/src/error_codes.rs`. Fehler ohne eigenen Code tragen den allgemeinen Code
+   ihres Status, etwa `not_found`.
+2. **API-Client:** Die Module in `frontend/src/lib/api/` machen aus einer Fehlerantwort einen `ApiError`
+   mit Status, Code, abgelehnten Feldern und Wartezeit. Den englischen Text verwerfen sie.
+3. **Meldung:** `errorMessage(cause, satz)` aus `lib/errors/` liefert den deutschen Text. Kennt
+   `messages.ts` den Code, gilt dessen Text. Sonst nennt die Seite, was nicht ging, und der Status oder
+   eine fehlende Verbindung bestimmt den nächsten Schritt. Texte aus dem Frontend selbst sind
+   `UserError` und erscheinen unverändert.
+4. **Anzeige:** `ActionMessage` am Knopf oder `PageNotice` anstelle des Inhalts, siehe
+   [UI/UX-Konzept](uxdesign.md#74-meldungen).
+
+Drei Wächter halten den Weg geschlossen:
+
+- **Vertrag:** `openapi.json` zählt alle Codes am Schema `ApiError` auf. Ein Code, der nicht auf der
+  Liste steht, bricht in Tests und Entwicklung ab. `scripts/openapi.py --check` bemerkt, wenn der
+  Vertrag nicht mehr zur Liste passt.
+- **Übersetzung:** `tests/errors.test.ts` vergleicht die Aufzählung mit `messages.ts`. Ein neuer Code
+  ohne deutschen Text lässt den Test scheitern, außer er wiederholt nur den Status.
+- **Komponenten:** `tests/error-usage.test.ts` verbietet, dass Seiten und Komponenten den rohen Text
+  eines Fehlers anzeigen.
+
+Eine neue Fehlerursache braucht also einen Eintrag in `error_codes.rs`, den neu erzeugten Vertrag und
+einen Text in `messages.ts`.
+
 ---
 
 ## 6. Datenimport-Architektur
@@ -967,7 +997,7 @@ SvelteKit baut `frontend/src/service-worker/index.ts` zusammen mit dem versionie
 - **Übersicht:** Die App speichert die vier zuletzt vom Server geladenen Kennzahlen der Sammlung mit dem Abrufzeitpunkt pro Benutzer in `metadata`. Offline zeigt sie diesen Stand mit Datum und Uhrzeit. Noch nicht übertragene Änderungen sind darin nicht enthalten. Ohne gespeicherte Werte stehen dort Striche. Scheitert nur die Abfrage, obwohl das Gerät online ist, nennt die Übersicht den Server als nicht erreichbar und bietet einen neuen Versuch an. Nach der Synchronisierung lädt die App die Statistik neu; bis zur Antwort bleiben die bisherigen Werte stehen.
 - **Offline-Auth:** Nur ein echter Netzwerkfehler darf den zuletzt online bestätigten Benutzerkontext wiederherstellen. Eine 401-/Refresh-Ablehnung öffnet niemals eine Offline-Sitzung.
 - **Schreiben:** Eintrag und Mutation werden in einer gemeinsamen IndexedDB-Transaktion mit Client-UUID und Basisrevision gespeichert. Pakete enthalten höchstens 100 Mutationen. Bereits versuchte Payloads bleiben unveränderlich; spätere Änderungen hängen mit neuer UUID von der bestätigten Server-ID/Revision ab. Fehlt ein Heft im lokalen Katalog, etwa kurz nach der Freigabe einer Auflage, speichert die App es direkt über den Server. Eine pro Benutzer atomar beanspruchte Sperre koordiniert Tabs (60 Sekunden Laufzeit, Verlängerung alle 20 Sekunden); nach einem Tab-Abbruch ist sie wieder übernehmbar. Snapshots und Listen erhalten offene Änderungen, Konflikte und deren Katalogreferenzen. Sync startet beim App-Start, beim `online`-Ereignis und manuell. Alle fünf Sekunden werden ausstehende Änderungen erneut übertragen oder die Erreichbarkeit geprüft.
-- **Idempotenz und Konflikte:** Das Backend speichert `(user_id, mutation_id)` samt Request-Fingerprint und Ergebnis. Wiederholungen ändern nichts doppelt; veraltete Revisionen werden geparkt. Der Nutzer entscheidet sichtbar zwischen Serverstand und erneutem Anwenden des lokalen Stands.
+- **Idempotenz und Konflikte:** Das Backend speichert `(user_id, mutation_id)` samt Request-Fingerprint und Ergebnis. Wiederholungen ändern nichts doppelt; veraltete Revisionen werden geparkt. Der Nutzer entscheidet sichtbar zwischen Serverstand und erneutem Anwenden des lokalen Stands. Lehnt der Server eine Änderung schon beim Speichern ab, meldet die Seite das zusätzlich als Fehler und behält die Eingaben. Antwortet er dagegen mit 429 oder 5xx, bleibt die Änderung wie ohne Verbindung in der Warteschlange und gilt als auf dem Gerät gespeichert; ein zweiter Versuch würde sonst ein doppeltes Exemplar anlegen.
 - **Listen nach der Synchronisierung:** Sammlung und Serienraster laden ihre Einträge neu, sobald Änderungen bestätigt oder geparkt sind oder ein Konflikt gelöst ist. Das gilt auch, wenn ein anderer Tab sie übertragen hat. Bestätigt der Server eine Änderung schon beim Speichern, zeigt die Seite sie selbst an; das Serienraster lädt dann nichts neu. Die bisherigen Einträge bleiben bis zur Antwort stehen, und ein offenes Detailfenster behält ungespeicherte Eingaben. Ändert es einen Eintrag, der offline angelegt und inzwischen übertragen wurde, verwendet die App dessen bestätigte Server-ID.
 - **Offline-Suche:** Sie ignoriert Groß- und Kleinschreibung sowie Akzente wie die Kollation der Datenbank, damit online und offline dieselben Hefte erscheinen. `%`, `_` und `\` gelten in beiden Fällen als normale Zeichen.
 - **Logout:** Bei ausstehenden Änderungen oder Konflikten wird vor dem Löschen eine Bestätigung verlangt. Profilkontext, Sammlung, Queue, Konflikte und Metadaten werden benutzerbezogen gelöscht; BroadcastChannel deaktiviert weitere Tabs. Ein synchrones Sperrmerkmal verhindert Offline-Wiederherstellung auch bei fehlgeschlagener IndexedDB-Bereinigung. Laufende Antworten sind an die Sitzungsversion gebunden. Löschfehler werden sichtbar gemeldet; eine erneute ausdrückliche Anmeldung darf die Identität wieder aktivieren. Der gemeinsame App-Cache darf bestehen bleiben.
@@ -1089,6 +1119,7 @@ lilly/
 │   │   │   ├── components/   # Wiederverwendbare UI-Komponenten
 │   │   │   ├── stores/       # Gemeinsamer Zustand (z. B. Auth)
 │   │   │   ├── offline/      # IndexedDB, Mutationswarteschlange, Synchronisation
+│   │   │   ├── errors/       # Fehlerklassen und deutsche Texte je Code
 │   │   │   └── api/          # API-Client (fetch-Wrapper)
 │   │   └── service-worker.ts
 │   ├── static/               # Statische Assets, PWA-Manifest

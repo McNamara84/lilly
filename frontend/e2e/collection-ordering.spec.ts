@@ -67,7 +67,7 @@ const orderingTest = test.extend<{ orderingEntries: void }>({
 				await page.route('**/api/v1/me/collection/sync', (route) =>
 					route.fulfill({
 						status: 500,
-						json: { error: 'Synchronization paused by the ordering test' }
+						json: { error: 'Synchronization paused by the ordering test', code: 'internal_error' }
 					})
 				);
 				const response = await page.request.get('/api/v1/me/collection/offline-snapshot');

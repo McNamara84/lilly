@@ -1,11 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import {
-		AdminApiError,
-		cancelOneSidedTrade,
-		fetchOneSidedTrades,
-		type OneSidedTrades
-	} from '#lib/api/admin.js';
+	import { cancelOneSidedTrade, fetchOneSidedTrades, type OneSidedTrades } from '#lib/api/admin.js';
+	import { ApiError } from '#lib/errors/index.js';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
 
@@ -44,7 +40,7 @@
 			await cancelOneSidedTrade(id);
 			message = `Tausch Nr. ${id} wurde beendet.`;
 		} catch (cause) {
-			if (!(cause instanceof AdminApiError) || cause.code !== 'trade_not_one_sided') throw cause;
+			if (!(cause instanceof ApiError) || cause.code !== 'trade_not_one_sided') throw cause;
 			message = 'Dieser Tausch wartet nicht mehr auf eine Bestätigung.';
 		}
 		await load();
@@ -78,12 +74,7 @@
 </p>
 
 {#if loadFailed}
-	<div
-		class="mb-4 rounded-lg p-4"
-		style="background-color: var(--color-error-100); color: var(--color-error-700);"
-		role="alert"
-		data-testid="error-message"
-	>
+	<div class="notice-error mb-4 rounded-lg p-4" role="alert" data-testid="error-message">
 		Die Tausche konnten nicht geladen werden.
 		<button class="cursor-pointer underline" onclick={load}>Erneut versuchen</button>
 	</div>

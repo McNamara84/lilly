@@ -334,10 +334,13 @@ pub async fn retry_import(
         previous.status.as_str(),
         "failed" | "cancelled" | "interrupted"
     ) {
-        return Err(AppError::Conflict(format!(
-            "Import job {job_id} cannot be retried from status '{}'",
-            previous.status
-        )));
+        return Err(conflict(
+            "import_not_retryable",
+            format!(
+                "Import job {job_id} cannot be retried from status '{}'",
+                previous.status
+            ),
+        ));
     }
     start_import_linked(
         state,
@@ -364,9 +367,7 @@ async fn start_import_linked(
     if let Some(scheduled_for) = scheduled_for
         && import_jobs::has_scheduled_job(&state.pool, adapter_name, scheduled_for).await?
     {
-        return Err(AppError::Conflict(format!(
-            "Scheduled import already exists for adapter '{adapter_name}' at {scheduled_for} UTC"
-        )));
+        return Err(already_scheduled());
     }
 
     let series_id = resolve_series_for_source(&state, descriptor).await?;
@@ -380,7 +381,8 @@ async fn start_import_linked(
                 .as_deref()
                 .is_some_and(|source_key| source_key != descriptor.source_key)
         {
-            return Err(AppError::Conflict(
+            return Err(conflict(
+                "import_not_retryable",
                 "Retry source does not match the original import".to_string(),
             ));
         }
@@ -401,7 +403,10 @@ async fn start_import_linked(
     .await
     .map_err(map_job_creation_error)?
     .ok_or_else(|| {
-        AppError::Conflict("An import is already running for this series".to_string())
+        conflict(
+            "import_in_progress",
+            "An import is already running for this series".to_string(),
+        )
     })?;
 
     spawn_import_task(
@@ -466,11 +471,33 @@ fn spawn_import_task(
     });
 }
 
+fn conflict(code: &str, message: String) -> AppError {
+    AppError::ConflictWithCode {
+        message,
+        code: code.to_string(),
+    }
+}
+
+fn already_scheduled() -> AppError {
+    conflict(
+        "import_already_scheduled",
+        "This scheduled import already exists".to_string(),
+    )
+}
+
+/// The series in the database and the source of the adapter do not belong together.
+fn source_conflict(message: String) -> AppError {
+    AppError::BadRequestWithCode {
+        message,
+        code: "import_source_conflict".to_string(),
+    }
+}
+
 fn map_job_creation_error(error: sqlx::Error) -> AppError {
     if let sqlx::Error::Database(ref database_error) = error
         && database_error.kind() == sqlx::error::ErrorKind::UniqueViolation
     {
-        return AppError::Conflict("This scheduled import already exists".to_string());
+        return already_scheduled();
     }
     AppError::from(error)
 }
@@ -487,7 +514,7 @@ async fn resolve_series_for_source(
     .await?
     {
         if existing.slug != descriptor.series_slug {
-            return Err(AppError::BadRequest(format!(
+            return Err(source_conflict(format!(
                 "Source '{}' is already assigned to series '{}'",
                 descriptor.source_key, existing.slug
             )));
@@ -518,7 +545,7 @@ async fn resolve_series_for_source(
                 return Ok(existing.id);
             }
             _ => {
-                return Err(AppError::BadRequest(format!(
+                return Err(source_conflict(format!(
                     "Series '{}' is assigned to a different source",
                     descriptor.series_slug
                 )));
@@ -2499,7 +2526,11 @@ pub(super) mod tests {
 
         let job = tokio::time::timeout(
             Duration::from_secs(1),
-            start_import(state, "blocking-test", ImportTrigger::Manual { user_id }),
+            start_import(
+                state.clone(),
+                "blocking-test",
+                ImportTrigger::Manual { user_id },
+            ),
         )
         .await
         .expect("job start must not wait for the blocked adapter fetch")
@@ -2507,6 +2538,22 @@ pub(super) mod tests {
         tokio::time::timeout(Duration::from_secs(1), entered_fetch.notified())
             .await
             .expect("background worker must enter the adapter fetch");
+
+        let manual = || ImportTrigger::Manual { user_id };
+        assert_eq!(
+            start_import(state.clone(), "blocking-test", manual())
+                .await
+                .unwrap_err()
+                .code(),
+            "import_in_progress"
+        );
+        assert_eq!(
+            retry_import(state.clone(), job.id, user_id)
+                .await
+                .unwrap_err()
+                .code(),
+            "import_not_retryable"
+        );
 
         assert!(
             import_jobs::request_import_cancellation(&pool, job.id, user_id)
@@ -2529,6 +2576,57 @@ pub(super) mod tests {
         }
         assert_eq!(final_status, "cancelled");
         assert_eq!(stored_issue_count(&pool, job.series_id).await, 0);
+
+        let scheduled = ImportTrigger::Scheduled {
+            scheduled_for: DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+        };
+        sqlx::query(
+            "UPDATE import_jobs SET trigger_type = 'scheduled', scheduled_for = ? WHERE id = ?",
+        )
+        .bind(scheduled.database_values().2)
+        .bind(job.id)
+        .execute(&pool)
+        .await
+        .expect("job must become a scheduled one");
+        assert_eq!(
+            start_import(state.clone(), "blocking-test", scheduled)
+                .await
+                .unwrap_err()
+                .code(),
+            "import_already_scheduled"
+        );
+
+        sqlx::query("UPDATE import_jobs SET source_key = 'another-wiki' WHERE id = ?")
+            .bind(job.id)
+            .execute(&pool)
+            .await
+            .expect("job source must be changeable");
+        assert_eq!(
+            retry_import(state.clone(), job.id, user_id)
+                .await
+                .unwrap_err()
+                .code(),
+            "import_not_retryable"
+        );
+
+        for change in [
+            "UPDATE series SET slug = 'blocking-import-renamed' WHERE id = ?",
+            "UPDATE series SET slug = 'blocking-import-test', source_record_id = 'Series:Other' \
+             WHERE id = ?",
+        ] {
+            sqlx::query(change)
+                .bind(job.series_id)
+                .execute(&pool)
+                .await
+                .expect("series source must be changeable");
+            assert_eq!(
+                start_import(state.clone(), "blocking-test", manual())
+                    .await
+                    .unwrap_err()
+                    .code(),
+                "import_source_conflict"
+            );
+        }
 
         sqlx::query("DELETE FROM series WHERE id = ?")
             .bind(job.series_id)

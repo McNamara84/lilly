@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import { fetchMessageThreads, type MessageThreadSummary } from '#lib/api/messages.js';
 	import { parseApiTimestamp } from '#lib/utils/api-timestamp.js';
@@ -23,7 +24,7 @@
 		try {
 			threads = (await fetchMessageThreads({ per_page: 100 })).data;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Nachrichten konnten nicht geladen werden.';
+			error = errorMessage(cause, 'Die Nachrichten konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -36,7 +37,9 @@
 	<p class="mt-1 text-sm" style="color: var(--text-secondary);">
 		Unterhaltungen zu deinen Tauschen.
 	</p>
-	{#if error}<p class="mt-5" role="alert" style="color: var(--color-error);">{error}</p>{/if}
+	{#if error}<p class="mt-5" role="alert" style="color: var(--color-error-foreground);">
+			{error}
+		</p>{/if}
 	{#if loading}
 		<p class="mt-6">Nachrichten werden geladen …</p>
 	{:else if threads.length === 0}

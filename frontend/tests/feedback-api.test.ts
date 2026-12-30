@@ -55,7 +55,7 @@ describe('feedback API client', () => {
 	it.each([
 		[400, { fields: { message: 'x' } }, 'Bitte prüfe deine Eingaben.'],
 		[429, { retry_after_seconds: 1800 }, 'Bitte warte 30 Minuten.'],
-		[429, {}, 'Bitte warte eine Minute.'],
+		[429, {}, 'Bitte warte einen Moment.'],
 		[503, { error: 'internal' }, 'Bitte versuche es später erneut.']
 	])('explains status %i without technical details', async (status, body, message) => {
 		fetchMock.mockResolvedValue(answer(status, body));

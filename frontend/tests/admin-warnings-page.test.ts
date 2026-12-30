@@ -97,13 +97,19 @@ describe('admin warnings page', () => {
 			]
 		});
 		const [incomplete, failed, edition] = screen.getAllByTestId('series-warning');
-		expect(edition).toHaveTextContent('2. Auflage, Unbekannter Roman: No record for 7');
-		expect(incomplete).toHaveTextContent('Lücke in der Nummernfolge: Not listed: 3–4');
+		expect(edition).toHaveTextContent(
+			'2. Auflage, Unbekannter Roman. Technische Details: No record for 7'
+		);
+		expect(incomplete).toHaveTextContent(
+			'Lücke in der Nummernfolge. Technische Details: Not listed: 3–4'
+		);
 		expect(incomplete).toHaveTextContent('Die Serie bleibt sichtbar.');
 		expect(incomplete.querySelector('a')).toHaveAttribute('href', '/admin/import/12');
 		expect(failed).toHaveTextContent(
-			'Der letzte Import ist fehlgeschlagen: Failed to fetch issue list'
+			'Der letzte Import ist fehlgeschlagen. Technische Details: Failed to fetch issue list'
 		);
+		expect(screen.getByText('Failed to fetch issue list')).toHaveAttribute('lang', 'en');
+		expect(screen.getByText('No record for 7')).toHaveAttribute('lang', 'en');
 	});
 
 	it('sends a failed feedback mail again and updates the list', async () => {

@@ -201,8 +201,7 @@
 				selectedEdition = '';
 				reportSelection();
 			}}
-			class="min-w-0 flex-1 rounded-lg px-3 py-1.5 text-sm"
-			style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
+			class="input min-h-0 py-1.5 min-w-0 flex-1 text-sm"
 		>
 			<option value="">Alle Serien</option>
 			{#each series_options as series (series.slug)}
@@ -278,8 +277,7 @@
 					id="filter-edition"
 					bind:value={selectedEdition}
 					onchange={reportSelection}
-					class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm roomy:w-auto"
-					style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
+					class="input min-h-0 py-1.5 mt-1 block w-full text-sm roomy:w-auto"
 					data-testid="edition-filter"
 				>
 					<option value="">Alle Auflagen</option>
@@ -297,8 +295,7 @@
 					id="filter-sort"
 					bind:value={selectedSort}
 					onchange={reportSelection}
-					class="min-w-0 flex-1 rounded-lg px-3 py-1.5 text-sm"
-					style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
+					class="input min-h-0 py-1.5 min-w-0 flex-1 text-sm"
 				>
 					{#each SORT_OPTIONS as option (option.value)}
 						<option value={option.value}>{option.label}</option>
@@ -331,8 +328,7 @@
 				inputmode="numeric"
 				bind:value={issueNumber}
 				oninput={() => reportTyping('issue_number')}
-				class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm roomy:w-28"
-				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
+				class="input min-h-0 py-1.5 mt-1 block w-full text-sm roomy:w-28"
 				data-testid="issue-number-filter"
 			/>
 		</label>
@@ -343,8 +339,7 @@
 				bind:value={selectedCondition}
 				onchange={reportSelection}
 				disabled={conditionDisabled}
-				class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm disabled:opacity-40 roomy:w-32"
-				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
+				class="input min-h-0 py-1.5 mt-1 block w-full text-sm disabled:opacity-40 roomy:w-32"
 				data-testid="condition-filter"
 			>
 				<option value="">Alle</option>
@@ -360,8 +355,7 @@
 				type="search"
 				bind:value={titleQuery}
 				oninput={() => reportTyping('title')}
-				class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm"
-				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
+				class="input min-h-0 py-1.5 mt-1 block w-full text-sm"
 				data-testid="title-filter"
 			/>
 		</label>
@@ -372,8 +366,7 @@
 				type="search"
 				bind:value={authorQuery}
 				oninput={() => reportTyping('author')}
-				class="mt-1 block w-full rounded-lg px-3 py-1.5 text-sm"
-				style="background: var(--glass); border: 1px solid var(--text-tertiary); color: var(--text-primary);"
+				class="input min-h-0 py-1.5 mt-1 block w-full text-sm"
 				data-testid="author-filter"
 			/>
 		</label>

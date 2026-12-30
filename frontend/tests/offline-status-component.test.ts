@@ -174,6 +174,24 @@ describe('OfflineStatus', () => {
 		expect(mocks.listConflicts).toHaveBeenCalledOnce();
 	});
 
+	it.each([
+		[null, 'Die Änderung konnte nicht synchronisiert werden.'],
+		['not_found', 'Die Änderung konnte nicht synchronisiert werden.'],
+		['entry_reserved_by_trade', 'Dieses Exemplar gehört zu einem angenommenen Tausch.'],
+		['collection_revision_conflict', 'Welcher Stand soll gelten?']
+	])('explains a stored conflict with the code %s in German', async (code, message) => {
+		mocks.status.conflictCount = 1;
+		mocks.listConflicts.mockResolvedValue([
+			{ ...createConflict, code, error: 'Collection entry 7 not found' }
+		]);
+		render(OfflineStatus);
+
+		await userEvent.click(screen.getByTestId('offline-status'));
+		const panel = await screen.findByTestId('conflict-panel');
+		expect(panel).toHaveTextContent(message);
+		expect(panel).not.toHaveTextContent('not found');
+	});
+
 	it('handles an unavailable cached profile without opening an empty conflict panel', async () => {
 		mocks.status.conflictCount = 1;
 		mocks.getCachedProfile.mockRejectedValue(new Error('IndexedDB unavailable'));

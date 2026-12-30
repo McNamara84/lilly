@@ -1,4 +1,5 @@
 import { syncPendingCollectionChanges } from '#lib/api/collection.js';
+import { errorMessage } from '#lib/errors/index.js';
 import { getCachedProfile, getSnapshotTimestamp } from './database';
 import { answeredChanges, listConflicts, listMutations } from './collection';
 
@@ -104,7 +105,7 @@ export async function synchronizeNow(): Promise<void> {
 	try {
 		await syncPendingCollectionChanges();
 	} catch (error) {
-		syncError = error instanceof Error ? error.message : 'Synchronisierung fehlgeschlagen';
+		syncError = errorMessage(error, 'Die Synchronisierung ist fehlgeschlagen.');
 	} finally {
 		syncing = false;
 		await refreshOfflineStatus().catch(() => undefined);

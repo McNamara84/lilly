@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
+	import { errorMessage, isNotFound } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
 		fetchIssue,
@@ -20,6 +21,7 @@
 		type CollectionEntry,
 		type PersistedCollectionStatus
 	} from '#lib/api/collection.js';
+	import { confirmedEntryId } from '#lib/offline/collection.js';
 	import type { ConditionGrade } from '#lib/collection/conditions.js';
 	import {
 		MAX_COLLECTION_NOTE_LENGTH,
@@ -44,8 +46,11 @@
 		type EditionChoice
 	} from '#lib/collection/editions.js';
 	import { entryName, losesPhotos, photoLoss, removalLoss } from '#lib/collection/removal.js';
+	import PageNotice from '#lib/components/ui/PageNotice.svelte';
+	import ActionMessage, { type ActionResult } from '#lib/components/ui/ActionMessage.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import { radioGroupKeys } from '#lib/utils/radio-group.js';
+	import { isPossibleId } from '#lib/utils/route-id.js';
 
 	const auth = getAuthState();
 
@@ -53,7 +58,10 @@
 	let entry = $state<CollectionEntry | null>(null);
 	let entries = $state<CollectionEntry[]>([]);
 	let loading = $state(true);
-	let error = $state<string | null>(null);
+	let notFound = $state(false);
+	let loadError = $state<string | null>(null);
+	/** The result of the last action on the shown copy. */
+	let entryMessage = $state.raw<ActionResult | null>(null);
 	let saving = $state(false);
 	/** The last known number, null means unknown. */
 	let photoCount = $state<number | null>(null);
@@ -88,7 +96,9 @@
 			.filter((other) => other.issue_id !== issue?.id)
 			.map((other) => ({ ...other, titles: sharedTitles(other) }))
 	);
-	const isInCollection = $derived(entry !== null && entry.id > 0);
+	const isInCollection = $derived(entry !== null);
+	/** A new copy has a negative ID as long as it waits on the device. */
+	const isOnServer = $derived(entry !== null && entry.id > 0);
 	const needsCondition = $derived(status !== 'wanted' || entry?.condition_grade != null);
 	const noteLength = $derived(countCollectionNoteCharacters(notes));
 	const editions = $derived(issue ? editionOptions(issue, entry) : []);
@@ -111,6 +121,7 @@
 		status = selected?.status === 'missing' || !selected ? 'owned' : selected.status;
 		notes = selected?.notes ?? '';
 		chosenEdition = null;
+		entryMessage = null;
 	}
 
 	$effect(() => {
@@ -147,24 +158,15 @@
 		const load = ++latestLoad;
 		// It was about the issue that is left now.
 		question = null;
-		if (!currentIssueId || isNaN(currentIssueId)) {
-			issue = null;
-			entry = null;
-			error = 'Ungültige Heft-ID';
-			loading = false;
-			return;
-		}
-		loading = true;
-		error = null;
+		notFound = !isPossibleId(currentIssueId);
+		loading = !notFound;
+		loadError = null;
 		issue = null;
 		// Reset collection state before lookup to avoid stale data
-		entry = null;
 		entries = [];
-		conditionGrade = 'Z2';
-		status = 'owned';
-		notes = '';
-		chosenEdition = null;
+		selectEntry(null);
 		series = undefined;
+		if (notFound) return;
 		try {
 			const loadedIssue = await fetchIssue(currentIssueId);
 			// The user may have gone on to a neighbour in the meantime.
@@ -185,7 +187,9 @@
 				}
 			}
 		} catch (e) {
-			if (load === latestLoad) error = e instanceof Error ? e.message : 'Heft nicht gefunden';
+			if (load !== latestLoad) return;
+			notFound = isNotFound(e);
+			if (!notFound) loadError = errorMessage(e, 'Das Heft konnte nicht geladen werden.');
 		} finally {
 			if (load === latestLoad) loading = false;
 		}
@@ -195,6 +199,7 @@
 		if (!issue) return;
 		const shown = issue;
 		saving = true;
+		entryMessage = null;
 		try {
 			const created = await addToCollection({
 				...newEntryEdition(issue, edition),
@@ -205,15 +210,31 @@
 			if (issue !== shown) return;
 			entries = [...entries, created];
 			selectEntry(created);
+			entryMessage = saved(created, 'Zur Sammlung hinzugefügt.');
 		} catch (e) {
-			if (issue === shown) error = e instanceof Error ? e.message : 'Fehler beim Hinzufügen';
+			if (issue === shown)
+				entryMessage = {
+					kind: 'error',
+					text: errorMessage(e, 'Das Heft konnte nicht hinzugefügt werden.')
+				};
 		} finally {
 			saving = false;
 		}
 	}
 
+	/** Without an answer of the server, the change waits on the device. */
+	function saved(result: CollectionEntry, text: string): ActionResult {
+		return {
+			kind: 'success',
+			text:
+				result.sync_state === 'pending'
+					? 'Auf diesem Gerät gespeichert. LILLY überträgt die Änderung automatisch, sobald es geht.'
+					: text
+		};
+	}
+
 	async function storeChanges() {
-		if (!issue || !entry || entry.id <= 0) return;
+		if (!issue || !entry) return;
 		const shown = issue;
 		const updated = await updateCollectionEntry(entry.id, {
 			...changedEntryEdition(issue, entry, edition),
@@ -222,11 +243,15 @@
 			notes
 		});
 		if (issue !== shown) return;
-		entries = entries.map((candidate) => (candidate.id === updated.id ? updated : candidate));
+		entries = entries.map((candidate) =>
+			confirmedEntryId(candidate.id) === updated.id ? updated : candidate
+		);
 		selectEntry(updated);
+		entryMessage = saved(updated, 'Gespeichert.');
 	}
 
 	async function handleUpdate() {
+		entryMessage = null;
 		if (entry && losesPhotos(entry, status, photoCount)) {
 			question = { kind: 'photos', entry };
 			return;
@@ -236,7 +261,11 @@
 		try {
 			await storeChanges();
 		} catch (e) {
-			if (issue === shown) error = e instanceof Error ? e.message : 'Fehler beim Speichern';
+			if (issue === shown)
+				entryMessage = {
+					kind: 'error',
+					text: errorMessage(e, 'Die Änderungen konnten nicht gespeichert werden.')
+				};
 		} finally {
 			saving = false;
 		}
@@ -250,6 +279,7 @@
 		if (issue !== shown) return;
 		entries = entries.filter((candidate) => candidate.id !== removed.id);
 		selectEntry(entries[0] ?? null);
+		entryMessage = { kind: 'success', text: 'Exemplar entfernt.' };
 	}
 
 	async function closeQuestion() {
@@ -267,16 +297,25 @@
 </script>
 
 <svelte:head>
-	<title>{issue ? `${issue.title} – LILLY` : 'Heft – LILLY'}</title>
+	<title>{issue?.title ?? (notFound ? 'Heft nicht gefunden' : 'Heft')} – LILLY</title>
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
 	{#if loading}
 		<p data-testid="loading-indicator">Lade Heft...</p>
-	{:else if error}
-		<div role="alert" data-testid="error-message">
-			<p style="color: var(--color-error-foreground);">{error}</p>
-		</div>
+	{:else if notFound}
+		<PageNotice
+			heading="Heft nicht gefunden"
+			text="Dieses Heft gibt es nicht, oder seine Serie ist noch nicht freigegeben."
+			testid="issue-not-found"
+		/>
+	{:else if loadError}
+		<PageNotice
+			heading="Da ist etwas schiefgegangen"
+			text={loadError}
+			onretry={() => loadIssue(issueId, auth.isAuthenticated)}
+			testid="error-message"
+		/>
 	{:else if issue}
 		<div class="max-w-4xl mx-auto">
 			<nav
@@ -285,7 +324,7 @@
 				aria-label="Hefte der Serie"
 			>
 				{#if series !== undefined}
-					<a href={resolve(seriesPath)} class="py-1 underline" data-testid="issue-series-link">
+					<a href={resolve(seriesPath)} class="link py-1" data-testid="issue-series-link">
 						{series ? series.name : 'Alle Serien'}
 					</a>
 				{/if}
@@ -293,7 +332,7 @@
 					{#if issue.previous}
 						<a
 							href={resolve(`issues/${issue.previous.id}`)}
-							class="py-1 underline"
+							class="link py-1"
 							data-testid="previous-issue-link"
 						>
 							← Heft #{issueNumberLabel(issue.previous)}
@@ -302,7 +341,7 @@
 					{#if issue.next}
 						<a
 							href={resolve(`issues/${issue.next.id}`)}
-							class="py-1 underline"
+							class="link py-1"
 							data-testid="next-issue-link"
 						>
 							Heft #{issueNumberLabel(issue.next)} →
@@ -380,11 +419,7 @@
 					<ul class="space-y-1 text-sm">
 						{#each otherEditions as other (other.issue_id)}
 							<li style="color: var(--text-secondary);">
-								<a
-									href={resolve(`issues/${other.issue_id}`)}
-									class="inline-block py-1 underline"
-									style="color: var(--text-primary);"
-								>
+								<a href={resolve(`issues/${other.issue_id}`)} class="link inline-block py-1">
 									{other.edition.name}, Band {issueNumberLabel(other)}
 								</a>
 								{other.identification ? `(${other.identification})` : ''}
@@ -537,8 +572,7 @@
 						oninput={handleNotesInput}
 						rows="3"
 						aria-describedby="detail-notes-hint"
-						class="w-full rounded-lg p-2 text-sm resize-none"
-						style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
+						class="input w-full text-sm resize-none"
 						placeholder="Optional, z. B. Variantcover oder Aufkleber"></textarea>
 
 					<p id="detail-notes-hint" class="mt-1 text-[10px]" style="color: var(--text-tertiary);">
@@ -557,17 +591,20 @@
 							>
 								{saving ? 'Speichern...' : 'Speichern'}
 							</button>
-							<button
-								type="button"
-								class="rounded-lg px-4 py-2.5 text-sm cursor-pointer"
-								style="background: var(--glass); border: 1px solid var(--color-error); color: var(--color-error-foreground);"
-								disabled={saving}
-								onclick={() => {
-									if (entry) question = { kind: 'remove', entry };
-								}}
-							>
-								Entfernen
-							</button>
+							{#if isOnServer}
+								<button
+									type="button"
+									class="rounded-lg px-4 py-2.5 text-sm cursor-pointer"
+									style="background: var(--glass); border: 1px solid var(--color-error-foreground); color: var(--color-error-foreground);"
+									disabled={saving}
+									onclick={() => {
+										entryMessage = null;
+										if (entry) question = { kind: 'remove', entry };
+									}}
+								>
+									Entfernen
+								</button>
+							{/if}
 						{:else}
 							<button
 								type="button"
@@ -580,10 +617,16 @@
 							</button>
 						{/if}
 					</div>
+					<ActionMessage result={entryMessage} testid="entry-message" />
 
-					{#if isInCollection && entry && entry.status !== 'wanted' && status !== 'wanted'}
+					{#if isInCollection && !isOnServer}
+						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
+							Eigene Fotos und das Entfernen sind möglich, sobald dieses Exemplar übertragen ist.
+							Lade die Seite danach neu.
+						</p>
+					{:else if entry && entry.status !== 'wanted' && status !== 'wanted'}
 						<PhotoUploader entryId={entry.id} onphotoschange={(count) => (photoCount = count)} />
-					{:else if isInCollection && (entry?.status === 'wanted' || status === 'wanted')}
+					{:else if entry}
 						<p class="mt-4 text-xs" style="color: var(--text-tertiary);">
 							Eigene Fotos sind für vorhandene oder doppelte Exemplare verfügbar.
 						</p>
@@ -617,8 +660,7 @@
 					href={issue.source_wiki_url}
 					target="_blank"
 					rel="noopener noreferrer"
-					class="inline-block text-sm underline"
-					style="color: var(--text-primary);"
+					class="link inline-block text-sm"
 					data-testid="issue-detail-wiki-link"
 				>
 					Im Wiki ansehen ↗

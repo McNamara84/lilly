@@ -100,11 +100,7 @@
 		<!-- A blur on the header itself would tie the fixed bottom bar to the header, not the screen. -->
 		<div class="glass-nav absolute inset-0 -z-10"></div>
 		<div class="flex flex-col items-start">
-			<a
-				href={resolve('/')}
-				class="text-xl font-bold tracking-tight"
-				style="color: var(--color-brand-700);"
-			>
+			<a href={resolve('/')} class="text-xl font-bold tracking-tight" style="color: var(--link);">
 				LILLY
 			</a>
 			<FeedbackDialog />

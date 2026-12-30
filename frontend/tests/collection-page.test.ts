@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { UserError } from '#lib/errors/index.js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import CollectionPage from '../src/routes/collection/+page.svelte';
@@ -155,7 +156,7 @@ describe('Collection Page', () => {
 		const notes = await screen.findByTestId('notes-textarea');
 		await fireEvent.input(notes, { target: { value: 'Unpersisted note' } });
 		await fireEvent.click(screen.getByTestId('save-button'));
-		await screen.findByText('Save failed');
+		await screen.findByText(/^Der Eintrag konnte nicht gespeichert werden\./);
 		expect(notes).toHaveValue('Unpersisted note');
 		await activateWaitingServiceWorker();
 		expect(update.confirm).toHaveBeenCalledOnce();
@@ -251,8 +252,9 @@ describe('Collection Page', () => {
 		render(CollectionPage);
 
 		await waitFor(() => {
-			expect(screen.getByTestId('collection-error')).toBeInTheDocument();
-			expect(screen.getByText('Network error')).toBeInTheDocument();
+			expect(screen.getByTestId('collection-error')).toHaveTextContent(
+				'Die Sammlung konnte nicht geladen werden. Bitte versuche es erneut.'
+			);
 		});
 	});
 
@@ -566,7 +568,7 @@ describe('Collection Page', () => {
 	it('explains when the details cannot be opened', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
 		serveCollection({ current: sampleEntries(1) });
-		mockFetchIssue.mockRejectedValueOnce(new Error('Heft ist offline nicht verfügbar'));
+		mockFetchIssue.mockRejectedValueOnce(new UserError('Heft ist offline nicht verfügbar'));
 		render(CollectionPage);
 		await fireEvent.click(await screen.findByTestId('cover-card'));
 		expect(await screen.findByTestId('collection-error')).toHaveTextContent(

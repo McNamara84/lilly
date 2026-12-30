@@ -483,7 +483,7 @@ async fn cancel_import(
         ));
     }
     if !matches!(existing.status.as_str(), "pending" | "running") {
-        return Err(AppError::Conflict(format!(
+        return Err(import_finished(format!(
             "Import job {id} is already finished"
         )));
     }
@@ -515,9 +515,16 @@ fn cancellation_status_after_noop(
     if matches!(status, "pending" | "running") && cancellation_already_requested {
         return Ok(StatusCode::ACCEPTED);
     }
-    Err(AppError::Conflict(format!(
+    Err(import_finished(format!(
         "Import job {id} reached status '{status}' before cancellation was accepted"
     )))
+}
+
+fn import_finished(message: String) -> AppError {
+    AppError::ConflictWithCode {
+        message,
+        code: "import_finished".to_string(),
+    }
 }
 
 #[utoipa::path(
@@ -1171,6 +1178,47 @@ pub(crate) mod tests {
         assert_eq!(response.status(), StatusCode::OK);
     }
 
+    #[tokio::test]
+    async fn finished_imports_can_neither_be_cancelled_nor_retried() {
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let _guard = crate::db::IMPORT_SYNC_TEST_LOCK.lock().await;
+        let fixture = crate::services::transfer_tests::Fixture::new().await;
+        let job = sqlx::query(
+            "INSERT INTO import_jobs \
+             (series_id, adapter_name, source_key, trigger_type, started_by, status) \
+             VALUES (?, 'finished-test', 'finished-test', 'manual', ?, 'completed')",
+        )
+        .bind(fixture.series)
+        .bind(fixture.admin)
+        .execute(&fixture.state.inner.pool)
+        .await
+        .unwrap()
+        .last_insert_id();
+        for (action, code) in [
+            ("cancel", "import_finished"),
+            ("retry", "import_not_retryable"),
+        ] {
+            let uri = format!("/api/v1/admin/import/{job}/{action}");
+            let response = fixture
+                .request(
+                    Some(fixture.admin),
+                    "POST",
+                    &uri,
+                    Body::empty(),
+                    false,
+                    None,
+                )
+                .await;
+            assert_eq!(response.status(), StatusCode::CONFLICT, "{action}");
+            let body = to_bytes(response.into_body(), 4_096).await.unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["code"], code);
+        }
+        fixture.finish().await;
+    }
+
     #[test]
     fn test_adapter_info_serialization() {
         let info = AdapterInfo {
@@ -1255,7 +1303,7 @@ pub(crate) mod tests {
         );
 
         let error = cancellation_status_after_noop(5, "completed", false).unwrap_err();
-        assert!(matches!(error, AppError::Conflict(_)));
+        assert_eq!(error.code(), "import_finished");
         assert!(error.to_string().contains("reached status 'completed'"));
     }
 }

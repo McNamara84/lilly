@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '#lib/api/two-factor.js';
-import { TwoFactorError, twoFactorErrorMessage } from '#lib/two-factor/errors.js';
 
 const fetchMock = vi.fn();
 const answer = (body: unknown, status = 200) => Response.json(body, { status });
@@ -85,16 +84,5 @@ describe('two-factor API client', () => {
 		await expect(api.fetchTwoFactorStatus()).rejects.toThrow('Das hat nicht geklappt.');
 		fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 		await expect(api.fetchTwoFactorStatus()).rejects.toMatchObject({ code: 'NETWORK' });
-	});
-});
-
-describe('twoFactorErrorMessage', () => {
-	it('prefers known codes, then the message, then the fallback', () => {
-		expect(twoFactorErrorMessage(new TwoFactorError('Eigener Text'))).toBe('Eigener Text');
-		expect(
-			twoFactorErrorMessage(Object.assign(new Error('raw'), { code: 'TWO_FACTOR_CODE_REQUIRED' }))
-		).toContain('Bitte gib zusätzlich einen Code');
-		expect(twoFactorErrorMessage(new Error('Passwort falsch'))).toBe('Passwort falsch');
-		expect(twoFactorErrorMessage(null, 'Ersatztext')).toBe('Ersatztext');
 	});
 });

@@ -18,6 +18,7 @@ mod auth;
 mod config;
 mod db;
 mod error;
+mod error_codes;
 mod models;
 mod openapi;
 mod routes;

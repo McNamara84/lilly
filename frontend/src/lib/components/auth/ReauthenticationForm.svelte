@@ -5,8 +5,8 @@
 	import TwoFactorCodeInput from '#lib/components/auth/TwoFactorCodeInput.svelte';
 	import { passkeysSupported } from '#lib/passkeys/browser.js';
 	import { confirmWithPasskey } from '#lib/passkeys/ceremonies.js';
-	import { PasskeyCancelled, passkeyErrorMessage } from '#lib/passkeys/errors.js';
-	import { twoFactorErrorMessage } from '#lib/two-factor/errors.js';
+	import { errorMessage } from '#lib/errors/index.js';
+	import { PasskeyCancelled } from '#lib/passkeys/errors.js';
 	import { rememberReauthReturn, type ReauthReturnPage } from '#lib/utils/reauth-return.js';
 
 	interface Methods {
@@ -70,14 +70,14 @@
 	const confirmPassword = () =>
 		confirm(
 			() => reauthenticateWithPassword(password, code),
-			(cause) => twoFactorErrorMessage(cause, 'Die Bestätigung ist fehlgeschlagen.')
+			(cause) => errorMessage(cause, 'Die Bestätigung ist fehlgeschlagen.')
 		);
 
 	const confirmPasskey = () =>
 		confirm(confirmWithPasskey, (cause) =>
 			cause instanceof PasskeyCancelled
 				? 'Die Bestätigung wurde abgebrochen. Du kannst es erneut versuchen.'
-				: passkeyErrorMessage(cause)
+				: errorMessage(cause, 'Die Bestätigung ist fehlgeschlagen.')
 		);
 
 	async function confirmProvider(provider: OAuthProvider) {
@@ -90,9 +90,7 @@
 			window.location.assign(url);
 		} catch (cause) {
 			if (disposed) return;
-			onerror(
-				cause instanceof Error ? cause.message : 'Die Anmeldung konnte nicht bestätigt werden.'
-			);
+			onerror(errorMessage(cause, 'Die Anmeldung konnte nicht bestätigt werden.'));
 			busy = false;
 		}
 	}

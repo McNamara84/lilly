@@ -1,4 +1,5 @@
 import { apiFetch } from '#lib/api/session.js';
+import { apiErrorFrom } from '#lib/errors/index.js';
 import type { LoginResponse, OAuthProvider } from '#lib/api/auth.js';
 
 const API_BASE = '/api/v1';
@@ -22,20 +23,9 @@ export interface AccountDeletionOptions {
 	grace_days: number;
 }
 
-interface ApiErrorBody {
-	error?: string;
-	code?: string;
-}
-
 async function handleResponse<T>(response: Response): Promise<T> {
-	if (!response.ok) {
-		const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
-		const error = new Error(body.error || 'Ein unerwarteter Fehler ist aufgetreten.');
-		(error as Error & { code?: string; status?: number }).code = body.code;
-		(error as Error & { code?: string; status?: number }).status = response.status;
-		throw error;
-	}
-	return response.json() as Promise<T>;
+	if (!response.ok) throw await apiErrorFrom(response);
+	return response.json();
 }
 
 export async function fetchAccountDeletionOptions(): Promise<AccountDeletionOptions> {

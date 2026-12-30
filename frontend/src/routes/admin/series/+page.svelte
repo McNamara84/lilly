@@ -10,6 +10,7 @@
 		type SeriesAdmin
 	} from '#lib/api/admin.js';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import { errorMessage } from '#lib/errors/index.js';
 
 	let seriesList = $state<SeriesAdmin[]>([]);
 	let loading = $state(true);
@@ -25,7 +26,7 @@
 		try {
 			seriesList = await fetchAllSeries();
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load series';
+			error = errorMessage(e, 'Die Serien konnten nicht geladen werden.');
 		} finally {
 			loading = false;
 		}
@@ -134,7 +135,7 @@
 								<a
 									href={resolve(`admin/import/${series.latest_import_job_id}`)}
 									class="text-xs px-3 py-1.5 rounded-lg transition-colors"
-									style="background-color: var(--surface-raised); color: var(--color-brand-500);"
+									style="background-color: var(--surface-raised); color: var(--link);"
 									data-testid="review-import-link"
 								>
 									Import prüfen
@@ -143,7 +144,7 @@
 								<a
 									href={resolve('admin/import')}
 									class="text-xs px-3 py-1.5 rounded-lg transition-colors"
-									style="background-color: var(--surface-raised); color: var(--color-brand-500);"
+									style="background-color: var(--surface-raised); color: var(--link);"
 									data-testid="review-import-link"
 								>
 									Import starten
@@ -175,7 +176,7 @@
 									<a
 										href={resolve(`admin/import/${series.latest_import_job_id}`)}
 										class="text-xs px-3 py-1.5 rounded-lg transition-colors"
-										style="background-color: var(--surface-raised); color: var(--color-brand-500);"
+										style="background-color: var(--surface-raised); color: var(--link);"
 										aria-label="Import prüfen: {series.name}, {edition.name}"
 										data-testid="review-edition-link"
 									>
