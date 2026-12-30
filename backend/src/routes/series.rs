@@ -32,6 +32,9 @@ struct PaginationParams {
     per_page: u32,
     /// Key of a published edition, see `active_editions` of the series. Defaults to the main edition.
     edition: Option<String>,
+    /// Return the page that contains the issue with this number, whatever `page` says. A double
+    /// issue is found under both of its numbers. If there is no such issue, the answer is 404.
+    issue_number: Option<u32>,
 }
 
 const fn default_page() -> u32 {
@@ -95,7 +98,6 @@ async fn list_series_issues(
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<PaginatedResponse<IssueResponse>>, AppError> {
     let per_page = params.per_page.clamp(1, 100);
-    let page = params.page.max(1);
 
     let s = series::find_series_by_slug(&state.inner.pool, &slug)
         .await?
@@ -108,6 +110,17 @@ async fn list_series_issues(
     let edition_id = match params.edition.as_deref() {
         Some(key) => find_edition_id(&state.inner.pool, &slug, key).await?,
         None => editions::find_main_edition_id(&state.inner.pool, s.id).await?,
+    };
+    let page = match params.issue_number {
+        Some(number) => {
+            let position = issues::find_issue_position(&state.inner.pool, edition_id, number)
+                .await?
+                .ok_or_else(|| {
+                    AppError::NotFound(format!("Issue '{number}' of series '{slug}' not found"))
+                })?;
+            (position - 1) / per_page + 1
+        }
+        None => params.page.max(1),
     };
     let total = issues::count_issues_by_edition(&state.inner.pool, edition_id).await?;
     let issue_list =
@@ -270,6 +283,43 @@ mod tests {
         assert_eq!(numbers("?edition=2").await, (vec![11, 12, 13], 3));
         assert_eq!(numbers("?edition=2&page=2&per_page=2").await, (vec![13], 3));
         assert_eq!(numbers("?edition=3").await, (vec![], 0));
+
+        // Issue 13 becomes a double issue, which is found under both of its numbers.
+        sqlx::query(
+            "UPDATE issues SET issue_number_end = 14 WHERE edition_id = ? AND issue_number = 13",
+        )
+        .bind(second.id)
+        .execute(&fixture.state.inner.pool)
+        .await
+        .unwrap();
+        for (query, page, expected) in [
+            (
+                "?edition=2&per_page=2&issue_number=11",
+                1,
+                (vec![11, 12], 3),
+            ),
+            ("?edition=2&per_page=2&issue_number=13", 2, (vec![13], 3)),
+            ("?edition=2&per_page=2&issue_number=14", 2, (vec![13], 3)),
+            (
+                "?edition=2&per_page=2&issue_number=12&page=2",
+                1,
+                (vec![11, 12], 3),
+            ),
+            ("?issue_number=4", 1, (vec![1, 2, 3, 4], 4)),
+        ] {
+            assert_eq!(numbers(query).await, expected, "{query}");
+            assert_eq!(issues(query).await.1["page"], page, "{query}");
+        }
+        for query in [
+            "?edition=2&issue_number=10",
+            "?edition=2&issue_number=15",
+            "?edition=3&issue_number=1",
+            "?issue_number=0",
+        ] {
+            let (status, body) = issues(query).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{query}");
+            assert_eq!(body["code"], "not_found", "{query}");
+        }
 
         for id in [second.id, empty] {
             fixture.set_edition_active(id, false).await;

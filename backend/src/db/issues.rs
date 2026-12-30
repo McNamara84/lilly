@@ -170,6 +170,31 @@ pub async fn count_issues_by_edition(
     Ok(row.0 as u32)
 }
 
+/// Position of the issue with this number in its edition, starting at 1. A double issue has both
+/// of its numbers.
+pub async fn find_issue_position(
+    pool: &MySqlPool,
+    edition_id: u32,
+    issue_number: u32,
+) -> Result<Option<u32>, sqlx::Error> {
+    // Without a match the inner query returns NULL, and no issue is counted.
+    let row: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM issues
+         WHERE edition_id = ? AND issue_number <= (
+             SELECT MIN(issue_number) FROM issues
+             WHERE edition_id = ?
+               AND ? BETWEEN issue_number AND COALESCE(issue_number_end, issue_number)
+         )",
+    )
+    .bind(edition_id)
+    .bind(edition_id)
+    .bind(issue_number)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(u32::try_from(row.0).ok().filter(|position| *position > 0))
+}
+
 /// Replace an issue and all normalized metadata relations atomically.
 pub async fn replace_issue_metadata(
     pool: &MySqlPool,
