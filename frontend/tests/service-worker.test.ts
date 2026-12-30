@@ -19,7 +19,7 @@ function createCache() {
 	return {
 		entries,
 		addAll: vi.fn(async () => undefined),
-		match: vi.fn(async (request: Request | string) => entries.get(key(request))),
+		match: vi.fn(async (request: Request | string) => entries.get(key(request))?.clone()),
 		put: vi.fn(async (request: Request | string, response: Response) => {
 			entries.set(key(request), response);
 		})
@@ -82,6 +82,17 @@ describe('service worker', () => {
 		return response;
 	}
 
+	function navigate(address: string) {
+		const request = new Request(`https://lilly.test${address}`);
+		Object.defineProperty(request, 'mode', { value: 'navigate' });
+		return dispatchFetch(request);
+	}
+
+	/** Answers the requests of the installation with a text that names the page. */
+	function serveOnline() {
+		fetchMock.mockImplementation(async (page: string) => new Response(`online ${page}`));
+	}
+
 	function dispatchMessage(data: unknown, source?: { id: string }) {
 		let completion: Promise<unknown> | undefined;
 		handlers.get('message')?.({
@@ -92,18 +103,39 @@ describe('service worker', () => {
 		return completion;
 	}
 
-	it('precaches public assets and tolerates an unavailable app shell', async () => {
-		fetchMock.mockResolvedValueOnce(new Response('shell'));
+	it('stores the public files and every offline page during the installation', async () => {
+		serveOnline();
 		await dispatchExtendable('install');
 
 		expect(appCache.addAll).toHaveBeenCalledWith([
 			'/manifest.webmanifest',
 			'/_app/immutable/app.js'
 		]);
-		expect(appCache.put).toHaveBeenCalledWith('/', expect.any(Response));
+		for (const page of ['/', '/login', '/collection', '/collection/add']) {
+			// The cache of the browser may still hold the HTML of the previous version.
+			expect(fetchMock).toHaveBeenCalledWith(page, { cache: 'reload' });
+			expect(await appCache.entries.get(page)?.text(), page).toBe(`online ${page}`);
+		}
+		expect(appCache.put).toHaveBeenCalledTimes(4);
+	});
 
-		fetchMock.mockRejectedValueOnce(new TypeError('offline'));
-		await expect(dispatchExtendable('install')).resolves.toBeUndefined();
+	it.each([
+		['fails', () => new Response('maintenance', { status: 503 })],
+		[
+			'redirects',
+			() => Object.defineProperty(new Response('login'), 'redirected', { value: true })
+		],
+		[
+			'does not answer',
+			() => {
+				throw new TypeError('offline');
+			}
+		]
+	])('does not install without the offline page of an address that %s', async (_, answer) => {
+		fetchMock.mockImplementation(async (page: string) =>
+			page === '/collection/add' ? answer() : new Response('page')
+		);
+		await expect(dispatchExtendable('install')).rejects.toThrow();
 	});
 
 	it('removes only obsolete Lilly caches during activation', async () => {
@@ -136,25 +168,56 @@ describe('service worker', () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it('uses network-first navigation with cached page and shell fallbacks', async () => {
-		const request = new Request('https://lilly.test/collection');
-		Object.defineProperty(request, 'mode', { value: 'navigate' });
-		fetchMock.mockResolvedValueOnce(new Response('fresh'));
-		await expect(dispatchFetch(request)).resolves.toHaveProperty('status', 200);
-		expect(appCache.put).toHaveBeenCalledWith(request, expect.any(Response));
+	it('opens every offline page directly without a connection', async () => {
+		serveOnline();
+		await dispatchExtendable('install');
+		fetchMock.mockRejectedValue(new TypeError('offline'));
 
-		appCache.entries.set(request.url, new Response('cached page'));
-		fetchMock.mockRejectedValueOnce(new TypeError('offline'));
-		expect(await (await dispatchFetch(request))?.text()).toBe('cached page');
+		for (const [address, page] of [
+			['/', '/'],
+			['/login', '/login'],
+			['/collection', '/collection'],
+			['/collection?status=wanted', '/collection'],
+			['/collection/add?series=maddrax', '/collection/add']
+		]) {
+			const response = await navigate(address);
+			expect(await response?.text(), address).toBe(`online ${page}`);
+		}
+	});
 
-		appCache.entries.delete(request.url);
-		appCache.entries.set('/', new Response('cached shell'));
+	it('leads to the page without a trailing slash, because its HTML has relative links', async () => {
+		serveOnline();
+		await dispatchExtendable('install');
+		fetchMock.mockRejectedValue(new TypeError('offline'));
+
+		const response = await navigate('/collection/add/?series=maddrax');
+		expect(response?.status).toBe(302);
+		expect(response?.headers.get('location')).toBe(
+			'https://lilly.test/collection/add?series=maddrax'
+		);
+	});
+
+	it('keeps the HTML of its own version when the server already delivers a newer one', async () => {
+		serveOnline();
+		await dispatchExtendable('install');
+		appCache.put.mockClear();
+
+		fetchMock.mockResolvedValueOnce(new Response('newer version'));
+		expect(await (await navigate('/collection'))?.text()).toBe('newer version');
+		expect(appCache.put).not.toHaveBeenCalled();
+
 		fetchMock.mockRejectedValueOnce(new TypeError('offline'));
-		expect(await (await dispatchFetch(request))?.text()).toBe('cached shell');
+		expect(await (await navigate('/collection'))?.text()).toBe('online /collection');
+	});
+
+	it('falls back to the static offline page and then to the error of the browser', async () => {
+		fetchMock.mockRejectedValue(new TypeError('offline'));
+		appCache.entries.set('/', new Response('home'));
+		appCache.entries.set('/offline.html', new Response('offline page'));
+		expect(await (await navigate('/collection'))?.text()).toBe('offline page');
 
 		appCache.entries.clear();
-		fetchMock.mockRejectedValueOnce(new TypeError('offline'));
-		await expect(dispatchFetch(request)).rejects.toThrow('offline');
+		await expect(navigate('/collection')).rejects.toThrow('offline');
 	});
 
 	it('shows the static offline page for uncached routes without changing online behaviour', async () => {
@@ -224,11 +287,23 @@ describe('service worker', () => {
 		expect(worker.skipWaiting).toHaveBeenCalledOnce();
 	});
 
-	it('purges all Lilly caches after account deactivation', async () => {
+	it('purges all Lilly caches after account deactivation and stores the public files again', async () => {
+		serveOnline();
+		const steps: string[] = [];
+		cacheStorage.delete.mockImplementation(async (name: string) => steps.push(`delete ${name}`));
+		appCache.addAll.mockImplementation(async () => {
+			steps.push('fill');
+			return undefined;
+		});
 		await dispatchMessage({ type: 'PURGE_PRIVATE_DATA' });
 
-		expect(cacheStorage.delete).toHaveBeenCalledWith('lilly-app-old');
-		expect(cacheStorage.delete).toHaveBeenCalledWith('lilly-covers-test');
-		expect(cacheStorage.delete).not.toHaveBeenCalledWith('third-party');
+		expect(steps).toEqual(['delete lilly-app-old', 'delete lilly-covers-test', 'fill']);
+		expect(await appCache.entries.get('/collection')?.text()).toBe('online /collection');
+	});
+
+	it('finishes the purge even if the public files cannot be loaded', async () => {
+		fetchMock.mockRejectedValue(new TypeError('offline'));
+		await expect(dispatchMessage({ type: 'PURGE_PRIVATE_DATA' })).resolves.toBeUndefined();
+		expect(cacheStorage.delete).toHaveBeenCalledTimes(2);
 	});
 });
