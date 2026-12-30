@@ -282,7 +282,11 @@ for (const [width, height] of [
 	);
 }
 
-test('the keyboard skips the navigation on every page', async ({ page }) => {
+test('the keyboard skips the navigation on every page', async ({ page, browserName }) => {
+	test.skip(
+		browserName === 'webkit',
+		'Tab only reaches links after a change in the settings of Safari'
+	);
 	await page.goto('/collection');
 	await expect(page.getByTestId('cover-card').first()).toBeVisible();
 	const skipLink = page.getByTestId('skip-link');

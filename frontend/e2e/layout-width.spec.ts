@@ -67,7 +67,9 @@ unauthenticatedTest.describe('public pages fit on a phone', () => {
 		unauthenticatedTest(path, async ({ page }) => {
 			// The test data is too short for the many pages of the real series.
 			await page.route('**/api/v1/series/john-sinclair/issues?*', async (route) => {
-				const response = await route.fetch();
+				// Playwright cannot decode zstd, which Firefox accepts.
+				const headers = { ...route.request().headers(), 'accept-encoding': 'gzip' };
+				const response = await route.fetch({ headers });
 				await route.fulfill({ response, json: { ...(await response.json()), total: 2_529 } });
 			});
 			await expectToFit(page, path);
