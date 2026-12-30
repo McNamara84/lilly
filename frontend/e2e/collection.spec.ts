@@ -366,6 +366,9 @@ test.describe('Add to Collection', () => {
 		try {
 			await firstCell.click();
 			await expect(page.getByTestId('issue-detail-sheet')).toBeVisible();
+			// Until the photos of an owned copy are known, saving would ask whether to delete them.
+			if (originalStatus === 'owned' || originalStatus === 'duplicate')
+				await expect(page.getByTestId('photo-dropzone')).toBeVisible();
 			await page.getByTestId('status-wanted').click();
 			await page.getByTestId('save-button').click();
 			await expect(page.getByTestId('issue-detail-sheet')).toBeHidden({ timeout: 5000 });
