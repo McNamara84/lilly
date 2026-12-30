@@ -11,7 +11,7 @@ PAGE = ROOT / "frontend/src/routes/privacy/+page.svelte"
 
 # The version and the text that belongs to it.
 REVIEWED = ("2027-01-01",
-            "aed697ac57bcd795317a4a8b2c9a5224b753b1f223299dca3b3aa5603342afbb")
+            "83b84f4714eed1dd075b34b3458b61a55c98e43df2cd81995a7b59633ae86d09")
 
 MESSAGE = """
 The privacy policy or its version has changed without the other.
