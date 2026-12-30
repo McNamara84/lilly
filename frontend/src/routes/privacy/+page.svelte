@@ -16,7 +16,9 @@
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8 max-w-3xl mx-auto">
-	<h1 class="text-3xl font-bold mb-6" style="color: var(--text-primary);">Datenschutzerklärung</h1>
+	<h1 class="text-2xl sm:text-3xl font-bold mb-6" style="color: var(--text-primary);">
+		Datenschutzerklärung
+	</h1>
 
 	<p class="mb-6 text-sm" data-testid="privacy-policy-version">
 		Version {policyVersion || 'wird geladen'}
