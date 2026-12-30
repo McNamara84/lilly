@@ -72,6 +72,17 @@ describe('DeviceSettings', () => {
 		expect(screen.queryByTestId('synchronize-message')).not.toBeInTheDocument();
 	});
 
+	it('does not claim success while changes are still waiting, for example in another tab', async () => {
+		mocks.synchronizeDevice.mockImplementation(async () => {
+			status.pendingCount = 1;
+		});
+		render(DeviceSettings);
+		await userEvent.click(button());
+		expect(await screen.findByTestId('synchronize-message')).toHaveTextContent(
+			'Deine Änderungen werden noch übertragen. Versuche es gleich noch einmal.'
+		);
+	});
+
 	it('reports a failure and forgets it with the next attempt', async () => {
 		mocks.synchronizeDevice.mockRejectedValueOnce(new UserError('LILLY ist überlastet.'));
 		render(DeviceSettings);

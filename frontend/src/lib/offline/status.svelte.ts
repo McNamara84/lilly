@@ -106,13 +106,21 @@ export async function refreshOfflineStatus(): Promise<void> {
 	lastSyncedAt = timestamp;
 }
 
+/**
+ * Ends an earlier error only after an answer or when nothing waits any more, because the message
+ * must not disappear and return with every attempt. While another tab sends, there is no answer.
+ */
+async function sendWaitingChanges(): Promise<void> {
+	const answer = await syncPendingCollectionChanges();
+	await refreshOfflineStatus().catch(() => undefined);
+	if (answer || pendingCount === 0) syncError = null;
+}
+
 export async function synchronizeNow(): Promise<void> {
 	if (!online || syncing) return;
 	syncing = true;
 	try {
-		await syncPendingCollectionChanges();
-		// Not earlier: the message must not disappear and return with every attempt.
-		syncError = null;
+		await sendWaitingChanges();
 	} catch (error) {
 		syncError = errorMessage(error, 'Die Synchronisierung ist fehlgeschlagen.');
 	} finally {
@@ -126,8 +134,7 @@ export async function synchronizeDevice(): Promise<void> {
 	if (!online) throw new UserError('Dafür brauchst du eine Internetverbindung.');
 	syncing = true;
 	try {
-		await syncPendingCollectionChanges();
-		syncError = null;
+		await sendWaitingChanges();
 		await refreshOfflineSnapshot();
 	} finally {
 		syncing = false;

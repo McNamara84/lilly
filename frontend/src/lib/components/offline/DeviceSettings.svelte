@@ -22,8 +22,14 @@
 		result = null;
 		try {
 			await synchronizeDevice();
+			if (status.pendingCount > 0)
+				// Another tab is sending them.
+				result = {
+					kind: 'error',
+					text: 'Deine Änderungen werden noch übertragen. Versuche es gleich noch einmal.'
+				};
 			// The line below the header asks about conflicts.
-			if (status.conflictCount === 0)
+			else if (status.conflictCount === 0)
 				result = { kind: 'success', text: 'Deine Sammlung ist auf dem neuesten Stand.' };
 		} catch (cause) {
 			result = {
