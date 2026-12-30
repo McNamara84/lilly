@@ -27,6 +27,12 @@ describe('Reset Password Page', () => {
 		window.history.replaceState({}, '', pageState.url.pathname + pageState.url.search);
 	});
 
+	it('leaves the landmark for the main content to the layout', () => {
+		render(ResetPasswordPage);
+		expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+		expect(screen.queryByRole('main')).not.toBeInTheDocument();
+	});
+
 	it('rejects a missing token without rendering the password form', () => {
 		pageState.url = new URL('http://localhost/reset-password');
 		render(ResetPasswordPage);

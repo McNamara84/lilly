@@ -40,6 +40,12 @@ describe('Account deletion recovery page', () => {
 		mockGoto.mockResolvedValue(undefined);
 	});
 
+	it('leaves the landmark for the main content to the layout', async () => {
+		render(AccountDeletionPage);
+		expect(await screen.findByRole('heading', { name: 'Kontolöschung' })).toBeInTheDocument();
+		expect(screen.queryByRole('main')).not.toBeInTheDocument();
+	});
+
 	it('shows the deadline and restores a normal session when cancellation succeeds', async () => {
 		render(AccountDeletionPage);
 		const user = userEvent.setup();

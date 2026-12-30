@@ -93,7 +93,7 @@
 	<meta name="referrer" content="no-referrer" />
 </svelte:head>
 
-<main class="min-h-[calc(100vh-3.5rem)] flex items-center justify-center px-4 py-8 auth-background">
+<div class="min-h-[calc(100vh-3.5rem)] flex items-center justify-center px-4 py-8 auth-background">
 	<section class="glass-elevated w-full max-w-[440px] p-8" aria-labelledby="reset-title">
 		<h1 id="reset-title" class="text-3xl font-bold mb-3" style="color: var(--link);">
 			Neues Passwort festlegen
@@ -192,4 +192,4 @@
 			</form>
 		{/if}
 	</section>
-</main>
+</div>

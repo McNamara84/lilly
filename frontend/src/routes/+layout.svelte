@@ -3,6 +3,7 @@
 	import { initAuth, getAuthState, performLogout } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import FeedbackDialog from '#lib/components/feedback/FeedbackDialog.svelte';
 	import NavigationLink from '#lib/components/navigation/NavigationLink.svelte';
 	import ThemeMenu from '#lib/components/navigation/ThemeMenu.svelte';
@@ -48,7 +49,8 @@
 			path: 'profile',
 			label: 'Profil',
 			testid: 'profile-link',
-			icon: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'
+			icon: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+			areas: ['account']
 		}
 	] as const;
 	const SEARCH_ICON = 'm21 21-4.34-4.34M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z';
@@ -58,6 +60,7 @@
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
 	const pwa = getPwaState();
+	let main = $state<HTMLElement>();
 
 	$effect(() => initializeTheme());
 
@@ -66,6 +69,12 @@
 		initializeOfflineStatus();
 		initializePwaLifecycle();
 	});
+
+	function skipToContent(event: MouseEvent) {
+		// Following the link would add an entry to the history.
+		event.preventDefault();
+		main?.focus();
+	}
 
 	async function handleLogout() {
 		if ((await performLogout().catch(() => true)) === false) return;
@@ -76,6 +85,16 @@
 <svelte:head>
 	<title>LILLY – Listing Inventory for Lovely Little Yellowbacks</title>
 </svelte:head>
+
+<a
+	href="#main"
+	class="fixed left-2 top-2 z-60 -translate-y-20 rounded-lg px-4 py-2 font-semibold shadow-xl focus:translate-y-0"
+	style="background: var(--surface-raised); color: var(--link);"
+	onclick={skipToContent}
+	data-testid="skip-link"
+>
+	Zum Inhalt springen
+</a>
 
 {#if auth.logoutError}
 	<p
@@ -94,7 +113,17 @@
 		<!-- A blur on the header itself would tie the fixed bottom bar to the header, not the screen. -->
 		<div class="glass-nav absolute inset-0 -z-10"></div>
 		<div class="flex flex-col items-start">
-			<a href={resolve('/')} class="text-xl font-bold tracking-tight" style="color: var(--link);">
+			<!-- From `md` on it is the only link to the overview, for visitors on every screen. -->
+			<a
+				href={resolve('/')}
+				class={[
+					'text-xl font-bold tracking-tight decoration-2 underline-offset-4',
+					auth.isAuthenticated ? 'md:aria-[current]:underline' : 'aria-[current]:underline'
+				]}
+				style="color: var(--link);"
+				aria-current={page.url.pathname === resolve('/') ? 'page' : undefined}
+				data-testid="home-link"
+			>
 				LILLY
 			</a>
 			<FeedbackDialog />
@@ -117,6 +146,7 @@
 				testid="explore-link"
 				icon={auth.isAuthenticated ? SEARCH_ICON : undefined}
 				offline_hint="Entdecken benötigt eine Internetverbindung"
+				areas={['series', 'issues', 'users']}
 			/>
 			{#if auth.isAuthenticated && auth.user}
 				{#if auth.isAdmin}
@@ -163,7 +193,7 @@
 
 	<OfflineStatus member={auth.isAuthenticated} />
 
-	<main>
+	<main bind:this={main} id="main" tabindex="-1" class="outline-none">
 		{@render children()}
 	</main>
 	<footer

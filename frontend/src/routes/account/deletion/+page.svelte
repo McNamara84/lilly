@@ -47,7 +47,7 @@
 	<title>Kontolöschung – LILLY</title>
 </svelte:head>
 
-<main class="mx-auto max-w-2xl px-4 py-10 sm:px-6">
+<div class="mx-auto max-w-2xl px-4 py-10 sm:px-6">
 	<section class="glass-elevated rounded-xl p-6" aria-labelledby="deletion-status-heading">
 		<h1 id="deletion-status-heading" class="text-2xl font-bold">Kontolöschung</h1>
 
@@ -89,4 +89,4 @@
 			{#if error}<p role="alert" style="color: var(--color-error-foreground);">{error}</p>{/if}
 		</div>
 	</section>
-</main>
+</div>

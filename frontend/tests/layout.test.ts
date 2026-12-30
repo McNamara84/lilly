@@ -152,10 +152,16 @@ describe('Layout', () => {
 	});
 
 	it.each([
-		{ path: '/', current: { 'dashboard-link': 'page' } },
+		{ path: '/', current: { 'home-link': 'page', 'dashboard-link': 'page' } },
 		{ path: '/collection', current: { 'collection-link': 'page' } },
 		{ path: '/collection/add', current: { 'collection-link': 'true' } },
 		{ path: '/explore/statistics', current: { 'explore-link': 'true' } },
+		{ path: '/series', current: { 'explore-link': 'true' } },
+		{ path: '/series/maddrax', current: { 'explore-link': 'true' } },
+		{ path: '/issues/7', current: { 'explore-link': 'true' } },
+		{ path: '/users/2/collection', current: { 'explore-link': 'true' } },
+		{ path: '/account/security', current: { 'profile-link': 'true' } },
+		{ path: '/series-of-others', current: {} },
 		{ path: '/collections-of-others', current: {} }
 	])('marks the area of $path as current', ({ path, current }) => {
 		mockPage.url = new URL(path, 'http://localhost');
@@ -197,6 +203,31 @@ describe('Layout', () => {
 		expect(screen.queryAllByTestId('offline-status')).toHaveLength(visible ? 1 : 0);
 		vi.restoreAllMocks();
 	});
+
+	it.each([null, 'The remote logout could not be confirmed.'])(
+		'leads from the first element of the page to its content (logout error: %s)',
+		async (logoutError) => {
+			mockGetAuthState.mockReturnValue({
+				isAuthenticated: true,
+				user: { id: 1, display_name: 'Collector' },
+				isLoading: false,
+				logoutError
+			});
+			renderLayout();
+			await userEvent.tab();
+			const link = screen.getByRole('link', { name: 'Zum Inhalt springen' });
+			expect(link).toBe(screen.getByTestId('skip-link'));
+			expect(link).toHaveFocus();
+			const main = screen.getByRole('main');
+			expect(link).toHaveAttribute('href', `#${main.id}`);
+
+			const address = window.location.href;
+			await userEvent.keyboard('{Enter}');
+			expect(main).toHaveFocus();
+			// Otherwise the back button would stay on the same page.
+			expect(window.location.href).toBe(address);
+		}
+	);
 
 	it('links the imprint and privacy policy from the footer for anonymous visitors', () => {
 		renderLayout();
