@@ -5,11 +5,10 @@ import Layout from '../src/routes/+layout.svelte';
 import { createRawSnippet, settled } from 'svelte';
 
 // Mock matchMedia for jsdom
-let systemTheme = 'dark';
 Object.defineProperty(window, 'matchMedia', {
 	writable: true,
 	value: vi.fn().mockImplementation((query: string) => ({
-		matches: query === `(prefers-color-scheme: ${systemTheme})`,
+		matches: query === '(prefers-color-scheme: dark)',
 		media: query,
 		onchange: null,
 		addListener: vi.fn(),
@@ -78,7 +77,6 @@ describe('Layout', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		systemTheme = 'dark';
 		mockPage.url = new URL('http://localhost/');
 		// Default: not authenticated
 		mockGetAuthState.mockReturnValue({
@@ -197,10 +195,32 @@ describe('Layout', () => {
 		expect(screen.getByTestId('footer-privacy-link')).toHaveAttribute('href', '/privacy');
 	});
 
-	it('renders the theme toggle button', () => {
+	it.each([
+		['visitors', { isAuthenticated: false, user: null }],
+		['members', { isAuthenticated: true, user: { id: 1, display_name: 'Collector' } }]
+	])('offers the colour theme to %s exactly once', (_, state) => {
+		mockGetAuthState.mockReturnValue({ isLoading: false, ...state });
 		renderLayout();
-		const themeButton = screen.getByLabelText(/modus wechseln/i);
-		expect(themeButton).toBeInTheDocument();
+		const header = within(screen.getByRole('banner'));
+		expect(header.getAllByRole('button', { name: /^Farbschema/ })).toHaveLength(1);
+	});
+
+	it('keeps a chosen theme although the browser cannot store it', async () => {
+		const denied = () => {
+			throw new DOMException('Access is denied for this document.', 'SecurityError');
+		};
+		vi.stubGlobal('localStorage', { getItem: denied, setItem: denied, removeItem: denied });
+		const root = document.documentElement;
+		renderLayout();
+		await settled();
+		expect(root).toHaveAttribute('data-theme', 'dark');
+
+		await userEvent.click(screen.getByRole('button', { name: /^Farbschema/ }));
+		await userEvent.click(screen.getByRole('radio', { name: 'Hell' }));
+		// Let pending effects run: they must not restore the theme of the system.
+		await settled();
+		expect(root).toHaveAttribute('data-theme', 'light');
+		vi.unstubAllGlobals();
 	});
 
 	it('does not show logout button when not authenticated', () => {
@@ -248,42 +268,6 @@ describe('Layout', () => {
 
 		expect(screen.getByTestId('admin-link')).toHaveAttribute('href', '/admin');
 	});
-
-	it.each([
-		{
-			system: 'dark',
-			other: 'light',
-			label: 'Zum hellen Modus wechseln',
-			otherLabel: 'Zum dunklen Modus wechseln'
-		},
-		{
-			system: 'light',
-			other: 'dark',
-			label: 'Zum dunklen Modus wechseln',
-			otherLabel: 'Zum hellen Modus wechseln'
-		}
-	])(
-		'switches from the $system system theme to $other and back',
-		async ({ system, other, label, otherLabel }) => {
-			systemTheme = system;
-			renderLayout();
-			const user = userEvent.setup();
-			const root = document.documentElement;
-			const themeButton = screen.getByRole('button', { name: label });
-			expect(root).toHaveAttribute('data-theme', system);
-
-			await user.click(themeButton);
-			// Let pending effects run: they must not restore the system preference.
-			await settled();
-			expect(root).toHaveAttribute('data-theme', other);
-			expect(themeButton).toHaveAccessibleName(otherLabel);
-
-			await user.click(themeButton);
-			await settled();
-			expect(root).toHaveAttribute('data-theme', system);
-			expect(themeButton).toHaveAccessibleName(label);
-		}
-	);
 
 	it('calls performLogout and navigates to login on logout click', async () => {
 		const { goto } = await import('$app/navigation');

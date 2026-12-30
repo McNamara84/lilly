@@ -5,10 +5,12 @@
 	import { resolve } from '$app/paths';
 	import FeedbackDialog from '#lib/components/feedback/FeedbackDialog.svelte';
 	import NavigationLink from '#lib/components/navigation/NavigationLink.svelte';
+	import ThemeMenu from '#lib/components/navigation/ThemeMenu.svelte';
 	import NotificationBell from '#lib/components/notifications/NotificationBell.svelte';
 	import OfflineStatus from '#lib/components/offline/OfflineStatus.svelte';
 	import { getOfflineStatus, initializeOfflineStatus } from '#lib/offline/status.svelte.js';
 	import { initializePwaLifecycle } from '#lib/offline/pwa.svelte.js';
+	import { initializeTheme } from '#lib/theme.svelte.js';
 
 	let { children } = $props();
 
@@ -53,28 +55,16 @@
 	const SHIELD_ICON =
 		'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z';
 
-	let theme = $state<'dark' | 'light'>('dark');
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
 
-	$effect(() => {
-		const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-		// Reading `theme` here would rerun the effect on every toggle and undo the user's choice.
-		const systemTheme = prefersDark ? 'dark' : 'light';
-		theme = systemTheme;
-		document.documentElement.setAttribute('data-theme', systemTheme);
-	});
+	$effect(() => initializeTheme());
 
 	$effect(() => {
 		initAuth();
 		initializeOfflineStatus();
 		initializePwaLifecycle();
 	});
-
-	function toggleTheme() {
-		theme = theme === 'dark' ? 'light' : 'dark';
-		document.documentElement.setAttribute('data-theme', theme);
-	}
 
 	async function handleLogout() {
 		if ((await performLogout().catch(() => true)) === false) return;
@@ -163,51 +153,7 @@
 					</svg>
 				</button>
 			{/if}
-			<button
-				onclick={toggleTheme}
-				class="p-2 rounded-lg transition-colors cursor-pointer"
-				style="color: var(--text-secondary);"
-				aria-label={theme === 'dark' ? 'Zum hellen Modus wechseln' : 'Zum dunklen Modus wechseln'}
-			>
-				{#if theme === 'dark'}
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="20"
-						height="20"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<circle cx="12" cy="12" r="4"></circle>
-						<path d="M12 2v2"></path>
-						<path d="M12 20v2"></path>
-						<path d="m4.93 4.93 1.41 1.41"></path>
-						<path d="m17.66 17.66 1.41 1.41"></path>
-						<path d="M2 12h2"></path>
-						<path d="M20 12h2"></path>
-						<path d="m6.34 17.66-1.41 1.41"></path>
-						<path d="m19.07 4.93-1.41 1.41"></path>
-					</svg>
-				{:else}
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="20"
-						height="20"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					>
-						<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
-					</svg>
-				{/if}
-			</button>
+			<ThemeMenu />
 		</div>
 	</header>
 
