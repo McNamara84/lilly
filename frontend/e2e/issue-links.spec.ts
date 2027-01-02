@@ -2,21 +2,29 @@ import type { Page } from '@playwright/test';
 import { expect, test, unauthenticatedTest } from './fixtures';
 
 /** From the start page to the comments of an issue, only by following links. */
-async function followLinksToIssues(page: Page) {
-	await page.getByTestId('explore-link').click();
+async function followLinksToIssues(page: Page, visitor = false) {
+	const menu = page.getByRole('button', { name: 'Menü öffnen' });
+	const mobile = visitor && (await menu.isVisible());
+	const navigation = visitor
+		? page.getByRole('navigation', { name: mobile ? 'Menü' : 'Hauptnavigation' })
+		: page.getByTestId('explore-navigation');
+	if (mobile) await menu.click();
+	await page.getByTestId(mobile ? 'mobile-explore-link' : 'explore-link').click();
 	await expect(
 		page.getByRole('heading', { level: 1, name: 'Öffentliche Sammlungen' })
 	).toBeVisible();
-	const navigation = page.getByTestId('explore-navigation');
+	if (mobile) await menu.click();
 	await navigation.getByRole('link', { name: 'Serien' }).click();
 	await expect(page.getByTestId('series-title')).toBeVisible();
 	await page.getByTestId('series-card').filter({ hasText: 'Maddrax' }).first().click();
 	await expect(page).toHaveURL(/\/series\/maddrax\/?$/);
+	if (mobile) await menu.click();
 	await expect(navigation.getByRole('link', { name: 'Serien' })).toHaveAttribute(
 		'aria-current',
 		'page'
 	);
 
+	if (mobile) await page.keyboard.press('Escape');
 	await page.getByTestId('issue-card').first().click();
 	await expect(page).toHaveURL(/\/issues\/\d+$/);
 	const heading = page.getByRole('heading', { level: 1 });
@@ -37,7 +45,8 @@ async function followLinksToIssues(page: Page) {
 
 unauthenticatedTest('a visitor finds an issue and its comments by links', async ({ page }) => {
 	await page.goto('/');
-	await followLinksToIssues(page);
+	await expect(page.getByTestId('public-home')).toBeVisible();
+	await followLinksToIssues(page, true);
 });
 
 test('a member finds an issue and its comments by links', async ({ page }) => {

@@ -73,7 +73,10 @@
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
-	<div class="mx-auto max-w-6xl">
+	<div class="browse entries mx-auto max-w-6xl">
+		<a class="guest-only public-link mb-4" href={resolve('explore')}>
+			<img class="ink-icon" src="/public/back.svg" alt="" />Alle Sammlungen
+		</a>
 		{#if !notFound && !error}
 			<h1 class="mb-6 text-2xl font-bold">Öffentliche Sammlung</h1>
 		{/if}

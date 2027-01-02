@@ -3,6 +3,8 @@ import { expect, test, unauthenticatedTest } from './fixtures';
 
 const WIDTHS = [320, 375];
 const PUBLIC_PAGES = [
+	'/',
+	'/alpha',
 	'/login',
 	'/register',
 	'/forgot-password',

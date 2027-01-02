@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AccountIntro from '#lib/components/public/AccountIntro.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
 		fetchAuthOptions,
@@ -298,18 +299,10 @@
 	<title>Anmelden – LILLY</title>
 </svelte:head>
 
-<div
-	class="min-h-[calc(100vh-3.5rem)] flex flex-col items-center gap-4 px-4 py-8 sm:py-16 auth-background"
->
-	<div class="glass-elevated w-full max-w-[420px] p-8">
-		<!-- Logo & Tagline -->
-		<div class="text-center mb-8">
-			<h1 class="text-4xl font-bold mb-2" style="color: var(--link);">LILLY</h1>
-			<p style="color: var(--text-secondary);" class="text-sm">
-				Listing Inventory for Lovely Little Yellowbacks
-			</p>
-		</div>
-
+<div class="public-wrap access">
+	<div class="access-form">
+		<h1>Anmelden<span class="sr-only"> bei LILLY</span></h1>
+		<p class="mt-2 mb-5">Willkommen zurück bei LILLY.</p>
 		{#if codeRequired}
 			<TwoFactorLogin onsignedin={completeSignIn} onrestart={restartSignIn} />
 		{:else}
@@ -412,7 +405,7 @@
 						type="email"
 						bind:value={email}
 						bind:this={emailInput}
-						placeholder="name@example.com"
+						placeholder="name@beispiel.de"
 						autocomplete="username webauthn"
 						class="input w-full px-4 py-2.5 text-sm"
 						aria-invalid={emailError ? 'true' : undefined}
@@ -440,7 +433,7 @@
 						data-testid="password-input"
 						type="password"
 						bind:value={password}
-						placeholder="••••••••"
+						placeholder="Dein Passwort"
 						autocomplete="current-password"
 						class="input w-full px-4 py-2.5 text-sm"
 						aria-invalid={passwordError ? 'true' : undefined}
@@ -462,8 +455,7 @@
 					type="submit"
 					data-testid="submit-button"
 					disabled={!ready || isLoading}
-					class="w-full rounded-lg px-4 py-2.5 text-sm font-semibold text-white transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-					style="background-color: var(--color-brand-700);"
+					class="public-action w-full"
 				>
 					{#if isLoading}
 						<span class="inline-flex items-center gap-2">
@@ -490,7 +482,7 @@
 							Anmelden…
 						</span>
 					{:else}
-						Anmelden
+						Anmelden <img src="/public/arrow-small.svg" alt="" />
 					{/if}
 				</button>
 			</form>
@@ -527,7 +519,8 @@
 			/>
 		{/if}
 	</div>
+	<AccountIntro />
 	{#if optionsSettled}
-		<div class="w-full max-w-[420px]"><ReleaseNotes /></div>
+		<div class="release w-full"><ReleaseNotes /></div>
 	{/if}
 </div>

@@ -56,7 +56,7 @@ test.describe('Register Page', () => {
 	});
 
 	test('has link to login page', async ({ page }) => {
-		const loginLink = page.getByRole('link', { name: /anmelden/i });
+		const loginLink = page.getByRole('main').getByRole('link', { name: /anmelden/i });
 		await expect(loginLink).toBeVisible();
 		await expect(loginLink).toHaveAttribute('href', '/login');
 	});

@@ -12,7 +12,10 @@
 	<title>Impressum – LILLY</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8 max-w-3xl mx-auto">
+<div class="public-article min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8 max-w-3xl mx-auto">
+	<a class="guest-only public-link mb-4" href={resolve('/')}>
+		<img class="ink-icon" src="/public/back.svg" alt="" />Zur Startseite
+	</a>
 	<h1 class="text-3xl font-bold mb-6" style="color: var(--text-primary);">Impressum</h1>
 
 	<div class="space-y-6 text-sm" style="color: var(--text-secondary);">

@@ -27,7 +27,7 @@ function validateReport(lhr, authenticated) {
 			`Lighthouse did not produce a valid navigation: ${lhr?.runtimeError?.code ?? 'no report'}`
 		);
 	const finalPath = new URL(lhr.finalDisplayedUrl || lhr.finalUrl).pathname;
-	if (finalPath !== (authenticated ? '/collection' : '/login'))
+	if (finalPath !== (authenticated ? '/collection' : '/'))
 		throw new Error(`Unexpected final route: ${finalPath}`);
 	const fcp = lhr.audits['first-contentful-paint']?.numericValue;
 	const performance = lhr.categories.performance?.score;
@@ -73,7 +73,7 @@ async function auditOnce(origin, authenticated, dependencies) {
 		await dependencies.saveReport?.(reports);
 		const metrics = validateReport(result?.lhr, authenticated);
 		await page.waitForSelector(
-			authenticated ? '[data-testid="cover-card"]' : '[data-testid="login-form"]',
+			authenticated ? '[data-testid="cover-card"]' : '[data-testid="public-home"]',
 			{ visible: true, timeout: 15000 }
 		);
 		if (authenticated)
@@ -89,7 +89,8 @@ async function auditOnce(origin, authenticated, dependencies) {
 				const response = await fetch('/api/v1/auth/me', { credentials: 'same-origin' });
 				if (!signedIn)
 					return {
-						valid: response.status === 401 && !!document.querySelector('[data-testid="login-form"]')
+						valid:
+							response.status === 401 && !!document.querySelector('[data-testid="public-home"]')
 					};
 				if (!response.ok || (await response.json()).email !== email) return { valid: false };
 				const collection = await fetch('/api/v1/me/collection?per_page=1', {

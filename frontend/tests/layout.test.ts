@@ -89,27 +89,49 @@ describe('Layout', () => {
 	});
 
 	it.each([
+		['/collection', false],
+		['/collection/add', false],
+		['/users/2/collection', true],
+		['/', true]
+	] as const)('uses the right layout while checking the session on %s', (path, guest) => {
+		mockPage.url = new URL(path, 'http://localhost');
+		mockGetAuthState.mockReturnValue({ isAuthenticated: false, user: null, isLoading: true });
+		renderLayout();
+		expect(screen.getByTestId('site-footer').classList.contains('public-footer')).toBe(guest);
+		expect(screen.queryByTestId('main-navigation')).not.toBeInTheDocument();
+	});
+
+	it.each([
 		['a visitor', { isAuthenticated: false, user: null }],
 		['a member', { isAuthenticated: true, user: { id: 1, display_name: 'Collector' } }],
 		['an administrator', { isAuthenticated: true, isAdmin: true, user: { id: 2, role: 'admin' } }]
 	])('offers feedback to %s exactly once without opening it', (_, state) => {
 		mockGetAuthState.mockReturnValue({ isLoading: false, ...state });
 		renderLayout();
-		const trigger = within(screen.getByRole('banner')).getByRole('button', { name: 'Feedback' });
+		const trigger = within(
+			screen.getByRole(state.isAuthenticated ? 'banner' : 'contentinfo')
+		).getByRole('button', { name: 'Feedback' });
 		expect(trigger).toBeVisible();
 		expect(screen.queryByTestId('feedback-dialog')).not.toBeInTheDocument();
 	});
 
 	it('renders the LILLY header link', () => {
 		renderLayout();
-		const link = screen.getByRole('link', { name: /LILLY/i });
+		const link = within(screen.getByRole('banner')).getByRole('link', { name: 'LILLY' });
 		expect(link).toBeInTheDocument();
 		expect(link).toHaveAttribute('href', '/');
 	});
 
 	it('shows visitors the public community pages as text and no member navigation', () => {
 		renderLayout();
-		const explore = screen.getByRole('link', { name: 'Entdecken' });
+		const nav = within(screen.getByRole('navigation', { name: 'Hauptnavigation' }));
+		const explore = nav.getByRole('link', { name: 'Sammlungen' });
+		expect(nav.getByRole('link', { name: 'Startseite' })).toHaveAttribute('aria-current', 'page');
+		expect(nav.getByRole('link', { name: 'Serien' })).toHaveAttribute('href', '/series');
+		expect(nav.getByRole('link', { name: 'Statistik' })).toHaveAttribute(
+			'href',
+			'/explore/statistics'
+		);
 		expect(explore).toHaveAttribute('href', '/explore');
 		expect(explore.querySelector('svg')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('main-navigation')).not.toBeInTheDocument();
@@ -265,8 +287,8 @@ describe('Layout', () => {
 	])('offers the colour theme to %s exactly once', (_, state) => {
 		mockGetAuthState.mockReturnValue({ isLoading: false, ...state });
 		renderLayout();
-		const header = within(screen.getByRole('banner'));
-		expect(header.getAllByRole('button', { name: /^Farbschema/ })).toHaveLength(1);
+		const area = within(screen.getByRole(state.isAuthenticated ? 'banner' : 'contentinfo'));
+		expect(area.getAllByRole('button', { name: /^Farbschema/ })).toHaveLength(1);
 	});
 
 	it('keeps a chosen theme although the browser cannot store it', async () => {

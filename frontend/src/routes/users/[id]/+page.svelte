@@ -70,7 +70,10 @@
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
-	<div class="mx-auto max-w-4xl">
+	<div class="public-profile mx-auto max-w-4xl">
+		<a href={resolve('explore')} class="guest-only public-link mb-4">
+			<img class="ink-icon" src="/public/back.svg" alt="" />Alle Sammlungen
+		</a>
 		{#if loading}
 			<p data-testid="public-profile-loading">Profil wird geladen …</p>
 		{:else if notFound}
@@ -88,7 +91,7 @@
 			/>
 		{:else if profile}
 			<header
-				class="glass-elevated mb-6 flex items-center gap-5 rounded-lg p-6"
+				class="profile-heading glass-elevated mb-6 flex items-center gap-5 rounded-lg p-6"
 				data-testid="public-profile"
 			>
 				<div
@@ -108,6 +111,7 @@
 					{/if}
 				</div>
 				<div>
+					<p class="kicker guest-only mb-2">Sammlerprofil</p>
 					<h1 class="text-2xl font-bold">{profile.display_name}</h1>
 					{#if profile.location}<p class="mt-1">{profile.location}</p>{/if}
 					<p class="mt-1 text-sm" style="color: var(--text-tertiary);">

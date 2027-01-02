@@ -249,11 +249,9 @@ describe('Login Page', () => {
 		expect(screen.getByTestId('oauth-error')).toHaveTextContent(message);
 	});
 
-	it('shows tagline text', () => {
+	it('welcomes returning collectors', () => {
 		render(LoginPage);
-		expect(
-			screen.getByText(/Listing Inventory for Lovely Little Yellowbacks/i)
-		).toBeInTheDocument();
+		expect(screen.getByText(/Willkommen zurück bei LILLY/i)).toBeInTheDocument();
 	});
 
 	it('shows registration link', () => {

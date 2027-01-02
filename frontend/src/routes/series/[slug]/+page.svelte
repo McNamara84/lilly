@@ -18,6 +18,8 @@
 	} from '#lib/collection/editions.js';
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import EditionSwitch from '#lib/components/collection/EditionSwitch.svelte';
+	import SeriesLogo from '#lib/components/collection/SeriesLogo.svelte';
+	import { featured } from '#lib/components/public/featured.svelte.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import ExploreNavigation from '#lib/components/navigation/ExploreNavigation.svelte';
@@ -255,7 +257,11 @@
 	</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
+<div
+	class={auth.isAuthenticated
+		? 'min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8'
+		: 'public-wrap issue-list'}
+>
 	<ExploreNavigation />
 	{#if loading}
 		<p style="color: var(--text-secondary);" data-testid="loading-indicator">Lade Serie...</p>
@@ -273,37 +279,61 @@
 			testid="error-message"
 		/>
 	{:else if series}
-		<!-- Series Header -->
-		<header class="mb-8" data-testid="series-header">
-			<h1 class="text-2xl font-bold mb-2" style="color: var(--text-primary);">
-				{series.name}
-			</h1>
-			<div class="flex flex-wrap gap-4 text-sm" style="color: var(--text-secondary);">
-				{#if series.publisher}
-					<span>Verlag: {series.publisher}</span>
-				{/if}
-				{#if series.genre}
-					<span>Genre: {series.genre}</span>
-				{/if}
-				{#if series.frequency}
-					<span>Erscheinungsweise: {series.frequency}</span>
-				{/if}
-				<span data-testid="series-status">
-					Status: {seriesStatusLabel(series.status) ?? 'unbekannt'}
-				</span>
-				{#if series.total_issues}
-					<span>{series.total_issues} Hefte</span>
-				{/if}
-			</div>
-			{#if readingProgress}
-				<div class="glass-elevated mt-4 rounded-lg p-4" data-testid="series-reading-progress">
-					<h2 class="mb-2 text-sm font-semibold" style="color: var(--text-primary);">
-						Lesefortschritt
-					</h2>
-					<ReadingProgressBar {...readingProgress} />
+		{#if !auth.isAuthenticated}
+			<header class="masthead" data-testid="series-header">
+				<a href={resolve('series')}><img src="/public/back-light.svg" alt="" />Alle Serien</a>
+				<div class="details">
+					<div class="logo"><SeriesLogo series_name={series.name} logo={series.logo} /></div>
+					<div>
+						<p class="category">
+							{[series.genre, featured.some((item) => item.slug === slug) ? 'Hauptserie' : null]
+								.filter(Boolean)
+								.join('     /     ')}
+						</p>
+						<h1>{series.name}</h1>
+						<div class="metadata">
+							{#if series.publisher}<span>{series.publisher}</span>{/if}
+							{#if series.frequency}<span>{series.frequency}</span>{/if}
+							{#if series.total_issues}<span>{series.total_issues} Hefte</span>{/if}
+							<span data-testid="series-status">
+								Status: {seriesStatusLabel(series.status) ?? 'unbekannt'}
+							</span>
+						</div>
+					</div>
 				</div>
-			{/if}
-		</header>
+			</header>
+		{:else}
+			<header class="mb-8" data-testid="series-header">
+				<h1 class="text-2xl font-bold mb-2" style="color: var(--text-primary);">
+					{series.name}
+				</h1>
+				<div class="flex flex-wrap gap-4 text-sm" style="color: var(--text-secondary);">
+					{#if series.publisher}
+						<span>Verlag: {series.publisher}</span>
+					{/if}
+					{#if series.genre}
+						<span>Genre: {series.genre}</span>
+					{/if}
+					{#if series.frequency}
+						<span>Erscheinungsweise: {series.frequency}</span>
+					{/if}
+					<span data-testid="series-status">
+						Status: {seriesStatusLabel(series.status) ?? 'unbekannt'}
+					</span>
+					{#if series.total_issues}
+						<span>{series.total_issues} Hefte</span>
+					{/if}
+				</div>
+				{#if readingProgress}
+					<div class="glass-elevated mt-4 rounded-lg p-4" data-testid="series-reading-progress">
+						<h2 class="mb-2 text-sm font-semibold" style="color: var(--text-primary);">
+							Lesefortschritt
+						</h2>
+						<ReadingProgressBar {...readingProgress} />
+					</div>
+				{/if}
+			</header>
+		{/if}
 
 		<EditionSwitch
 			{series}
@@ -375,14 +405,17 @@
 				{/if}
 			</div>
 			<div
-				class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"
+				class="covers grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"
 				data-testid="issues-grid"
 			>
 				{#each issues as issue (issue.id)}
 					<a
 						id={issueElementId(issue)}
 						href={resolve(`issues/${issue.id}`)}
-						class="issue-card glass-elevated rounded-lg p-3 text-center"
+						class={[
+							'issue-card',
+							auth.isAuthenticated && 'glass-elevated rounded-lg p-3 text-center'
+						]}
 						data-highlighted={highlightedId === issue.id ? '' : undefined}
 						data-testid="issue-card"
 					>
@@ -393,7 +426,9 @@
 							issue_number_end={issue.issue_number_end}
 							title={issue.title}
 							series_name={series.name}
-							class="mb-2 aspect-[3/4] w-full rounded"
+							class={auth.isAuthenticated
+								? 'mb-2 aspect-[3/4] w-full rounded'
+								: 'shelf-cover w-full aspect-[2/3] mb-3 rounded-sm'}
 						/>
 						<p class="text-xs font-medium truncate" style="color: var(--text-primary);">
 							{[`Nr. ${issueNumberLabel(issue)}`, editionLabel(issue, 'owned')]
@@ -444,6 +479,111 @@
 </div>
 
 <style>
+	.issue-list {
+		padding-block: 2rem 3.5rem;
+	}
+	.masthead {
+		background: var(--night);
+		color: white;
+		box-shadow: 0 0 0 100vmax var(--night);
+		clip-path: inset(0 -100vmax);
+		margin-block: -2rem 2rem;
+		padding-block: 1.125rem 2rem;
+	}
+	.masthead a {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.625rem;
+		min-height: 2.75rem;
+		font-weight: 600;
+	}
+	.masthead a:hover,
+	.issue-list .issue-card:hover p:last-child {
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+	}
+	.details {
+		display: flex;
+		align-items: center;
+		gap: clamp(2rem, 4vw, 4rem);
+		margin-top: 0.875rem;
+	}
+	.masthead h1 {
+		font-size: clamp(2rem, 3.2vw, 2.875rem);
+		margin-block: 0.5rem;
+	}
+	.category {
+		color: var(--gold);
+		font:
+			700 1.0625rem/1.35 'Barlow Condensed',
+			sans-serif;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		white-space: pre-wrap;
+	}
+	.metadata {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1.25rem;
+		color: var(--on-night-muted);
+	}
+	.logo {
+		width: min(28vw, 19rem);
+		flex-shrink: 0;
+	}
+	.logo :global([data-testid='series-logo']) {
+		height: auto;
+		aspect-ratio: 2.3/1;
+	}
+	.issue-list .covers {
+		column-gap: clamp(1rem, 2vw, 1.625rem);
+		row-gap: 2rem;
+	}
+	.issue-list .issue-card :global(.shelf-cover) {
+		filter: drop-shadow(2px 4px 5px #18232a2b);
+	}
+	.issue-list .issue-card :global(img) {
+		object-fit: contain;
+		object-position: bottom;
+	}
+	.issue-list .issue-card p {
+		overflow: visible;
+		white-space: normal;
+		font-size: 1.125rem;
+		line-height: 1.36;
+		font-weight: 700;
+		color: var(--text-primary) !important;
+	}
+	.issue-list .issue-card p:first-of-type {
+		font:
+			700 1rem/1.4 'Barlow Condensed',
+			sans-serif;
+		letter-spacing: 0.07em;
+		color: var(--link) !important;
+		text-transform: uppercase;
+		margin-bottom: 0.25rem;
+	}
+	@media (width < 48rem) {
+		.details {
+			flex-direction: column;
+			align-items: start;
+			gap: 1rem;
+		}
+		.logo {
+			width: 11.5rem;
+		}
+		.metadata {
+			font-size: 1rem;
+		}
+		.issue-list .issue-card p {
+			font-size: 1rem;
+		}
+		.masthead {
+			margin-bottom: 1.5rem;
+			padding-block: 0.625rem 1.5rem;
+		}
+	}
+
 	.issue-card[data-highlighted] {
 		outline: 3px solid var(--link);
 		outline-offset: 2px;

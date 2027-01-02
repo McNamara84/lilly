@@ -53,20 +53,35 @@ describe('Privacy Page', () => {
 		expect(screen.getByText(/Sicherheitsereignisse werden nach 180 Tagen gelöscht/)).toBeVisible();
 	});
 
+	it('links the table of contents to the eleven sections', () => {
+		render(PrivacyPage);
+		const links = screen.getByRole('navigation', { name: 'Inhalt' }).querySelectorAll('a');
+		expect(links).toHaveLength(11);
+		links.forEach((link, i) => {
+			expect(link.hash).toEqual('#abschnitt-' + (i + 1));
+			expect(
+				document.getElementById(link.hash.slice(1))?.querySelector('h2')?.textContent?.trim()
+			).toEqual(link.textContent?.trim());
+		});
+	});
 	it('renders all data protection sections', () => {
 		render(PrivacyPage);
 
-		expect(screen.getByText(/1\. Verantwortlicher/)).toBeInTheDocument();
-		expect(screen.getByText(/2\. Erhobene Daten/)).toBeInTheDocument();
-		expect(screen.getByText(/3\. Zweck der Verarbeitung/)).toBeInTheDocument();
-		expect(screen.getByText(/4\. Anmeldung mit Passkey, Google oder GitHub/)).toBeInTheDocument();
-		expect(screen.getByText(/5\. Öffentliche Freigaben/)).toBeInTheDocument();
-		expect(screen.getByText(/6\. Rechtsgrundlage/)).toBeInTheDocument();
-		expect(screen.getByText(/7\. Speicherdauer/)).toBeInTheDocument();
-		expect(screen.getByText(/8\. Ihre Rechte/)).toBeInTheDocument();
-		expect(screen.getByText(/9\. Cookies/)).toBeInTheDocument();
-		expect(screen.getByText(/10\. Empfänger und externe Dienste/)).toBeInTheDocument();
-		expect(screen.getByText(/11\. Kontakt/)).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /1\. Verantwortlicher/ })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /2\. Erhobene Daten/ })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /3\. Zweck der Verarbeitung/ })).toBeInTheDocument();
+		expect(
+			screen.getByRole('heading', { name: /4\. Anmeldung mit Passkey, Google oder GitHub/ })
+		).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /5\. Öffentliche Freigaben/ })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /6\. Rechtsgrundlage/ })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /7\. Speicherdauer/ })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /8\. Ihre Rechte/ })).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /9\. Cookies/ })).toBeInTheDocument();
+		expect(
+			screen.getByRole('heading', { name: /10\. Empfänger und externe Dienste/ })
+		).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: /11\. Kontakt/ })).toBeInTheDocument();
 	});
 
 	it('names every recipient of personal data and rules out tracking', () => {

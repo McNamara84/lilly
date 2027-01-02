@@ -53,7 +53,7 @@ interface Target {
 const leadsTo = (name: string, testid: string | null, url: string): Target => ({
 	name,
 	find: (page) =>
-		testid ? page.getByTestId(testid) : page.locator('.glass-elevated').getByRole('link', { name }),
+		testid ? page.getByTestId(testid) : page.getByRole('main').getByRole('link', { name }),
 	works: async (page, pressOnce) => {
 		await pressOnce();
 		await expect(page).toHaveURL(url);
@@ -173,15 +173,17 @@ for (const { path, fields, targets } of FORMS) {
 
 /** Position and size of everything in the card that can be operated, except the sign-in methods. */
 function positions(page: Page) {
-	return page.locator('.glass-elevated:has(form)').evaluate(async (card) => {
-		await document.fonts.ready;
-		return [...card.querySelectorAll('a, button, input')]
-			.filter((element) => !element.closest('[data-testid="sign-in-methods"]'))
-			.map((element) => {
-				const { x, y, width, height } = element.getBoundingClientRect();
-				return [element.id || element.textContent?.trim(), x, y, width, height];
-			});
-	});
+	return page
+		.locator('main :is(.access-form, .glass-elevated):has(form)')
+		.evaluate(async (card) => {
+			await document.fonts.ready;
+			return [...card.querySelectorAll('a, button, input')]
+				.filter((element) => !element.closest('[data-testid="sign-in-methods"]'))
+				.map((element) => {
+					const { x, y, width, height } = element.getBoundingClientRect();
+					return [element.id || element.textContent?.trim(), x, y, width, height];
+				});
+		});
 }
 
 /** What appears on the page once the configured methods are known. */
@@ -245,9 +247,9 @@ test.describe('After signing in', () => {
 	test('the detour to the registration keeps the requested page', async ({ page }) => {
 		const query = `?return_to=${encodeURIComponent(ADD_PAGE)}`;
 		await page.goto(`/login${query}`);
-		await page.getByRole('link', { name: 'Registrieren' }).click();
+		await page.getByRole('main').getByRole('link', { name: 'Registrieren' }).click();
 		await expect(page).toHaveURL(`/register${query}`);
-		await page.getByRole('link', { name: 'Anmelden' }).click();
+		await page.getByRole('main').getByRole('link', { name: 'Anmelden' }).click();
 		await expect(page).toHaveURL(`/login${query}`);
 	});
 

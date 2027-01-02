@@ -3,7 +3,8 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import SeriesPage from '../src/routes/series/+page.svelte';
 
 vi.mock('#lib/api/series.js', () => ({
-	fetchSeries: vi.fn()
+	fetchSeries: vi.fn(),
+	fetchSeriesIssues: vi.fn(async () => ({ data: [] }))
 }));
 
 vi.mock('$app/paths', () => ({
@@ -74,7 +75,7 @@ describe('Series Page', () => {
 
 		const cards = screen.getAllByTestId('series-card');
 		expect(cards).toHaveLength(2);
-		expect(screen.getByText('Maddrax')).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: 'Maddrax' })).toBeInTheDocument();
 		expect(screen.getByText('Perry Rhodan')).toBeInTheDocument();
 	});
 

@@ -88,16 +88,17 @@
 	Hier erscheinen Mitglieder, die ihr Profil und ihre Sammlung öffentlich gestellt haben.
 </p>
 
-<div class="mb-6 flex flex-wrap items-end gap-4">
+<div class="search-row mb-6 flex flex-wrap items-end gap-4">
 	<form class="flex flex-wrap items-end gap-2" role="search" onsubmit={submitSearch}>
 		<div>
 			<label for="collector-search" class="mb-1 block text-sm font-medium">Name</label>
 			<input
 				id="collector-search"
+				placeholder="Name eingeben"
 				type="search"
 				bind:value={search}
 				maxlength={MAX_COLLECTOR_SEARCH_LENGTH}
-				class="input"
+				class="input search-name"
 				data-testid="collector-search"
 			/>
 		</div>
@@ -106,8 +107,17 @@
 			class="cursor-pointer rounded-lg px-4 py-2 font-semibold"
 			style="background: var(--color-brand-500); color: #000;"
 		>
-			Suchen
+			Suchen <img class="guest-only" src="/public/arrow-small.svg" alt="" />
 		</button>
+		{#if query.q}
+			<button
+				class="link min-h-11"
+				type="button"
+				onclick={() => navigate({ ...query, q: '', page: 1 })}
+			>
+				Suche löschen
+			</button>
+		{/if}
 	</form>
 	<div>
 		<label for="collector-sort" class="mb-1 block text-sm font-medium">Sortierung</label>
@@ -132,11 +142,20 @@
 {:else if !collectors}
 	<p data-testid="collectors-loading">Sammlungen werden geladen …</p>
 {:else if collectors.total === 0}
-	<p class="glass-elevated rounded-xl p-8 text-center" data-testid="collectors-empty">
-		{query.q
-			? 'Kein Mitglied mit öffentlicher Sammlung passt zu dieser Suche.'
-			: 'Zurzeit hat kein Mitglied Profil und Sammlung öffentlich gestellt.'}
-	</p>
+	<div class="empty glass-elevated rounded-xl p-8 text-center" data-testid="collectors-empty">
+		<img class="guest-only ink-icon mb-3 mx-auto" src="/public/members.svg" alt="" />
+		<h2 class="guest-only mb-2">
+			{query.q ? 'Keine Treffer' : 'Noch keine öffentlichen Sammlungen'}
+		</h2>
+		<p>
+			{query.q
+				? 'Kein Mitglied mit öffentlicher Sammlung passt zu dieser Suche.'
+				: 'Zurzeit hat kein Mitglied Profil und Sammlung öffentlich gestellt.'}
+		</p>
+		<a class="guest-only public-link mt-3" href={resolve('explore/example')}>
+			Beispielsammlung ansehen<img class="ink-icon" src="/public/more.svg" alt="" />
+		</a>
+	</div>
 {:else}
 	<ul
 		class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"

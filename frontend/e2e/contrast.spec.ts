@@ -2,7 +2,15 @@ import type { Page } from '@playwright/test';
 import { expectReadable } from './contrast';
 import { expect, test, unauthenticatedTest } from './fixtures';
 
-const PUBLIC_PAGES = ['/login', '/register', '/forgot-password', '/reset-password', '/privacy'];
+const PUBLIC_PAGES = [
+	'/',
+	'/alpha',
+	'/login',
+	'/register',
+	'/forgot-password',
+	'/reset-password',
+	'/privacy'
+];
 const MEMBER_PAGES = [
 	'/collection',
 	'/collection/add',
