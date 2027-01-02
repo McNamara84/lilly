@@ -64,7 +64,8 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+<div class="entries browse mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+	<p class="kicker guest-only mb-2">Geteilte Liste</p>
 	{#if !notFound && !error}
 		<h1 class="mb-2 text-2xl font-bold" data-testid="shared-list-heading">{heading}</h1>
 	{/if}
@@ -147,5 +148,13 @@
 				testid="shared-list-pagination"
 			/>
 		{/if}
+		<div class="guest-only mt-8 border-t border-(--glass-border) pt-6">
+			<p class="mb-4">
+				Melde dich bei LILLY an, wenn du mit anderen Mitgliedern tauschen möchtest.
+			</p>
+			<a class="public-action" href={resolve('login')}>
+				Anmelden <img src="/public/arrow-small.svg" alt="" />
+			</a>
+		</div>
 	{/if}
 </div>

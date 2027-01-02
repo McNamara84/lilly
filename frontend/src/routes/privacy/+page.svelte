@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PrivacyNavigation from './PrivacyNavigation.svelte';
 	import { resolve } from '$app/paths';
 	import { fetchAuthOptions } from '#lib/api/auth.js';
 
@@ -15,7 +16,8 @@
 	<title>Datenschutzerklärung – LILLY</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8 max-w-3xl mx-auto">
+<div class="public-article min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8 max-w-3xl mx-auto">
+	<PrivacyNavigation to="home" />
 	<h1 class="text-2xl sm:text-3xl font-bold mb-6" style="color: var(--text-primary);">
 		Datenschutzerklärung
 	</h1>
@@ -24,8 +26,9 @@
 		Version {policyVersion || 'wird geladen'}
 	</p>
 
+	<PrivacyNavigation />
 	<div class="space-y-6 text-sm" style="color: var(--text-secondary);">
-		<section>
+		<section id="abschnitt-1">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				1. Verantwortlicher
 			</h2>
@@ -35,9 +38,10 @@
 				<a class="link" href={resolve('imprint')}>Impressum</a>
 				.
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-2">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				2. Erhobene Daten
 			</h2>
@@ -83,9 +87,10 @@
 				wenn Sie sie für eine Antwort angeben oder als angemeldetes Mitglied eine Rückfrage
 				erlauben.
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-3">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				3. Zweck der Verarbeitung
 			</h2>
@@ -103,9 +108,10 @@
 				<li>Schutz des Kontos vor unbefugtem Zugriff</li>
 				<li>Bearbeitung von Feedback und Verbesserung der Plattform</li>
 			</ul>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-4">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				4. Anmeldung mit Passkey, Google oder GitHub
 			</h2>
@@ -130,9 +136,10 @@
 				verwendet und nicht gespeichert. Eine neue Anbieter-Identität wird bei übereinstimmender E-Mail
 				erst nach Anmeldung am bestehenden LILLY-Konto und ausdrücklicher Bestätigung verknüpft.
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-5">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				5. Öffentliche Freigaben
 			</h2>
@@ -179,9 +186,10 @@
 				Fotos, E-Mail-Adresse und übrige Sammlung werden nicht angezeigt. Nach dem Abschalten ist
 				der Link sofort nicht mehr erreichbar.
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-6">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				6. Rechtsgrundlage
 			</h2>
@@ -189,9 +197,10 @@
 				Die Verarbeitung erfolgt auf Grundlage Ihrer Einwilligung (Art. 6 Abs. 1 lit. a DSGVO) sowie
 				zur Erfüllung des Nutzungsvertrags (Art. 6 Abs. 1 lit. b DSGVO).
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-7">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				7. Speicherdauer
 			</h2>
@@ -231,9 +240,10 @@
 				Meldungen zu Ihren Kommentaren. Dass Administratoren eine Tauschbewertung entfernt haben,
 				bleibt vermerkt, solange der Tausch gespeichert ist, damit sie nicht erneut abgegeben wird.
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-8">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">8. Ihre Rechte</h2>
 			<p>Sie haben das Recht auf:</p>
 			<ul class="list-disc list-inside mt-2 space-y-1">
@@ -252,9 +262,10 @@
 				gespeicherten Dateien und sichtbaren Unterhaltungen anfordern. Empfangene Nachrichten sind enthalten;
 				fremde private Stammdaten und Zugangsschlüssel werden ausgeschlossen.
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-9">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				9. Cookies und Speicher im Browser
 			</h2>
@@ -278,9 +289,10 @@
 				wählen. Bei der Anmeldung über Google oder GitHub merkt sich der Browser-Tab bis zur
 				Rückkehr, welche Seite Sie öffnen wollten.
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-10">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
 				10. Empfänger und externe Dienste
 			</h2>
@@ -312,14 +324,16 @@
 				Links zu den Quell-Wikis öffnen deren Seiten erst, wenn Sie sie anklicken. Dann gelten die
 				Datenschutzhinweise des jeweiligen Anbieters.
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 
-		<section>
+		<section id="abschnitt-11">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">11. Kontakt</h2>
 			<p>
 				Bei Fragen zum Datenschutz wenden Sie sich bitte an den Betreiber über die auf der Plattform
 				bereitgestellten Kontaktmöglichkeiten.
 			</p>
+			<PrivacyNavigation to="contents" />
 		</section>
 	</div>
 

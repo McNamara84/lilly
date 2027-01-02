@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { mailpitContext } from './mailpit';
 
-const PUBLIC_PAGES = ['/login', '/register', '/explore', '/privacy', '/imprint'];
+const PUBLIC_PAGES = ['/', '/alpha', '/login', '/register', '/explore', '/privacy', '/imprint'];
 const MEMBER_PAGES = ['/', '/collection', '/collection/add', '/trades', '/messages', '/profile'];
 const ADMIN_PAGES = ['/admin/series', '/admin/import', '/admin/warnings'];
 
@@ -28,6 +28,12 @@ async function expectClearTrigger(page: Page, path: string, member: boolean) {
 	await page.goto(path);
 	// The account loads after the page and brings the navigation that needs room too.
 	if (member) await expect(page.getByTestId('main-navigation')).toBeVisible();
+	if (!member) {
+		await expect(page.getByRole('contentinfo').getByTestId('feedback-trigger')).toBeVisible();
+		await trigger(page).evaluate((button) =>
+			button.scrollIntoView({ block: 'center', behavior: 'instant' })
+		);
+	}
 	await expect(trigger(page)).toBeInViewport({ ratio: 1 });
 	await expect(trigger(page)).toHaveText('Feedback');
 	const box = (await trigger(page).boundingBox())!;

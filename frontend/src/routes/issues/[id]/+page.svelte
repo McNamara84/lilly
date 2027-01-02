@@ -28,6 +28,7 @@
 		countCollectionNoteCharacters,
 		limitCollectionNote
 	} from '#lib/collection/notes.js';
+	import IssueIntro from '#lib/components/public/IssueIntro.svelte';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import NovelComments from '#lib/components/community/NovelComments.svelte';
 	import NovelRating from '#lib/components/community/NovelRating.svelte';
@@ -300,7 +301,11 @@
 	<title>{issue?.title ?? (notFound ? 'Heft nicht gefunden' : 'Heft')} – LILLY</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
+<div
+	class={auth.isAuthenticated
+		? 'min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8'
+		: 'public-wrap issue-page'}
+>
 	{#if loading}
 		<p data-testid="loading-indicator">Lade Heft...</p>
 	{:else if notFound}
@@ -317,7 +322,7 @@
 			testid="error-message"
 		/>
 	{:else if issue}
-		<div class="max-w-4xl mx-auto">
+		<div class={auth.isAuthenticated ? 'max-w-4xl mx-auto' : undefined}>
 			<nav
 				class="mb-6 flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm"
 				style="color: var(--text-secondary);"
@@ -325,6 +330,7 @@
 			>
 				{#if series !== undefined}
 					<a href={resolve(seriesPath)} class="link py-1" data-testid="issue-series-link">
+						{#if !auth.isAuthenticated}<img class="ink-icon" src="/public/back.svg" alt="" />{/if}
 						{series ? series.name : 'Alle Serien'}
 					</a>
 				{/if}
@@ -350,58 +356,65 @@
 				</div>
 			</nav>
 
-			<!-- Header -->
-			<header class="flex flex-col sm:flex-row gap-6 mb-8" data-testid="issue-detail-header">
-				<IssueCover
-					src={issue.cover_local_path}
-					cover_edition={issue.cover_edition}
-					issue_number={issue.issue_number}
-					issue_number_end={issue.issue_number_end}
-					title={issue.title}
-					series_name={series?.name}
-					class="w-48 h-72 rounded-lg flex-shrink-0"
-					priority
-					testid="issue-detail-cover"
-				/>
+			{#if !auth.isAuthenticated}
+				<IssueIntro {issue} {series} />
+			{:else}
+				<header class="flex flex-col sm:flex-row gap-6 mb-8" data-testid="issue-detail-header">
+					<IssueCover
+						src={issue.cover_local_path}
+						cover_edition={issue.cover_edition}
+						issue_number={issue.issue_number}
+						issue_number_end={issue.issue_number_end}
+						title={issue.title}
+						series_name={series?.name}
+						class="w-48 h-72 rounded-lg flex-shrink-0"
+						priority
+						testid="issue-detail-cover"
+					/>
 
-				<div>
-					<p class="text-sm" style="color: var(--text-tertiary);" data-testid="issue-detail-number">
-						{[`Heft #${issueNumberLabel(issue)}`, editionLabel(issue, 'owned')]
-							.filter(Boolean)
-							.join(' · ')}
-					</p>
-					<h1 class="text-3xl font-bold mb-2" style="color: var(--text-primary);">
-						{issue.title}
-					</h1>
-					{#if issue.authors?.length}
-						<p class="text-sm mb-1" style="color: var(--text-secondary);">
-							{issue.authors.join(', ')}
+					<div>
+						<p
+							class="text-sm"
+							style="color: var(--text-tertiary);"
+							data-testid="issue-detail-number"
+						>
+							{[`Heft #${issueNumberLabel(issue)}`, editionLabel(issue, 'owned')]
+								.filter(Boolean)
+								.join(' · ')}
 						</p>
-					{/if}
-					{#if issue.published_at}
-						<p class="text-sm" style="color: var(--text-tertiary);">
-							{new Date(issue.published_at).toLocaleDateString('de-DE', { timeZone: 'UTC' })}
-						</p>
-					{/if}
-					{#if issue.cycle}
-						<p class="text-sm mt-1" style="color: var(--text-tertiary);">
-							Zyklus: {issue.cycle}
-						</p>
-					{/if}
-					{#if issue.keywords?.length}
-						<div class="flex flex-wrap gap-1 mt-2">
-							{#each issue.keywords as kw (kw)}
-								<span
-									class="px-2 py-0.5 text-xs rounded-full"
-									style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);"
-								>
-									{kw}
-								</span>
-							{/each}
-						</div>
-					{/if}
-				</div>
-			</header>
+						<h1 class="text-3xl font-bold mb-2" style="color: var(--text-primary);">
+							{issue.title}
+						</h1>
+						{#if issue.authors?.length}
+							<p class="text-sm mb-1" style="color: var(--text-secondary);">
+								{issue.authors.join(', ')}
+							</p>
+						{/if}
+						{#if issue.published_at}
+							<p class="text-sm" style="color: var(--text-tertiary);">
+								{new Date(issue.published_at).toLocaleDateString('de-DE', { timeZone: 'UTC' })}
+							</p>
+						{/if}
+						{#if issue.cycle}
+							<p class="text-sm mt-1" style="color: var(--text-tertiary);">
+								Zyklus: {issue.cycle}
+							</p>
+						{/if}
+						{#if issue.keywords?.length}
+							<div class="flex flex-wrap gap-1 mt-2">
+								{#each issue.keywords as kw (kw)}
+									<span
+										class="px-2 py-0.5 text-xs rounded-full"
+										style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-secondary);"
+									>
+										{kw}
+									</span>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				</header>
+			{/if}
 
 			{#if otherEditions.length > 0}
 				<section
@@ -643,28 +656,29 @@
 				<NovelComments novel_id={novel.id} title={severalNovels ? novel.title : null} />
 			{/each}
 
-			<!-- Trade availability placeholder -->
-			<section class="glass-elevated rounded-lg p-6 mb-6">
-				<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-					Tausch-Verfügbarkeit
-				</h2>
-				<p class="text-sm" style="color: var(--text-tertiary);">
-					Noch keine Tausch-Daten verfügbar.
-				</p>
-			</section>
+			{#if auth.isAuthenticated}
+				<section class="glass-elevated rounded-lg p-6 mb-6">
+					<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
+						Tausch-Verfügbarkeit
+					</h2>
+					<p class="text-sm" style="color: var(--text-tertiary);">
+						Noch keine Tausch-Daten verfügbar.
+					</p>
+				</section>
 
-			<!-- Wiki link -->
-			{#if issue.source_wiki_url}
-				<!-- eslint-disable svelte/no-navigation-without-resolve -->
-				<a
-					href={issue.source_wiki_url}
-					target="_blank"
-					rel="noopener noreferrer"
-					class="link inline-block text-sm"
-					data-testid="issue-detail-wiki-link"
-				>
-					Im Wiki ansehen ↗
-				</a>
+				<!-- Wiki link -->
+				{#if issue.source_wiki_url}
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
+					<a
+						href={issue.source_wiki_url}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="link inline-block text-sm"
+						data-testid="issue-detail-wiki-link"
+					>
+						Im Wiki ansehen ↗
+					</a>
+				{/if}
 			{/if}
 		</div>
 	{/if}

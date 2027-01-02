@@ -25,7 +25,9 @@
 	const auth = getAuthState();
 	const offline = getOfflineStatus();
 
+	let { inline = false }: { inline?: boolean } = $props();
 	let trigger: HTMLButtonElement;
+	let returnFocus: HTMLButtonElement;
 	let dialog = $state<HTMLDialogElement>();
 	let messageInput = $state<HTMLTextAreaElement>();
 	let emailInput = $state<HTMLInputElement>();
@@ -59,7 +61,8 @@
 		account = current;
 	});
 
-	async function open() {
+	export async function open(opener = trigger) {
+		returnFocus = opener;
 		sent = false;
 		opened = true;
 		await tick();
@@ -77,7 +80,7 @@
 	function closed() {
 		opened = false;
 		messageError = emailError = error = '';
-		trigger.focus();
+		returnFocus.focus();
 	}
 
 	function validate(): boolean {
@@ -137,25 +140,27 @@ leaves a free margin for the tab at the edge. -->
 <button
 	bind:this={trigger}
 	type="button"
-	class="flex h-6 cursor-pointer items-center gap-1 rounded text-xs text-(--text-secondary) hover:text-(--text-primary) xl:fixed xl:top-1/2 xl:right-0 xl:h-auto xl:w-6 xl:-translate-y-1/2 xl:justify-center xl:rounded-r-none xl:border xl:border-r-0 xl:border-(--glass-border) xl:bg-(--surface-raised) xl:py-3 xl:[writing-mode:vertical-rl]"
+	class={inline
+		? 'min-h-11 hover:underline'
+		: 'flex h-6 cursor-pointer items-center gap-1 rounded text-xs text-(--text-secondary) hover:text-(--text-primary) xl:fixed xl:top-1/2 xl:right-0 xl:h-auto xl:w-6 xl:-translate-y-1/2 xl:justify-center xl:rounded-r-none xl:border xl:border-r-0 xl:border-(--glass-border) xl:bg-(--surface-raised) xl:py-3 xl:[writing-mode:vertical-rl]'}
 	aria-haspopup="dialog"
-	onclick={open}
+	onclick={() => open()}
 	data-testid="feedback-trigger"
 	{@attach protectDraft}
 >
-	<svg
-		width="12"
-		height="12"
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="2"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-		aria-hidden="true"
-	>
-		<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-	</svg>
+	{#if !inline}<svg
+			width="12"
+			height="12"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+			aria-hidden="true"
+		>
+			<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+		</svg>{/if}
 	Feedback
 </button>
 

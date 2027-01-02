@@ -52,7 +52,7 @@
 	list: Snippet
 )}
 	<section
-		class="glass-elevated mb-6 rounded-lg p-6"
+		class="ranking glass-elevated mb-6 rounded-lg p-6"
 		aria-labelledby="{id}-heading"
 		data-testid={id}
 	>
@@ -72,7 +72,11 @@
 	<title>Community-Statistik – LILLY</title>
 </svelte:head>
 
-<h1 class="text-2xl font-bold">Community-Statistik</h1>
+<h1 class="text-2xl font-bold">
+	<span class="member-title">Community-Statistik</span><span class="guest-only">
+		LILLY in Zahlen
+	</span>
+</h1>
 
 {#if error}
 	<p class="mt-4" role="alert" style="color: var(--color-error-foreground);">{error}</p>
@@ -87,7 +91,7 @@
 		sie älter als {statistics.rules.refresh_minutes} Minuten sind.
 	</p>
 
-	<div class="mb-3 grid grid-cols-1 gap-4 sm:grid-cols-3" data-testid="statistics-totals">
+	<div class="totals mb-3 grid grid-cols-1 gap-4 sm:grid-cols-3" data-testid="statistics-totals">
 		<StatsCard
 			label="Sammelnde Mitglieder"
 			value={statistics.totals.collectors.toLocaleString('de-DE')}

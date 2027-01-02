@@ -168,6 +168,42 @@
 	scrollbar-gutter: stable;
 }
 
+/* The public pages use the same semantic colours on warmer surfaces. */
+.guest {
+	--surface-base: #fffdf8;
+	--surface-raised: #fff;
+	--surface-overlay: #f2ecde;
+	--glass-border: #d8d4c9;
+	--text-primary: #18232a;
+	--text-secondary: #303c43;
+	--text-tertiary: #53616a;
+	--color-brand-700: #b83121;
+	--color-brand-500: var(--gold);
+	--link: #b83121;
+	--paper: #fbf7ee;
+	--night: #19272e;
+	--gold: #f7c263;
+	--serif: 'Source Serif 4 Variable', Georgia, serif;
+	--gutter: clamp(1rem, 5.64vw, 6.5rem);
+	--header-height: 5.5rem;
+	--measure: 77rem;
+	--portrait-panel: #231d29;
+	--landscape-panel: #142727;
+	--on-night: #fffdf8;
+	--on-night-muted: #d5e0e2;
+}
+:root[data-theme='dark'] .guest {
+	--surface-base: #131d22;
+	--surface-raised: #213039;
+	--surface-overlay: #24353b;
+	--paper: #19272e;
+	--glass-border: #44535c;
+	--text-primary: #fffdf8;
+	--text-secondary: #eee8dd;
+	--text-tertiary: #c1ced1;
+	--link: #ff9e85;
+}
+
 /* ===== Form Controls ===== */
 /* In a layer below the utilities, so that single elements can still adjust them. */
 @layer components {
@@ -273,6 +309,8 @@ body {
 	*::after {
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
-		transition-duration: 0.01ms !important;
+		/* Even a 0.01ms transition can leave inherited text a frame behind its
+		   background in WebKit when the public layout switches to a member session. */
+		transition-duration: 0s !important;
 	}
 }

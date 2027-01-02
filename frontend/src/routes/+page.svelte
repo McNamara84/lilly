@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Landing from '#lib/components/public/Landing.svelte';
 	import { getAuthState, performLogout } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -30,10 +31,11 @@
 	let readingProgress = $state.raw<SeriesReadingProgress[]>([]);
 	let readingError = $state(false);
 
+	// A session ending on the dashboard still takes the previous member to sign-in.
+	let wasMember = false;
 	$effect(() => {
-		if (!auth.isLoading && !auth.isAuthenticated) {
-			requireSignIn();
-		}
+		if (auth.isAuthenticated) wasMember = true;
+		else if (wasMember && !auth.isLoading) requireSignIn();
 	});
 
 	$effect(() => {
@@ -141,11 +143,13 @@
 </script>
 
 <svelte:head>
-	<title>Übersicht – LILLY</title>
+	<title>{auth.user ? 'Übersicht – LILLY' : 'LILLY – Heftromane sammeln und tauschen'}</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
-	{#if auth.user}
+{#if !auth.user}
+	<Landing />
+{:else}
+	<div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
 		<!-- Welcome Header -->
 		<div class="mb-8" data-testid="welcome-header">
 			<h1 class="text-2xl font-bold" style="color: var(--text-primary);">
@@ -328,5 +332,5 @@
 				Abmelden
 			</button>
 		</div>
-	{/if}
-</div>
+	</div>
+{/if}

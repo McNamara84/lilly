@@ -40,6 +40,10 @@ vi.mock('#lib/offline/database.js', async (importOriginal) => {
 	};
 });
 
+vi.mock('#lib/api/series.js', () => ({
+	fetchSeries: vi.fn(async () => []),
+	fetchSeriesIssues: vi.fn(async () => ({ data: [] }))
+}));
 vi.mock('#lib/api/trades.js', () => ({
 	fetchMatches: (...args: unknown[]) => mockFetchMatches(...args)
 }));
@@ -729,21 +733,16 @@ describe('Dashboard Page', () => {
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 
-	it('redirects unauthenticated users to login', async () => {
+	it('welcomes visitors without redirecting or loading personal data', async () => {
 		const { goto } = await import('$app/navigation');
-		mockGetAuthState.mockReturnValue({
-			isAuthenticated: false,
-			user: null,
-			isLoading: false
-		});
-
+		mockGetAuthState.mockReturnValue({ isAuthenticated: false, user: null, isLoading: false });
 		render(DashboardPage);
-
-		await waitFor(() => {
-			expect(goto).toHaveBeenCalledWith('/login', { replace: true });
-		});
+		expect(screen.getByTestId('public-home')).toBeInTheDocument();
+		expect(goto).not.toHaveBeenCalled();
+		expect(mockFetchCollectionStats).not.toHaveBeenCalled();
+		expect(mockFetchMatches).not.toHaveBeenCalled();
+		expect(mockReading.fetchReadingProgress).not.toHaveBeenCalled();
 	});
-
 	describe('after Google or GitHub', () => {
 		const session = new SvelteMap([['loading', true]]);
 

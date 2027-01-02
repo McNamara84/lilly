@@ -105,6 +105,7 @@ All implemented business routes share an OpenAPI 3.1 contract generated from the
 
 ### Series Data and Import
 
+- The public home page at `/` and the `/alpha` overview explain that v1.0.0a supports collecting and trading the two main series only. Spin-offs and miniseries are excluded. Signed-in members see their dashboard at the same home address.
 - Initial series: **Maddrax – Die dunkle Zukunft der Erde** and **Geisterjäger John Sinclair**, the latter with its second to fifth editions ([evidence](docs/john-sinclair-editions.md))
 - Master data (issue number, title, author, source identity, optional validated publication date) imported from fan wikis ([Maddraxikon](https://de.maddraxikon.com), [Gruselroman-Wiki](https://gruselroman-wiki.de))
 - Complete, idempotent synchronization via the timezone-aware backend scheduler to capture new issues and improved wiki metadata
@@ -539,7 +540,7 @@ The update runner builds A and B, serves them behind one temporary loopback orig
 
 The performance runner uses Playwright's installed Chromium Headless Shell, a fresh Lighthouse process and exactly one browser tab for each measurement. Install it with `npx playwright install chromium`; `CHROME_PATH` can explicitly override the executable. Invalid reports are retained and fail the series.
 
-Lighthouse measures anonymous `/` (including its transition to `/login`) and authenticated `/collection` five times each. Every run starts a separate browser process with empty storage; authenticated runs only import cookies from an API login. The E2E seed supplies a private account with 200 entries, two series, all conditions/statuses and 200 local JPEG covers. Both routes must independently reach median FCP ≤ 3,000 ms and performance ≥ 90. Invalid routes, missing content, browser errors or missing measurements fail the run. JSON/HTML reports and `summary.json` are written to `frontend/.lighthouseci/`, with authentication cookie values redacted.
+Lighthouse measures the public landing page at `/` and authenticated `/collection` five times each. Every run starts a separate browser process with empty storage; authenticated runs only import cookies from an API login. The E2E seed supplies a private account with 200 entries, two series, all conditions/statuses and 200 local JPEG covers. Both routes must independently reach median FCP ≤ 3,000 ms and performance ≥ 90. Invalid routes, missing content, browser errors or missing measurements fail the run. JSON/HTML reports and `summary.json` are written to `frontend/.lighthouseci/`, with authentication cookie values redacted.
 
 Set `PLAYWRIGHT_BASE_URL`, `LIGHTHOUSE_BASE_URL`, and `MAILPIT_API_URL` for a stack on alternate ports. Run performance measurements without concurrent builds or test suites. The mobile profile and acceptance results are documented in [PWA and performance acceptance](docs/pwa-performance-acceptance.md). Automated WebKit checks do not replace real Safari installation/offline-launch checks; Android and iOS device checks remain deferred.
 

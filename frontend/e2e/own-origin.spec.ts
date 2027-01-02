@@ -10,7 +10,7 @@ async function visit(page: Page, paths: string[]) {
 		await test.step(path, async () => {
 			const response = await page.goto(path, { waitUntil: 'networkidle' });
 			expect(response?.status()).toBe(200);
-			await expect(page.locator('h1, h2').first()).toBeVisible();
+			await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
 		});
 	}
 }
@@ -33,6 +33,8 @@ test('public pages load nothing from other servers', async ({ page, browser, bas
 		await visibility(true, true);
 		const { token } = await (await share(true)).json();
 		await visit(await context.newPage(), [
+			'/',
+			'/alpha',
 			'/login',
 			'/register',
 			'/forgot-password',
@@ -45,6 +47,7 @@ test('public pages load nothing from other servers', async ({ page, browser, bas
 			`/users/${profile.id}/collection`,
 			`/shared/${token}`,
 			'/explore',
+			'/explore/example',
 			'/explore/statistics'
 		]);
 		expect(violations).toEqual([]);

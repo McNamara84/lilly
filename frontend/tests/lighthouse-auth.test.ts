@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 function report(authenticated = false, fcp = 1000, performance = 0.95) {
 	return {
-		finalDisplayedUrl: `https://lilly.test/${authenticated ? 'collection' : 'login'}`,
+		finalDisplayedUrl: `https://lilly.test/${authenticated ? 'collection' : ''}`,
 		audits: { 'first-contentful-paint': { numericValue: fcp } },
 		categories: { performance: { score: performance } }
 	};

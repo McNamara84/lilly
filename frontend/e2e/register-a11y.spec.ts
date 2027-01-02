@@ -16,7 +16,7 @@ test.describe('Register Page Accessibility', () => {
 	test('has a proper heading hierarchy', async ({ page }) => {
 		const h1 = page.getByRole('heading', { level: 1 });
 		await expect(h1).toBeVisible();
-		await expect(h1).toHaveText('LILLY');
+		await expect(h1).toHaveAccessibleName('Konto erstellen bei LILLY');
 	});
 
 	test('validation errors use aria-invalid and aria-describedby', async ({ page }) => {

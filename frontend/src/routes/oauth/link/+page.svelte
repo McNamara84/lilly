@@ -77,7 +77,7 @@
 	<title>Konto verknüpfen – LILLY</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] px-4 py-10">
+<div class="auth-background min-h-[calc(100vh-3.5rem)] px-4 py-10">
 	<section class="glass-elevated mx-auto max-w-lg rounded-lg p-6" aria-labelledby="link-heading">
 		<h1 id="link-heading" class="mb-3 text-2xl font-bold">Konto sicher verknüpfen</h1>
 

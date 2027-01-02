@@ -64,6 +64,9 @@
 		"npm": ">=12.2.3"
 	},
 	"dependencies": {
+		"@fontsource-variable/source-serif-4": "^6.0.3",
+		"@fontsource/barlow-condensed": "^6.0.3",
+		"@fontsource/bevan": "^6.0.3",
 		"@fontsource/inter": "^6.0.0",
 		"@skeletonlabs/skeleton-svelte": "^5.0.7",
 		"@zxcvbn-ts/core": "^4.3.0",

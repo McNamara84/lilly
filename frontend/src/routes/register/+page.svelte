@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AccountIntro from '#lib/components/public/AccountIntro.svelte';
 	import { onMount, untrack } from 'svelte';
 	import {
 		fetchAuthOptions,
@@ -293,18 +294,10 @@
 	<title>Registrieren – LILLY</title>
 </svelte:head>
 
-<div
-	class="min-h-[calc(100vh-3.5rem)] flex items-start justify-center px-4 py-8 sm:py-16 auth-background"
->
-	<div class="glass-elevated w-full max-w-[420px] p-8">
-		<!-- Logo & Tagline -->
-		<div class="text-center mb-8">
-			<h1 class="text-4xl font-bold mb-2" style="color: var(--link);">LILLY</h1>
-			<p style="color: var(--text-secondary);" class="text-sm">
-				Listing Inventory for Lovely Little Yellowbacks
-			</p>
-		</div>
-
+<div class="public-wrap access">
+	<div class="access-form">
+		<h1>Konto erstellen<span class="sr-only"> bei LILLY</span></h1>
+		<p class="mt-2 mb-5">Teste die Alpha von LILLY.</p>
 		<!-- Register Form -->
 		<div class="mb-4"><OfflineNotice feature="Die Registrierung" /></div>
 		<form
@@ -351,7 +344,7 @@
 					type="text"
 					bind:value={displayName}
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, display_name: '' })}
-					placeholder="Max Mustermann"
+					placeholder="Dein Anzeigename"
 					autocomplete="name"
 					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={displayNameError ? 'true' : undefined}
@@ -384,7 +377,7 @@
 					type="email"
 					bind:value={email}
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, email: '' })}
-					placeholder="name@example.com"
+					placeholder="name@beispiel.de"
 					autocomplete="email"
 					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={emailError ? 'true' : undefined}
@@ -413,7 +406,7 @@
 					type="password"
 					bind:value={password}
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, password: '' })}
-					placeholder="••••••••"
+					placeholder="Dein Passwort"
 					autocomplete="new-password"
 					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={passwordError ? 'true' : undefined}
@@ -445,7 +438,7 @@
 					type="password"
 					bind:value={passwordConfirmation}
 					oninput={() => (serverFieldErrors = { ...serverFieldErrors, password_confirmation: '' })}
-					placeholder="••••••••"
+					placeholder="Passwort wiederholen"
 					autocomplete="new-password"
 					class="input w-full px-4 py-2.5 text-sm"
 					aria-invalid={passwordConfirmationError ? 'true' : undefined}
@@ -491,7 +484,7 @@
 						zu.
 					</label>
 					<!-- The reserved line keeps the button in place while the version is loading. -->
-					<p id="privacy-policy-version" class="min-h-4 text-xs">
+					<p id="privacy-policy-version" class="min-h-[1lh] text-xs">
 						{privacyPolicyVersion ? `Version ${privacyPolicyVersion}` : ''}
 					</p>
 				</div>
@@ -511,8 +504,7 @@
 				type="submit"
 				data-testid="submit-button"
 				disabled={!ready || isLoading}
-				class="w-full rounded-lg px-4 py-2.5 text-sm font-semibold text-white transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-				style="background-color: var(--color-brand-700);"
+				class="public-action w-full"
 			>
 				{#if isLoading}
 					<span class="inline-flex items-center gap-2">
@@ -540,7 +532,7 @@
 						Registrieren…
 					</span>
 				{:else}
-					Registrieren
+					Registrieren <img src="/public/arrow-small.svg" alt="" />
 				{/if}
 			</button>
 		</form>
@@ -565,4 +557,5 @@
 			onoauth={handleOAuth}
 		/>
 	</div>
+	<AccountIntro />
 </div>

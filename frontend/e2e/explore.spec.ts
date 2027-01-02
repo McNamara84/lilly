@@ -24,7 +24,9 @@ test('a public collection can be discovered until its owner hides it', async ({
 		await setVisibility(true, true);
 		const visitor = await visitorContext.newPage();
 		await visitor.goto('/login');
-		await visitor.getByTestId('explore-link').click();
+		const menu = visitor.getByRole('button', { name: 'Menü öffnen' });
+		if (await menu.isVisible()) await menu.click();
+		await visitor.getByRole('link', { name: 'Sammlungen', exact: true }).click();
 		await expect(
 			visitor.getByRole('heading', { level: 1, name: 'Öffentliche Sammlungen' })
 		).toBeVisible();

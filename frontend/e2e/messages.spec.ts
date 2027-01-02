@@ -195,6 +195,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await expect(page).toHaveTitle('Seite nicht gefunden – LILLY');
 			await expect(page.getByRole('heading')).toHaveText(['Seite nicht gefunden']);
 			await expect(page.getByText('Not Found')).toHaveCount(0);
+			// Restoring the session replaces the dark guest footer. With reduced motion
+			// the links must switch colour in the same frame as the background.
+			for (const link of ['footer-imprint-link', 'footer-privacy-link']) {
+				await expect(page.getByTestId(link)).toHaveCSS('transition-duration', '0s');
+			}
 			await expectReadable(page);
 			expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 			await page.getByRole('main').getByRole('link', { name: 'Entdecken' }).click();
