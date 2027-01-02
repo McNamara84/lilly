@@ -635,6 +635,29 @@ describe('Collection Page', () => {
 			'/collection?series_slug=john-sinclair&edition=2&status=missing'
 		);
 	});
+
+	it('shows owned copies without a percentage if the size of the series is unknown', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchSeries.mockResolvedValue([
+			{ id: 5, slug: 'weitere-serie', name: 'Weitere Serie', total_issues: null },
+			{ id: 6, slug: 'neu', name: 'Neu', total_issues: null }
+		]);
+		mockFetchStats.mockResolvedValueOnce({
+			series_stats: [
+				{ series_id: 5, owned_count: 3, total_in_series: null, progress_percent: null }
+			]
+		});
+		render(CollectionPage);
+		const picker = await screen.findByRole('navigation', { name: 'Schnellauswahl' });
+		expect(
+			await within(picker).findByRole('link', { name: 'Weitere Serie 3 gesammelt' })
+		).toHaveAttribute('href', '/collection?series_slug=weitere-serie');
+		expect(within(picker).getByRole('link', { name: 'Neu' })).toHaveAttribute(
+			'href',
+			'/collection?series_slug=neu'
+		);
+	});
+
 	it('keeps series navigation when the statistics could not be loaded', async () => {
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchSeries.mockResolvedValue([

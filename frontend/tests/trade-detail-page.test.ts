@@ -137,12 +137,14 @@ describe('Trade detail page', () => {
 	it('renders the immutable proposal snapshot and message thread', async () => {
 		mocks.fetchTrade.mockResolvedValue({
 			...proposedTrade,
+			partner: { ...proposedTrade.partner, location: 'Hannover' },
 			my_offers: [{ ...item, edition: secondSkulls.edition! }]
 		});
 		const view = render(TradeDetailPage);
 
 		await waitFor(() => expect(screen.getByText('Tausch mit Mira')).toBeInTheDocument());
 		expect(mocks.fetchTrade).toHaveBeenCalledWith(8);
+		expect(screen.getByText('Hannover')).toBeInTheDocument();
 		const items = screen.getAllByRole('listitem');
 		expect(items[0]).toHaveTextContent('Maddrax #42: Dunkle Zukunft · Z2 · 2. Auflage');
 		expect(items[1]).toHaveTextContent('Maddrax #7: Die Gruft · Z2');

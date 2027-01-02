@@ -387,6 +387,21 @@
 	font-size: 1.375rem;
 }
 @media (width<40rem), (height<31.25rem) {
+	.member .collection {
+		/* Leave room for both rows of the compact filter bar. */
+		--filter-space: calc(
+			100dvh - var(--header-height) - var(--status-height) - 7rem - var(--bottom-nav-space)
+		);
+	}
+	.member .collection #collection-metadata-filters {
+		max-height: var(--filter-space);
+	}
+	/* Even an empty list must scroll far enough to clear the bottom navigation. */
+	.member
+		.collection:has([aria-controls='collection-metadata-filters'][aria-expanded='true'])
+		.collection-results {
+		min-height: var(--filter-space);
+	}
 	.member .collection [role='radio'] {
 		font-size: 0.875rem;
 		min-height: 2.125rem;

@@ -95,6 +95,62 @@ describe('Messages page', () => {
 		);
 		expect(mocks.fetchTrade).toHaveBeenCalledTimes(1);
 	});
+
+	it.each([
+		['accepted', 'Vereinbart'],
+		['completed', 'Abgeschlossen'],
+		['cancelled', 'Abgebrochen']
+	])(
+		'shows the %s status and shared location even without a preview',
+		async (trade_status, label) => {
+			mocks.fetchMessageThreads.mockResolvedValueOnce({
+				data: [{ ...thread, trade_status, partner: { ...thread.partner, location: 'Hannover' } }]
+			});
+			render(MessagesPage);
+			expect(await screen.findByText(label)).toBeInTheDocument();
+			expect(screen.getByRole('link', { name: /Mira/ })).toHaveTextContent('Hannover');
+		}
+	);
+
+	it('uses the offered cover and full catalogue name if the other side has no cover to preview', async () => {
+		mocks.fetchTrade.mockResolvedValueOnce({
+			thread_id: thread.id,
+			my_offers: [
+				{
+					title: 'Band',
+					issue_number: 4,
+					series_name: 'Weitere Serie',
+					cover_local_path: '/media/4.webp'
+				}
+			],
+			partner_offers: []
+		});
+		render(MessagesPage);
+		expect(await screen.findByText('Weitere Serie 4')).toBeInTheDocument();
+		expect(screen.getByAltText('Cover von #4: Band')).toHaveAttribute('src', '/media/4.webp');
+	});
+
+	it('never attaches a preview from another conversation', async () => {
+		mocks.fetchTrade.mockResolvedValueOnce({
+			thread_id: 13,
+			my_offers: [],
+			partner_offers: [
+				{
+					title: 'Band',
+					issue_number: 4,
+					series_name: 'Maddrax',
+					cover_local_path: '/media/4.webp'
+				}
+			]
+		});
+		render(MessagesPage);
+		await waitFor(() =>
+			expect(mocks.fetchTrade).toHaveBeenCalledWith(thread.trade_id, expect.any(AbortSignal))
+		);
+		expect(screen.queryByText('Maddrax 4')).toBeNull();
+		expect(screen.getByText(thread.last_message)).toBeInTheDocument();
+	});
+
 	it('renders empty and error states', async () => {
 		mocks.fetchMessageThreads.mockResolvedValueOnce({ data: [], page: 1, per_page: 100, total: 0 });
 		const empty = render(MessagesPage);

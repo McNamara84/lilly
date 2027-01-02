@@ -313,7 +313,7 @@
 		onfilterchange={handleFilterChange}
 	/>
 
-	<div class="py-6">
+	<div class="collection-results py-6">
 		{#if selectedEdition}
 			<p class="mb-4 text-sm" style="color: var(--text-secondary);" data-testid="edition-hint">
 				{currentParams.status === 'missing'

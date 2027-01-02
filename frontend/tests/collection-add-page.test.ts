@@ -37,11 +37,12 @@ vi.mock('#lib/stores/auth.svelte.js', () => ({
 }));
 
 const mockFetchSeries = vi.fn();
+const mockFetchPreview = vi.fn();
 const mockFetchAllSeriesIssues = vi.fn();
 
 vi.mock('#lib/api/series.js', () => ({
 	fetchSeries: () => mockFetchSeries(),
-	fetchSeriesIssues: vi.fn(async () => ({ data: [] })),
+	fetchSeriesIssues: (...args: unknown[]) => mockFetchPreview(...args),
 	fetchAllSeriesIssues: (...args: unknown[]) => mockFetchAllSeriesIssues(...args)
 }));
 
@@ -182,6 +183,7 @@ describe('Collection Add Page', () => {
 		setTestURL('/collection/add');
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchSeries.mockResolvedValue(mockSeries);
+		mockFetchPreview.mockResolvedValue({ data: [] });
 		mockFetchAllSeriesIssues.mockResolvedValue(mockIssues);
 		mockFetchAllCollectionEntries.mockResolvedValue([]);
 		mockReading.fetchReadNovelIds.mockResolvedValue(new Set());
@@ -207,6 +209,17 @@ describe('Collection Add Page', () => {
 			'href',
 			'/collection?series_slug=maddrax&status=missing'
 		);
+	});
+
+	it('uses the first issue cover for the matching main series only', async () => {
+		mockFetchPreview.mockResolvedValueOnce({
+			data: [{ ...mockIssues[0], cover_local_path: '/media/1.jpg' }]
+		});
+		render(AddPage);
+		const cover = await screen.findByAltText('Cover von #1: Dunkle Zukunft');
+		expect(cover).toHaveAttribute('src', '/media/1.jpg');
+		expect(cover.closest('button')).toHaveTextContent('Maddrax');
+		expect(mockFetchPreview.mock.calls).toEqual([['maddrax', 1, 2]]);
 	});
 
 	it('omits an issue total when the series does not provide one', async () => {

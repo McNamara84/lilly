@@ -263,9 +263,7 @@
 		class={[
 			detailsOpen ? 'grid' : 'hidden',
 			'absolute inset-x-0 top-full grid-cols-2 items-end gap-3 overflow-y-auto overscroll-contain border-b border-(--glass-border) bg-(--surface-raised) px-4 py-4 text-xs shadow-xl sm:grid-cols-4 sm:px-6',
-			// The header, the status line, the two lines of the bar, and the bottom navigation stay visible.
-			'max-h-[calc(100dvh-11rem-var(--status-height)-var(--bottom-nav-space))]',
-			'roomy:static roomy:flex roomy:max-h-none roomy:w-full roomy:flex-wrap roomy:overflow-visible roomy:border-0 roomy:bg-transparent roomy:p-0 roomy:shadow-none'
+			'roomy:static roomy:flex roomy:w-full roomy:flex-wrap roomy:overflow-visible roomy:border-0 roomy:bg-transparent roomy:p-0 roomy:shadow-none'
 		]}
 		style="color: var(--text-secondary);"
 		data-testid="metadata-filters"

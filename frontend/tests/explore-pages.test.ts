@@ -12,6 +12,8 @@ import { noRatings } from './fixtures/ratings';
 const mocks = vi.hoisted(() => ({
 	setUrl: (() => {}) as (path: string) => void,
 	goto: vi.fn(),
+	getAuthState: vi.fn(() => ({ isAuthenticated: false })),
+	fetchSeries: vi.fn(),
 	fetchCollectors: vi.fn(),
 	fetchCommunityStatistics: vi.fn()
 }));
@@ -27,6 +29,11 @@ vi.mock('$app/paths', () => ({
 	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
 }));
 vi.mock('#lib/offline/status.svelte.js', () => ({ getOfflineStatus: () => ({ online: true }) }));
+vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: mocks.getAuthState }));
+vi.mock('#lib/api/series.js', () => ({
+	fetchSeries: mocks.fetchSeries,
+	fetchSeriesIssues: vi.fn(async () => ({ data: [] }))
+}));
 vi.mock('#lib/api/community.js', () => ({
 	fetchCollectors: (...args: unknown[]) => mocks.fetchCollectors(...args),
 	fetchCommunityStatistics: () => mocks.fetchCommunityStatistics()
@@ -86,6 +93,25 @@ describe('public collectors page', () => {
 		// The real navigation changes the address, which loads the list again.
 		mocks.goto.mockImplementation(async (path: string) => mocks.setUrl(path));
 		mocks.fetchCollectors.mockResolvedValue(collectors());
+	});
+
+	it('shows members the two main series alongside public collections', async () => {
+		mocks.getAuthState.mockReturnValueOnce({ isAuthenticated: true });
+		mocks.fetchSeries.mockResolvedValueOnce([
+			{ slug: 'maddrax-extra', name: 'Maddrax – Miniserie' },
+			{ slug: 'maddrax', name: 'Maddrax – Die dunkle Zukunft der Erde' },
+			{ slug: 'sinclair', name: 'Geisterjäger John Sinclair' }
+		]);
+		render(ExplorePage);
+		await screen.findByTestId('collector-card');
+		expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Entdecken');
+		expect(
+			screen.getByRole('heading', { level: 2, name: 'Öffentliche Sammlungen' })
+		).toBeInTheDocument();
+		expect(screen.getAllByTestId('series-card').map((card) => card.getAttribute('href'))).toEqual([
+			'/series/sinclair',
+			'/series/maddrax'
+		]);
 	});
 
 	it('clears the name filter and returns to the first page without losing the sort order', async () => {

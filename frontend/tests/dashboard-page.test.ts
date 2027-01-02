@@ -242,6 +242,28 @@ describe('Dashboard Page', () => {
 			}
 		);
 
+		it('ignores late trade and shelf data and a reading error after reconnecting', async () => {
+			const pending = Promise.withResolvers();
+			const reading = Promise.withResolvers();
+			mockOpenTrades.mockReturnValueOnce(pending.promise);
+			mockFetchMatches.mockReturnValueOnce(pending.promise);
+			mockShelf.mockReturnValueOnce(pending.promise);
+			mockReading.fetchReadingProgress.mockReturnValueOnce(reading.promise);
+			render(DashboardPage);
+			await setOnline(false);
+			await screen.findByText('Zum Regal');
+			mockReading.fetchReadingProgress.mockResolvedValueOnce([readingProgress({ read_count: 5 })]);
+			await setOnline(true);
+			await screen.findByText('5 gelesen');
+			pending.resolve({ data: [{ ...proposal, ...copy }] });
+			reading.reject(new Error('offline'));
+			await Promise.allSettled([pending.promise, reading.promise]);
+			await tick();
+			expect(screen.getByTestId('trade-spotlight')).toHaveTextContent('Dein nächster Tausch');
+			expect(screen.queryByTestId('member-shelf')).toBeNull();
+			expect(screen.getByText('5 gelesen')).toBeInTheDocument();
+		});
+
 		it('does not replace a newer result with saved totals that arrive late', async () => {
 			const pending = Promise.withResolvers<CachedDashboardStats | null>();
 			vi.mocked(getCachedDashboardStats).mockReturnValueOnce(pending.promise);
@@ -722,6 +744,19 @@ describe('Dashboard Page', () => {
 	});
 	it.each([
 		[{}, 'Neuer Vorschlag', 'Maddrax 3 für Maddrax 2'],
+		[
+			{
+				my_offers: [{ ...copy, series_name: 'Serie A' }],
+				partner_offers: [{ ...copy, series_name: 'Serie B' }]
+			},
+			'Neuer Vorschlag',
+			'Serie B 2 für Serie A 2'
+		],
+		[
+			{ my_offers: [copy, { ...copy, issue_number: 4 }] },
+			'Neuer Vorschlag',
+			'Du bietest 2 und bekommst 1 Heft.'
+		],
 		[{ role: 'initiator' }, 'Offener Tausch', 'Maddrax 3 für Maddrax 2'],
 		[{ status: 'accepted' }, 'Vereinbart', 'Versand'],
 		[
