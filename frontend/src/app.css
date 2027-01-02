@@ -309,6 +309,8 @@ body {
 	*::after {
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
-		transition-duration: 0.01ms !important;
+		/* Even a 0.01ms transition can leave inherited text a frame behind its
+		   background in WebKit when the public layout switches to a member session. */
+		transition-duration: 0s !important;
 	}
 }
