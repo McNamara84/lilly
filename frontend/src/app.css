@@ -187,8 +187,8 @@
 	--gutter: clamp(1rem, 5.64vw, 6.5rem);
 	--header-height: 5.5rem;
 	--measure: 77rem;
-	--sinclair-panel: #231d29;
-	--maddrax-panel: #142727;
+	--portrait-panel: #231d29;
+	--landscape-panel: #142727;
 	--on-night: #fffdf8;
 	--on-night-muted: #d5e0e2;
 }

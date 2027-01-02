@@ -1,20 +1,8 @@
 <script lang="ts">
+	import PrivacyNavigation from './PrivacyNavigation.svelte';
 	import { resolve } from '$app/paths';
 	import { fetchAuthOptions } from '#lib/api/auth.js';
 
-	const sections = [
-		'1. Verantwortlicher',
-		'2. Erhobene Daten',
-		'3. Zweck der Verarbeitung',
-		'4. Anmeldung mit Passkey, Google oder GitHub',
-		'5. Öffentliche Freigaben',
-		'6. Rechtsgrundlage',
-		'7. Speicherdauer',
-		'8. Ihre Rechte',
-		'9. Cookies und Speicher im Browser',
-		'10. Empfänger und externe Dienste',
-		'11. Kontakt'
-	];
 	let policyVersion = $state('');
 
 	$effect(() => {
@@ -29,9 +17,7 @@
 </svelte:head>
 
 <div class="public-article min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8 max-w-3xl mx-auto">
-	<a class="guest-only public-link mb-4" href={resolve('/')}>
-		<img class="ink-icon" src="/public/back.svg" alt="" />Zur Startseite
-	</a>
+	<PrivacyNavigation to="home" />
 	<h1 class="text-2xl sm:text-3xl font-bold mb-6" style="color: var(--text-primary);">
 		Datenschutzerklärung
 	</h1>
@@ -40,18 +26,11 @@
 		Version {policyVersion || 'wird geladen'}
 	</p>
 
-	<nav id="inhalt" class="policy-index mb-8 rounded-xl p-5" aria-label="Inhalt">
-		<h2>Inhalt</h2>
-		{#each sections as title, i (title)}
-			<a href={resolve(`privacy#abschnitt-${i + 1}`)} class="public-link">
-				{title}<img class="ink-icon" src="/public/more.svg" alt="" />
-			</a>
-		{/each}
-	</nav>
+	<PrivacyNavigation />
 	<div class="space-y-6 text-sm" style="color: var(--text-secondary);">
 		<section id="abschnitt-1">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				{sections[0]}
+				1. Verantwortlicher
 			</h2>
 			<p>
 				Verantwortlich für die Datenverarbeitung auf dieser Plattform ist der Betreiber von LILLY.
@@ -59,12 +38,12 @@
 				<a class="link" href={resolve('imprint')}>Impressum</a>
 				.
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-2">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				{sections[1]}
+				2. Erhobene Daten
 			</h2>
 			<p>
 				Bei der Registrierung und Nutzung von LILLY werden folgende personenbezogene Daten erhoben:
@@ -108,12 +87,12 @@
 				wenn Sie sie für eine Antwort angeben oder als angemeldetes Mitglied eine Rückfrage
 				erlauben.
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-3">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				{sections[2]}
+				3. Zweck der Verarbeitung
 			</h2>
 			<p>Die erhobenen Daten werden ausschließlich für folgende Zwecke verwendet:</p>
 			<ul class="list-disc list-inside mt-2 space-y-1">
@@ -129,12 +108,12 @@
 				<li>Schutz des Kontos vor unbefugtem Zugriff</li>
 				<li>Bearbeitung von Feedback und Verbesserung der Plattform</li>
 			</ul>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-4">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				{sections[3]}
+				4. Anmeldung mit Passkey, Google oder GitHub
 			</h2>
 			<p class="mb-2">
 				Einen Passkey bestätigen Sie auf Ihrem Gerät, zum Beispiel mit Fingerabdruck, Gesicht, PIN
@@ -157,12 +136,12 @@
 				verwendet und nicht gespeichert. Eine neue Anbieter-Identität wird bei übereinstimmender E-Mail
 				erst nach Anmeldung am bestehenden LILLY-Konto und ausdrücklicher Bestätigung verknüpft.
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-5">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				{sections[4]}
+				5. Öffentliche Freigaben
 			</h2>
 			<p>
 				Profil und Sammlung sind standardmäßig privat und können unabhängig voneinander öffentlich
@@ -207,23 +186,23 @@
 				Fotos, E-Mail-Adresse und übrige Sammlung werden nicht angezeigt. Nach dem Abschalten ist
 				der Link sofort nicht mehr erreichbar.
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-6">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				{sections[5]}
+				6. Rechtsgrundlage
 			</h2>
 			<p>
 				Die Verarbeitung erfolgt auf Grundlage Ihrer Einwilligung (Art. 6 Abs. 1 lit. a DSGVO) sowie
 				zur Erfüllung des Nutzungsvertrags (Art. 6 Abs. 1 lit. b DSGVO).
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-7">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				{sections[6]}
+				7. Speicherdauer
 			</h2>
 			<p>
 				Ihre Daten werden so lange gespeichert, wie Ihr Benutzerkonto besteht. Nach Löschung des
@@ -261,11 +240,11 @@
 				Meldungen zu Ihren Kommentaren. Dass Administratoren eine Tauschbewertung entfernt haben,
 				bleibt vermerkt, solange der Tausch gespeichert ist, damit sie nicht erneut abgegeben wird.
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-8">
-			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">{sections[7]}</h2>
+			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">8. Ihre Rechte</h2>
 			<p>Sie haben das Recht auf:</p>
 			<ul class="list-disc list-inside mt-2 space-y-1">
 				<li>Auskunft über Ihre gespeicherten Daten</li>
@@ -283,12 +262,12 @@
 				gespeicherten Dateien und sichtbaren Unterhaltungen anfordern. Empfangene Nachrichten sind enthalten;
 				fremde private Stammdaten und Zugangsschlüssel werden ausgeschlossen.
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-9">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				{sections[8]}
+				9. Cookies und Speicher im Browser
 			</h2>
 			<p>
 				LILLY verwendet ausschließlich technisch notwendige Cookies zur Authentifizierung (HttpOnly,
@@ -310,12 +289,12 @@
 				wählen. Bei der Anmeldung über Google oder GitHub merkt sich der Browser-Tab bis zur
 				Rückkehr, welche Seite Sie öffnen wollten.
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-10">
 			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				{sections[9]}
+				10. Empfänger und externe Dienste
 			</h2>
 			<p>
 				LILLY verkauft keine personenbezogenen Daten, gibt sie nicht an Werbenetzwerke weiter und
@@ -345,16 +324,16 @@
 				Links zu den Quell-Wikis öffnen deren Seiten erst, wenn Sie sie anklicken. Dann gelten die
 				Datenschutzhinweise des jeweiligen Anbieters.
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 
 		<section id="abschnitt-11">
-			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">{sections[10]}</h2>
+			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">11. Kontakt</h2>
 			<p>
 				Bei Fragen zum Datenschutz wenden Sie sich bitte an den Betreiber über die auf der Plattform
 				bereitgestellten Kontaktmöglichkeiten.
 			</p>
-			<a class="public-link mt-2" href={resolve('privacy#inhalt')}>Zum Inhaltsverzeichnis ↑</a>
+			<PrivacyNavigation to="contents" />
 		</section>
 	</div>
 
@@ -362,17 +341,3 @@
 		<a href={resolve('register')} class="link text-sm font-medium"> ← Zurück zur Registrierung </a>
 	</div>
 </div>
-
-<style>
-	.policy-index {
-		background: var(--paper, var(--surface-overlay));
-	}
-	.policy-index a {
-		display: flex;
-		justify-content: space-between;
-		padding-block: 0.625rem;
-	}
-	.policy-index h2 {
-		font-weight: 700;
-	}
-</style>

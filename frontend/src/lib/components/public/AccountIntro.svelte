@@ -1,7 +1,7 @@
 <script lang="ts">
 	import AlphaBadge from './AlphaBadge.svelte';
 	import CoverArt from './CoverArt.svelte';
-	import { seriesPreviews } from './featured.svelte.js';
+	import { featured, seriesPreviews } from './featured.svelte.js';
 	const previews = seriesPreviews();
 </script>
 
@@ -11,8 +11,8 @@
 		<AlphaBadge />
 		<h2>Zwei Hauptserien zum Start</h2>
 		<p>
-			Sammle und tausche Hefte von Geisterjäger John Sinclair und Maddrax. In der Alpha sind jeweils
-			nur die Hauptserien verfügbar. Spin-offs und Miniserien sind noch nicht dabei.
+			Sammle und tausche Hefte von {featured[0].name} und {featured[1].name}. In der Alpha sind
+			jeweils nur die Hauptserien verfügbar. Spin-offs und Miniserien sind noch nicht dabei.
 		</p>
 	</div>
 </aside>

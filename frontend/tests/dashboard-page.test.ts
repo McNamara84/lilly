@@ -40,7 +40,10 @@ vi.mock('#lib/offline/database.js', async (importOriginal) => {
 	};
 });
 
-vi.mock('#lib/api/series.js', () => ({ fetchSeriesIssues: vi.fn(async () => ({ data: [] })) }));
+vi.mock('#lib/api/series.js', () => ({
+	fetchSeries: vi.fn(async () => []),
+	fetchSeriesIssues: vi.fn(async () => ({ data: [] }))
+}));
 vi.mock('#lib/api/trades.js', () => ({
 	fetchMatches: (...args: unknown[]) => mockFetchMatches(...args)
 }));

@@ -1,23 +1,27 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
-	import type { Preview } from './featured.svelte.js';
+	import { featureFor, type Preview } from './featured.svelte.js';
 	let {
 		series,
 		preview,
 		children
 	}: {
-		series: { slug: string; name: string; genre: string | null };
+		series: { slug?: string; name: string; genre: string | null };
 		preview?: Preview;
 		children?: Snippet;
 	} = $props();
-	const maddrax = $derived(series.slug === 'maddrax');
-	const john = $derived(series.slug === 'john-sinclair');
+	const feature = $derived(featureFor(series.name));
+	const slug = $derived(series.slug ?? preview?.series.slug);
 	let failed = $state(false);
 </script>
 
-<a class="tile" href={resolve(`series/${series.slug}`)} data-testid="series-card">
-	<div class={['scene', { maddrax, john }]}>
+<a
+	class="tile"
+	href={slug ? resolve(`series/${slug}`) : resolve('series')}
+	data-testid="series-card"
+>
+	<div class={['scene', { portrait: feature && !feature.subtitle, landscape: feature?.subtitle }]}>
 		{#if preview?.second?.cover_local_path && !failed}
 			<img
 				class="motif"
@@ -29,12 +33,12 @@
 		<div class="text">
 			{#if series.genre}<span class="genre">{series.genre}</span>{/if}
 			<h2>
-				{#if john}Geisterjäger<br />John Sinclair{:else}{maddrax ? 'Maddrax' : series.name}{/if}
+				{feature?.name ?? series.name}
 			</h2>
-			{#if maddrax}<p>Die dunkle Zukunft der Erde</p>{/if}
+			{#if feature?.subtitle}<p>{feature.subtitle}</p>{/if}
 		</div>
 		<span class="action">
-			{john || maddrax ? 'Hefte ansehen' : 'Zur Serie'} <img src="/public/arrow.svg" alt="" />
+			{feature ? 'Hefte ansehen' : 'Zur Serie'} <img src="/public/arrow.svg" alt="" />
 		</span>
 	</div>
 	{@render children?.()}
@@ -47,7 +51,7 @@
 		container-type: inline-size;
 	}
 	.scene {
-		--base: var(--maddrax-panel);
+		--base: var(--landscape-panel);
 		position: relative;
 		overflow: hidden;
 		isolation: isolate;
@@ -62,8 +66,8 @@
 		background: var(--base);
 		color: white;
 	}
-	.john {
-		--base: var(--sinclair-panel);
+	.portrait {
+		--base: var(--portrait-panel);
 	}
 	.motif {
 		position: absolute;
@@ -74,7 +78,7 @@
 		top: calc(31% - 35.4cqw);
 		width: 81%;
 	}
-	.john .motif {
+	.portrait .motif {
 		left: 7.2%;
 		top: calc(47% - 71.76cqw);
 		width: 104%;
@@ -88,7 +92,7 @@
 			linear-gradient(to right, var(--base) 41.5%, transparent 68.5%),
 			linear-gradient(transparent 50%, rgb(0 0 0 / 0.32));
 	}
-	.john::before {
+	.portrait::before {
 		background: linear-gradient(to right, var(--base) 54.8%, transparent 70%);
 	}
 	.genre {
@@ -106,7 +110,7 @@
 	}
 	.text h2 {
 		font-size: clamp(1.5rem, 7.5cqw, 2.125rem);
-		text-wrap: initial;
+		text-wrap: balance;
 	}
 	p {
 		font-size: clamp(1rem, 3cqw, 1.125rem);
@@ -126,7 +130,7 @@
 		text-underline-offset: 0.25em;
 	}
 	@container (width < 27rem) {
-		.maddrax .motif {
+		.landscape .motif {
 			width: 108.4%;
 			left: 25%;
 			top: calc(31% - 47cqw);
@@ -134,7 +138,7 @@
 		.scene::before {
 			background: linear-gradient(to right, var(--base) 42%, transparent 72%);
 		}
-		.john::before {
+		.portrait::before {
 			background: linear-gradient(to right, var(--base) 54%, transparent 72%);
 		}
 		.text {

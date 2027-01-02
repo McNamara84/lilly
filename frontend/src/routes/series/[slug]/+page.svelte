@@ -19,7 +19,7 @@
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import EditionSwitch from '#lib/components/collection/EditionSwitch.svelte';
 	import SeriesLogo from '#lib/components/collection/SeriesLogo.svelte';
-	import { featured } from '#lib/components/public/featured.svelte.js';
+	import { featureFor } from '#lib/components/public/featured.svelte.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
 	import ExploreNavigation from '#lib/components/navigation/ExploreNavigation.svelte';
@@ -286,7 +286,7 @@
 					<div class="logo"><SeriesLogo series_name={series.name} logo={series.logo} /></div>
 					<div>
 						<p class="category">
-							{[series.genre, featured.some((item) => item.slug === slug) ? 'Hauptserie' : null]
+							{[series.genre, featureFor(series.name) ? 'Hauptserie' : null]
 								.filter(Boolean)
 								.join('     /     ')}
 						</p>

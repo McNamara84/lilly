@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { fetchSeriesIssues, type Issue } from '#lib/api/series.js';
-	import { featured } from '#lib/components/public/featured.svelte.js';
+	import { fetchSeries, fetchSeriesIssues, type Issue } from '#lib/api/series.js';
+	import { featured, featuredSeries } from '#lib/components/public/featured.svelte.js';
 	import IssueCover from '#lib/components/collection/IssueCover.svelte';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 
@@ -21,10 +21,15 @@
 	async function loadExample() {
 		failed = false;
 		try {
+			const catalogue = featuredSeries(await fetchSeries());
+			if (catalogue.length !== featured.length) {
+				failed = true;
+				return;
+			}
 			const result = await Promise.all(
-				featured.map(async ({ slug, name }) => {
+				catalogue.map(async ({ series: { slug }, name }, index) => {
 					const { data } = await fetchSeriesIssues(slug, 1, 3);
-					return { slug, name, issues: data.slice(0, 3), duplicate: slug === 'maddrax' ? 1 : 2 };
+					return { slug, name, issues: data.slice(0, 3), duplicate: index === 0 ? 2 : 1 };
 				})
 			);
 			if (

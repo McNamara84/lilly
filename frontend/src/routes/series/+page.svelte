@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
-	import { featured, seriesPreviews } from '#lib/components/public/featured.svelte.js';
+	import { featureFor, seriesPreviews } from '#lib/components/public/featured.svelte.js';
 	import SeriesTile from '#lib/components/public/SeriesTile.svelte';
 	import AlphaScope from '#lib/components/public/AlphaScope.svelte';
 	import AlphaBadge from '#lib/components/public/AlphaBadge.svelte';
@@ -11,8 +11,8 @@
 	import { resolve } from '$app/paths';
 
 	const auth = getAuthState();
-	const previews = seriesPreviews(() => !auth.isAuthenticated);
 	let seriesList = $state<Series[]>([]);
+	const previews = seriesPreviews(() => (auth.isAuthenticated ? [] : seriesList));
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
@@ -75,19 +75,21 @@
 		>
 			{#each seriesList as series (series.id)}
 				{#if !auth.isAuthenticated}
-					<SeriesTile {series} preview={previews[series.slug]}>
+					{const feature = $derived(featureFor(series.name))}
+					{const preview = $derived(feature ? previews[feature.name] : undefined)}
+					<SeriesTile {series} {preview}>
 						<div class="facts">
 							{#if series.frequency}<strong>Erscheint {series.frequency}</strong>{/if}
 							{#if series.publisher}<span>{series.publisher}</span>{/if}
 						</div>
 						<div class="facts secondary">
-							{#if featured.some((item) => item.slug === series.slug)}
+							{#if feature}
 								<span class="flex items-center gap-2">
 									<img class="ink-icon" src="/public/catalog.svg" alt="" />Hauptserie
 								</span>
 							{/if}
-							{#if previews[series.slug]?.first?.published_at}<span>
-									seit {previews[series.slug].first?.published_at?.slice(0, 4)}
+							{#if preview?.first?.published_at}<span>
+									seit {preview.first?.published_at?.slice(0, 4)}
 								</span>{/if}
 							{#if series.total_issues}<span>{series.total_issues} Hefte</span>{/if}
 							<span data-testid="series-status">

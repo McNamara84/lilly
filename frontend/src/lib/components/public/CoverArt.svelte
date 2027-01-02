@@ -16,23 +16,30 @@
 			alt=""
 		/>
 	</picture>
-	{#each featured as series (series.slug)}
-		{const issue = $derived(previews[series.slug]?.first)}
+	{#each featured as series, index (series.name)}
+		{const preview = $derived(previews[series.name])}
+		{const issue = $derived(preview?.first)}
 		<a
-			class={series.slug}
-			href={issue ? resolve(`issues/${issue.id}`) : resolve(`series/${series.slug}`)}
+			class={index === 0 ? 'left' : 'right'}
+			href={issue
+				? resolve(`issues/${issue.id}`)
+				: preview
+					? resolve(`series/${preview.series.slug}`)
+					: resolve('series')}
 			aria-label={issue ? `${series.name}, Heft 1 – ${issue.title}` : series.name}
 		>
-			{#if issue?.cover_local_path && !failed[series.slug]}
+			{#if issue?.cover_local_path && !failed[series.name]}
 				<img
 					src={issue.cover_local_path}
 					loading={priority ? 'eager' : 'lazy'}
 					fetchpriority={priority ? 'high' : 'auto'}
 					alt=""
-					onerror={() => (failed[series.slug] = true)}
+					onerror={() => (failed[series.name] = true)}
 				/>
+			{:else if preview?.series.logo}
+				<img class="logo" loading="lazy" src={preview.series.logo.asset_path} alt="" />
 			{:else}
-				<img class="logo" loading="lazy" src={`/series-logos/${series.slug}.webp`} alt="" />
+				<span>{series.name}</span>
 			{/if}
 		</a>
 	{/each}
@@ -79,13 +86,13 @@
 		outline: 3px solid white;
 		outline-offset: 3px;
 	}
-	.john-sinclair {
+	.left {
 		aspect-ratio: 2/3;
 		left: 26.46%;
 		top: 11.87%;
 		rotate: -10deg;
 	}
-	.maddrax {
+	.right {
 		aspect-ratio: 55/80;
 		left: 53.5%;
 		top: 17.45%;
@@ -96,6 +103,15 @@
 		height: 100%;
 		object-fit: cover;
 		border-radius: inherit;
+	}
+	span {
+		display: grid;
+		place-items: center;
+		height: 100%;
+		padding: 0.5rem;
+		text-align: center;
+		color: var(--on-night);
+		font: 700 clamp(1rem, 2.4vw, 2rem)/1.15 var(--serif);
 	}
 	.logo {
 		object-fit: contain;
@@ -124,11 +140,11 @@
 				0 2px 5px #10181d52,
 				-1px 2px var(--paper);
 		}
-		.john-sinclair {
+		.left {
 			left: 18.97%;
 			top: 10.92%;
 		}
-		.maddrax {
+		.right {
 			left: 50%;
 			top: 16.1%;
 		}

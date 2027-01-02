@@ -1,30 +1,53 @@
-import { fetchSeriesIssues, type Issue } from '#lib/api/series.js';
+import { fetchSeries, fetchSeriesIssues, type Issue, type Series } from '#lib/api/series.js';
+import featured from './alpha-series.json';
 
-export const featured = [
-	{ slug: 'john-sinclair', name: 'Geisterjäger John Sinclair', genre: 'Grusel & Horror' },
-	{ slug: 'maddrax', name: 'Maddrax', genre: 'Science-Fiction' }
-] as const;
+export { featured };
+export type Preview = { series: Series; first?: Issue; second?: Issue };
 
-export type Preview = { first?: Issue; second?: Issue };
+// The release copy can use a short title. Match only the advertised titles, never a spin-off
+// that starts with the same words. All links, issue IDs and logo paths come from the catalogue.
+export function featureFor(name: string) {
+	return featured.find(
+		(item) => name === item.name || (item.subtitle && name === item.name + ' – ' + item.subtitle)
+	);
+}
 
-// Cover paths and issue IDs belong to the local catalogue and can change on reimport.
-export function seriesPreviews(enabled: () => boolean = () => true) {
+export function featuredSeries(catalogue: Series[]) {
+	return featured.flatMap((item) => {
+		const series = catalogue.find((series) => featureFor(series.name) === item);
+		return series ? [{ series, name: item.name }] : [];
+	});
+}
+
+export function seriesPreviews(catalogue?: () => Series[]) {
 	const previews = $state<Record<string, Preview>>({});
 	$effect(() => {
-		if (!enabled()) return;
-		for (const { slug } of featured) {
-			void fetchSeriesIssues(slug, 1, 2)
-				.then(({ data }) => {
-					previews[slug] = {
-						first: data.find((issue) => issue.issue_number === 1),
-						second: data.find((issue) => issue.issue_number === 2)
-					};
-				})
-				.catch(() => {
-					// The series logo and catalogue link still work without a preview.
-					previews[slug] = {};
-				});
+		let active = true;
+		function load(seriesList: Series[]) {
+			if (!active) return;
+			for (const { series, name } of featuredSeries(seriesList)) {
+				previews[name] = { series };
+				void fetchSeriesIssues(series.slug, 1, 2)
+					.then(({ data }) => {
+						if (!active) return;
+						previews[name] = {
+							series,
+							first: data.find((issue) => issue.issue_number === 1),
+							second: data.find((issue) => issue.issue_number === 2)
+						};
+					})
+					.catch(() => {
+						// Keep the catalogue link and logo if the first issues are unavailable.
+					});
+			}
 		}
+		const source = catalogue ? Promise.resolve(catalogue()) : fetchSeries();
+		void source.then(load).catch(() => {
+			// The static titles still lead to the series directory without a catalogue.
+		});
+		return () => {
+			active = false;
+		};
 	});
 	return previews;
 }

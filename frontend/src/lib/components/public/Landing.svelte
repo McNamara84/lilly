@@ -80,8 +80,8 @@
 	</a>
 	<div class="scope"><AlphaScope /></div>
 	<div class="tiles">
-		{#each featured as series (series.slug)}
-			<SeriesTile {series} preview={previews[series.slug]} />
+		{#each featured as series (series.name)}
+			<SeriesTile {series} preview={previews[series.name]} />
 		{/each}
 	</div>
 </section>
