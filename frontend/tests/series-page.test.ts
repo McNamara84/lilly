@@ -11,7 +11,11 @@ vi.mock('$app/paths', () => ({
 	resolve: vi.fn((path: string) => (path.startsWith('/') ? path : `/${path}`))
 }));
 
-import { fetchSeries } from '#lib/api/series.js';
+import { fetchSeries, fetchSeriesIssues } from '#lib/api/series.js';
+import { issue } from './fixtures/offline';
+
+const auth = vi.hoisted(() => ({ isAuthenticated: false }));
+vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: () => auth }));
 
 const mockSeries = [
 	{
@@ -45,6 +49,7 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/series') }
 describe('Series Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		auth.isAuthenticated = false;
 	});
 
 	it('is part of the explore navigation', () => {
@@ -77,6 +82,56 @@ describe('Series Page', () => {
 		expect(cards).toHaveLength(2);
 		expect(screen.getByRole('heading', { name: 'Maddrax' })).toBeInTheDocument();
 		expect(screen.getByText('Perry Rhodan')).toBeInTheDocument();
+	});
+
+	it('uses the year of issue one for visitors and leaves other series unlabelled', async () => {
+		vi.mocked(fetchSeries).mockResolvedValue(mockSeries);
+		vi.mocked(fetchSeriesIssues).mockResolvedValueOnce({
+			data: [{ ...issue, issue_number: 1, published_at: '2000-02-08' }],
+			page: 1,
+			per_page: 2,
+			total: 1
+		});
+		render(SeriesPage);
+		const year = await screen.findByText('seit 2000');
+		const cards = screen.getAllByTestId('series-card');
+		expect(cards[0]).toContainElement(year);
+		expect(cards[0]).toHaveTextContent('Hauptserie');
+		expect(cards[1]).not.toHaveTextContent('Hauptserie');
+		expect(fetchSeries).toHaveBeenCalledOnce();
+		expect(fetchSeriesIssues).toHaveBeenCalledOnce();
+		expect(fetchSeriesIssues).toHaveBeenCalledWith(mockSeries[0].slug, 1, 2);
+	});
+
+	it('preserves member metadata and skips the public previews and invitation', async () => {
+		auth.isAuthenticated = true;
+		vi.mocked(fetchSeries).mockResolvedValue([
+			mockSeries[0],
+			{
+				...mockSeries[1],
+				publisher: null,
+				genre: null,
+				total_issues: null,
+				frequency: null,
+				status: 'unknown'
+			}
+		]);
+		render(SeriesPage);
+		const [first, second] = await screen.findAllByTestId('series-card');
+		expect(first).toHaveAttribute('href', '/series/maddrax');
+		for (const value of [
+			'Maddrax',
+			'Science-Fiction',
+			'Bastei',
+			'biweekly',
+			'620 Hefte',
+			'Laufend'
+		])
+			expect(first).toHaveTextContent(value);
+		expect(second).toHaveTextContent('Status unbekannt');
+		expect(second).not.toHaveTextContent(/Hefte|Verlag|Erscheint|null/);
+		expect(screen.queryByRole('link', { name: 'Alpha ausprobieren' })).toBeNull();
+		expect(fetchSeriesIssues).not.toHaveBeenCalled();
 	});
 
 	it('shows empty state when no series available', async () => {

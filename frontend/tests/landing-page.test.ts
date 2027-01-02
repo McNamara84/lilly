@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/svelte';
 import Landing from '#lib/components/public/Landing.svelte';
 
 const { previews, catalogue } = vi.hoisted(() => ({ previews: vi.fn(), catalogue: vi.fn() }));
@@ -61,7 +61,15 @@ describe('Public landing page', () => {
 			'/series/horror',
 			'/series/science'
 		]);
-		expect(cards[1].querySelector('img')).toHaveAttribute('src', '/media/science/2.jpg');
+		const motif = cards[1].querySelector('img')!;
+		expect(motif).toHaveAttribute('src', '/media/science/2.jpg');
+		const cover = hero.getByRole('link', { name: /Maddrax, Heft 1/ });
+		await fireEvent.error(cover.querySelector('img')!);
+		await fireEvent.error(motif);
+		expect(cover.querySelector('img')).toHaveAttribute('src', '/logos/science.webp');
+		expect(cover).toHaveAttribute('href', '/issues/26');
+		expect(motif).not.toBeInTheDocument();
+		expect(cards[1]).toHaveAttribute('href', '/series/science');
 	});
 	it('keeps catalogue links and the supplied logo if the issue preview fails', async () => {
 		previews.mockRejectedValue(new Error('offline'));
@@ -75,6 +83,17 @@ describe('Public landing page', () => {
 			'href',
 			'/series/horror'
 		);
+	});
+
+	it('does not request issue previews if the reader leaves before the catalogue arrives', async () => {
+		const pending = Promise.withResolvers<{ name: string; slug: string }[]>();
+		catalogue.mockReturnValue(pending.promise);
+		const page = render(Landing);
+		expect(catalogue).toHaveBeenCalledOnce();
+		page.unmount();
+		pending.resolve([{ name: 'Maddrax', slug: 'science' }]);
+		await pending.promise;
+		expect(previews).not.toHaveBeenCalled();
 	});
 
 	it('keeps the advertised titles and a safe route when the catalogue is unavailable', async () => {

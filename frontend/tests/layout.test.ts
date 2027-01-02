@@ -122,6 +122,49 @@ describe('Layout', () => {
 		expect(link).toHaveAttribute('href', '/');
 	});
 
+	it('opens feedback from the phone menu and keeps the selected issue for sign-in', async () => {
+		mockPage.url = new URL('http://localhost/issues/17');
+		renderLayout();
+		const open = screen.getByRole('button', { name: 'Menü öffnen' });
+		await userEvent.click(open);
+		const dialog = screen.getByRole('dialog', { name: 'Menü' });
+		expect(within(dialog).getByRole('link', { name: 'Serien' })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
+		expect(within(dialog).getByRole('link', { name: 'Anmelden' })).toHaveAttribute(
+			'href',
+			'/login?return_to=%2Fissues%2F17'
+		);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Menü schließen' }));
+		expect(dialog).not.toHaveAttribute('open');
+		await userEvent.click(open);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Feedback geben' }));
+		expect(dialog).not.toHaveAttribute('open');
+		expect(await screen.findByTestId('feedback-message')).toHaveFocus();
+	});
+
+	it.each([
+		['Serien', '/series'],
+		['Über die Alpha', '/alpha'],
+		['Registrieren', '/register?return_to=%2Fissues%2F17'],
+		['Anmelden', '/login?return_to=%2Fissues%2F17']
+	])(
+		'closes the mobile menu on %s and keeps the sign-in target on account links',
+		async (label, href) => {
+			mockPage.url = new URL('http://localhost/register?return_to=%2Fissues%2F17');
+			renderLayout();
+			await userEvent.click(screen.getByRole('button', { name: 'Menü öffnen' }));
+			const menu = screen.getByRole('dialog', { name: 'Menü' });
+			const link = within(menu).getByRole('link', { name: label });
+			expect(link).toHaveAttribute('href', href);
+			// Let the click handler run without leaving jsdom.
+			link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+			await userEvent.click(link);
+			expect(menu).not.toHaveAttribute('open');
+		}
+	);
+
 	it('shows visitors the public community pages as text and no member navigation', () => {
 		renderLayout();
 		const nav = within(screen.getByRole('navigation', { name: 'Hauptnavigation' }));

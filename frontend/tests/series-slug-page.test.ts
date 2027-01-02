@@ -142,7 +142,10 @@ describe('Series Slug Page', () => {
 		expect(screen.getByTestId('series-status')).toHaveTextContent('Status: Laufend');
 	});
 
-	it('leaves out unknown metadata instead of showing placeholders', async () => {
+	it.each([false, true])('omits unknown metadata with isAuthenticated=%s', async (signedIn) => {
+		mockAuth.isAuthenticated = signedIn;
+		mockReading.fetchReadNovelIds.mockResolvedValue(new Set());
+		mockReading.fetchReadingProgress.mockResolvedValue([]);
 		vi.mocked(fetchSeries).mockResolvedValue([
 			{
 				...mockSeriesList[0],

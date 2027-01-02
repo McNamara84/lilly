@@ -64,7 +64,7 @@ describe('explore navigation', () => {
 		]);
 	});
 
-	it('is part of the explore pages', () => {
+	it('keeps navigation but removes the community label on the fictional profile', async () => {
 		mocks.setUrl('/explore');
 		render(ExploreLayout, {
 			props: { children: createRawSnippet(() => ({ render: () => '<p>Inhalt</p>' })) }
@@ -72,6 +72,10 @@ describe('explore navigation', () => {
 
 		expect(screen.getByRole('navigation', { name: 'Entdecken' })).toBeInTheDocument();
 		expect(screen.getByText('Inhalt')).toBeInTheDocument();
+		expect(screen.getByText('Sammlergemeinschaft')).toBeInTheDocument();
+		mocks.setUrl('/explore/example');
+		await waitFor(() => expect(screen.queryByText('Sammlergemeinschaft')).toBeNull());
+		expect(screen.getByRole('navigation', { name: 'Entdecken' })).toBeInTheDocument();
 	});
 });
 
@@ -82,6 +86,23 @@ describe('public collectors page', () => {
 		// The real navigation changes the address, which loads the list again.
 		mocks.goto.mockImplementation(async (path: string) => mocks.setUrl(path));
 		mocks.fetchCollectors.mockResolvedValue(collectors());
+	});
+
+	it('clears the name filter and returns to the first page without losing the sort order', async () => {
+		mocks.setUrl('/explore?q=Mira&sort=display_name&page=2');
+		mocks.fetchCollectors.mockResolvedValue(collectors({ total: 28 }));
+		render(ExplorePage);
+		await screen.findByTestId('collector-card');
+		await userEvent.click(screen.getByRole('button', { name: 'Suche löschen' }));
+		expect(mocks.goto).toHaveBeenLastCalledWith('/explore?sort=display_name', {
+			replace: false,
+			reset: false
+		});
+		expect(screen.getByTestId('collector-search')).toHaveValue('');
+		expect(mocks.fetchCollectors).toHaveBeenLastCalledWith(
+			{ q: '', sort: 'display_name', page: 1 },
+			24
+		);
 	});
 
 	it('links the profile and the collection of every listed member', async () => {
