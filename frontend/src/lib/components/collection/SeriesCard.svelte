@@ -1,16 +1,19 @@
 <script lang="ts">
 	import type { SeriesReadingProgress } from '#lib/api/reading.js';
-	import type { Series } from '#lib/api/series.js';
+	import IssueCover from './IssueCover.svelte';
+
+	import type { Series, Issue } from '#lib/api/series.js';
 	import { seriesStatusLabel } from '#lib/collection/series-status.js';
 	import SeriesLogo from './SeriesLogo.svelte';
 
 	interface Props {
 		series: Series;
+		first?: Issue;
 		progress?: SeriesReadingProgress;
 		onselect: (series: Series) => void;
 	}
 
-	let { series, progress, onselect }: Props = $props();
+	let { series, first, progress, onselect }: Props = $props();
 
 	const statusLabel = $derived(seriesStatusLabel(series.status));
 </script>
@@ -21,9 +24,25 @@
 	onclick={() => onselect(series)}
 	data-testid="series-card"
 >
-	<SeriesLogo series_name={series.name} logo={series.logo} />
+	<div class="identity">
+		{#if first}
+			<div aria-hidden="true">
+				<IssueCover
+					src={first.cover_local_path}
+					cover_edition={first.cover_edition}
+					issue_number={first.issue_number}
+					issue_number_end={first.issue_number_end}
+					title={first.title}
+					class="w-full rounded-sm shadow-md aspect-[2/3]"
+				/>
+			</div>
+		{/if}
+		<SeriesLogo series_name={series.name} logo={series.logo} />
+	</div>
 	<span class="flex w-full flex-1 flex-col p-4">
-		<h2 class="text-lg font-semibold" style="color: var(--text-primary);">{series.name}</h2>
+		<h2 class="text-lg font-semibold" style="color: var(--text-primary);">
+			{series.name}
+		</h2>
 		<span
 			class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
 			style="color: var(--text-secondary);"
@@ -56,6 +75,27 @@
 </button>
 
 <style>
+	.identity {
+		display: flex;
+		width: 100%;
+		gap: 1rem;
+		padding: 1rem 1rem 0;
+		align-items: center;
+	}
+	.identity :global([data-testid='series-logo']) {
+		border-radius: 0.375rem;
+		height: auto;
+		aspect-ratio: 2.1;
+		min-width: 0;
+	}
+	.identity :global([data-testid='series-logo-image']) {
+		padding: 0.375rem;
+	}
+	.identity > div {
+		width: 33%;
+		flex-shrink: 0;
+	}
+
 	.series-card {
 		transition:
 			border-color 150ms ease-out,

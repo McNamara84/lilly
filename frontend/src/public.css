@@ -3,7 +3,7 @@
 @import '@fontsource-variable/source-serif-4/standard.css';
 @import '@fontsource-variable/source-serif-4/standard-italic.css';
 
-/* Reuse the same local files but keep the extra weights out of the member UI. */
+/* Alias the local Inter weights for the LILLY layout. */
 @font-face {
 	font-family: 'Inter Public';
 	font-weight: 400;
@@ -29,7 +29,8 @@
 	src: url('@fontsource/inter/files/inter-latin-700-normal.woff2') format('woff2');
 }
 
-.guest {
+.guest,
+.member {
 	font-family: 'Inter Public', var(--font-sans);
 	background: var(--surface-base);
 	color: var(--text-primary);
@@ -50,7 +51,7 @@
 .guest [data-testid='sync-status'] {
 	top: var(--header-height);
 }
-.guest :is(h1, h2, h3) {
+:is(.guest, .member) :is(h1, h2, h3) {
 	font-family: var(--serif);
 	font-weight: 700;
 	letter-spacing: -0.032em;
@@ -97,7 +98,7 @@
 .guest :is(input, textarea)[aria-invalid='true'] {
 	border: 2px solid var(--color-error-foreground);
 }
-.guest :is(button, summary):not(:disabled) {
+:is(.guest, .member) :is(button, summary):not(:disabled) {
 	cursor: pointer;
 }
 .guest img[src^='/public/'] {

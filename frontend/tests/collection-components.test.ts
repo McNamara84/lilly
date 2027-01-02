@@ -381,7 +381,9 @@ describe('CoverCard', () => {
 
 		await fireEvent.error(within(card).getByAltText(/Cover von Maddrax #42/));
 
-		expect(card).toHaveAccessibleName(/^#42 Kein Cover #42 Z2 Dunkle Zukunft .* Maddrax$/);
+		expect(card).toHaveAccessibleName(
+			/^#42 Kein Cover #42 Z2 Maddrax · Heft 42 Dunkle Zukunft .* Exemplar 1$/
+		);
 		expect(screen.getByText('Dunkle Zukunft')).toBeInTheDocument();
 	});
 
@@ -468,7 +470,7 @@ describe('CoverCard', () => {
 		});
 
 		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(
-			'#42 Kein Cover #42 Gelesen Z2 Doppelt Ausstehend Dunkle Zukunft 2. Auflage · Exemplar 1 Status: Doppelt Maddrax'
+			'#42 Kein Cover #42 Gelesen Z2 Doppelt Ausstehend Maddrax · Heft 42 Dunkle Zukunft 2. Auflage · Exemplar 1 Status: Doppelt'
 		);
 	});
 
@@ -575,7 +577,7 @@ describe('CoverCard', () => {
 		});
 
 		expect(screen.getByTestId('cover-card')).toHaveAccessibleName(
-			'#42 Kein Cover #42 Gesucht Dunkle Zukunft Status: Gesucht Exemplar 1 Maddrax'
+			'#42 Kein Cover #42 Gesucht Maddrax · Heft 42 Dunkle Zukunft Status: Gesucht Exemplar 1'
 		);
 	});
 

@@ -26,6 +26,7 @@ export interface TradeMessage {
 }
 
 export interface MessagePage {
+	trade_id: number;
 	data: TradeMessage[];
 	next_before_id: number | null;
 }

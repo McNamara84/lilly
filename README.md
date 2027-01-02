@@ -66,6 +66,13 @@ While generic book managers and general-purpose collector software exist, there 
 
 ## Features
 
+### Member area
+
+- After sign-in, `/` shows reading and series progress, up to six recently added issues and an open trade or a matching suggestion. The collection remains available offline.
+- Switch between light, dark and system colours in the header. On phones the five main destinations are in the bottom bar.
+- Select a series to filter the shelf or open its gaps from `/collection/add`. The issue editor explains the selected condition grade. The full Z0–Z4 guide is also available on the profile and trade pages.
+- A conversation links to its trade and the issues on both sides. The message list response includes the associated `trade_id` for participants. If the preview cannot load, the conversation still works.
+
 ### Collection Management
 
 - Pick a series from compact cards with its logo and add issues to your personal collection

@@ -19,6 +19,9 @@
 	import RatingSummary from '#lib/components/trade/RatingSummary.svelte';
 	import { errorMessage } from '#lib/errors/index.js';
 
+	import { getAuthState } from '#lib/stores/auth.svelte.js';
+	import DiscoverSeries from '#lib/components/member/DiscoverSeries.svelte';
+	const auth = getAuthState();
 	const PER_PAGE = 24;
 
 	let collectors = $state.raw<PaginatedCollectors | null>(null);
@@ -83,7 +86,12 @@
 	<title>Öffentliche Sammlungen – LILLY</title>
 </svelte:head>
 
-<h1 class="text-2xl font-bold">Öffentliche Sammlungen</h1>
+{#if auth.isAuthenticated}
+	<DiscoverSeries />
+	<h2>Öffentliche Sammlungen</h2>
+{:else}
+	<h1 class="text-2xl font-bold">Öffentliche Sammlungen</h1>
+{/if}
 <p class="mt-2 mb-6 text-sm" style="color: var(--text-secondary);">
 	Hier erscheinen Mitglieder, die ihr Profil und ihre Sammlung öffentlich gestellt haben.
 </p>

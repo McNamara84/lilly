@@ -3,13 +3,20 @@
 	import { getAuthState, performLogout } from '#lib/stores/auth.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { fetchCollectionStats, type CollectionStats } from '#lib/api/collection.js';
+	import {
+		fetchCollection,
+		type CollectionEntry,
+		fetchCollectionStats,
+		type CollectionStats
+	} from '#lib/api/collection.js';
 	import { fetchReadingProgress, type SeriesReadingProgress } from '#lib/api/reading.js';
 	import ReleaseNotes from '#lib/components/changelog/ReleaseNotes.svelte';
 	import StatsCard from '#lib/components/stats/StatsCard.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
-	import SeriesProgressBar from '#lib/components/collection/SeriesProgressBar.svelte';
-	import { fetchMatches, type TradeMatch } from '#lib/api/trades.js';
+	import SeriesProgress from '#lib/components/member/SeriesProgress.svelte';
+	import TradeSpotlight from '#lib/components/member/TradeSpotlight.svelte';
+	import Shelf from '#lib/components/member/Shelf.svelte';
+	import { fetchOpenTrades, type Trade, fetchMatches, type TradeMatch } from '#lib/api/trades.js';
 	import { getCachedDashboardStats, saveDashboardStats } from '#lib/offline/database.js';
 	import { isNetworkFailure } from '#lib/offline/network.js';
 	import { isCurrentOfflineSession, offlineSessionVersion } from '#lib/offline/session.js';
@@ -27,8 +34,11 @@
 	const totals = $derived(stats ?? cached);
 	let statsRequest = 0;
 	let statsUserId: number | null = null;
-	let tradeMatches = $state<TradeMatch[]>([]);
+	let tradeMatches = $state.raw<TradeMatch[]>([]);
+	let activeTrade = $state.raw<Trade>();
+	let shelf = $state.raw<CollectionEntry[]>([]);
 	let readingProgress = $state.raw<SeriesReadingProgress[]>([]);
+	const readCount = $derived(readingProgress.reduce((sum, s) => sum + s.read_count, 0));
 	let readingError = $state(false);
 
 	// A session ending on the dashboard still takes the previous member to sign-in.
@@ -49,10 +59,38 @@
 	});
 
 	$effect(() => {
-		if (auth.isAuthenticated) {
-			loadTradeMatches();
-			loadReadingProgress();
+		if (!auth.user || !auth.isAuthenticated) return;
+		const controller = new AbortController();
+		const { signal } = controller;
+		tradeMatches = [];
+		activeTrade = undefined;
+		shelf = [];
+		readingProgress = [];
+		if (offline.online) {
+			void fetchOpenTrades({ per_page: 1 }, signal)
+				.then(({ data }) => {
+					if (!signal.aborted) activeTrade = data[0];
+				})
+				.catch(() => {
+					/* Matching and collection data still work independently. */
+				});
+			void fetchMatches({ per_page: 3 }, signal)
+				.then(({ data }) => {
+					if (!signal.aborted) tradeMatches = data;
+				})
+				.catch(() => {
+					/* Keep the link to the trade page. */
+				});
 		}
+		void fetchCollection({ status: 'owned', per_page: 6, sort: 'added', sort_dir: 'desc' }, signal)
+			.then(({ data }) => {
+				if (!signal.aborted) shelf = data;
+			})
+			.catch(() => {
+				/* The totals are available separately, including offline. */
+			});
+		void loadReadingProgress(signal);
+		return () => controller.abort();
 	});
 
 	$effect(() => {
@@ -63,20 +101,13 @@
 		};
 	});
 
-	async function loadTradeMatches() {
-		try {
-			tradeMatches = (await fetchMatches({ per_page: 3 })).data;
-		} catch {
-			tradeMatches = [];
-		}
-	}
-
-	async function loadReadingProgress() {
+	async function loadReadingProgress(signal: AbortSignal) {
 		readingError = false;
 		try {
-			readingProgress = await fetchReadingProgress();
+			const progress = await fetchReadingProgress();
+			if (!signal.aborted) readingProgress = progress;
 		} catch {
-			readingError = true;
+			if (!signal.aborted) readingError = true;
 		}
 	}
 
@@ -149,44 +180,24 @@
 {#if !auth.user}
 	<Landing />
 {:else}
-	<div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
-		<!-- Welcome Header -->
-		<div class="mb-8" data-testid="welcome-header">
-			<h1 class="text-2xl font-bold" style="color: var(--text-primary);">
-				Willkommen zurück, {auth.user.display_name}!
-			</h1>
-			<p class="text-sm mt-1" style="color: var(--text-secondary);">
-				{new Date().toLocaleDateString('de-DE', {
-					weekday: 'long',
-					day: 'numeric',
-					month: 'long',
-					year: 'numeric'
-				})}
+	<div class="member-content dashboard">
+		<div class="welcome" data-testid="welcome-header">
+			<h1>Hallo, {auth.user.display_name}!</h1>
+			<a class="public-action" href={resolve('collection/add')}>
+				<img src="/member/plus.svg" alt="" />Heft hinzufügen
+			</a>
+			<p>
+				{#if totals}<strong>
+						{totals.total_owned.toLocaleString('de-DE')}
+						{totals.total_owned === 1 ? 'Heft' : 'Hefte'} im Regal
+					</strong>{/if}
+				{#if !readingError && readingProgress.length}{#if totals}&nbsp;·&nbsp;{/if}<strong>
+						{readCount.toLocaleString('de-DE')} gelesen
+					</strong>{/if}
 			</p>
 		</div>
-
-		<!-- Stats Cards -->
-
-		<div
-			class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8"
-			data-testid="stats-row"
-			aria-busy={statsLoading}
-		>
-			<StatsCard label="Gesamte Hefte" value={totals?.total_owned ?? '—'} icon="📚" />
-
-			<StatsCard
-				label="Sammlungsfortschritt"
-				value={totals?.overall_progress_percent == null
-					? '—'
-					: `${totals.overall_progress_percent.toFixed(1)}%`}
-				icon="📈"
-			/>
-			<StatsCard label="Tauschbar" value={totals?.total_duplicate ?? '—'} icon="🔄" />
-			<StatsCard label="Gesucht" value={totals?.total_wanted ?? '—'} icon="🔍" />
-		</div>
-
 		{#if cached}
-			<div class="-mt-6 mb-8 text-sm" style="color: var(--text-secondary);">
+			<div class="text-sm" style="color: var(--text-secondary);">
 				<p role="status">
 					{statsFailed ? 'Server nicht erreichbar' : 'Offline'} · Stand:
 					{new Date(cached.savedAt).toLocaleString('de-DE')}
@@ -199,28 +210,79 @@
 			</div>
 		{/if}
 
-		<!-- Series progress bars -->
-		{#if stats?.series_stats && stats.series_stats.length > 0}
-			<section class="glass-elevated rounded-lg p-6 mb-8" data-testid="series-progress-section">
-				<h2 class="text-lg font-semibold mb-4" style="color: var(--text-primary);">
-					Serien-Fortschritt
-				</h2>
-				{#each stats.series_stats as s (s.series_id)}
-					<SeriesProgressBar
-						series_name={s.series_name}
-						owned_count={s.owned_count}
-						total_count={s.total_in_series}
-						progress_percent={s.progress_percent}
-						duplicate_count={s.duplicate_count}
-						editions={s.editions}
-						unknown_edition_copies={s.unknown_edition_copies}
-					/>
-				{/each}
+		<div class="highlights">
+			<TradeSpotlight trade={activeTrade} match={tradeMatches[0]} online={offline.online} />
+			<section
+				class="panel progress"
+				data-testid={stats?.series_stats?.length ? 'series-progress-section' : undefined}
+			>
+				<a class="flex items-center justify-between gap-3" href={resolve('collection')}>
+					<h2>Meine Sammlung</h2>
+					<img class="ink-icon" src="/member/arrow.svg" alt="" />
+				</a>
+				<SeriesProgress series={stats?.series_stats ?? []} />
+				<!-- Empty state or quick links -->
+				{#if !totals && (statsFailed || !statsLoading)}
+					<div data-testid="stats-error" role="status">
+						<p class="text-sm" style="color: var(--text-secondary);">
+							Statistiken konnten nicht geladen werden.
+						</p>
+						<button
+							type="button"
+							class="mt-2 cursor-pointer px-3 py-2 underline"
+							onclick={loadStats}
+						>
+							Erneut versuchen
+						</button>
+					</div>
+				{:else if showEmptyState}
+					<div data-testid="empty-state">
+						<p class="text-lg font-medium mb-2" style="color: var(--text-primary);">
+							Deine Sammlung ist noch leer
+						</p>
+						<p class="text-sm" style="color: var(--text-secondary);">
+							Beginne damit, Serien und Hefte zu deiner Sammlung hinzuzufügen.
+						</p>
+					</div>
+				{:else if cached}<a class="member-link" href={resolve('collection')}>
+						Offline gespeicherte Hefte ansehen
+					</a>{:else if statsLoading}<p role="status">Lade Sammlung …</p>{/if}
 			</section>
-		{/if}
+		</div>
+		{#if shelf.length}<Shelf entries={shelf} />{/if}
+		<nav class="quick" aria-label="Meine Listen" data-testid="quick-links">
+			{#if !shelf.length}<a href={resolve('collection')}>Zur Sammlung</a>{/if}
+			<a href={resolve('trades/wanted')}>
+				<img class="ink-icon" src="/member/heart.svg" alt="" />Wunschliste
+			</a>
+			<a href={resolve('trades/offers')}>
+				<img class="ink-icon" src="/member/exchange.svg" alt="" />Tauschliste
+			</a>
+			<a href={resolve('explore')} data-testid="explore-quick-link">
+				<img class="ink-icon" src="/member/users.svg" alt="" />Sammlungen entdecken
+			</a>
+		</nav>
+		<!-- Stats Cards -->
+
+		<div
+			class="grid grid-cols-2 lg:grid-cols-4 gap-4"
+			data-testid="stats-row"
+			aria-busy={statsLoading}
+		>
+			<StatsCard label="Gesamte Hefte" value={totals?.total_owned ?? '—'} />
+
+			<StatsCard
+				label="Sammlungsfortschritt"
+				value={totals?.overall_progress_percent == null
+					? '—'
+					: `${totals.overall_progress_percent.toFixed(1)}%`}
+			/>
+			<StatsCard label="Tauschbar" value={totals?.total_duplicate ?? '—'} />
+			<StatsCard label="Gesucht" value={totals?.total_wanted ?? '—'} />
+		</div>
 
 		{#if readingError || shownReadingProgress.length > 0}
-			<section class="glass-elevated rounded-lg p-6 mb-8" data-testid="reading-progress-section">
+			<section class="glass-elevated rounded-lg p-6" data-testid="reading-progress-section">
 				<h2 class="text-lg font-semibold" style="color: var(--text-primary);">Lesefortschritt</h2>
 				{#if readingError}
 					<p class="mt-2 text-sm" style="color: var(--text-secondary);">
@@ -237,58 +299,7 @@
 			</section>
 		{/if}
 
-		<!-- Empty state or quick links -->
-		{#if !totals && (statsFailed || !statsLoading)}
-			<div
-				class="glass-elevated p-8 rounded-lg text-center"
-				data-testid="stats-error"
-				role="status"
-			>
-				<p class="text-sm" style="color: var(--text-secondary);">
-					Statistiken konnten nicht geladen werden.
-				</p>
-				<button type="button" class="mt-2 cursor-pointer px-3 py-2 underline" onclick={loadStats}>
-					Erneut versuchen
-				</button>
-			</div>
-		{:else if showEmptyState}
-			<div class="glass-elevated p-8 rounded-lg text-center" data-testid="empty-state">
-				<p class="text-lg font-medium mb-2" style="color: var(--text-primary);">
-					Deine Sammlung ist noch leer
-				</p>
-				<p class="text-sm" style="color: var(--text-secondary);">
-					Beginne damit, Serien und Hefte zu deiner Sammlung hinzuzufügen.
-				</p>
-			</div>
-		{/if}
-
-		<!-- Quick links -->
-		<div class="flex flex-wrap gap-3 mt-6 mb-8" data-testid="quick-links">
-			<a
-				href={resolve('collection')}
-				class="rounded-lg px-4 py-2.5 text-sm font-semibold"
-				style="background: var(--color-brand-500); color: #000;"
-			>
-				Zur Sammlung
-			</a>
-			<a
-				href={resolve('collection/add')}
-				class="rounded-lg px-4 py-2.5 text-sm font-semibold"
-				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
-			>
-				Hefte hinzufügen
-			</a>
-			<a
-				href={resolve('explore')}
-				class="rounded-lg px-4 py-2.5 text-sm font-semibold"
-				style="background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-primary);"
-				data-testid="explore-quick-link"
-			>
-				Sammlungen entdecken
-			</a>
-		</div>
-
-		<section class="glass-elevated mb-6 rounded-lg p-6" data-testid="trade-suggestions">
+		<section class="glass-elevated rounded-lg p-6" data-testid="trade-suggestions">
 			<div class="mb-3 flex items-center justify-between gap-3">
 				<h2 class="text-lg font-semibold" style="color: var(--text-primary);">Tausch-Vorschläge</h2>
 				<a href={resolve('trades')} class="link text-sm"> Alle anzeigen </a>
@@ -311,18 +322,10 @@
 			{/if}
 		</section>
 
-		<!-- Activity timeline placeholder -->
-		<section class="glass-elevated rounded-lg p-6 mb-6" data-testid="activity-placeholder">
-			<h2 class="text-lg font-semibold mb-2" style="color: var(--text-primary);">
-				Letzte Aktivitäten
-			</h2>
-			<p class="text-sm" style="color: var(--text-tertiary);">Noch keine Aktivitäten vorhanden.</p>
-		</section>
-
 		<ReleaseNotes level={2} />
 
 		<!-- Logout -->
-		<div class="mt-8 text-center">
+		<div class="text-center">
 			<button
 				onclick={handleLogout}
 				class="rounded-lg px-6 py-2.5 text-sm font-medium transition-colors cursor-pointer"
@@ -334,3 +337,96 @@
 		</div>
 	</div>
 {/if}
+
+<style>
+	.dashboard {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 1.75rem;
+	}
+	.welcome {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 0.375rem 0.75rem;
+	}
+	.welcome h1 {
+		font-size: clamp(2rem, 4vw, 3.125rem);
+	}
+	.welcome p {
+		font-size: 1.125rem;
+		color: var(--text-tertiary);
+	}
+	.welcome strong {
+		color: var(--text-primary);
+	}
+	.welcome a {
+		grid-column: 2;
+		grid-row: 1/3;
+	}
+	.highlights {
+		display: grid;
+		grid-template-columns: minmax(0, 1.63fr) minmax(22rem, 1fr);
+		gap: 1.5rem;
+	}
+	.progress {
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-start;
+		gap: 1.75rem;
+	}
+	.progress h2 {
+		font-size: clamp(1.5625rem, 2.1vw, 1.8125rem);
+	}
+	.quick {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 1.5rem;
+	}
+	.quick a {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-weight: 600;
+		min-height: 44px;
+	}
+	.dashboard a:hover {
+		text-decoration: underline;
+	}
+	@media (width<59rem) {
+		.highlights {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 1.125rem;
+		}
+	}
+	@media (width<42rem) {
+		.dashboard {
+			gap: 1.125rem;
+		}
+		.welcome a {
+			grid-row: 1;
+			padding: 0.6rem 0.75rem;
+			font-size: 0.9375rem;
+			min-height: 2.875rem;
+			gap: 0.4rem;
+		}
+		.welcome p {
+			grid-column: 1/-1;
+			font-size: 1rem;
+			margin-top: 0.375rem;
+		}
+		.welcome h1 {
+			font-size: 1.875rem;
+		}
+	}
+	@media (width<24rem) {
+		.welcome {
+			grid-template-columns: 1fr;
+		}
+		.welcome a {
+			grid-column: 1;
+			grid-row: 3;
+			margin-top: 0.5rem;
+		}
+	}
+</style>

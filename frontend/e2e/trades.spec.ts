@@ -237,7 +237,19 @@ test.describe('Trade lists', () => {
 
 			const history = await partner.get(`/api/v1/me/messages/${trade.thread_id}`);
 			await expect(history).toBeOK();
-			expect(await history.text()).toContain('Perfekt, danke!');
+			const conversation = await history.json();
+			expect(conversation.trade_id).toBe(tradeId);
+			expect(conversation.data).toContainEqual(
+				expect.objectContaining({ content: 'Perfekt, danke!' })
+			);
+			await page.getByRole('link', { name: 'Nachrichten lesen' }).click();
+			await expect(page).toHaveURL(new RegExp('/messages/' + trade.thread_id + '$'));
+			await expect(page.getByRole('heading', { name: 'Euer Tausch' })).toBeVisible();
+			await expect(page.getByRole('link', { name: 'Tausch ansehen' })).toHaveAttribute(
+				'href',
+				'/trades/' + tradeId
+			);
+			await expect(page.getByText('Perfekt, danke!')).toBeVisible();
 
 			// The offered copy belongs to the partner now. The question stays open and says why.
 			await page.goto(`/issues/${trade.partner_offers[0].issue_id}`);

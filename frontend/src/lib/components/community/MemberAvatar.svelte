@@ -7,7 +7,7 @@
 
 <span
 	class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full font-bold"
-	style="background: var(--surface-raised);"
+	style="background: var(--mint, var(--surface-raised));"
 	aria-hidden="true"
 	data-testid="member-avatar"
 >

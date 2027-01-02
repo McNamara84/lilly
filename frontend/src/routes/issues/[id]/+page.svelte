@@ -301,11 +301,7 @@
 	<title>{issue?.title ?? (notFound ? 'Heft nicht gefunden' : 'Heft')} – LILLY</title>
 </svelte:head>
 
-<div
-	class={auth.isAuthenticated
-		? 'min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8'
-		: 'public-wrap issue-page'}
->
+<div class={auth.isAuthenticated ? 'member-content' : 'public-wrap issue-page'}>
 	{#if loading}
 		<p data-testid="loading-indicator">Lade Heft...</p>
 	{:else if notFound}
@@ -322,7 +318,7 @@
 			testid="error-message"
 		/>
 	{:else if issue}
-		<div class={auth.isAuthenticated ? 'max-w-4xl mx-auto' : undefined}>
+		<div class={auth.isAuthenticated ? 'member-issue' : undefined}>
 			<nav
 				class="mb-6 flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm"
 				style="color: var(--text-secondary);"
@@ -359,7 +355,7 @@
 			{#if !auth.isAuthenticated}
 				<IssueIntro {issue} {series} />
 			{:else}
-				<header class="flex flex-col sm:flex-row gap-6 mb-8" data-testid="issue-detail-header">
+				<header class="issue-overview" data-testid="issue-detail-header">
 					<IssueCover
 						src={issue.cover_local_path}
 						cover_edition={issue.cover_edition}
@@ -367,17 +363,13 @@
 						issue_number_end={issue.issue_number_end}
 						title={issue.title}
 						series_name={series?.name}
-						class="w-48 h-72 rounded-lg flex-shrink-0"
+						class="w-full aspect-[2/3] rounded shadow-md"
 						priority
 						testid="issue-detail-cover"
 					/>
 
 					<div>
-						<p
-							class="text-sm"
-							style="color: var(--text-tertiary);"
-							data-testid="issue-detail-number"
-						>
+						<p class="tagline mb-2" data-testid="issue-detail-number">
 							{[`Heft #${issueNumberLabel(issue)}`, editionLabel(issue, 'owned')]
 								.filter(Boolean)
 								.join(' · ')}
@@ -706,3 +698,47 @@
 		<p>Gesuchte Hefte haben keine Fotos. {photoLoss(photoCount)}</p>
 	</ConfirmDialog>
 {/if}
+
+<style>
+	.issue-overview {
+		display: grid;
+		grid-template-columns: minmax(6rem, 34%) minmax(0, 1fr);
+		align-items: start;
+		gap: clamp(0.875rem, 2.4vw, 2rem);
+		margin-block: 0 1.5rem;
+	}
+	.issue-overview h1 {
+		font-size: clamp(1.625rem, 3vw, 2.625rem);
+	}
+	@media (width>=63rem) {
+		.member-issue {
+			display: grid;
+			grid-template-columns: minmax(0, 1.65fr) minmax(25rem, 1fr);
+			gap: 0 2rem;
+			align-items: start;
+		}
+		.member-issue > nav {
+			grid-row: 1;
+		}
+		.member-issue > * {
+			grid-column: 1/-1;
+		}
+		.member-issue .issue-overview {
+			grid-column: 1;
+			grid-row: 2;
+			grid-template-columns: 40% minmax(0, 1fr);
+		}
+		.member-issue [data-testid='issue-detail-collection-panel'] {
+			grid-column: 2;
+			grid-row: 2/5;
+		}
+		.member-issue [data-testid='issue-detail-reading-panel'] {
+			grid-column: 1;
+			grid-row: 3;
+		}
+		.member-issue [data-testid='other-editions'] {
+			grid-column: 1;
+			grid-row: 4;
+		}
+	}
+</style>

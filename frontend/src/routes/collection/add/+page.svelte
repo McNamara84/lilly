@@ -34,6 +34,8 @@
 	import EditionSwitch from '#lib/components/collection/EditionSwitch.svelte';
 	import IssueDetailSheet from '#lib/components/collection/IssueDetailSheet.svelte';
 	import ReadingProgressBar from '#lib/components/collection/ReadingProgressBar.svelte';
+	import { featureFor, seriesPreviews } from '#lib/components/public/featured.svelte.js';
+	import AlphaScope from '#lib/components/public/AlphaScope.svelte';
 	import SeriesCard from '#lib/components/collection/SeriesCard.svelte';
 	import SeriesStatusGrid from '#lib/components/collection/SeriesStatusGrid.svelte';
 	import { errorMessage } from '#lib/errors/index.js';
@@ -71,6 +73,8 @@
 	const seriesSlug = $derived(page.url.searchParams.get('series'));
 	const editionKey = $derived(page.url.searchParams.get('edition'));
 	const selectedSeries = $derived(seriesList.find((series) => series.slug === seriesSlug) ?? null);
+	const previews = seriesPreviews(() => (selectedSeries ? [] : seriesList));
+
 	/** Null without a series, or if the address names an unavailable edition. */
 	const edition = $derived(selectedSeries && findEdition(selectedSeries, editionKey));
 	const selectedProgress = $derived(progressOf(selectedSeries));
@@ -280,7 +284,12 @@
 </svelte:head>
 
 <div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
-	<div class={['mb-6 flex items-center gap-4', !selectedSeries && 'justify-center']}>
+	{#if !selectedSeries}
+		<div class="mx-auto max-w-3xl mb-3">
+			<a href={resolve('collection')} class="member-link">← Zur Sammlung</a>
+		</div>
+	{/if}
+	<div class={['mb-6 flex items-center gap-4', !selectedSeries && 'mx-auto max-w-3xl']}>
 		{#if selectedSeries}
 			<button
 				type="button"
@@ -293,7 +302,7 @@
 			</button>
 		{/if}
 		<h1 class="text-2xl font-bold" style="color: var(--text-primary);" data-testid="add-title">
-			{selectedSeries ? selectedSeries.name : 'Serie wählen'}
+			{selectedSeries ? selectedSeries.name : 'Heft hinzufügen'}
 		</h1>
 	</div>
 
@@ -316,13 +325,30 @@
 					Diese Serie ist nicht verfügbar. Wähle eine andere aus.
 				</p>
 			{/if}
+			<p class="mb-6 mx-auto max-w-3xl">
+				Wähle eine Serie, um ein Heft nach Nummer hinzuzufügen, oder öffne direkt deine Lücken.
+			</p>
 			<ul class="series-grid" data-testid="series-selector">
 				{#each seriesList as series (series.id)}
-					<li class="flex">
-						<SeriesCard {series} progress={progressOf(series)} onselect={selectSeries} />
+					<li class="flex flex-col gap-3">
+						<SeriesCard
+							{series}
+							first={previews[featureFor(series.name)?.name ?? series.name]?.first}
+							progress={progressOf(series)}
+							onselect={selectSeries}
+						/>
+						<a
+							class="btn variant-filled gap-2"
+							href={resolve(
+								`collection?series_slug=${encodeURIComponent(series.slug)}&status=missing`
+							)}
+						>
+							Lücken anzeigen <img src="/public/arrow-small.svg" alt="" />
+						</a>
 					</li>
 				{/each}
 			</ul>
+			<div class="panel mx-auto max-w-3xl mt-8 text-base"><AlphaScope /></div>
 		{/if}
 	{:else}
 		<EditionSwitch

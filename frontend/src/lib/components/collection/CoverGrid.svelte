@@ -28,11 +28,7 @@
 </script>
 
 {#if loading}
-	<div
-		class="grid gap-4"
-		style="grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));"
-		data-testid="cover-grid-skeleton"
-	>
+	<div class="shelf" data-testid="cover-grid-skeleton">
 		{#each Array(12) as _, i (i)}
 			<div class="animate-pulse">
 				<div class="aspect-[2/3] rounded-lg" style="background: var(--glass-border);"></div>
@@ -45,22 +41,15 @@
 		<p style="color: var(--text-secondary);">{empty_message}</p>
 	</div>
 {:else}
-	<div
-		class="grid gap-4"
-		style="grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));"
-		bind:this={grid}
-		data-testid="cover-grid"
-	>
+	<div class="shelf" bind:this={grid} data-testid="cover-grid">
 		{#each items as entry, index (collectionRowKey(entry))}
-			<!-- Browsers skip cards outside the visible area. The padding leaves room for the focus ring. -->
-			<div class="-m-1 p-1 [contain-intrinsic-size:auto_250px] [content-visibility:auto]">
-				<CoverCard
-					{entry}
-					priority={index === 0}
-					read={isIssueRead(entry, read_novel_ids)}
-					onclick={() => onselect?.(entry)}
-				/>
-			</div>
+			<!-- Only the fixed-ratio cover may be skipped. Caption heights determine scroll position. -->
+			<CoverCard
+				{entry}
+				priority={index === 0}
+				read={isIssueRead(entry, read_novel_ids)}
+				onclick={() => onselect?.(entry)}
+			/>
 		{/each}
 	</div>
 {/if}

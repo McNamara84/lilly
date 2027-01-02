@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import TradeNavigation from '#lib/components/trade/TradeNavigation.svelte';
+
 	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
 	import {
@@ -81,41 +82,23 @@
 
 <svelte:head><title>Tausch – LILLY</title></svelte:head>
 
-<div class="mx-auto min-h-[calc(100vh-3.5rem)] max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+<div class="member-content">
 	<header class="mb-6 flex flex-wrap items-start justify-between gap-4">
 		<div>
 			<h1 class="text-2xl font-bold">Tausch</h1>
 			<p class="mt-1 text-sm" style="color: var(--text-secondary);">
-				Finde passende Sammler und koordiniere aktive Tausche.
+				Hier findest du passende Angebote zu deinen Wünschen.
 			</p>
 		</div>
-		<nav class="flex flex-wrap gap-2" aria-label="Tauschlisten verwalten">
-			<a
-				href={resolve('trades/offers')}
-				class="rounded-lg px-3 py-2 text-sm"
-				style="background: var(--glass);"
-			>
-				Tauschbare Hefte
-			</a>
-			<a
-				href={resolve('trades/wanted')}
-				class="rounded-lg px-3 py-2 text-sm"
-				style="background: var(--glass);"
-			>
-				Wunschliste
-			</a>
-		</nav>
+		<TradeNavigation active="trades" />
 	</header>
 
-	<nav class="mb-6 flex gap-2" aria-label="Tauschbereiche">
+	<nav class="trade-tabs mb-6 flex flex-wrap gap-2" aria-label="Tauschbereiche">
 		<button
 			type="button"
 			aria-pressed={activeTab === 'matches'}
 			onclick={() => (activeTab = 'matches')}
 			class="cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold"
-			style={activeTab === 'matches'
-				? 'background: var(--color-brand-500); color: #000;'
-				: 'background: var(--glass);'}
 			data-testid="matches-tab"
 			disabled={loading}
 		>
@@ -126,9 +109,6 @@
 			aria-pressed={activeTab === 'trades'}
 			onclick={() => (activeTab = 'trades')}
 			class="cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold"
-			style={activeTab === 'trades'
-				? 'background: var(--color-brand-500); color: #000;'
-				: 'background: var(--glass);'}
 			data-testid="active-trades-tab"
 			disabled={loading}
 		>
@@ -139,9 +119,6 @@
 			aria-pressed={activeTab === 'history'}
 			onclick={() => (activeTab = 'history')}
 			class="cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold"
-			style={activeTab === 'history'
-				? 'background: var(--color-brand-500); color: #000;'
-				: 'background: var(--glass);'}
 			data-testid="trade-history-tab"
 			disabled={loading}
 		>

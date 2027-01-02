@@ -191,17 +191,18 @@ test.describe('Collection Overview', () => {
 		await expect(title).toHaveValue('');
 	});
 
-	for (const [width, height] of [
-		[320, 568],
-		[375, 812],
-		[667, 375]
-	]) {
+	for (const [width, height, title] of [
+		[320, 568, 'Gott'],
+		[375, 812, 'Gott'],
+		[390, 844, 'KeinTreffer'],
+		[667, 375, 'Gott']
+	] as const) {
 		test(`the filter bar leaves room for the covers at ${width} × ${height}`, async ({
 			page,
 			context
 		}) => {
 			await page.setViewportSize({ width, height });
-			await page.goto('/collection?series_slug=maddrax&title=Gott');
+			await page.goto(`/collection?series_slug=maddrax&title=${title}`);
 			const bar = page.getByTestId('collection-filter-bar');
 			await expect(bar).toBeVisible();
 			await expect(page.getByTestId('cover-grid-skeleton')).toBeHidden();
@@ -263,7 +264,7 @@ test.describe('Add to Collection', () => {
 	});
 
 	test('add page shows series selection heading', async ({ page }) => {
-		await expect(page.getByTestId('add-title')).toHaveText('Serie wählen');
+		await expect(page.getByTestId('add-title')).toHaveText('Heft hinzufügen');
 	});
 
 	test('add page has correct document title', async ({ page }) => {
@@ -309,7 +310,7 @@ test.describe('Add to Collection', () => {
 		await expect(page.getByTestId('back-button')).toBeVisible();
 
 		await page.getByTestId('back-button').click();
-		await expect(page.getByTestId('add-title')).toHaveText('Serie wählen');
+		await expect(page.getByTestId('add-title')).toHaveText('Heft hinzufügen');
 	});
 
 	test('grid remains free of horizontal page scrolling at phone, tablet and desktop widths', async ({

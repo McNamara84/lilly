@@ -125,7 +125,7 @@ test.describe('Add to Collection Page Accessibility', () => {
 	test('has a proper heading hierarchy', async ({ page }) => {
 		const h1 = page.getByRole('heading', { level: 1 });
 		await expect(h1).toBeVisible();
-		await expect(h1).toHaveText('Serie wählen');
+		await expect(h1).toHaveText('Heft hinzufügen');
 	});
 
 	test('has a descriptive page title', async ({ page }) => {
@@ -398,7 +398,8 @@ for (const viewport of [
 				// An overloaded computer may leave too much time between the clicks.
 				await expect(async () => {
 					await page.goto('/collection/add?series=maddrax');
-					const cell = page.getByTestId('series-status-cell').nth(3);
+					// The wider, two-column dialog leaves the first cell exposed at desktop width.
+					const cell = page.getByTestId('series-status-cell').first();
 					await expect(cell).toBeVisible();
 					themeBefore = await theme();
 					// The sheet covers the cell on a narrow screen.

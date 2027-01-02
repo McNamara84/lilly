@@ -168,8 +168,25 @@
 	scrollbar-gutter: stable;
 }
 
-/* The public pages use the same semantic colours on warmer surfaces. */
-.guest {
+.member {
+	--outgoing-message: #205a51;
+	--night-track: #40505a;
+	--on-gold: #18232a;
+	--jade: #24665a;
+	--mint: #e8efee;
+	--rose: #f9e9df;
+	--field: #878989;
+}
+:root[data-theme='dark'] .member {
+	--jade: #8de0c2;
+	--mint: #1d423f;
+	--rose: #492f2c;
+	--field: #91a6b0;
+}
+
+/* Both areas use the same paper, ink and illustration colours. */
+.guest,
+.member {
 	--surface-base: #fffdf8;
 	--surface-raised: #fff;
 	--surface-overlay: #f2ecde;
@@ -192,7 +209,7 @@
 	--on-night: #fffdf8;
 	--on-night-muted: #d5e0e2;
 }
-:root[data-theme='dark'] .guest {
+:root[data-theme='dark'] :is(.guest, .member) {
 	--surface-base: #131d22;
 	--surface-raised: #213039;
 	--surface-overlay: #24353b;

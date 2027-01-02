@@ -28,12 +28,14 @@ vi.mock('#lib/stores/auth.svelte.js', () => ({
 }));
 
 const mockFetchCollection = vi.fn();
+const mockFetchStats = vi.fn();
 const mockFetchCollectionEntriesByIssue = vi.fn();
 const mockAddToCollection = vi.fn();
 const mockUpdateCollectionEntry = vi.fn();
 const mockDeleteCollectionEntry = vi.fn();
 
 vi.mock('#lib/api/collection.js', () => ({
+	fetchCollectionStats: () => mockFetchStats(),
 	fetchCollection: (...args: unknown[]) => mockFetchCollection(...args),
 	fetchCollectionEntriesByIssue: (...args: unknown[]) => mockFetchCollectionEntriesByIssue(...args),
 	addToCollection: (...args: unknown[]) => mockAddToCollection(...args),
@@ -171,6 +173,7 @@ describe('Collection Page', () => {
 		vi.clearAllMocks();
 		setTestURL('/collection');
 		mockFetchSeries.mockResolvedValue([]);
+		mockFetchStats.mockResolvedValue({ series_stats: [] });
 		mockFetchCollection.mockResolvedValue({ data: [], page: 1, per_page: 20, total: 0 });
 		mockFetchCollectionEntriesByIssue.mockResolvedValue([sampleEntry]);
 		mockReading.fetchReadNovelIds.mockResolvedValue(new Set());
@@ -613,6 +616,60 @@ describe('Collection Page', () => {
 		});
 	});
 
+	it('shows per-series totals and preserves the status when switching to another series', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		setTestURL('/collection?series_slug=john-sinclair&edition=2&status=missing');
+		mockFetchSeries.mockResolvedValue([
+			sinclair,
+			{ id: 5, slug: 'maddrax', name: 'Maddrax', total_issues: 120 }
+		]);
+		mockFetchStats.mockResolvedValueOnce({
+			series_stats: [{ series_id: 5, owned_count: 3, total_in_series: 120, progress_percent: 2.5 }]
+		});
+		render(CollectionPage);
+		const picker = await screen.findByRole('navigation', { name: 'Schnellauswahl' });
+		const target = await within(picker).findByRole('link', { name: /Maddrax 3 von 120/ });
+		expect(target).toHaveAttribute('href', '/collection?series_slug=maddrax&status=missing');
+		expect(within(picker).getByRole('link', { current: true })).toHaveAttribute(
+			'href',
+			'/collection?series_slug=john-sinclair&edition=2&status=missing'
+		);
+	});
+
+	it('shows owned copies without a percentage if the size of the series is unknown', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchSeries.mockResolvedValue([
+			{ id: 5, slug: 'weitere-serie', name: 'Weitere Serie', total_issues: null },
+			{ id: 6, slug: 'neu', name: 'Neu', total_issues: null }
+		]);
+		mockFetchStats.mockResolvedValueOnce({
+			series_stats: [
+				{ series_id: 5, owned_count: 3, total_in_series: null, progress_percent: null }
+			]
+		});
+		render(CollectionPage);
+		const picker = await screen.findByRole('navigation', { name: 'Schnellauswahl' });
+		expect(
+			await within(picker).findByRole('link', { name: 'Weitere Serie 3 gesammelt' })
+		).toHaveAttribute('href', '/collection?series_slug=weitere-serie');
+		expect(within(picker).getByRole('link', { name: 'Neu' })).toHaveAttribute(
+			'href',
+			'/collection?series_slug=neu'
+		);
+	});
+
+	it('keeps series navigation when the statistics could not be loaded', async () => {
+		mockGetAuthState.mockReturnValue(authedState());
+		mockFetchSeries.mockResolvedValue([
+			{ id: 5, slug: 'maddrax', name: 'Maddrax', total_issues: 120 }
+		]);
+		mockFetchStats.mockRejectedValueOnce(new Error('unavailable'));
+		render(CollectionPage);
+		expect(await screen.findByRole('link', { name: 'Maddrax 120 Hefte' })).toHaveAttribute(
+			'href',
+			'/collection?series_slug=maddrax'
+		);
+	});
 	it('writes filter changes to a canonical collection URL', async () => {
 		const { goto } = await import('$app/navigation');
 		mockGetAuthState.mockReturnValue(authedState());

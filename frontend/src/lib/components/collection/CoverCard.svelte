@@ -5,6 +5,7 @@
 		issueNumberLabel,
 		numberedEditionLabel
 	} from '#lib/collection/editions.js';
+	import { featureFor } from '#lib/components/public/featured.svelte.js';
 	import IssueCover from './IssueCover.svelte';
 
 	interface Props {
@@ -47,6 +48,8 @@
 	const editionText = $derived(
 		isMissing ? edition : `${edition} · Exemplar ${entry.copy_number ?? '–'}`
 	);
+	const seriesName = $derived(featureFor(entry.series_name)?.name ?? entry.series_name);
+	const caption = $derived(`${seriesName} · Heft ${issueNumberLabel(entry)}`);
 	// Keep visible labels in DOM order so voice control can match the complete card text.
 	const accessibleName = $derived(
 		[
@@ -62,11 +65,12 @@
 				: entry.sync_state === 'conflict'
 					? 'Konflikt'
 					: null,
+			caption,
 			entry.title,
 			edition ? editionText : null,
 			`Status: ${statusLabel}`,
 			!edition ? `Exemplar ${entry.copy_number ?? '–'}` : null,
-			entry.series_name
+			seriesName !== entry.series_name ? entry.series_name : null
 		]
 			.filter(Boolean)
 			.join(' ')
@@ -76,7 +80,7 @@
 <!-- The role and tabindex are both conditional on the interactive prop. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
-	class="relative rounded-lg overflow-hidden {sizeClasses} {interactive ? 'cursor-pointer' : ''}"
+	class="cover-card relative {sizeClasses} {interactive ? 'cursor-pointer' : ''}"
 	style={isMissing ? 'border: 2px dashed var(--text-tertiary);' : ''}
 	role={interactive ? 'button' : undefined}
 	tabindex={interactive ? 0 : undefined}
@@ -95,7 +99,10 @@
 >
 	<!-- The marks are placed inside the cover, so that they never lie on the title below it. -->
 	<div
-		class={['relative aspect-[2/3] rounded-lg overflow-hidden', !isMissing && 'bg-gray-800']}
+		class={[
+			'relative aspect-[2/3] rounded-lg overflow-hidden [content-visibility:auto]',
+			!isMissing && 'bg-gray-800'
+		]}
 		data-testid="cover-marks"
 	>
 		<IssueCover
@@ -111,7 +118,7 @@
 			bind:showing_placeholder={coverMissing}
 		/>
 
-		<div class="absolute top-1 left-1 flex flex-col items-start gap-1 text-[10px] font-bold">
+		<div class="absolute top-1 left-1 flex flex-col items-start gap-1 text-xs font-bold">
 			<span
 				class="px-1.5 py-0.5 rounded"
 				style="background: var(--glass); backdrop-filter: blur(8px); color: var(--text-primary);"
@@ -130,7 +137,7 @@
 		</div>
 
 		<!-- The bottom edge belongs to the note about a cover from another edition. -->
-		<div class="absolute top-1 right-1 flex flex-col items-end gap-1 text-[10px] font-bold">
+		<div class="absolute top-1 right-1 flex flex-col items-end gap-1 text-xs font-bold">
 			{#if entry.condition_grade && !isMissing}
 				<span
 					class="px-1.5 py-0.5 rounded"
@@ -167,17 +174,13 @@
 		{/if}
 	</div>
 
-	<!-- Title below cover -->
-	<p
-		class="mt-1 text-xs truncate text-center"
-		style="color: var(--text-secondary);"
-		title={entry.title}
-	>
+	<span class="tagline block mt-2">{caption}</span>
+	<p class="issue-name mt-2 text-left" style="color: var(--text-secondary);" title={entry.title}>
 		{entry.title}
 	</p>
 	{#if edition}
 		<p
-			class="text-center text-[10px]"
+			class="mt-1 text-left text-sm"
 			style="color: var(--text-tertiary);"
 			data-testid="edition-label"
 		>
