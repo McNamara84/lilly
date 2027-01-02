@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { issueNumberLabel, numberedEditionLabel } from '#lib/collection/editions.js';
+	import TradeNavigation from '#lib/components/trade/TradeNavigation.svelte';
+	import ListedIssue from '#lib/components/trade/ListedIssue.svelte';
+	import { numberedEditionLabel } from '#lib/collection/editions.js';
 	import { resolve } from '$app/paths';
 	import { errorMessage } from '#lib/errors/index.js';
 	import { getAuthState } from '#lib/stores/auth.svelte.js';
@@ -42,20 +44,12 @@
 </script>
 
 <svelte:head><title>Wunschliste – LILLY</title></svelte:head>
-<div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-	<header class="mb-6 flex flex-wrap items-end justify-between gap-3">
-		<div>
-			<a href={resolve('trades')} class="link text-sm">← Zurück zum Tausch</a>
-			<h1 class="mt-3 text-2xl font-bold">Wunschliste</h1>
-		</div>
-		<a
-			href={resolve('trades/wanted/add')}
-			class="rounded-lg px-4 py-2 text-sm font-semibold"
-			style="background: var(--color-brand-500); color: #000;"
-		>
-			Wünsche hinzufügen
-		</a>
+<div class="member-content">
+	<header class="member-title">
+		<h1>Wunschliste</h1>
+		<TradeNavigation active="wanted" />
 	</header>
+	<p class="mb-5">Sobald du ein gesuchtes Heft ins Regal stellst, verschwindet es von der Liste.</p>
 	{#if auth.isAuthenticated}<ListSharePanel list="wanted" />{/if}
 	{#if error}<p role="alert" style="color: var(--color-error-foreground);">{error}</p>{/if}
 	{#if loading}
@@ -63,15 +57,9 @@
 	{:else if entries.length === 0}
 		<p class="glass-elevated rounded-xl p-8 text-center">Deine Wunschliste ist leer.</p>
 	{:else}
-		<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+		<div class="grid gap-4">
 			{#each entries as entry (entry.entry_id)}
-				<article class="glass-elevated rounded-xl p-4" data-testid="wanted-card">
-					<p class="text-xs" style="color: var(--text-secondary);">
-						{entry.series_name} #{issueNumberLabel(entry)}
-					</p>
-					<h2 class="font-semibold">
-						<a href={resolve(`issues/${entry.issue_id}`)} class="link">{entry.title}</a>
-					</h2>
+				<ListedIssue item={entry}>
 					{#if numberedEditionLabel(entry, 'wanted')}
 						<p class="mt-1 text-xs" style="color: var(--text-secondary);">
 							{numberedEditionLabel(entry, 'wanted')}
@@ -85,8 +73,11 @@
 					>
 						Entfernen
 					</button>
-				</article>
+				</ListedIssue>
 			{/each}
 		</div>
 	{/if}
+	<a class="public-action mt-6" href={resolve('trades/wanted/add')}>
+		<img src="/member/plus.svg" alt="" />Wünsche hinzufügen
+	</a>
 </div>

@@ -114,6 +114,7 @@ impl MessageResponse {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = messaging::MessageListResponse)]
 pub struct MessageListResponse {
+    pub trade_id: u32,
     pub data: Vec<MessageResponse>,
     pub next_before_id: Option<u32>,
 }

@@ -193,17 +193,16 @@ describe('Layout', () => {
 		renderLayout();
 
 		const navigation = screen.getByRole('navigation', { name: 'Hauptnavigation' });
-		expect(
-			within(navigation)
-				.getAllByRole('link')
-				.map((link) => [link.textContent?.trim(), link.getAttribute('href')])
-		).toEqual([
+		const destinations = [
 			['Übersicht', '/'],
 			['Sammlung', '/collection'],
 			['Tausch', '/trades'],
 			['Nachrichten', '/messages'],
-			['Profil', '/profile']
-		]);
+			['Profil Max Mustermann', '/profile']
+		] as const;
+		expect(within(navigation).getAllByRole('link')).toHaveLength(destinations.length);
+		for (const [name, path] of destinations)
+			expect(within(navigation).getByRole('link', { name })).toHaveAttribute('href', path);
 		const others = within(screen.getByRole('banner'))
 			.getAllByRole('link')
 			.filter((link) => !navigation.contains(link));

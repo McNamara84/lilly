@@ -29,6 +29,10 @@ const mockRequestAccountDeletion = vi.fn();
 const mockReauthenticateWithPassword = vi.fn();
 const mockGoto = vi.fn();
 const mockOfflineStatus = { online: true };
+const fetchStats = vi.fn();
+const fetchProgress = vi.fn();
+vi.mock('#lib/api/collection.js', () => ({ fetchCollectionStats: () => fetchStats() }));
+vi.mock('#lib/api/reading.js', () => ({ fetchReadingProgress: () => fetchProgress() }));
 
 vi.mock('#lib/stores/auth.svelte.js', () => ({
 	getAuthState: () => mockGetAuthState(),
@@ -176,6 +180,8 @@ describe('Profile Page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mockOfflineStatus.online = true;
+		fetchStats.mockResolvedValue({ total_owned: 3, total_wanted: 2, series_stats: [] });
+		fetchProgress.mockResolvedValue([{ read_count: 2 }, { read_count: 4 }]);
 		window.history.replaceState(null, '', '/');
 		mockGetAuthState.mockReturnValue(authedState());
 		mockFetchOwnProfile.mockResolvedValue({ ...profile });
@@ -963,6 +969,32 @@ describe('Profile Page', () => {
 		);
 	});
 
+	it('links to lists and visibility alongside the saved profile and reading totals', async () => {
+		render(ProfilePage);
+		expect(await screen.findByText(/Hefte im Regal/)).toHaveTextContent(
+			'3 Hefte im Regal · 6 gelesen'
+		);
+		expect(screen.getByRole('link', { name: /Wunschliste\s2/ })).toHaveAttribute(
+			'href',
+			'/trades/wanted'
+		);
+		expect(screen.getByRole('link', { name: 'Tauschliste' })).toHaveAttribute(
+			'href',
+			'/trades/offers'
+		);
+		expect(screen.getByRole('link', { name: /Profil und Sammlung freigeben/ })).toHaveAttribute(
+			'href',
+			'/profile#visibility-heading'
+		);
+	});
+	it('keeps privacy controls available without optional statistics', async () => {
+		fetchStats.mockRejectedValueOnce(new Error('offline'));
+		fetchProgress.mockRejectedValueOnce(new Error('offline'));
+		render(ProfilePage);
+		expect(await screen.findByTestId('save-visibility')).toBeEnabled();
+		expect(screen.getByRole('link', { name: 'Wunschliste' })).toBeInTheDocument();
+		expect(screen.queryByText(/Hefte im Regal/)).toBeNull();
+	});
 	it('keeps each message at its own button', async () => {
 		mockUpdateVisibility.mockRejectedValueOnce(new UserError('Speicherfehler'));
 		render(ProfilePage);
@@ -983,7 +1015,7 @@ describe('Profile Page', () => {
 			new File(['avatar'], 'avatar.png', { type: 'image/png' })
 		);
 		const avatar = await screen.findByTestId('avatar-message');
-		expect(screen.getByTestId('profile-avatar').parentElement).toContainElement(avatar);
+		expect(screen.getByTestId('profile-avatar-input').closest('fieldset')).toContainElement(avatar);
 		expect(failed).toBeInTheDocument();
 		expect(screen.queryByTestId('profile-error')).not.toBeInTheDocument();
 	});

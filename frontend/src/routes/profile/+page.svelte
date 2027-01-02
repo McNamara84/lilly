@@ -1,4 +1,8 @@
 <script lang="ts">
+	import SeriesProgress from '#lib/components/member/SeriesProgress.svelte';
+	import ConditionGuide from '#lib/components/collection/ConditionGuide.svelte';
+	import { fetchCollectionStats, type CollectionStats } from '#lib/api/collection.js';
+	import { fetchReadingProgress } from '#lib/api/reading.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -93,6 +97,8 @@
 		}
 	});
 
+	let totals = $state.raw<CollectionStats>();
+	let readCount = $state<number>();
 	async function loadProfile() {
 		loading = true;
 		loadError = null;
@@ -106,6 +112,20 @@
 		]);
 		if (profileResult.status === 'fulfilled') {
 			profile = profileResult.value;
+			void fetchCollectionStats()
+				.then((stats) => {
+					totals = stats;
+				})
+				.catch(() => {
+					/* The settings remain available. */
+				});
+			void fetchReadingProgress()
+				.then((progress) => {
+					readCount = progress.reduce((sum, series) => sum + series.read_count, 0);
+				})
+				.catch(() => {
+					/* Optional reading summary. */
+				});
 			profilePublic = profile.profile_public;
 			collectionPublic = profile.collection_public;
 			displayName = profile.display_name;
@@ -357,25 +377,9 @@
 	<title>Mein Profil – LILLY</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)] px-4 py-8 sm:px-6 lg:px-8">
-	<div class="mx-auto max-w-3xl">
+<div class="member-content">
+	<div>
 		<h1 class="mb-6 text-2xl font-bold" style="color: var(--text-primary);">Mein Profil</h1>
-		<nav aria-label="Konto" class="mb-6 flex flex-wrap gap-x-6 gap-y-2">
-			<a
-				href={resolve('account/security')}
-				class="link inline-block"
-				data-testid="account-security-link"
-			>
-				Anmeldung und Sicherheit
-			</a>
-			<a
-				href={resolve('account/data-export')}
-				class="link inline-block"
-				data-testid="personal-data-export-link"
-			>
-				Persönliche Daten exportieren
-			</a>
-		</nav>
 
 		{#if loading}
 			<p data-testid="profile-loading">Profil wird geladen …</p>
@@ -385,89 +389,150 @@
 			</p>
 			<DeviceSettings />
 		{:else if profile}
+			<div class="account">
+				<div class="panel space-y-4">
+					<div class="flex items-center gap-4">
+						<div
+							class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full text-2xl font-bold"
+							style="background: var(--rose);color:var(--link);"
+							data-testid="profile-avatar"
+						>
+							{#if profile.avatar_url}
+								<img
+									src={`${profile.avatar_url}?v=${avatarVersion}`}
+									alt={`Avatar von ${profile.display_name}`}
+									class="h-full w-full object-cover"
+								/>
+							{:else}
+								<span aria-hidden="true">{initials(profile.display_name)}</span>
+								<span class="sr-only">Kein Avatar hochgeladen</span>
+							{/if}
+						</div>
+						<div>
+							<h2 class="mb-1" data-testid="profile-display-name">{profile.display_name}</h2>
+							<RatingSummary summary={profile.rating_summary} />
+							<p class="flex items-center gap-2 text-sm">
+								<img class="ink-icon" src="/member/users.svg" alt="" />{profile.profile_public
+									? 'Öffentliches Profil'
+									: 'Privates Profil'}
+							</p>
+						</div>
+					</div>
+					{#if totals}
+						<p class="border-t border-[var(--glass-border)] pt-4">
+							<strong>{totals.total_owned.toLocaleString('de-DE')}</strong>
+							{totals.total_owned === 1 ? 'Heft' : 'Hefte'} im Regal{#if readCount !== undefined}
+								&nbsp;·&nbsp;<strong>{readCount.toLocaleString('de-DE')}</strong> gelesen{/if}
+						</p>
+						<SeriesProgress series={totals.series_stats} />
+					{/if}
+				</div>
+				<div>
+					<h2 class="mb-4">Mein Konto</h2>
+					<div class="choices">
+						<a href={resolve('profile#visibility-heading')}>
+							<img src="/member/lock.svg" class="ink-icon" alt="" />Profil und Sammlung freigeben<img
+								class="ink-icon"
+								src="/member/chevron.svg"
+								alt=""
+							/>
+						</a>
+						<a href={resolve('trades/wanted')}>
+							<img src="/member/heart.svg" class="ink-icon" alt="" />Wunschliste&nbsp;<span>
+								{totals?.total_wanted ?? ''}
+							</span><img class="ink-icon" src="/member/chevron.svg" alt="" />
+						</a>
+						<a href={resolve('trades/offers')}>
+							<img src="/member/exchange.svg" class="ink-icon" alt="" />Tauschliste<img
+								class="ink-icon"
+								src="/member/chevron.svg"
+								alt=""
+							/>
+						</a>
+						<div><img src="/member/book.svg" alt="" class="ink-icon" /><ConditionGuide /></div>
+					</div>
+					<nav aria-label="Konto" class="mt-5 flex text-base flex-wrap gap-x-6 gap-y-2">
+						<a
+							href={resolve('account/security')}
+							class="link inline-block"
+							data-testid="account-security-link"
+						>
+							Anmeldung und Sicherheit
+						</a>
+						<a
+							href={resolve('account/data-export')}
+							class="link inline-block"
+							data-testid="personal-data-export-link"
+						>
+							Persönliche Daten exportieren
+						</a>
+					</nav>
+				</div>
+			</div>
 			<section class="glass-elevated mb-6 rounded-lg p-6" aria-labelledby="profile-data-heading">
 				<h2 id="profile-data-heading" class="mb-5 text-lg font-semibold">Profildaten</h2>
-				<div class="mb-6 flex flex-col gap-5 sm:flex-row sm:items-center">
-					<div
-						class="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full text-2xl font-bold"
-						style="background: var(--surface-raised);"
-						data-testid="profile-avatar"
-					>
-						{#if profile.avatar_url}
-							<img
-								src={`${profile.avatar_url}?v=${avatarVersion}`}
-								alt={`Avatar von ${profile.display_name}`}
-								class="h-full w-full object-cover"
-							/>
-						{:else}
-							<span aria-hidden="true">{initials(profile.display_name)}</span>
-							<span class="sr-only">Kein Avatar hochgeladen</span>
-						{/if}
-					</div>
-					<div class="space-y-2">
-						<p class="font-semibold" data-testid="profile-display-name">{profile.display_name}</p>
-						<RatingSummary summary={profile.rating_summary} />
-						<p class="text-sm break-words" style="color: var(--text-tertiary);">
-							{preparingAvatar
-								? `${preparingAvatar} wird vorbereitet …`
-								: 'JPEG, PNG oder WebP · große Fotos werden verkleinert'}
-						</p>
-						<div class="flex flex-wrap gap-2">
+				<fieldset class="mb-6 space-y-2">
+					<legend class="font-semibold">Profilbild</legend>
+					<p class="text-sm break-words" style="color: var(--text-tertiary);">
+						{preparingAvatar
+							? `${preparingAvatar} wird vorbereitet …`
+							: 'JPEG, PNG oder WebP · große Fotos werden verkleinert'}
+					</p>
+					<div class="flex flex-wrap gap-2">
+						<label
+							for="profile-avatar-input"
+							class="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold"
+							style="background: var(--surface-raised);"
+						>
+							{avatarSaving
+								? 'Verarbeitung …'
+								: profile.avatar_url
+									? 'Avatar ersetzen'
+									: 'Avatar wählen'}
+						</label>
+						<input
+							id="profile-avatar-input"
+							type="file"
+							accept={photoPolicy.allowed_media_types.join(',')}
+							class="sr-only"
+							disabled={avatarSaving}
+							onchange={selectAvatar}
+							data-testid="profile-avatar-input"
+						/>
+						<!-- Other devices would open the same file dialog twice. -->
+						<div class="hidden pointer-coarse:contents">
 							<label
-								for="profile-avatar-input"
+								for="profile-avatar-camera-input"
 								class="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold"
 								style="background: var(--surface-raised);"
 							>
-								{avatarSaving
-									? 'Verarbeitung …'
-									: profile.avatar_url
-										? 'Avatar ersetzen'
-										: 'Avatar wählen'}
+								Foto aufnehmen
 							</label>
 							<input
-								id="profile-avatar-input"
+								id="profile-avatar-camera-input"
 								type="file"
 								accept={photoPolicy.allowed_media_types.join(',')}
+								capture="user"
 								class="sr-only"
 								disabled={avatarSaving}
 								onchange={selectAvatar}
-								data-testid="profile-avatar-input"
+								data-testid="profile-avatar-camera-input"
 							/>
-							<!-- Other devices would open the same file dialog twice. -->
-							<div class="hidden pointer-coarse:contents">
-								<label
-									for="profile-avatar-camera-input"
-									class="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold"
-									style="background: var(--surface-raised);"
-								>
-									Foto aufnehmen
-								</label>
-								<input
-									id="profile-avatar-camera-input"
-									type="file"
-									accept={photoPolicy.allowed_media_types.join(',')}
-									capture="user"
-									class="sr-only"
-									disabled={avatarSaving}
-									onchange={selectAvatar}
-									data-testid="profile-avatar-camera-input"
-								/>
-							</div>
-							{#if profile.avatar_url}
-								<button
-									type="button"
-									class="rounded-lg px-3 py-2 text-sm disabled:opacity-50"
-									disabled={avatarSaving}
-									onclick={removeAvatar}
-									data-testid="delete-avatar"
-								>
-									Avatar entfernen
-								</button>
-							{/if}
 						</div>
-						<ActionMessage result={avatarMessage} testid="avatar-message" />
+						{#if profile.avatar_url}
+							<button
+								type="button"
+								class="rounded-lg px-3 py-2 text-sm disabled:opacity-50"
+								disabled={avatarSaving}
+								onclick={removeAvatar}
+								data-testid="delete-avatar"
+							>
+								Avatar entfernen
+							</button>
+						{/if}
 					</div>
-				</div>
+					<ActionMessage result={avatarMessage} testid="avatar-message" />
+				</fieldset>
 
 				<form
 					class="grid gap-4 sm:grid-cols-2"
@@ -538,8 +603,7 @@
 						</p>
 						<button
 							type="submit"
-							class="rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50"
-							style="background: var(--color-brand-500); color: #000;"
+							class="public-action"
 							disabled={profileSaving}
 							data-testid="save-profile"
 						>
@@ -590,7 +654,9 @@
 			</section>
 
 			<section class="glass-elevated rounded-lg p-6" aria-labelledby="visibility-heading">
-				<h2 id="visibility-heading" class="mb-2 text-lg font-semibold">Sichtbarkeit</h2>
+				<h2 tabindex="-1" id="visibility-heading" class="mb-2 text-lg font-semibold">
+					Sichtbarkeit
+				</h2>
 
 				<p class="mb-5 text-sm" style="color: var(--text-secondary);">
 					Profil und Sammlung können unabhängig voneinander freigegeben werden. Sind beide
@@ -821,3 +887,52 @@
 		</div>
 	{/if}
 </dialog>
+
+<style>
+	.account {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+		gap: 1.75rem;
+		align-items: start;
+		margin-bottom: 2rem;
+	}
+	.choices {
+		display: grid;
+		gap: 0.875rem;
+	}
+	.choices > a,
+	.choices > div {
+		display: flex;
+		align-items: center;
+		gap: 0.875rem;
+		border: 1px solid var(--glass-border);
+		border-radius: 0.5rem;
+		padding: 0.4rem 1rem;
+		min-height: 3.75rem;
+		font-weight: 600;
+		background: var(--surface-raised);
+	}
+	.choices > div {
+		align-items: flex-start;
+	}
+	.choices > div > img {
+		margin-top: 0.875rem;
+	}
+	.choices :global(details) {
+		flex: 1;
+	}
+	.choices a:hover {
+		text-decoration: underline;
+	}
+	.choices a span {
+		margin-left: auto;
+	}
+	.choices a:not(:has(span)) img:last-child {
+		margin-left: auto;
+	}
+	@media (width<54rem) {
+		.account {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+</style>

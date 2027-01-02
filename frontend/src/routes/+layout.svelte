@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import '../public.css';
+	import '../member.css';
 	import PublicHeader from '#lib/components/public/PublicHeader.svelte';
 	import { setFeedback } from '#lib/components/public/feedback.js';
 	import { releases } from '#lib/changelog.js';
@@ -26,8 +27,8 @@
 			label: 'Übersicht',
 			testid: 'dashboard-link',
 			icon: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z',
-			// The wordmark next to the text links already leads here.
-			class: 'md:hidden'
+			// On tablets the wordmark is the only link to the overview.
+			class: 'md:hidden xl:inline-flex'
 		},
 		{
 			path: 'collection',
@@ -122,20 +123,19 @@
 {/if}
 
 <div
-	class={publicLayout ? 'guest' : 'min-h-screen pt-14 pb-(--bottom-nav-space)'}
+	class={publicLayout ? 'guest' : 'member'}
 	style="background-color: var(--surface-base); color: var(--text-primary);"
 >
 	{#if publicLayout}
 		<PublicHeader />
 	{:else}
-		<header class="fixed top-0 left-0 right-0 z-50 h-14 flex items-center justify-between px-4">
+		<header class="member-header fixed inset-x-0 top-0 z-50 flex items-center justify-between">
 			<!-- A blur on the header itself would tie the fixed bottom bar to the header, not the screen. -->
 			<div class="glass-nav absolute inset-0 -z-10"></div>
 			<div class="flex flex-col items-start">
-				<!-- From `md` on it is the only link to the overview. -->
 				<a
 					href={resolve('/')}
-					class="text-xl font-bold tracking-tight decoration-2 underline-offset-4 md:aria-[current]:underline"
+					class="wordmark"
 					style="color: var(--link);"
 					aria-current={page.url.pathname === resolve('/') ? 'page' : undefined}
 					data-testid="home-link"
@@ -144,15 +144,15 @@
 				</a>
 				<FeedbackDialog bind:this={feedback} />
 			</div>
-			<div class="flex items-center gap-1 md:gap-3">
+			<div class="member-tools flex items-center">
 				{#if auth.user}
-					<nav
-						class="bottom-nav flex md:gap-3"
-						aria-label="Hauptnavigation"
-						data-testid="main-navigation"
-					>
+					<nav class="bottom-nav flex" aria-label="Hauptnavigation" data-testid="main-navigation">
 						{#each MAIN_LINKS as link (link.path)}
-							<NavigationLink {...link} narrow="tab" />
+							<NavigationLink
+								{...link}
+								narrow="tab"
+								displayName={link.path === 'profile' ? auth.user.display_name : undefined}
+							/>
 						{/each}
 					</nav>
 				{/if}
@@ -168,13 +168,7 @@
 					{#if auth.isAdmin}
 						<NavigationLink path="admin" label="Admin" testid="admin-link" icon={SHIELD_ICON} />
 					{/if}
-					<span
-						class="text-sm hidden lg:inline"
-						style="color: var(--text-secondary);"
-						data-testid="user-display-name"
-					>
-						{auth.user.display_name}
-					</span>
+
 					{#if offline.online}
 						<NotificationBell />
 					{/if}

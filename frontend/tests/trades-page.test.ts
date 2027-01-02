@@ -196,7 +196,7 @@ describe('Trades hub', () => {
 		expect(mocks.fetchClosedTrades).toHaveBeenCalledWith({ per_page: 50 });
 		expect(screen.getByText('Tauschpartnerin')).toBeInTheDocument();
 		expect(screen.getByLabelText('Match-Score 88 Prozent')).toBeInTheDocument();
-		expect(screen.getByRole('link', { name: 'Tauschbare Hefte' })).toHaveAttribute(
+		expect(screen.getByRole('link', { name: 'Tauschliste' })).toHaveAttribute(
 			'href',
 			'/trades/offers'
 		);

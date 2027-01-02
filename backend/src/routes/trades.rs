@@ -910,6 +910,8 @@ mod tests {
             "client_message_id": "00000000-0000-4000-8000-000000000001", "content": "Hallo"
         });
         call(owner, "POST", &thread, Some(message)).await;
+        let inbox = call(owner, "GET", &thread, None).await;
+        assert_eq!(inbox["trade_id"], trade["id"]);
 
         let trade = format!("/api/v1/me/trades/{}", trade["id"]);
         for uri in [
@@ -917,7 +919,6 @@ mod tests {
             "/api/v1/me/trade-offers",
             "/api/v1/me/wanted",
             &trade,
-            &thread,
         ] {
             call(owner, "GET", uri, None).await;
         }

@@ -7,6 +7,8 @@
 	import { tick, untrack } from 'svelte';
 	import {
 		fetchCollectionEntriesByIssue,
+		fetchCollectionStats,
+		type SeriesStats,
 		addToCollection,
 		updateCollectionEntry,
 		deleteCollectionEntry,
@@ -21,6 +23,7 @@
 		createCollectionList
 	} from '#lib/collection/collection-list.svelte.js';
 	import CollectionFilterBar from '#lib/components/collection/CollectionFilterBar.svelte';
+	import SeriesPicker from '#lib/components/member/SeriesPicker.svelte';
 	import CoverGrid from '#lib/components/collection/CoverGrid.svelte';
 	import IssueDetailSheet from '#lib/components/collection/IssueDetailSheet.svelte';
 	import LoadMore from '#lib/components/collection/LoadMore.svelte';
@@ -40,6 +43,28 @@
 	let openError = $state<string | null>(null);
 	let seriesOptions = $state.raw<Series[]>([]);
 	let currentParams = $state<CollectionQueryParams>({});
+	let seriesStats = $state.raw<SeriesStats[]>([]);
+	let edits = $state(0);
+	$effect(() => {
+		if (!auth.user || !offline.online || offline.syncing) {
+			seriesStats = [];
+			return;
+		}
+		// Refresh the per-series totals when a copy has changed.
+		const revision = offline.collectionRevision + edits;
+		let current = true;
+		void fetchCollectionStats()
+			.then((result) => {
+				if (current && revision === offline.collectionRevision + edits)
+					seriesStats = result.series_stats;
+			})
+			.catch(() => {
+				if (current) seriesStats = [];
+			});
+		return () => {
+			current = false;
+		};
+	});
 	const currentQuery = $derived(serializeCollectionQuery(currentParams).toString());
 	/** Undefined without a chosen edition, null if it is not available. */
 	const selectedEdition = $derived.by(() => {
@@ -192,6 +217,7 @@
 
 	/** An entry that no longer matches the filter disappears, and the focus with it. */
 	async function refreshList() {
+		edits++;
 		const row = openedRow;
 		const index = openedIndex;
 		await list.refresh();
@@ -221,13 +247,13 @@
 	<title>Meine Sammlung – LILLY</title>
 </svelte:head>
 
-<div class="min-h-[calc(100vh-3.5rem)]">
-	<div class="px-4 py-8 sm:px-6 lg:px-8">
-		<div class="flex items-center justify-between gap-y-2 mb-6 max-[22.5rem]:flex-wrap">
+<div class="member-content collection">
+	<div class="introduction">
+		<div class="member-title">
 			<h1
 				bind:this={heading}
 				tabindex="-1"
-				class="text-2xl font-bold"
+				class="mr-auto"
 				style="color: var(--text-primary);"
 				data-testid="collection-title"
 			>
@@ -242,14 +268,16 @@
 			</a>
 			<a
 				href={resolve('collection/add')}
-				class="rounded-lg px-4 py-2 text-sm font-semibold"
-				style="background: var(--color-brand-500); color: #000;"
+				class="btn variant-filled gap-2"
 				data-testid="collection-fab"
 			>
-				+ Hinzufügen
+				<img src="/member/plus.svg" alt="" /> Hinzufügen
 			</a>
 		</div>
 
+		{#if seriesOptions.length}
+			<SeriesPicker series={seriesOptions} stats={seriesStats} filters={currentParams} />
+		{/if}
 		{#if selectedEdition === null}
 			<p
 				class="glass-elevated mb-4 rounded-lg p-4 text-sm"
@@ -278,14 +306,14 @@
 	</div>
 
 	<!-- The filter bar sticks to the header, so it cannot be the target itself. -->
-	<div bind:this={listStart} class="scroll-mt-14"></div>
+	<div bind:this={listStart} class="scroll-mt-1"></div>
 	<CollectionFilterBar
 		series_options={seriesOptions}
 		value={currentParams}
 		onfilterchange={handleFilterChange}
 	/>
 
-	<div class="px-4 py-6 sm:px-6 lg:px-8">
+	<div class="py-6">
 		{#if selectedEdition}
 			<p class="mb-4 text-sm" style="color: var(--text-secondary);" data-testid="edition-hint">
 				{currentParams.status === 'missing'

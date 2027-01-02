@@ -80,7 +80,7 @@
 			{:else}
 				<div
 					class="flex h-10 w-10 items-center justify-center rounded-full font-bold"
-					style="background: var(--glass);"
+					style="background: var(--surface-raised);"
 					aria-hidden="true"
 				>
 					{match.partner.display_name.slice(0, 1).toUpperCase()}
@@ -97,7 +97,7 @@
 			</div>
 		</div>
 		<div
-			class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full text-sm font-bold"
+			class="flex h-14 w-14 whitespace-nowrap flex-shrink-0 items-center justify-center rounded-full text-sm font-bold"
 			style="border: 3px solid var(--color-brand-500);"
 			aria-label="Match-Score {match.match_score} Prozent"
 		>
@@ -110,7 +110,10 @@
 			<h3 class="mb-2 text-sm font-semibold">Du bietest</h3>
 			<div class="space-y-2">
 				{#each match.my_offers as item (item.entry_id)}
-					<div class="flex items-center gap-2 rounded-lg p-2" style="background: var(--glass);">
+					<div
+						class="flex items-center gap-2 rounded-lg p-2"
+						style="background: var(--surface-raised);"
+					>
 						<label class="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
 							<input
 								type="checkbox"
@@ -118,7 +121,11 @@
 								onchange={() => (offered = toggle(offered, item.entry_id))}
 							/>
 							{#if item.cover_local_path}
-								<img src={item.cover_local_path} alt="" class="h-12 w-8 rounded object-cover" />
+								<img
+									src={item.cover_local_path}
+									alt=""
+									class="h-24 w-16 rounded object-cover shadow-md"
+								/>
 							{/if}
 							<span class="min-w-0 text-sm">
 								<span class="block truncate">{item.series_name} #{issueNumberLabel(item)}</span>
@@ -137,7 +144,10 @@
 			<h3 class="mb-2 text-sm font-semibold">Du erhältst</h3>
 			<div class="space-y-2">
 				{#each match.partner_offers as item (item.entry_id)}
-					<div class="flex items-center gap-2 rounded-lg p-2" style="background: var(--glass);">
+					<div
+						class="flex items-center gap-2 rounded-lg p-2"
+						style="background: var(--surface-raised);"
+					>
 						<label class="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
 							<input
 								type="checkbox"
@@ -145,7 +155,11 @@
 								onchange={() => (requested = toggle(requested, item.entry_id))}
 							/>
 							{#if item.cover_local_path}
-								<img src={item.cover_local_path} alt="" class="h-12 w-8 rounded object-cover" />
+								<img
+									src={item.cover_local_path}
+									alt=""
+									class="h-24 w-16 rounded object-cover shadow-md"
+								/>
 							{/if}
 							<span class="min-w-0 text-sm">
 								<span class="block truncate">{item.series_name} #{issueNumberLabel(item)}</span>
@@ -170,7 +184,7 @@
 			<a
 				href={resolve(`trades/${match.open_trade_id}`)}
 				class="rounded-lg px-4 py-2 text-sm font-semibold"
-				style="background: var(--glass);"
+				style="background: var(--surface-raised);"
 			>
 				Offenen Tausch ansehen
 			</a>
@@ -179,8 +193,7 @@
 				type="button"
 				disabled={submitting || offered.length === 0 || requested.length === 0}
 				onclick={propose}
-				class="cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-				style="background: var(--color-brand-500); color: #000;"
+				class="public-action disabled:cursor-not-allowed"
 			>
 				{submitting ? 'Wird vorgeschlagen …' : 'Tausch vorschlagen'}
 			</button>

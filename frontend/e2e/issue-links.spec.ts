@@ -11,8 +11,17 @@ async function followLinksToIssues(page: Page, visitor = false) {
 	if (mobile) await menu.click();
 	await page.getByTestId(mobile ? 'mobile-explore-link' : 'explore-link').click();
 	await expect(
-		page.getByRole('heading', { level: 1, name: 'Öffentliche Sammlungen' })
+		page.getByRole('heading', { level: 1, name: visitor ? 'Öffentliche Sammlungen' : 'Entdecken' })
 	).toBeVisible();
+	if (!visitor) {
+		await expect(
+			page.getByRole('heading', { level: 2, name: 'Öffentliche Sammlungen' })
+		).toBeVisible();
+		await expect(page.getByTestId('series-card').filter({ hasText: 'Maddrax' })).toHaveAttribute(
+			'href',
+			'/series/maddrax'
+		);
+	}
 	if (mobile) await menu.click();
 	await navigation.getByRole('link', { name: 'Serien' }).click();
 	await expect(page.getByTestId('series-title')).toBeVisible();

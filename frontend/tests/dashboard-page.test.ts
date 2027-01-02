@@ -20,6 +20,8 @@ const mockPerformLogout = vi.fn();
 const mockFetchCollectionStats = vi.fn();
 const mockSyncChanges = vi.fn();
 const mockFetchMatches = vi.fn();
+const mockOpenTrades = vi.fn();
+const mockShelf = vi.fn();
 
 vi.mock('#lib/stores/auth.svelte.js', () => ({
 	getAuthState: () => mockGetAuthState(),
@@ -28,6 +30,7 @@ vi.mock('#lib/stores/auth.svelte.js', () => ({
 
 vi.mock('#lib/api/collection.js', () => ({
 	fetchCollectionStats: () => mockFetchCollectionStats(),
+	fetchCollection: (...args: unknown[]) => mockShelf(...args),
 	syncPendingCollectionChanges: () => mockSyncChanges()
 }));
 
@@ -45,6 +48,7 @@ vi.mock('#lib/api/series.js', () => ({
 	fetchSeriesIssues: vi.fn(async () => ({ data: [] }))
 }));
 vi.mock('#lib/api/trades.js', () => ({
+	fetchOpenTrades: (...args: unknown[]) => mockOpenTrades(...args),
 	fetchMatches: (...args: unknown[]) => mockFetchMatches(...args)
 }));
 
@@ -92,6 +96,8 @@ describe('Dashboard Page', () => {
 			overall_progress_percent: 0,
 			series_stats: []
 		});
+		mockOpenTrades.mockResolvedValue({ data: [] });
+		mockShelf.mockResolvedValue({ data: [] });
 		mockFetchMatches.mockResolvedValue({ data: [], page: 1, per_page: 3, total: 0 });
 		mockReading.fetchReadingProgress.mockResolvedValue([]);
 	});
@@ -112,7 +118,7 @@ describe('Dashboard Page', () => {
 		render(DashboardPage);
 
 		expect(screen.getByTestId('welcome-header')).toBeInTheDocument();
-		expect(screen.getByText(/Willkommen zurück, Max Mustermann/i)).toBeInTheDocument();
+		expect(screen.getByText(/Hallo, Max Mustermann/i)).toBeInTheDocument();
 	});
 
 	it('shows the release notes after the collection actions', () => {
@@ -651,10 +657,10 @@ describe('Dashboard Page', () => {
 
 		expect(screen.getByTestId('quick-links')).toBeInTheDocument();
 		expect(screen.getByText('Zur Sammlung')).toBeInTheDocument();
-		expect(screen.getByText('Hefte hinzufügen')).toBeInTheDocument();
+		expect(screen.getByText('Heft hinzufügen')).toBeInTheDocument();
 	});
 
-	it('renders trade suggestions and activity placeholder', () => {
+	it('renders trade suggestions and an invitation to start trading', () => {
 		mockGetAuthState.mockReturnValue({
 			isAuthenticated: true,
 			user: {
@@ -672,9 +678,89 @@ describe('Dashboard Page', () => {
 		expect(screen.getByTestId('trade-suggestions')).toHaveTextContent(
 			'Noch keine Tausch-Vorschläge verfügbar.'
 		);
-		expect(screen.getByTestId('activity-placeholder')).toBeInTheDocument();
+		expect(screen.getByTestId('trade-spotlight')).toHaveTextContent('Dein nächster Tausch');
 	});
 
+	const copy = {
+		id: 55,
+		issue_id: 84,
+		issue_number: 2,
+		series_name: 'Maddrax',
+		title: 'Stadt der Verdammten',
+		cover_local_path: '/example.webp'
+	};
+	const partner = { id: 5, display_name: 'Mira' };
+	const proposal = {
+		id: 18,
+		role: 'responder',
+		status: 'proposed',
+		partner,
+		my_offers: [copy],
+		partner_offers: [{ ...copy, issue_number: 3 }]
+	};
+
+	it('links the most recent owned issue by issue ID and counts read novels across series', async () => {
+		mockGetAuthState.mockReturnValue({
+			isAuthenticated: true,
+			user: { id: 1, display_name: 'Test' }
+		});
+		mockShelf.mockResolvedValueOnce({ data: [copy] });
+		mockReading.fetchReadingProgress.mockResolvedValueOnce([
+			readingProgress(),
+			readingProgress({ series_id: 2, read_count: 3 })
+		]);
+		render(DashboardPage);
+		expect(await screen.findByRole('link', { name: /Stadt der Verdammten/ })).toHaveAttribute(
+			'href',
+			'/issues/84'
+		);
+		expect(mockShelf).toHaveBeenCalledWith(
+			{ status: 'owned', per_page: 6, sort: 'added', sort_dir: 'desc' },
+			expect.any(AbortSignal)
+		);
+		expect(screen.getByTestId('welcome-header')).toHaveTextContent('4 gelesen');
+	});
+	it.each([
+		[{}, 'Neuer Vorschlag', 'Maddrax 3 für Maddrax 2'],
+		[{ role: 'initiator' }, 'Offener Tausch', 'Maddrax 3 für Maddrax 2'],
+		[{ status: 'accepted' }, 'Vereinbart', 'Versand'],
+		[
+			{ status: 'accepted', my_completion_confirmed_at: '2026-12-10' },
+			'Vereinbart',
+			'Du hast den Erhalt bestätigt'
+		],
+		[
+			{ status: 'accepted', partner_completion_confirmed_at: '2026-12-10' },
+			'Vereinbart',
+			'Hast du deins schon erhalten'
+		]
+	] as const)('prioritises an open trade over suggestions (%o)', async (changes, label, hint) => {
+		mockGetAuthState.mockReturnValue({
+			isAuthenticated: true,
+			user: { id: 1, display_name: 'Test' }
+		});
+		mockOpenTrades.mockResolvedValueOnce({ data: [{ ...proposal, ...changes }] });
+		mockFetchMatches.mockResolvedValueOnce({ data: [{ ...proposal, open_trade_id: 500 }] });
+		render(DashboardPage);
+		const link = screen.getByTestId('trade-spotlight');
+		await waitFor(() => expect(link).toHaveAttribute('href', '/trades/18'));
+		expect(link).toHaveTextContent(label);
+		expect(link).toHaveTextContent(hint);
+	});
+	it('keeps a matched trade accessible when the shelf and the list of trades fail', async () => {
+		mockGetAuthState.mockReturnValue({
+			isAuthenticated: true,
+			user: { id: 1, display_name: 'Test' }
+		});
+		mockOpenTrades.mockRejectedValueOnce(new Error('offline'));
+		mockShelf.mockRejectedValueOnce(new Error('offline'));
+		mockFetchMatches.mockResolvedValueOnce({ data: [{ ...proposal, open_trade_id: 500 }] });
+		render(DashboardPage);
+		await waitFor(() =>
+			expect(screen.getByTestId('trade-spotlight')).toHaveAttribute('href', '/trades/500')
+		);
+		expect(screen.queryByTestId('member-shelf')).toBeNull();
+	});
 	it('renders the three best trade suggestions', async () => {
 		mockGetAuthState.mockReturnValue({
 			isAuthenticated: true,
@@ -706,7 +792,7 @@ describe('Dashboard Page', () => {
 
 		await waitFor(() => expect(screen.getByText('Mira')).toBeInTheDocument());
 		expect(screen.getByText('1 ↔ 2 Hefte · 75%')).toBeInTheDocument();
-		expect(mockFetchMatches).toHaveBeenCalledWith({ per_page: 3 });
+		expect(mockFetchMatches).toHaveBeenCalledWith({ per_page: 3 }, expect.any(AbortSignal));
 	});
 
 	it('keeps the dashboard usable when trade suggestions cannot be loaded', async () => {

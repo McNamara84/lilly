@@ -33,7 +33,7 @@ pub async fn list_messages(
     thread_id: u32,
     params: &MessagePageParams,
 ) -> Result<MessageListResponse, AppError> {
-    messaging::find_thread_access(pool, thread_id, user_id)
+    let access = messaging::find_thread_access(pool, thread_id, user_id)
         .await?
         .ok_or_else(resource_not_found)?;
     let mut rows = messaging::find_messages(pool, thread_id, params).await?;
@@ -42,6 +42,7 @@ pub async fn list_messages(
         .flatten();
     rows.reverse();
     Ok(MessageListResponse {
+        trade_id: access.trade_id,
         data: rows
             .into_iter()
             .map(|message| MessageResponse::from_record(message, user_id))

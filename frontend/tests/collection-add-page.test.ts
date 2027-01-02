@@ -41,6 +41,7 @@ const mockFetchAllSeriesIssues = vi.fn();
 
 vi.mock('#lib/api/series.js', () => ({
 	fetchSeries: () => mockFetchSeries(),
+	fetchSeriesIssues: vi.fn(async () => ({ data: [] })),
 	fetchAllSeriesIssues: (...args: unknown[]) => mockFetchAllSeriesIssues(...args)
 }));
 
@@ -169,7 +170,7 @@ function authedState() {
 }
 
 async function selectMaddrax(user: ReturnType<typeof userEvent.setup>) {
-	await waitFor(() => expect(screen.getByText('Maddrax')).toBeInTheDocument());
+	await waitFor(() => expect(screen.getByRole('heading', { name: 'Maddrax' })).toBeInTheDocument());
 	await user.click(screen.getAllByTestId('series-card')[0]);
 	await waitFor(() => expect(screen.getByTestId('series-status-grid')).toBeInTheDocument());
 }
@@ -196,12 +197,16 @@ describe('Collection Add Page', () => {
 	it('shows series selection with issue totals initially', async () => {
 		render(AddPage);
 
-		expect(screen.getByTestId('add-title')).toHaveTextContent('Serie wählen');
+		expect(screen.getByTestId('add-title')).toHaveTextContent('Heft hinzufügen');
 		await waitFor(() => expect(screen.getByTestId('series-selector')).toBeInTheDocument());
 		expect(screen.getAllByTestId('series-card')).toHaveLength(2);
-		expect(screen.getByText('Maddrax')).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: 'Maddrax' })).toBeInTheDocument();
 		expect(screen.getByText('Perry Rhodan')).toBeInTheDocument();
 		expect(screen.getByText('620 Hefte')).toBeInTheDocument();
+		expect(screen.getAllByRole('link', { name: 'Lücken anzeigen' })[0]).toHaveAttribute(
+			'href',
+			'/collection?series_slug=maddrax&status=missing'
+		);
 	});
 
 	it('omits an issue total when the series does not provide one', async () => {
@@ -209,7 +214,9 @@ describe('Collection Add Page', () => {
 
 		render(AddPage);
 
-		await waitFor(() => expect(screen.getByText('Maddrax')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(screen.getByRole('heading', { name: 'Maddrax' })).toBeInTheDocument()
+		);
 		expect(screen.queryByText('0 Hefte')).not.toBeInTheDocument();
 	});
 
@@ -738,7 +745,7 @@ describe('Collection Add Page', () => {
 
 		await user.click(screen.getByTestId('back-button'));
 
-		expect(screen.getByTestId('add-title')).toHaveTextContent('Serie wählen');
+		expect(screen.getByTestId('add-title')).toHaveTextContent('Heft hinzufügen');
 		expect(screen.getByTestId('series-selector')).toBeInTheDocument();
 	});
 
@@ -772,7 +779,9 @@ describe('Collection Add Page', () => {
 		mockFetchAllSeriesIssues.mockRejectedValueOnce(new Error('Failed to load issues'));
 		const errorView = render(AddPage);
 		let user = userEvent.setup();
-		await waitFor(() => expect(screen.getByText('Maddrax')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(screen.getByRole('heading', { name: 'Maddrax' })).toBeInTheDocument()
+		);
 		await user.click(screen.getAllByTestId('series-card')[0]);
 		await waitFor(() =>
 			expect(screen.getByTestId('error-message')).toHaveTextContent(
@@ -785,7 +794,9 @@ describe('Collection Add Page', () => {
 		mockFetchAllSeriesIssues.mockResolvedValueOnce([]);
 		render(AddPage);
 		user = userEvent.setup();
-		await waitFor(() => expect(screen.getByText('Maddrax')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(screen.getByRole('heading', { name: 'Maddrax' })).toBeInTheDocument()
+		);
 		await user.click(screen.getAllByTestId('series-card')[0]);
 		await waitFor(() =>
 			expect(screen.getByTestId('empty-state')).toHaveTextContent('Keine Hefte in dieser Serie.')
@@ -797,7 +808,9 @@ describe('Collection Add Page', () => {
 		render(AddPage);
 		const user = userEvent.setup();
 
-		await waitFor(() => expect(screen.getByText('Maddrax')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(screen.getByRole('heading', { name: 'Maddrax' })).toBeInTheDocument()
+		);
 		await user.click(screen.getAllByTestId('series-card')[0]);
 
 		await waitFor(() =>

@@ -81,6 +81,7 @@
 		>
 			<path d={current.icon}></path>
 		</svg>
+		<span class="theme-label" aria-hidden="true">{current.label}</span>
 	</button>
 
 	{#if open}

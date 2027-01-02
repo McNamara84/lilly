@@ -124,6 +124,12 @@ Text.
 `id`, `issue_number` und `issue_number_end`. Am Anfang und am Ende einer Auflage ist der Wert `null`.
 Nummern ohne Heft werden übersprungen.
 
+## Nachrichten zum Tausch
+
+`GET /me/messages/{thread_id}` liefert den Beteiligten neben `data` und `next_before_id`
+die `trade_id` der Unterhaltung. Über `GET /me/trades/{trade_id}` kann die Oberfläche die
+vereinbarten Hefte anzeigen. Für fremde oder unbekannte Unterhaltungen bleibt es bei `404`.
+
 ## Tausche mit nur einer Bestätigung
 
 `POST /me/trades/{trade_id}/cancel` antwortet mit `409 trade_receipt_confirmed`, sobald eine Seite den Erhalt

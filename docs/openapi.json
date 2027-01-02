@@ -2952,9 +2952,15 @@
               "integer",
               "null"
             ]
+          },
+          "trade_id": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
+          "trade_id",
           "data"
         ],
         "type": "object"

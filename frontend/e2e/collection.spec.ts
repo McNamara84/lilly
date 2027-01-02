@@ -263,7 +263,7 @@ test.describe('Add to Collection', () => {
 	});
 
 	test('add page shows series selection heading', async ({ page }) => {
-		await expect(page.getByTestId('add-title')).toHaveText('Serie wählen');
+		await expect(page.getByTestId('add-title')).toHaveText('Heft hinzufügen');
 	});
 
 	test('add page has correct document title', async ({ page }) => {
@@ -309,7 +309,7 @@ test.describe('Add to Collection', () => {
 		await expect(page.getByTestId('back-button')).toBeVisible();
 
 		await page.getByTestId('back-button').click();
-		await expect(page.getByTestId('add-title')).toHaveText('Serie wählen');
+		await expect(page.getByTestId('add-title')).toHaveText('Heft hinzufügen');
 	});
 
 	test('grid remains free of horizontal page scrolling at phone, tablet and desktop widths', async ({

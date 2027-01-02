@@ -9,7 +9,9 @@
 	{#if summary.reliability_average === null || summary.condition_accuracy_average === null}
 		Noch keine Tauschbewertungen
 	{:else}
-		Zuverlässigkeit {formatAverage(summary.reliability_average)} von 5 · Zustandsangaben
+		<img class="inline ink-icon" src="/member/star.svg" alt="" /> Zuverlässigkeit {formatAverage(
+			summary.reliability_average
+		)} von 5 · Zustandsangaben
 		{formatAverage(summary.condition_accuracy_average)} von 5 ({summary.count}
 		{summary.count === 1 ? 'Bewertung' : 'Bewertungen'})
 	{/if}

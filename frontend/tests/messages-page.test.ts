@@ -5,11 +5,15 @@ import MessagesPage from '../src/routes/messages/+page.svelte';
 
 const mocks = vi.hoisted(() => ({
 	getAuthState: vi.fn(),
+	fetchTrade: vi.fn(),
 	fetchMessageThreads: vi.fn(),
 	goto: vi.fn()
 }));
 
 vi.mock('#lib/stores/auth.svelte.js', () => ({ getAuthState: () => mocks.getAuthState() }));
+vi.mock('#lib/api/trades.js', () => ({
+	fetchTrade: (...args: unknown[]) => mocks.fetchTrade(...args)
+}));
 vi.mock('#lib/api/messages.js', () => ({
 	fetchMessageThreads: (...args: unknown[]) => mocks.fetchMessageThreads(...args)
 }));
@@ -46,6 +50,7 @@ function authState() {
 describe('Messages page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		mocks.fetchTrade.mockRejectedValue(new Error('No preview'));
 		mocks.getAuthState.mockReturnValue(authState());
 		mocks.fetchMessageThreads.mockResolvedValue({
 			data: [thread],
@@ -66,6 +71,30 @@ describe('Messages page', () => {
 		expect(screen.getByRole('link', { name: /Mira/ })).toHaveAttribute('href', '/messages/12');
 	});
 
+	it('previews only the most recent trade and links to the agreement', async () => {
+		mocks.fetchMessageThreads.mockResolvedValueOnce({
+			data: [thread, { ...thread, id: 13, trade_id: 10 }]
+		});
+		mocks.fetchTrade.mockResolvedValueOnce({
+			thread_id: 12,
+			my_offers: [],
+			partner_offers: [
+				{
+					title: 'Heft',
+					issue_number: 3,
+					series_name: 'Maddrax',
+					cover_local_path: '/example.webp'
+				}
+			]
+		});
+		render(MessagesPage);
+		expect(await screen.findByText('Maddrax 3')).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: 'Tausch ansehen' })).toHaveAttribute(
+			'href',
+			'/trades/8'
+		);
+		expect(mocks.fetchTrade).toHaveBeenCalledTimes(1);
+	});
 	it('renders empty and error states', async () => {
 		mocks.fetchMessageThreads.mockResolvedValueOnce({ data: [], page: 1, per_page: 100, total: 0 });
 		const empty = render(MessagesPage);

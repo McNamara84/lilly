@@ -18,18 +18,16 @@
 </script>
 
 <article class="glass-elevated rounded-xl p-5" data-testid="trade-summary-card">
-	<header class="flex items-start justify-between gap-3">
+	<header class="flex flex-wrap items-start justify-between gap-3">
 		<div>
 			<h2 class="font-semibold">Tausch mit {trade.partner.display_name}</h2>
 			<p class="mt-1 text-sm" style="color: var(--text-secondary);">
 				{trade.my_offers.length} für {trade.partner_offers.length} Hefte
 			</p>
 		</div>
-		<span class="rounded-full px-3 py-1 text-xs font-semibold" style="background: var(--glass);">
+		<span class="member-badge">
 			{label}
 		</span>
 	</header>
-	<a href={resolve(`trades/${trade.id}`)} class="link mt-4 inline-block text-sm font-semibold">
-		Details und Nachrichten
-	</a>
+	<a href={resolve(`trades/${trade.id}`)} class="member-link mt-4"> Details und Nachrichten </a>
 </article>

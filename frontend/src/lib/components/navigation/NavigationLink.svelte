@@ -6,6 +6,7 @@
 	interface Props {
 		path: '/' | 'collection' | 'trades' | 'messages' | 'profile' | 'explore' | 'admin';
 		label: string;
+		displayName?: string;
 		testid: string;
 		/** Path data of a Lucide icon that is shown below `md`. Without it the link is always text. */
 		icon?: string;
@@ -21,6 +22,7 @@
 	let {
 		path,
 		label,
+		displayName,
 		testid,
 		icon,
 		narrow = 'compact',
@@ -51,6 +53,7 @@
 <a
 	href={resolve(path)}
 	class={[
+		'member-nav-link',
 		'group text-sm text-(--text-secondary) decoration-(--link) decoration-2 underline-offset-4 md:rounded md:px-2 md:py-1 md:aria-[current]:text-(--text-primary) md:aria-[current]:underline',
 		!icon && 'rounded px-2 py-1 aria-[current]:text-(--text-primary) aria-[current]:underline',
 		icon &&
@@ -91,5 +94,15 @@
 			</svg>
 		</span>
 	{/if}
-	<span class={icon && narrow === 'compact' ? 'max-md:sr-only' : ''}>{label}</span>
+	<span class={[icon && narrow === 'compact' && 'max-md:sr-only', displayName && 'xl:sr-only']}>
+		{label}
+	</span>
+	{#if displayName}<span class="hidden xl:flex items-center gap-2">
+			<span class="member-avatar" aria-hidden="true">{Array.from(displayName)[0]}</span><span
+				class="truncate max-w-28"
+				data-testid="user-display-name"
+			>
+				{displayName}
+			</span>
+		</span>{/if}
 </a>

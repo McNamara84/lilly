@@ -12,10 +12,11 @@
 	interface Props {
 		threadId: number;
 		/** The thread does not exist, or it belongs to other members. */
-		onmissing?: () => void;
+		onmissing?: (id: number) => void;
+		ontrade?: (tradeId: number, id: number) => void;
 	}
 
-	let { threadId, onmissing }: Props = $props();
+	let { threadId, onmissing, ontrade }: Props = $props();
 
 	let messages = $state<TradeMessage[]>([]);
 	let content = $state('');
@@ -52,20 +53,22 @@
 	}
 
 	async function load(silent = false) {
+		const id = threadId;
 		if (!silent) loading = true;
 		try {
-			const result = await fetchMessages(threadId, { limit: 100 });
+			const result = await fetchMessages(id, { limit: 100 });
 			if (loaded) {
 				messages = mergeMessages(messages, result.data);
 			} else {
 				messages = result.data;
 				nextBeforeId = result.next_before_id;
 				loaded = true;
+				ontrade?.(result.trade_id, id);
 			}
 			await markLatestIncomingRead(result.data);
 			error = null;
 		} catch (cause) {
-			if (!loaded && isNotFound(cause)) onmissing?.();
+			if (!loaded && isNotFound(cause)) onmissing?.(id);
 			if (!silent) {
 				error = errorMessage(cause, 'Die Nachrichten konnten nicht geladen werden.');
 			}
@@ -119,7 +122,7 @@
 </script>
 
 <section
-	class="glass-elevated rounded-xl"
+	class="rounded-xl border border-[var(--glass-border)] bg-[var(--surface-raised)]"
 	data-testid="message-thread"
 	aria-label="Nachrichtenverlauf"
 >
@@ -155,8 +158,8 @@
 					<div
 						class="rounded-xl px-4 py-3 text-sm break-words whitespace-pre-wrap"
 						style={message.is_mine
-							? 'background: var(--color-brand-700); color: white;'
-							: 'background: var(--glass);'}
+							? 'background: var(--outgoing-message); color: white;'
+							: 'background: var(--paper);border:1px solid var(--glass-border);'}
 					>
 						{message.content}
 					</div>
@@ -191,8 +194,7 @@
 				<button
 					type="submit"
 					disabled={sending || content.trim().length === 0 || contentLength > 4000}
-					class="cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-					style="background: var(--color-brand-500); color: #000;"
+					class="public-action disabled:cursor-not-allowed"
 				>
 					{sending ? 'Wird gesendet …' : 'Senden'}
 				</button>
